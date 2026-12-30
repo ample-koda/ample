@@ -74,7 +74,18 @@ public sealed partial class FuseChainVoice : IAudioVoice
         this.stages = WithKeyDelays([.. stages.Select(s => keys?.GetValueOrDefault(s.Block) is { } k
             ? MakeKeyed(s, k, workers)
             : new Stage(s.Block, s.Effect, s.Meter, null, null, null))], channels);
+        cutFrames = (Branched as CutSource)?.TotalFrames ?? 0;
         ReadUnder();
+    }
+
+    // the frames of an effect that plays only its own bars of a sound (the lowest block of the chain): what rings on in it after them is not in its take, and not heard here
+    private readonly long cutFrames;
+
+    // silences the part of a run after the last bar of that effect; from: the frame of its own time the run starts at
+    private void EndCut(Span<int> s, int got, long from)
+    {
+        long keep = cutFrames - from;
+        if (keep < got) s[((int)Math.Max(0, keep) * channels)..].Clear();
     }
 
     private static Stage MakeKeyed((string Block, IStreamingEffect Effect, BlockMeter Meter) s, FuseChainVoice k, FuseWorkers? workers)
@@ -142,7 +153,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         {
             if (!seen.Add(v)) return;
             all.Add(v);
-            IReadOnlyList<FuseChainVoice> under = v.input switch { IBranched b => b.Voices, SwapInput w => [w.Current], _ => [] };
+            IReadOnlyList<FuseChainVoice> under = v.Branched?.Voices ?? (v.input is SwapInput w ? [w.Current] : []);
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
@@ -167,6 +178,9 @@ public sealed partial class FuseChainVoice : IAudioVoice
 
     // the live instrument at the bottom of this chain, also a placed one
     private InstrumentInput? Bottom => ((input as PlacedInput)?.Inner ?? input) as InstrumentInput;
+
+    // the sum or the cut sound at the bottom of this chain, also a placed one: what walks the tree goes on through it
+    private IBranched? Branched => ((input as PlacedInput)?.Inner ?? input) as IBranched;
 
     /// <summary>Gets whether the audio thread must never pull this chain itself: a tracker shares its player with other chains and saves states while it plays.</summary>
     internal bool WorkerOnly => Bottom is { Instrument.BlockType: "tracker" };
@@ -207,8 +221,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         List<FuseBranch> all = [];
         void Walk(FuseChainVoice v)
         {
-            IReadOnlyList<FuseBranch?> rings = (v.input as IBranched)?.Rings ?? [];
-            IReadOnlyList<FuseChainVoice> under = (v.input as IBranched)?.Voices ?? [];
+            IReadOnlyList<FuseBranch?> rings = v.Branched?.Rings ?? [];
+            IReadOnlyList<FuseChainVoice> under = v.Branched?.Voices ?? [];
             for (int i = 0; i < under.Count; i++)
             {
                 if (i < rings.Count && rings[i] is { } r) all.Add(r);
@@ -240,8 +254,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         void Walk(FuseChainVoice v)
         {
             if (v.PlainTake is { FirstTake: { } take }) all.Add(take);
-            IReadOnlyList<FuseBranch?> rings = (v.input as IBranched)?.Rings ?? [];
-            IReadOnlyList<FuseChainVoice> under = (v.input as IBranched)?.Voices ?? [];
+            IReadOnlyList<FuseBranch?> rings = v.Branched?.Rings ?? [];
+            IReadOnlyList<FuseChainVoice> under = v.Branched?.Voices ?? [];
             for (int i = 0; i < under.Count; i++)
             {
                 if (i >= rings.Count || rings[i] is null) Walk(under[i]);
@@ -266,7 +280,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         List<(string, BlockMeter)> all = [];
         void Walk(FuseChainVoice v)
         {
-            IReadOnlyList<FuseChainVoice> under = (v.input as IBranched)?.Voices ?? [];
+            IReadOnlyList<FuseChainVoice> under = v.Branched?.Voices ?? [];
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { First: true } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
@@ -289,8 +303,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         get
         {
             int most = 0;
-            IReadOnlyList<FuseBranch?> rings = (input as IBranched)?.Rings ?? [];
-            IReadOnlyList<FuseChainVoice> under = (input as IBranched)?.Voices ?? [];
+            IReadOnlyList<FuseBranch?> rings = Branched?.Rings ?? [];
+            IReadOnlyList<FuseChainVoice> under = Branched?.Voices ?? [];
             for (int i = 0; i < under.Count; i++) most = Math.Max(most, (i < rings.Count && rings[i] is { } r ? r.CapacityFrames : 0) + under[i].AheadFrames);
             if (SharedBranch.Under(this) is { } shared) most = Math.Max(most, shared.Branch.AheadFrames);
             foreach (Stage s in Volatile.Read(ref stages))
@@ -576,6 +590,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
                 }
 
                 ahead += stage.Effect.LatencyFrames;
+                if (cutFrames > 0 && ReferenceEquals(held, now[0]) && takeFrame >= 0) EndCut(s, got, takeFrame - PlacedAt - ahead);
                 stage.Meter.Spent(System.Diagnostics.Stopwatch.GetTimestamp() - began, got);
                 Span<int> heard = Steps(s, isFloat);
                 peak = Peak(heard);
@@ -792,7 +807,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         IReadOnlyList<FuseChainVoice> under = input switch
         {
             InstrumentInput played => [],
-            IBranched sum => sum.Voices,
+            _ when Branched is { } sum => sum.Voices,
             SwapInput swap => [swap.Current],   // PULSE2: a branch that came in on its own plays live notes too
             _ => [],
         };
@@ -818,6 +833,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         AheadInput a => a.Voices[0].LoopFrames,
         PlacedInput p => p.Lap,   // the song's
         JoinSource j => j.TotalFrames,   // every part and the gaps: longer than the song
+        CutSource c => c.TotalFrames,
         _ => 0,
     };
 
@@ -827,8 +843,10 @@ public sealed partial class FuseChainVoice : IAudioVoice
     /// <param name="lap">The frames of the longest input of the sum.</param>
     internal void LastUntil(long lap)
     {
-        if (input is not (TakeInput or TailedInput or InstrumentInput) || LoopFrames is not (var own and > 0) || own >= lap) return;
-        input = new PlacedInput(input, 0, own, lap);
+        if (LoopFrames is not (var own and > 0) || own >= lap) return;
+        if (input is MixSource sum) sum.RingOn(lap);
+        else if (input is PlacedInput placed) input = placed.Until(lap);
+        else if (input is TakeInput or TailedInput or InstrumentInput or CutSource) input = new PlacedInput(input, 0, own, lap);
     }
 
     /// <summary>
@@ -936,11 +954,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         get
         {
             int below = 0;
-            IReadOnlyList<FuseChainVoice> under = input switch
-            {
-                IBranched sum => sum.Voices,
-                _ => [],
-            };
+            IReadOnlyList<FuseChainVoice> under = Branched?.Voices ?? [];
             foreach (FuseChainVoice v in under) below = Math.Max(below, v.TreeLatencyFrames);
             if (SharedBranch.Under(this) is { } shared) below = Math.Max(below, shared.Branch.TreeLatencyFrames);
             foreach (Stage s in Volatile.Read(ref stages))

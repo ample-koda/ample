@@ -250,6 +250,23 @@ public static class ModuleExpander
     /// <param name="project">The project layer of the observation options, or null.</param>
     public static ExpandedSong Expand(string songText, SpecData spec, ModuleResolver resolve, IReadOnlyList<ComponentSource>? components = null, ConfigLayerInput? session = null, ConfigLayerInput? project = null)
     {
+        // the expanders write a song line by line: a block on one line goes in over several lines, and what they say points at the line as it is written
+        if (SpreadText.Of(songText) is { } spread)
+        {
+            ExpandedSong several = Expand(spread.Text, spec, resolve, components, session, project);
+            int Here(int line) => spread.Here(line).Line;
+            return several with
+            {
+                Text = string.Equals(several.Text, spread.Text, StringComparison.Ordinal) ? songText : several.Text,
+                Diagnostics = [.. several.Diagnostics.Select(d => d with { Line = Here(d.Line) })],
+                LineOrigin = string.Equals(several.Text, spread.Text, StringComparison.Ordinal)
+                    ? [.. Enumerable.Range(0, songText.Split('\n').Length)]
+                    : [.. several.LineOrigin.Select(Here)],
+                Directives = several.Directives.ToDictionary(
+                    d => d.Key, d => (IReadOnlyList<BlockDirective>)[.. d.Value.Select(x => x with { Line = Here(x.Line - 1) + 1 })], StringComparer.Ordinal),
+            };
+        }
+
         ExpandedSong result = ExpandWithComponents(songText, spec, resolve, components, session, project);
         // what the expanders write uses the internal port names (in, out, mix); the text that the build reads uses the stream names (lint L010)
         return string.Equals(result.Text, songText, StringComparison.Ordinal) ? result : result with { Text = AmpleMigration.RenamePorts(result.Text, spec) };
@@ -447,8 +464,9 @@ public static class ModuleExpander
             }
 
             // The body.
-            AmpleDocument body = Parser.Parse(def.Body, spec, new ParseOptions { RequireProjectLine = false });
-            string[] bodyLines = def.Body.Split('\n');
+            string bodyText = SpreadText.Of(def.Body)?.Text ?? def.Body;   // a block on one line is written over several lines in the song
+            AmpleDocument body = Parser.Parse(bodyText, spec, new ParseOptions { RequireProjectLine = false });
+            string[] bodyLines = bodyText.Split('\n');
             List<string> lines = [];
             Dictionary<string, Expansion> nested = [];
             HashSet<string> innerBlocks = [.. body.Blocks.Select(b => b.Name)];

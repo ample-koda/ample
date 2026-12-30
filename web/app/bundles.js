@@ -2,7 +2,7 @@
 // The bundle library is a dialog (a list with Place and Delete); saving is an entry of the block menu. The work is done by /api/bundles. @ample:bundles
 
 import { api } from './api.js';
-import { ask, el, toast } from './ui.js';
+import { ask, el, toast, forPointer } from './ui.js';
 import { S, refreshBuildStatus, setDoc } from './store.js';
 import { refreshProjectPanel } from './projectpanel.js';
 
@@ -32,7 +32,11 @@ export async function openBundleLibrary() {
   for (;;) {
     let bundles;
     try { bundles = (await api.get('/api/bundles')).bundles; } catch (error) { toast(error.message); return; }
-    if (!bundles.length) { await ask('Bundle library', 'There are no bundles yet. Right-click a block and choose Save as bundle... to put it here.', [{ label: 'Close', value: false, primary: true }]); return; }
+    if (!bundles.length) {
+      const none = forPointer('There are no bundles yet. Right-click a block and choose Save as bundle... to put it here.');
+      await ask('Bundle library', none, [{ label: 'Close', value: false, primary: true }]);
+      return;
+    }
     const list = el('select', { id: 'bundle-list', size: Math.min(8, bundles.length + 1), 'aria-label': 'Bundles', style: 'width:100%' }, bundles.map((b, i) => el('option', { value: b.id, selected: i === 0, textContent: `${b.name}${b.blocks.length === 1 && b.blocks[0] === b.name ? '' : '  ·  ' + b.blocks.join(', ')}${b.description ? '  ·  ' + b.description : ''}` })));
     const choice = await ask('Bundle library', 'A bundle is a block, or a chain of blocks, that sounds the same when it is placed in another song. Place adds it under new names.',
       [{ label: 'Close', value: false }, { label: 'Delete', value: 'delete' }, { label: 'Place in the song...', value: 'place', primary: true }], [list]);

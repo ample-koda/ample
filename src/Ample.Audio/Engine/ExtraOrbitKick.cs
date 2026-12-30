@@ -65,6 +65,14 @@ internal sealed class OrbitKickCore
         fpdR = SeedRight;
     }
 
+    /// <summary>Puts the noise under a silent input where it is after <paramref name="frame"/> frames. The kick itself follows the sound, so it goes on.</summary>
+    /// <param name="frame">The frame of the take that comes next.</param>
+    internal void PlaceAt(long frame)
+    {
+        fpdL = ExactRun.XorShift(SeedLeft, frame);
+        fpdR = ExactRun.XorShift(SeedRight, frame);
+    }
+
     /// <summary>One frame in (full scale is 1.0), one frame out; the output is written to <paramref name="left"/> and <paramref name="right"/>.</summary>
     /// <param name="left">The left sample, replaced by the output.</param>
     /// <param name="right">The right sample, replaced by the output.</param>

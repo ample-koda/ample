@@ -22,6 +22,8 @@ public partial class MainWindow
     private ProjectFilesWatcher? filesWatcher;
     private IReadOnlyList<WorkingChange>? diskChanges;     // null: not read yet
     private string? changesProblem;
+    private readonly HashSet<string> justSaved = new(StringComparer.OrdinalIgnoreCase);   // saved after the last read: listed until the next one
+    private bool loadingFiles;   // the open texts are being made the files that are there now (a branch, a restore, a merge)
     private SourceControlFacts? sourceFacts;
     private bool readingChanges;
     private bool readChangesAgain;
@@ -108,6 +110,7 @@ public partial class MainWindow
     {
         changeReads.Next();   // a read that is still going belongs to what was before
         (diskChanges, changesProblem, sourceFacts) = (null, null, null);
+        justSaved.Clear();
         KeepDiscarded([]);
         filesWatcher?.Dispose();
         filesWatcher = null;
@@ -197,6 +200,12 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(SourceControlView.FocusMessage, DispatcherPriority.Input);
     }
 
+    // a save makes a document clean before the files on the disk are read again: its row stays until then (an undo to the saved text is no save)
+    private void KeepJustSaved(IStudioDocument doc)
+    {
+        if (session is { } current && diskKnown.TryGetValue(doc, out string? before) && before != doc.Text) justSaved.Add(current.RelativePath(doc.Path));
+    }
+
     private void ReadChangesSoon()
     {
         if (!SourceOn || changesSoon is null) return;
@@ -222,6 +231,7 @@ public partial class MainWindow
             {
                 readChangesAgain = false;
                 long mine = changeReads.Next();
+                string[] answered = [.. justSaved];   // this read sees them on the disk
                 IReadOnlyList<WorkingChange> read = diskChanges ?? [];
                 string? problem = null;
                 try
@@ -236,6 +246,7 @@ public partial class MainWindow
                 if (changeReads.Owns(mine) && ReferenceEquals(session, current))
                 {
                     (diskChanges, changesProblem) = (read, problem);
+                    if (problem is null) justSaved.ExceptWith(answered);
                     ShowChanges();
                     await ShowUndoDiscardAsync();
                     if (changeView is not null && changeShown is { } row && HistoryTab(changeView) is not null) await ReadChangeAsync(row);
@@ -260,7 +271,8 @@ public partial class MainWindow
         if (state is { IsOn: true } && diskChanges is { } onDisk && session is { } current)
         {
             string branch = historyNow?.Current ?? string.Empty;
-            IReadOnlyList<ChangeRow> rows = SourceControlModel.Rows(onDisk, OpenDocuments().Where(d => d.Dirty).Select(d => current.RelativePath(d.Path)));
+            string[] unsaved = [.. OpenDocuments().Where(d => d.Dirty).Select(d => current.RelativePath(d.Path))];
+            IReadOnlyList<ChangeRow> rows = SourceControlModel.Rows(onDisk, unsaved, justSaved);
             SourceControlFacts next = new(
                 branch,
                 SourceControlModel.BranchNames(historyModel, branch),

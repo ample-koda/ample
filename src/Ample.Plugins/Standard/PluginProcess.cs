@@ -9,6 +9,7 @@ public sealed class PluginProcess : IDisposable
 {
     private readonly Process process;
     private readonly StandardSession session;
+    private bool settles;   // the glue knows "settle"
 
     private PluginProcess(Process process, StandardSession session, int sampleRate, int latency, int tail, IReadOnlyList<(string Name, string Direction, int Channels)> buses)
     {
@@ -112,6 +113,7 @@ public sealed class PluginProcess : IDisposable
             JsonObject greeting = await session.GreetAsync(cancellationToken).ConfigureAwait(false);
             // a glue that can open the plugin's own window in the process that renders says so; no answer means the window needs a process of its own
             bool shared = greeting["sharedEditor"] is JsonValue sharedValue && sharedValue.TryGetValue(out bool yes) && yes;
+            bool settles = greeting["settles"] is JsonValue settlesValue && settlesValue.TryGetValue(out bool can) && can;
             JsonObject values = [];
             foreach ((string key, double value) in setup.Values) values[key] = value;
             JsonObject message = new()
@@ -140,7 +142,7 @@ public sealed class PluginProcess : IDisposable
             }
 
             int late = Math.Clamp(latency, 0, setup.SampleRate), rings = Math.Clamp(tail, 0, setup.SampleRate * 60);
-            return new PluginProcess(process, session, setup.SampleRate, late, rings, buses) { SharedEditor = shared }.Watched(plugin);
+            return new PluginProcess(process, session, setup.SampleRate, late, rings, buses) { SharedEditor = shared, settles = settles }.Watched(plugin);
         }
         catch (AmpleException failed) when (failed.DiagnosticCode == "AMP5270")
         {
@@ -214,6 +216,20 @@ public sealed class PluginProcess : IDisposable
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>A task.</returns>
     public Task ResetAsync(CancellationToken cancellationToken) => session.SendAsync(new JsonObject { ["type"] = "reset" }, cancellationToken);
+
+    /// <summary>Gives the plugin other values and asks the latency it has with them.</summary>
+    /// <param name="given">The values by wire key.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The latency in frames, negative when it does not know it now, null when the glue does not know the question.</returns>
+    public async Task<int?> SettleAsync(IReadOnlyDictionary<string, double> given, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(given);
+        if (!settles) return null;
+        JsonObject values = [];
+        foreach ((string key, double value) in given) values[key] = value;
+        await session.SendAsync(new JsonObject { ["type"] = "settle", ["params"] = values }, cancellationToken).ConfigureAwait(false);
+        return Int(await session.ExpectAsync("settled", cancellationToken).ConfigureAwait(false), "latency");
+    }
 
     /// <summary>Raised for what the plugin says between its answers (an edit of its window, its size, its close), once each, in order. Not on the audio thread.</summary>
     public event Action<JsonObject>? Notice

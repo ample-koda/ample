@@ -6,7 +6,7 @@ const loaded = new WeakMap();
 /** The live llama of an audio context: { node, set(settings), noteOn(pitch, velocity, at), noteOff(pitch, at), allOff(), connect(destination) } (a promise, the first time it loads the worklet). */
 export function llamaLive(ctx) {
   if (!loaded.has(ctx)) {
-    loaded.set(ctx, ctx.audioWorklet.addModule('/lib/llama-worklet.mjs').then(() => {
+    loaded.set(ctx, ctx.audioWorklet.addModule(new URL('../lib/llama-worklet.mjs', import.meta.url)).then(() => {
       const node = new AudioWorkletNode(ctx, 'delay-llama', { numberOfInputs: 0, outputChannelCount: [2] });
       const wired = new Set();
       let last = '';

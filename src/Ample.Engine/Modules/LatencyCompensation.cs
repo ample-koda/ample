@@ -35,6 +35,16 @@ internal static partial class LatencyCompensation
         ArgumentNullException.ThrowIfNull(song);
         ArgumentNullException.ThrowIfNull(spec);
         if (!song.Text.Contains(Setting, StringComparison.Ordinal)) return song;
+        if (SpreadText.Of(song.Text) is { } spread)
+        {
+            // it writes the connections line by line, so a block on one line goes in over several lines
+            int count = spread.Text.Split('\n').Length;
+            int Origin(int line) => spread.Here(line).Line is var at && at < song.LineOrigin.Count ? song.LineOrigin[at] : at;
+            ExpandedSong several = song with { Text = spread.Text, LineOrigin = [.. Enumerable.Range(0, count).Select(Origin)] };
+            ExpandedSong made = Apply(several, spec);
+            return ReferenceEquals(made, several) ? song : made;
+        }
+
         AmpleDocument doc = Parser.Parse(song.Text, spec, new ParseOptions { RequireProjectLine = false });
         if (!doc.Settings.TryGetValue(Setting, out string? value) || value != "on") return song;
         if (!spec.Templates.TryGetValue("shift", out TemplateSpec? shift) || !spec.Templates.TryGetValue("cut", out TemplateSpec? cut)) return song;

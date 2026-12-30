@@ -15,6 +15,7 @@ public sealed class ReleaseBuildUiTests(ReleaseBuild release) : IClassFixture<Re
     [UiFact]
     public void The_release_build_shows_and_switches_to_Pulse_and_leaves_Perform_out()
     {
+        // test-pattern-ok: a program file, which nobody writes
         string dll = File.ReadAllText(Path.Combine(release.Folder, "Ample.Serendipity.dll"), System.Text.Encoding.ASCII);
         Assert.DoesNotContain("PerformanceWindow", dll, StringComparison.Ordinal);
 

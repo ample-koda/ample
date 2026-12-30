@@ -78,7 +78,9 @@ async function loadLevels() {
     for (let i = 0; i < takes.length; i += 6) {
       await Promise.all(takes.slice(i, i + 6).map(async (take) => {
         try {
-          const [p, record] = await Promise.all([peaksOf(take, 800), api.get(`/api/takes/${encodeURIComponent(take)}`)]);
+          const record = await api.get(`/api/takes/${encodeURIComponent(take)}`);
+          if (!record.audioDataId) { levels.set(take, 'none'); return; }   // notes or a control: asking for its peaks is a 404
+          const p = await peaksOf(take, 800);
           levels.set(take, { peaks: p.peaks, seconds: p.seconds, firstBar: Number(record.plan?.settings?.firstBar) || 1 });
         } catch { levels.set(take, 'none'); }
       }));

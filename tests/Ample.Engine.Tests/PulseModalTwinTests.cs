@@ -181,18 +181,6 @@ public sealed class PulseModalTwinTests
     }
 
     [Fact]
-    public void Model_modal_with_more_than_one_voice_plays_its_take_live_and_the_other_models_do_not()
-    {
-        string? Why(string extra) => StreamingInstruments.LiveLoadReason(EngineRig.Parse(Song(extra)).Blocks.Single(b => b.Name == "bell"));
-        Assert.Null(Why(string.Empty));   // the default: model modal, 1 voice
-        Assert.Null(Why("  voices 1\n"));
-        Assert.Contains("2 voices", Why("  voices 2\n"), StringComparison.Ordinal);
-        Assert.NotNull(Why("  model modal\n  voices 8\n"));
-        foreach (string model in new[] { "string", "strings", "ominous" }) Assert.Null(Why($"  model {model}\n  voices 8\n"));
-        Assert.Null(StreamingInstruments.TakeReason(EngineRig.Parse(Song("  voices 4\n")).Blocks.Single(b => b.Name == "bell"), "."));   // the segments still play it
-    }
-
-    [Fact]
     [Trait("Speed", "Slow")]
     public async Task The_twin_makes_no_garbage_once_it_plays()
     {

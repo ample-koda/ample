@@ -15,6 +15,7 @@
     <Compile Include="../Ample.Audio.Tests/Instruments/Sf2Songs.cs" Link="Shared/Sf2Songs.cs" />
     <Compile Include="../Ample.Testing/Linked/TrackerSongs.cs" Link="Linked/TrackerSongs.cs" />
     <Compile Include="../Ample.Testing/Linked/InstalledPacks.cs" Link="Linked/InstalledPacks.cs" />
+    <Compile Include="../Ample.Testing/Linked/PasteSpecialSongs.cs" Link="Linked/PasteSpecialSongs.cs" />
     <Compile Include="../Ample.Testing/Linked/InstalledPackTheory.cs" Link="Linked/InstalledPackTheory.cs" />
     <Compile Include="../Ample.Testing/Linked/CodexTurnsFake.cs" Link="Linked/CodexTurnsFake.cs" />
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />

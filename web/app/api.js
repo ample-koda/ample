@@ -183,6 +183,9 @@ export const api = {
 };
 
 /** Opens the event stream; reconnects with a growing pause. `handlers` maps event names to functions (plus `open`). */
+// the top bar says whether the stream of the server is there
+const said = (on) => globalThis.document?.dispatchEvent(new CustomEvent('ample:connection', { detail: on }));
+
 export function connectEvents(handlers, { hideGraceMs = 3 * 60 * 1000 } = {}) {
   let es = null;
   let delay = 500;
@@ -197,8 +200,9 @@ export function connectEvents(handlers, { hideGraceMs = 3 * 60 * 1000 } = {}) {
     for (const [name, fn] of Object.entries(handlers)) {
       if (name !== 'open') es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
     }
-    es.onopen = () => { delay = 500; if (handlers.open) handlers.open(); };
+    es.onopen = () => { delay = 500; said(true); if (handlers.open) handlers.open(); };
     es.onerror = () => {
+      said(false);
       es.close();
       clearTimeout(reconnect);
       if (stopped || authLost) return;

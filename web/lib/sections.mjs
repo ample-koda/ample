@@ -2,6 +2,8 @@
 // carries the sections of a parsed song; the web uses this reader and the one edit function, so a writer in the browser keeps the author's style.
 // Shared corpus: spec-tests/sections/cases.json. @ample:sections
 
+import { asLines, onLines } from './one-line-block.mjs';
+
 export const MAX_DEPTH = 8;
 const HEADER = /^([A-Za-z][\w-]*)(?:[ \t]+([A-Za-z0-9][\w.-]*))?[ \t]*\{/;
 const HEADER_AT = new RegExp(HEADER.source.slice(1), 'y');   // the same at a place in a line, without a copy of the rest of it
@@ -131,6 +133,12 @@ const indentOf = (lines, s) => ' '.repeat(lines[s.line].length - lines[s.line].t
  */
 export function setOption(lines, section, name, value, maxLine = 140) {
   value = String(value ?? '').trim();
+  // a section of a block on one line: the block goes over several lines, in the same edit. A line of a block (  voice kick { mode 1 { ratio 2 } }) is a section itself.
+  const head = lines[section.line], ofBlock = section.column > 0 && (!/^\s/.test(head) || sectionStart(head.trimStart()) === null);
+  if (ofBlock && asLines(lines, section.line).spread) {
+    const at = asLines(lines, section.line), place = at.there(section.line, section.column);
+    return onLines(lines, section.line, (l) => ({ lines: setOption(l, readSection(l, place.line, place.column).section, name, value, maxLine) })).lines;
+  }
   const out = [...lines], existing = section.params.find((p) => p.name === name), oneLine = section.line === section.closeLine;
   if (existing && value.length) {
     const raw = lines[existing.line], changed = raw.slice(0, existing.valueColumn) + value + raw.slice(existing.valueColumn + existing.value.length);

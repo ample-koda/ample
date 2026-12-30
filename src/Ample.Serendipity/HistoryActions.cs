@@ -65,6 +65,11 @@ public interface IHistoryActions
     /// <returns>When it is done or given up.</returns>
     Task RemoveTagAsync(string tag);
 
+    /// <summary>Shows what a branch brings into the open one, asks which side is taken where both changed the same, and merges it.</summary>
+    /// <param name="line">The branch, or null: the person says which.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task MergeAsync(string? line = null);
+
     /// <summary>Shows what a branch would change in studio and makes it the main branch.</summary>
     /// <param name="line">The branch, or null for the open one (on studio itself the person says which).</param>
     /// <returns>When it is done or given up.</returns>

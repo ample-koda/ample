@@ -5,7 +5,7 @@ namespace Ample.Serendipity;
 /// <summary>
 /// The colour of each group of a song in AMPLE Metal: the same one on the board, in the racks, the playlist, the mixer, the Project panel and Properties. A group takes its
 /// colour by its place in the song, so a song looks the same at every start. A block with a tint has that colour in place of the one of its group. The other themes give no
-/// group a colour.
+/// group a colour. The web Studio has the same rule in web/lib/group-colours.mjs (spec-tests/twins/group-colours.json).
 /// </summary>
 public sealed class GroupColours
 {

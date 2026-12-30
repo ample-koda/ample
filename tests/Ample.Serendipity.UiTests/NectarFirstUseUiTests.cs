@@ -36,7 +36,7 @@ public sealed class NectarFirstUseUiTests
         Press(studio, "Start");
         studio.FollowMain("Welcome to AMPLE");
         studio.WaitForTab("song.amplet");
-        Assert.Contains("kick:................", File.ReadAllText(file), StringComparison.Ordinal);
+        Assert.Contains("kick:................", StudioApp.TextOf(file), StringComparison.Ordinal);
         double scale = GetDpiForWindow(studio.Main.Properties.NativeWindowHandle.Value) / 96.0;
         AutomationElement rack = View(studio, "SongRackView"), playlist = View(studio, "PlaylistView"), mixer = View(studio, "MixerView");
         UiAssert.True(Retry.WhileFalse(() => Status(rack).Contains(" rows", StringComparison.Ordinal), Wait, Poll).Result, Status(rack));
@@ -145,7 +145,7 @@ public sealed class NectarFirstUseUiTests
             bool found = Retry.WhileFalse(
                 () =>
                 {
-                    last = File.ReadAllText(file).ReplaceLineEndings("\n");
+                    last = StudioApp.TextOf(file).ReplaceLineEndings("\n");
                     return parts.All(p => last.Contains(p, StringComparison.Ordinal));
                 },
                 Wait, Poll, ignoreException: true).Result;

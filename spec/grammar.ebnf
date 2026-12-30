@@ -40,11 +40,12 @@ view-track  = "track" , integer , string , eol ;   (* the name of a free track o
 view-place  = "on" , integer , name , [ number ] , eol ;   (* the track of the clip of this block that starts at this bar; without a bar all its other clips *)
 view-colour = "color" , name , name , value-text , eol ;   (* the colour of a voice of a drums block: block, voice, a colour of tint *)
 
-use         = "use" , module-ref , "as" , name , "{" , eol , { use-line } , "}" , eol ;
+use         = "use" , module-ref , "as" , name , ( "{" , eol , { use-line } , "}" | one-line-body ) , eol ;
 module-ref  = ( identifier , { "/" , identifier } | string ) , [ "@" , version ] ;
 use-line    = blank | comment | parameter | from ;
 
-block       = block-header , "{" , eol , { block-line } , "}" , eol ;
+block       = block-header , ( "{" , eol , { block-line } , "}" | one-line-body ) , eol ;
+one-line-body = "{" , [ setting , { ( ";" | two-spaces ) , setting } , [ ";" ] ] , "}" ;   (* a setting is a parameter, a from or a section, without its eol *)
 block-header = block-type , name , [ pinned-version ] , [ placement ] , { flag } , [ freeze ] ;
 block-type  = identifier | component-ref ;   (* a component instance is a block whose type is a component name: alex.notes.up@1.2 name { ... } *)
 component-ref = identifier , { "." , identifier } , [ "@" , [ "^" ] , version ] ;

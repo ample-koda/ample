@@ -119,7 +119,11 @@ internal static class DocumentsApi
         JsonElement b = await Body(c);
         DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
         string text = Str(b, "text");
-        ChangeDoc(d, b, versionRequired: true, basis: null, _ => text, events);
+        ChangeDoc(d, b, versionRequired: true, basis: null, _ =>
+        {
+            s.PasteFiles.Write(text, s.Root, c.RequestAborted);
+            return text;
+        }, events);
         return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 

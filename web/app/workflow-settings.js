@@ -1,5 +1,5 @@
 // "Workflow, layout and keys": the workflow of the person and every part of it on its own. A change works at once and is kept in this browser; the song is never touched.
-import { el } from './ui.js';
+import { el, THEMES, currentTheme, setTheme } from './ui.js';
 import {
   behaviour, chooseWorkflow, onBehaviour, ownBehaviours, personWorkflow, projectsChoose, projectWorkflow, setBehaviour, setProjectsChoose, workflow,
 } from './workflow.js';
@@ -18,7 +18,8 @@ export function openWorkflowSettings() {
     ...(note ? [el('p', { className: 'note', textContent: note })] : [])]);
   function paint() {
     const focus = document.activeElement?.id, own = ownBehaviours(), titles = WORKFLOWS.map((id) => [id, WORKFLOW_TEXTS[id].title]);
-    const rows = [row('Workflow', choice('wf-workflow', 'Workflow', titles, personWorkflow(), (id) => chooseWorkflow(id)), WORKFLOW_SETTINGS_NOTE)];
+    const theme = choice('wf-theme', 'Theme', THEMES.map((t) => [t.value, t.label]), currentTheme(), setTheme);
+    const rows = [row('Theme', theme), row('Workflow', choice('wf-workflow', 'Workflow', titles, personWorkflow(), (id) => chooseWorkflow(id)), WORKFLOW_SETTINGS_NOTE)];
     if (projectWorkflow() && projectsChoose() && workflow() !== personWorkflow()) {
       rows.push(el('p', { className: 'note wf-project', textContent: `This project prefers ${WORKFLOW_TEXTS[workflow()].title}, so AMPLE uses that now.` }));
     }
@@ -42,7 +43,8 @@ export function openWorkflowSettings() {
     el('div', { className: 'tx-head' }, [el('h2', { textContent: 'Workflow, layout and keys' })]), body, el('div', { className: 'tx-foot' }, [keys, close]),
   ]);
   const unlisten = onBehaviour(paint);
-  box.addEventListener('close', () => { unlisten(); box.remove(); });
+  document.addEventListener('ample:theme', paint);   // chosen in the menu meanwhile, or in another tab
+  box.addEventListener('close', () => { unlisten(); document.removeEventListener('ample:theme', paint); box.remove(); });
   paint();
   document.body.append(box);
   box.showModal();

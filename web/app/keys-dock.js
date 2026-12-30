@@ -62,6 +62,12 @@ export function onCountIn(listener) { countIns.add(listener); return () => count
 /** Chooses the bars that are counted before a take; it is kept. */
 export function setCountInBars(bars) { takeSettings.countIn = bars; remember({ countIn: bars }); for (const listener of [...countIns]) listener(); }
 takeSettings.knobMoves = recall().knobMoves !== false;
+/** Whether knobs that are turned during a take become curves; the dock and the Play menu switch it. */
+export const knobMovesOn = () => takeSettings.knobMoves;
+export function setKnobMoves(on) { takeSettings.knobMoves = on; remember({ knobMoves: on }); for (const listener of [...knobListeners]) listener(); }
+const knobListeners = new Set();
+/** Says it when "Record knob moves" is switched, wherever that was. Gives back what ends it. */
+export function onKnobMoves(listener) { knobListeners.add(listener); return () => knobListeners.delete(listener); }
 takeSettings.countIn = countInOf(recall());   // also before the dock opens
 
 /** The knobs of what is played: the voice of a Delay Llama (live, and written into the song when let go). */
@@ -251,6 +257,9 @@ function build() {
   const countInTip = 'Bars of the metronome before a take; Off: the take begins at the first note';
   const countInChoice = choice('Count-in', countInTip, COUNT_INS.map(([bars, text]) => [text, bars]), state.countIn, (v) => setCountInBars(Number(v)));
   const followCountIn = () => { state.countIn = takeSettings.countIn; countInChoice.querySelector('select').value = String(state.countIn); };
+  const knobTip = 'With the song: a knob that is turned in the page during a take, or before Capture, becomes a curve';
+  const knobChoice = checkbox('Record knob moves', knobTip, takeSettings.knobMoves, setKnobMoves);
+  const followKnobs = () => { knobChoice.querySelector('input').checked = takeSettings.knobMoves; };
   const followConnect = () => {
     if (state.connect === behaviour('take.connect')) return;
     state.connect = behaviour('take.connect'); keepWrites.querySelector('select').value = state.connect; sounds.querySelector('select').value = connecting(true); paintPlace();
@@ -262,9 +271,7 @@ function build() {
     choice('Loop length', 'A take without the song goes round in these bars, a layer for each lap', LOOPS.map(([bars, text]) => [text, bars]), state.loopBars, (v) => set({ loopBars: Number(v) })),
     punch('Punch in', 'The first bar of the song that is recorded. 0: from the start of the take', 'punchIn'),
     punch('Punch out', 'The bar of the song recording stops before. 0: to the end of the take', 'punchOut'),
-    checkbox('Record knob moves', 'With the song: a knob that is turned in the page during a take, or before Capture, becomes a curve', takeSettings.knobMoves, (on) => {
-      takeSettings.knobMoves = on; remember({ knobMoves: on });
-    }),
+    knobChoice,
     choice('Write', 'Add: the notes of the clip stay. Replace: the notes in the bars of the take go', [['Add', 'add'], ['Replace', 'replace']], state.replace ? 'replace' : 'add', (v) => {
       state.replace = v === 'replace'; remember({ replace: state.replace });
     }),
@@ -598,7 +605,7 @@ function build() {
     there = names;
     if (left.length) notice.show('warning', `${left.map(deviceLabel).join(', ')} was disconnected. Its notes were ended.`);
   });
-  const states = [gone, onClick(followClick), onCountIn(followCountIn), onBehaviour(followConnect), onTakeEnd(newTake),
+  const states = [gone, onClick(followClick), onCountIn(followCountIn), onKnobMoves(followKnobs), onBehaviour(followConnect), onTakeEnd(newTake),
     takes.onChange(() => { paintRecord(); paintTakes(); }), onMidiState(paintMidi), keysEffects.onChange(paintEffects), openMapping, () => tabs.dispose()];
   const stops = [subscribe(paintTarget), subscribeSelection(paintTarget), onReceivers(paintTarget), ...states, onMidiNote((type, pitch, value, channel) => {
     const pad = channel === DRUM_CHANNEL;   // a pad is a drum, not a key of the screen

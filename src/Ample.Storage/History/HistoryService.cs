@@ -19,7 +19,11 @@ namespace Ample.Storage.History;
 /// <param name="Files">Path to content id (data id in the takebank).</param>
 /// <param name="Reclaimed">True when cleanup removed the file content.</param>
 /// <param name="ReduxSequence">Sequence of the exact durable command, when this revision has one.</param>
-public sealed record NodeInfo(string NodeId, string? ParentId, string Kind, string Message, DateTimeOffset At, IReadOnlyDictionary<string, string> Files, bool Reclaimed, long? ReduxSequence);
+public sealed record NodeInfo(string NodeId, string? ParentId, string Kind, string Message, DateTimeOffset At, IReadOnlyDictionary<string, string> Files, bool Reclaimed, long? ReduxSequence)
+{
+    /// <summary>Gets the checkpoint of the other branch that a merge, or making a branch the main one, brought in; null for every other checkpoint.</summary>
+    public string? OtherId { get; init; }
+}
 
 /// <summary>A line of work. <c>studio</c> is the real version, <c>garage</c> is where work happens.</summary>
 /// <param name="Name">Line name.</param>
@@ -43,7 +47,7 @@ public sealed record FileChange(string Path, string Change);
 public sealed record CleanupPlan(IReadOnlyList<string> Nodes, IReadOnlyList<string> Blobs, long Bytes, IReadOnlyList<string>? ArchivedLines = null, IReadOnlyList<string>? ArchivedBlobs = null, long ArchiveBytes = 0);
 
 /// <summary>History: lines, checkpoints, tags, fork, go, peek, promote, drop and cleanup. Snapshots store file contents in the takebank (deduplicated); every change goes through the command bus, so the black box sees it. Nothing reachable from a tag or an active line is ever removed.</summary>
-public sealed class HistoryService
+public sealed partial class HistoryService
 {
     /// <summary>The triggers of the history; <see cref="SchemaGuard"/> knows them by this text.</summary>
     internal const string Triggers =
@@ -116,6 +120,7 @@ public sealed class HistoryService
             Exec(c, "CREATE TABLE IF NOT EXISTS h_nodes (node_id TEXT PRIMARY KEY, parent_id TEXT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, at TEXT NOT NULL, files_json TEXT NOT NULL, reclaimed INTEGER NOT NULL DEFAULT 0);" +
                 "CREATE TABLE IF NOT EXISTS h_node_redux (node_id TEXT PRIMARY KEY REFERENCES h_nodes(node_id), sequence INTEGER NOT NULL UNIQUE);" +
                 HistorySamples.Table +
+                MergeTable +
                 "CREATE TABLE IF NOT EXISTS h_lines (name TEXT PRIMARY KEY, kind TEXT NOT NULL, head TEXT NOT NULL REFERENCES h_nodes(node_id), archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_tags (name TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES h_nodes(node_id), reason TEXT NOT NULL, created_at TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
@@ -203,7 +208,13 @@ public sealed class HistoryService
     public NodeInfo Node(string nodeId) => Run(c => Query(c, "SELECT n.node_id, n.parent_id, n.kind, n.message, n.at, n.files_json, n.reclaimed, r.sequence FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id WHERE n.node_id = $id", ReadNode, ("$id", nodeId)).FirstOrDefault()) ?? throw new AmpleException("AMP5243", $"There is no history node {nodeId}.");
 
     /// <summary>Lists every node of every line, oldest first (the history view draws the graph from this).</summary>
-    public IReadOnlyList<NodeInfo> AllNodes() => Run(c => Query(c, "SELECT n.node_id, n.parent_id, n.kind, n.message, n.at, n.files_json, n.reclaimed, r.sequence FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id ORDER BY n.rowid", ReadNode));
+    public IReadOnlyList<NodeInfo> AllNodes()
+    {
+        IReadOnlyList<NodeInfo> all = Run(c => Query(c, "SELECT n.node_id, n.parent_id, n.kind, n.message, n.at, n.files_json, n.reclaimed, r.sequence "
+            + "FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id ORDER BY n.rowid", ReadNode));
+        Dictionary<string, string> others = Others(all);
+        return others.Count == 0 ? all : [.. all.Select(n => others.TryGetValue(n.NodeId, out string? other) ? n with { OtherId = other } : n)];
+    }
 
     /// <summary>Lists the newest nodes of a line, newest first.</summary>
     public IReadOnlyList<NodeInfo> Log(string line, int max = 20)
@@ -539,8 +550,9 @@ public sealed class HistoryService
     public IReadOnlyList<NodeInfo> OnlyOnPromoted(string from = "garage", string to = "studio")
     {
         LineInfo source = LineOf(from), target = LineOf(to);
-        Dictionary<string, NodeInfo> all = AllNodes().ToDictionary(n => n.NodeId, StringComparer.Ordinal);
-        HashSet<string> known = [.. Up(all, source.Head).Select(StateOf)];
+        IReadOnlyList<NodeInfo> nodes = AllNodes();
+        Dictionary<string, NodeInfo> all = nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        HashSet<string> known = [.. Behind(all, Others(nodes), source.Head).Select(id => StateOf(all[id]))];   // also what came in with a merge
         return [.. Up(all, target.Head).TakeWhile(n => !known.Contains(StateOf(n)))];
     }
 
@@ -592,7 +604,7 @@ public sealed class HistoryService
         await Bus.RunWithStartRecordAsync("history.promote", Json(new { from, to, changes = PreviewPromote(from, to).Count }), async start =>
         {
             string message = target.Kind == "studio" ? $"Made {from} the main branch" : $"{to} got the files of {from}";
-            made = await AdvanceAsync(to, "promote", message, Node(source.Head).Files, start.Seq, cancellationToken, source.Head).ConfigureAwait(false);
+            made = await AdvanceAsync(to, "promote", message, Node(source.Head).Files, start.Seq, cancellationToken, source.Head, source.Head).ConfigureAwait(false);
             if (CurrentLine == to)
             {
                 await RestoreAsync(made.Files, cancellationToken).ConfigureAwait(false);
@@ -812,7 +824,7 @@ public sealed class HistoryService
     }
 
     private async ValueTask<NodeInfo> AdvanceAsync(string line, string kind, string message, IReadOnlyDictionary<string, string>? files, long reduxSequence, CancellationToken cancellationToken,
-        string? samplesOf = null)
+        string? samplesOf = null, string? other = null)
     {
         LineInfo l = LineOf(line);
         NodeInfo node = await SnapshotAsync(kind, message, l.Head, cancellationToken, files).ConfigureAwait(false);
@@ -824,6 +836,7 @@ public sealed class HistoryService
             Exec(c, "INSERT OR IGNORE INTO h_nodes (node_id, parent_id, kind, message, at, files_json) VALUES ($id, $p, $k, $m, $at, $f)", ("$id", node.NodeId), ("$p", node.ParentId), ("$k", kind), ("$m", message), ("$at", Now()), ("$f", JsonSerializer.Serialize(node.Files)));
             Exec(c, "INSERT OR IGNORE INTO h_node_redux (node_id, sequence) VALUES ($id, $seq)", ("$id", node.NodeId), ("$seq", reduxSequence));
             if (samples is not null) HistorySamples.Write(c, node.NodeId, samples);
+            if (other is not null) Exec(c, "INSERT OR IGNORE INTO h_node_merges (node_id, other_id) VALUES ($id, $o)", ("$id", node.NodeId), ("$o", other));
             Exec(c, "UPDATE h_lines SET head = $id WHERE name = $n", ("$id", node.NodeId), ("$n", line));
         });
         return node with { ReduxSequence = reduxSequence };

@@ -53,7 +53,7 @@ public sealed class ChannelRollUiTests
     private static void Saved(StudioApp studio, Func<string, bool> holds)
     {
         string last = string.Empty;
-        bool found = Retry.WhileFalse(() => holds(last = File.ReadAllText(Path.Combine(studio.ProjectFolder, "beat.ampleseq"))), Wait, Poll, ignoreException: true).Result;
+        bool found = Retry.WhileFalse(() => holds(last = StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "beat.ampleseq"))), Wait, Poll, ignoreException: true).Result;
         UiAssert.True(found, "beat.ampleseq: " + last);
     }
 

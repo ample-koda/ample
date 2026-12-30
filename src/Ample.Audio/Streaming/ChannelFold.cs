@@ -45,6 +45,8 @@ public static class ChannelFold
     {
         ArgumentNullException.ThrowIfNull(instrument);
         if (mode != "mono" || instrument.Channels != 2) return instrument;
+        // Build sums to mono first and follows the curve on the gain after it
+        if (ClipLevelStream.UnderGain(instrument, inside => Wrap(inside, mode)) is { } gained) return gained;
         // a seekable twin stays seekable (the segment planner starts it inside its take): the fold has no state, so every call goes to the twin
         return instrument is ISeekableInstrument seekable ? new MonoSeekableInstrument(seekable) : new MonoInstrument(instrument);
     }
@@ -56,7 +58,8 @@ public static class ChannelFold
     {
         MonoSeekableInstrument fold => Inside(fold.Inner),
         BentInstrument bent => Inside(bent.Inner),
-        _ => ClipLevelStream.Inside(instrument),
+        _ when !ReferenceEquals(ClipLevelStream.Inside(instrument), instrument) => Inside(ClipLevelStream.Inside(instrument)),
+        _ => instrument,
     };
 
     private sealed class MonoSeekableInstrument(ISeekableInstrument inner) : MonoInstrument(inner), IRetunableInstrument
@@ -66,6 +69,8 @@ public static class ChannelFold
         // plan/pulse-live P2: the fold has no state, so the twin inside takes over from the twin inside the other fold
         public bool TakeOver(IStreamingInstrument playing) =>
             inner is IRetunableInstrument twin && playing is MonoSeekableInstrument other && twin.TakeOver(other.Inner);
+
+        public bool ComesLater => inner is IRetunableInstrument { ComesLater: true };
 
         public bool CanTakeOver(IStreamingInstrument playing) =>
             inner is not IRetunableInstrument twin || (playing is MonoSeekableInstrument other && twin.CanTakeOver(other.Inner));

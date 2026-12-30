@@ -647,18 +647,29 @@ public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
             };
         }
 
-        BlockNode? owner = parsed.Blocks.FirstOrDefault(b => b.Line < line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
-        if (owner is null || !spec.Templates.TryGetValue(owner.Type, out TemplateSpec? t) || t.Parameters.Count == 0)
+        string written = line - 1 < textLines.Length ? textLines[line - 1] : string.Empty;
+        (string Type, string Setting)? at = null;
+        if (parsed.Blocks.FirstOrDefault(b => b.Line < line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1)) is { } owner)
+        {
+            at = (owner.Type, written.TrimStart().Split(' ', 2)[0]);
+        }
+        else if (OneLineBlock.SettingAt(written, column - 1) is { } here)
+        {
+            at = (spec.TypeOf(here.Word), here.Setting);
+        }
+
+        if (at is not { } place || !spec.Templates.TryGetValue(place.Type, out TemplateSpec? t) || t.Parameters.Count == 0)
         {
             return null;
         }
 
         string[] names = [.. t.Parameters.Keys];
-        string first = Positions.Lines(d.Text)[line - 1].TrimStart().Split(' ', 2)[0];
-        int active = Math.Max(0, Array.IndexOf(names, first));
+        int active = Math.Max(0, Array.IndexOf(names, place.Setting));
+        string label = $"{place.Type}({string.Join(", ", names)})";
+        var parameters = names.Select(n => new { label = n, documentation = $"default {t.Parameters[n]}" }).ToArray();
         return new
         {
-            signatures = new[] { new { label = $"{owner.Type}({string.Join(", ", names)})", documentation = t.Description, parameters = names.Select(n => new { label = n, documentation = $"default {t.Parameters[n]}" }).ToArray(), activeParameter = active } },
+            signatures = new[] { new { label, documentation = t.Description, parameters, activeParameter = active } },
             activeSignature = 0,
             activeParameter = active,
         };

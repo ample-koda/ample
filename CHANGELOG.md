@@ -51,6 +51,19 @@ fixed only from this release on.
   place that was played is heard at once. A `filter` with a `model` plays live in
   both Studios too, and its knobs are heard while they turn. In songs of `ample 1` and `2`,
   Dynamic waits for a plugin as Quick does, so its sound has no gaps.
+- **More of a song plays live in the Windows Studio,** where it played from its
+  take before: curves and moving values on effects and instruments, `speech`,
+  choke groups, `granular`, `autotune`, plugins with pitch bend, a `peq` with
+  linear phase, effects on other bars than their sound, and an instrument that
+  stands in a song more than once. A few blocks play live as a near match of the
+  build, and the Studio says which. What still plays from its take is shown with
+  the reason.
+- **The web Studio looks and works like the Windows Studio.** It has the same
+  menu bar, view tabs, panels and right-click menus, and the themes AMPLE Metal,
+  Neon and Dark. A phone and a tablet have a layout of their own, upright and on
+  their side. Blocks can be copied to another song or project, with their sounds.
+- **A Live button on the web** in the window of an effect, next to Play: it plays
+  the block in its place in the song while you turn the knobs.
 - **Windows Studio, new look and menus.** A start window with a project
   chooser, a new menu bar and right-click menus in one order, a command
   palette that knows the chosen file, settings with a search and pages for the
@@ -79,6 +92,10 @@ fixed only from this release on.
   that marks what changed in a line. You can restore a checkpoint, choose the
   files that go into one, and make any branch the main branch. *Look only*
   opens an older song and plays it, with *Then* and *Now* at the same bar.
+- **Merge a branch into the open one, block by block,** in the Windows Studio or
+  with `ample merge`. What only one branch changed goes along. When both changed
+  a block you choose, and you can hear each side and the result first. Nothing in
+  the project changes before *Merge*.
 - **A checkpoint knows its samples.** AMPLE keeps the name and checksum of each
   sample, and says which ones are missing or changed when you go to a branch
   or restore a checkpoint. The samples themselves are not copied.
@@ -116,6 +133,10 @@ fixed only from this release on.
 - The build of a long song takes much less memory, with the same samples: a song
   of 10 minutes peaks at about 0.5 GB in `ample 1` (it was 2.4) and at 1.6 GB in
   `ample 4` (it was 2.9).
+- **A block may stand on one line,** in every version of the language:
+  `midi-clip a at 1 for 4 { notes "1:0:1:60:100" }`. Between two settings stands
+  a `;` or two spaces. An edit in the Studio writes that block over several
+  lines first. An older AMPLE refuses a song with such a block.
 
 ### Security
 
@@ -141,8 +162,8 @@ fixed only from this release on.
 
 ### Fixed
 
-- A block written on one line gets a message that says so, and a quick fix
-  that writes it over several lines.
+- A block on one line that cannot be read gets a message that says why, and a
+  quick fix that writes it over several lines.
 - `ample build --cache` takes a folder inside the folder of the song.
 - A word of a choice, as in `scale(E, major, snap=down)`, gives no warning
   inside a helper.
@@ -162,7 +183,10 @@ fixed only from this release on.
   so, and Odin 2 as CLAP has its window. Opening a window without touching it
   leaves the song as it is. The knobs of plugins that draw all the time, such as
   CHOW Tape Model, reach the song.
-- The playhead stays in place while an edit takes over in Quick.
+- A CLAP or VST3 effect no longer starts again at every turn of a knob while
+  Quick plays, unless its delay changes with the value.
+- The playhead stays in place while an edit takes over in Quick, and it can be
+  dragged; before, only a click moved it.
 - Another tempo or meter is heard at once while a song plays live.
 - The first recording of a song begins in the bar where the song begins. In a
   song that is not at 120 BPM it could land on another bar.

@@ -90,7 +90,7 @@ public sealed class ProjectTreeUiTests
 
         string folder = Path.Combine(studio.ProjectFolder, "samples");
         WaitUntil(() => File.Exists(Path.Combine(folder, "boom.wav")) && !File.Exists(Path.Combine(folder, "kick.wav")), "the file was renamed: " + studio.StatusText());
-        WaitUntil(() => File.ReadAllText(Path.Combine(studio.ProjectFolder, "song.amplet")).Contains("file samples/boom.wav", StringComparison.Ordinal), "the song follows");
+        WaitUntil(() => StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "song.amplet")).Contains("file samples/boom.wav", StringComparison.Ordinal), "the song follows");
         studio.WaitForTab("song.amplet");   // the song was closed for the change and opened again, without changes
     }
 
@@ -163,7 +163,7 @@ public sealed class ProjectTreeUiTests
         WaitUntil(() => stack.FindAllChildren().Any(i => i.Name.StartsWith("late", StringComparison.Ordinal)), "the stack names the helper");
         AutomationElement variables = studio.Main.FindFirstDescendant(studio.By.ByName("Variables list"))!;
         WaitUntil(() => variables.FindAllChildren().Any(i => i.Name.StartsWith("n = 2 notes", StringComparison.Ordinal)), "the variables of the frame");
-        Assert.Equal(HelperSong, File.ReadAllText(Path.Combine(studio.ProjectFolder, "dbg.amplet")));   // the breakpoint is not in the song
+        Assert.Equal(HelperSong, StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "dbg.amplet")));   // the breakpoint is not in the song
 
         // the helper runs once per evaluation of b's notes (its length is found first, then its notes are made), so the breakpoint may be met again:
         // continue until the build ends, and at most a few times

@@ -6,7 +6,8 @@ namespace Ample.Audio.Streaming;
 /// <summary>
 /// The volume, expression and pan of the clip an instrument plays, live (#3152): the build turns them into gains on the take of the instrument, before everything after it
 /// (<see cref="ClipControls.Apply"/>), and this does the same step, frame by frame, on the twin. The numbers and the arithmetic are those of the build
-/// (<see cref="ClipLevelCurve"/>), so an exact twin stays exact. It has no memory but the place, so a seek and a saved state are those of the twin inside.
+/// (<see cref="ClipLevelCurve"/>), so an exact twin stays exact. The curve on the gain of an instrument is the same kind of step (<see cref="WithGain"/>).
+/// It has no memory but the place, so a seek and a saved state are those of the twin inside.
 /// </summary>
 internal static class ClipLevelStream
 {
@@ -33,6 +34,21 @@ internal static class ClipLevelStream
         }
     }
 
+    /// <summary>Puts the curve on the gain of the block after its twin: the last step of the build on the take (<see cref="GainCurve.Apply"/>).</summary>
+    /// <param name="twin">The twin of the block at its default gain, with the levels and the bend of its clip.</param>
+    /// <param name="gain">The curve.</param>
+    /// <param name="timing">Where the take sits.</param>
+    /// <returns>The twin with the curve.</returns>
+    public static IStreamingInstrument WithGain(IStreamingInstrument twin, GainCurveLevels gain, StreamTiming timing) =>
+        Of(twin, gain, (long)(timing.FirstBar - 1) * BarOf(timing));
+
+    /// <summary>The same gain curve around another form of the twin inside (the build sums to mono before it follows the curve), or null when there is no gain curve.</summary>
+    /// <param name="twin">The twin.</param>
+    /// <param name="inside">Makes the other form.</param>
+    /// <returns>The new twin, or null.</returns>
+    public static IStreamingInstrument? UnderGain(IStreamingInstrument twin, Func<IStreamingInstrument, IStreamingInstrument> inside) =>
+        twin is Levelled { Levels: GainCurveLevels gain } levelled ? Of(inside(levelled.Inner), gain, levelled.Origin) : null;
+
     /// <summary>The samples of a bar at the rate of the twin.</summary>
     /// <param name="timing">Where the take sits.</param>
     /// <returns>The samples.</returns>
@@ -47,19 +63,19 @@ internal static class ClipLevelStream
     /// <param name="twin">What <see cref="Wrap"/> gave.</param>
     /// <returns>The new twin, or null.</returns>
     public static IStreamingInstrument? Again(IStreamingInstrument twin) =>
-        twin is Levelled levelled && StreamingInstruments.Again(levelled.Inner) is { } fresh ? Of(fresh, levelled.Levels.Again(), levelled.Origin) : null;
+        twin is Levelled levelled && StreamingInstruments.Again(levelled.Inner) is { } fresh ? Of(fresh, levelled.Levels.ForAnotherReader(), levelled.Origin) : null;
 
-    private static Levelled Of(IStreamingInstrument twin, ClipLevelCurve levels, long origin) =>
+    private static Levelled Of(IStreamingInstrument twin, ITakeLevels levels, long origin) =>
         twin is ISeekableInstrument seekable ? new SeekableLevelled(seekable, levels, origin) : new Levelled(twin, levels, origin);
 
-    private class Levelled(IStreamingInstrument inner, ClipLevelCurve levels, long origin) : IFloatInstrument, IMeasuredInstrument, ILiveParameters, IDisposable
+    private class Levelled(IStreamingInstrument inner, ITakeLevels levels, long origin) : IFloatInstrument, IMeasuredInstrument, ILiveParameters, IDisposable
     {
         private const int Piece = 1024;
         private readonly float[] scratch = inner is IFloatInstrument { GivesFloat: true } ? new float[2 * Piece] : [];
 
         public IStreamingInstrument Inner => inner;
 
-        public ClipLevelCurve Levels => levels;
+        public ITakeLevels Levels => levels;
 
         public long Origin => origin;
 
@@ -137,7 +153,7 @@ internal static class ClipLevelStream
         public void Dispose() => (inner as IDisposable)?.Dispose();
     }
 
-    private sealed class SeekableLevelled(ISeekableInstrument inner, ClipLevelCurve levels, long origin) : Levelled(inner, levels, origin), IRetunableInstrument
+    private sealed class SeekableLevelled(ISeekableInstrument inner, ITakeLevels levels, long origin) : Levelled(inner, levels, origin), IRetunableInstrument
     {
         public bool HasNoState => inner.HasNoState;
 

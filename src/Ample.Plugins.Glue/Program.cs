@@ -142,7 +142,7 @@ internal static class Program
                 switch (Text(message, "type"))
                 {
                     case "hello":
-                        wire.Send(new JsonObject { ["type"] = "hello", ["standard"] = "0.2", ["glue"] = format, ["sharedEditor"] = StartEditorThread(format) });
+                        wire.Send(new JsonObject { ["type"] = "hello", ["standard"] = "0.2", ["glue"] = format, ["sharedEditor"] = StartEditorThread(format), ["settles"] = true });
                         mainApart = !oneThread && uiWork is not null;
                         break;
                     case "setup":
@@ -184,6 +184,9 @@ internal static class Program
                     case "param":
                         backend?.SetParam(Text(message, "id"), Num(message, "value", 0));
                         applied[Text(message, "id")] = Num(message, "value", 0);
+                        break;
+                    case "settle":
+                        wire.Send(new JsonObject { ["type"] = "settled", ["latency"] = Settled(message["params"] as JsonObject ?? [], maxFrames) });
                         break;
                     case "reset":
                         // a seek or a stop. No answer: the host does not wait for one. The plugin is cleared where it stands; one that does not get silent is started again
@@ -321,6 +324,25 @@ internal static class Program
         if (latency == toldLatency) return;
         toldLatency = latency;
         wire!.Send(new JsonObject { ["type"] = "latency", ["latency"] = latency });
+    }
+
+    // other values for an effect that plays on: it gets them with a block of silence, as at a start, and says the latency it has then. Not switched off and on: CHOW Tape Model
+    // forgets its azimuth there. -1: it wants to be switched off and on, or a menu is open, so the latency is not known and the host starts it again.
+    // One that fails here ends this process, as in any block: the host starts it again too
+    private static int Settled(JsonObject values, int maxFrames)
+    {
+        foreach ((string key, JsonNode? node) in values)
+        {
+            if (node is not JsonValue v || !v.TryGetValue(out double value)) continue;
+            backend!.SetParam(key, value);
+            applied[key] = value;
+        }
+
+        backend!.Process(maxFrames, [], backend.Info.Kind == "effect" ? new float[maxFrames * 2] : null, null, new float[maxFrames * 2]);
+        int latency = -1;
+        // a plugin can tell its main thread with a message that it has another latency: that thread takes its messages between two jobs, so it is asked in the second one
+        if (TryOnMain(() => { }, later: false)) TryOnMain(() => latency = backend.Latency, later: false);
+        return backend.WantsRestart ? -1 : latency;
     }
 
     // how long the thread that renders waits for a busy main thread before it goes on: well under the time after which the host calls a plugin hung

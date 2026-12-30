@@ -14,17 +14,16 @@ async function small(page: Page, selector: string, min = 44) {
 test('every visible header button and the zoom pill buttons are at least 44x44', async ({ page }) => {
   expect(await small(page, 'header button')).toEqual([]);
   expect(await small(page, '#zoomctl button')).toEqual([]);
-  expect(await small(page, '#btabs > button[data-t], #b-more')).toEqual([]);
+  expect(await small(page, '#phone-nav button')).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const right = await page.locator('#btn-more').evaluate((e) => e.getBoundingClientRect().right);
   expect(right).toBeLessThanOrEqual(390);
 });
 
-test('Undo, Redo and the play button have room between them', async ({ page }) => {
+test('Undo and the play button have room between them', async ({ page }) => {
   const b = async (id: string) => (await page.locator(id).boundingBox())!;
-  const [u, r, p] = [await b('#btn-undo'), await b('#btn-redo'), await b('#btn-preview')];
-  expect(r.x - (u.x + u.width)).toBeGreaterThanOrEqual(4);
-  expect(p.x - (r.x + r.width)).toBeGreaterThanOrEqual(4);
+  const [u, p] = [await b('#btn-undo'), await b('#btn-preview')];
+  expect(p.x - (u.x + u.width)).toBeGreaterThanOrEqual(4);
 });
 
 test('the menus have 44 px rows: more menu, context menu, dialog buttons', async ({ page }) => {

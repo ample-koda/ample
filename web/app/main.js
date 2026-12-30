@@ -5,11 +5,16 @@ import { $, el, showMenu, toast } from './ui.js';
 import { api, connectEvents, initToken } from './api.js';
 import { S, bakeDynamicHelpers, changeWhileEditing, quiet, redo, build, dirty, flat, graphBroken, loadHistory, loadProject, notify, onBlockProgress, onBuildProgress, openDoc, readOnly, refreshInputs, reloadDoc, save, select, stopBuild, subscribe, subscribeSelection, undo, errors } from './store.js';
 import { applyView, initCanvas, paintSelection, renderGraph } from './canvas.js';
-import { initKeymap, keyHint, onKeys, registerSongCommands } from './keymap.js';
+import { initKeymap, keyHint, onKeys, registerSongCommands, runCommand } from './keymap.js';
 import { initMixerView } from './mixer-view.js';
 import { initBuildProgress } from './build-progress.js';
 import { refreshMounts, renderBottom, renderFiles, renderLib, renderPlugins, renderProps, renderStructure, setBottomTab } from './panels.js';
 import { initLayout } from './layout.js';
+import { initMenuBar } from './menubar.js';
+import { initStatusBar } from './statusbar.js';
+import { initPlaces } from './places.js';
+import { loadBlockWaves } from './block-waves.js';
+import { checkOutputDevice } from './audio-setup.js';
 import { initNectarLayout, startLanes } from './nectar-layout.js';
 import { loadProjectWorkflow } from './project-workflow.js';
 import { initCanvasHint } from './canvas-hint.js';
@@ -86,7 +91,8 @@ function renderPlaybackState(state = playerState()) {
   const hearing = state.playing || !!state.loading || !!S.aiPlaying || liveActive() || others;
   const clientBuilding = clientPreviewRunning() && !S.build.running;
   const stopper = stopButton({ building: !!S.build.running || clientPreviewRunning(), playing: hearing });
-  if (!clientBuilding && stopper.label === '■ Stop') button.innerHTML = STOP_GLYPH; else button.textContent = clientBuilding ? '■ Cancel preview' : stopper.label;   // the plain Stop is the SVG square (issue 134)
+  // always the SVG square (issue 134): what a press does is in the name and the tooltip, and the colour of the state
+  if (!button.querySelector('.glyph')) button.innerHTML = STOP_GLYPH;
   button.setAttribute('aria-label', clientBuilding ? 'Cancel client preview' : stopper.label.replace('■ ', ''));
   button.title = clientBuilding ? 'Cancel the client-side preview currently being prepared.' : stopper.title;
   button.disabled = stopper.disabled && !waits;
@@ -113,7 +119,8 @@ function renderTransport() {
   $('#btn-build').title = `${b.title}${keyHint('build')}`;
   const p = playButton(ctx, state, masterTake());
   const play = $('#btn-preview');
-  if (p.label === '▶ Play') play.innerHTML = PLAY_GLYPH; else play.textContent = p.label;
+  // the button keeps the room of its longest name, so the short one stands beside the glyph instead of leaving it empty
+  if (p.label === '▶ Play') play.innerHTML = `${PLAY_GLYPH}<span class="playname">Play</span>`; else play.textContent = p.label;
   play.setAttribute('aria-label', p.label.replace('▶ ', ''));
   play.title = `${p.title}${keyHint('play-pause')}`;
   play.disabled = p.disabled;
@@ -335,6 +342,13 @@ function wire() {
   initMixerView();
   initBuildProgress();
   initHelpMenu();
+  initMenuBar();
+  initPlaces();
+  initStatusBar();
+  loadBlockWaves();
+  navigator.mediaDevices?.addEventListener?.('devicechange', checkOutputDevice);
+  checkOutputDevice();
+  $('#btn-new').onclick = () => runCommand('new-song');
   initSelectionGuard();
   initMobile();
   initViews();
@@ -438,7 +452,7 @@ async function start() {
     'history.changed': () => { loadHistory().catch(() => {}); },
     'library.changed': () => { refreshLibrary().catch(() => {}); refreshMounts(); },
     'plugins.changed': () => { askPluginApprovals(); api.get('/api/plugins').then((p) => { S.plugins = p.plugins || []; notify(); }).catch(() => {}); },
-    open: () => { if (S.project) { reloadDoc({ ifChanged: true }).catch(() => {}); loadHistory().catch(() => {}); } },
+    open: () => { import('./new-version.js').then((m) => m.askNewVersion()).catch(() => {}); if (S.project) { reloadDoc({ ifChanged: true }).catch(() => {}); loadHistory().catch(() => {}); } },
   });
   try {
     loadHistory().catch(() => {});   // the history graph is the slowest answer of the start (seconds on a big project) and nothing on the first screen needs it: it fills in when it arrives
@@ -461,6 +475,7 @@ async function start() {
   applyView();
   notify();
   document.body.dataset.ready = '1';
+  import('./sample-check.js').then((m) => m.initSampleCheck({ again: () => previewSong(), play }));
   hideBoot();
   await runFirstTimeWizard();
 }

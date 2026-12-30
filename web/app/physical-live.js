@@ -6,7 +6,7 @@ const loaded = new WeakMap();
 /** The live physical block of an audio context: { node, set(params), noteOn(pitch, velocity, at, fine), noteOff(pitch, at), allOff(), connect(destination) } (a promise). */
 export function physicalLive(ctx) {
   if (!loaded.has(ctx)) {
-    loaded.set(ctx, ctx.audioWorklet.addModule('/lib/physical-worklet.mjs').then(() => {
+    loaded.set(ctx, ctx.audioWorklet.addModule(new URL('../lib/physical-worklet.mjs', import.meta.url)).then(() => {
       const node = new AudioWorkletNode(ctx, 'physical', { numberOfInputs: 0, outputChannelCount: [2] });
       const wired = new Set();
       let last = '';

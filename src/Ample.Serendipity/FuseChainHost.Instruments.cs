@@ -154,6 +154,21 @@ public sealed partial class FuseChainHost
         }
     }
 
+    /// <summary>The twin of an instrument with new values for a place where it plays: it gets everything the twin that plays there was made with.</summary>
+    /// <param name="spec">The templates.</param>
+    /// <param name="projectRoot">The project.</param>
+    /// <param name="song">The song with the new values.</param>
+    /// <param name="node">The instrument with the new values.</param>
+    /// <param name="place">The place.</param>
+    /// <param name="playing">The twin that plays there.</param>
+    /// <param name="measures">The measures of the project.</param>
+    /// <returns>The twin, or null when it has none.</returns>
+    internal static IStreamingInstrument? Retuned(
+        SpecData spec, string projectRoot, AmpleDocument song, BlockNode node, InstrumentInput place, IStreamingInstrument playing, TwinMeasures? measures) =>
+        FuseInstruments.Create(
+            spec, projectRoot, song, node, place.Notes, place.SampleRate,
+            playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : measures, place.Key, place.Cuts, place.Output);
+
     // UI thread: makes the newest draft's twin off the UI thread and hands it to the places the instrument plays; then the next draft
     private void MakeInstrument()
     {
@@ -166,9 +181,9 @@ public sealed partial class FuseChainHost
         TrackerRetune? stop = want.Node.Type == "tracker" ? NewestTrackerEdit(block) : null;
         Ample.Audio.Tracker.TrackerLiveRacks? racks = liveRacks?.Racks;
         // fire-and-forget-ok: the ContinueWith below reads every outcome (a failure too) and hands it to the UI thread, which makes the tree again
-        _ = Task.Run(() => want.Node.Type == "tracker" ? RetuneTracker(want, stop, racks) : want.Voice.RetuneInstrument(block, (place, playing) => FuseInstruments.Create(
-                want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place.Notes, want.Voice.Input.SampleRate,
-                playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : want.Current.Measures, place.Key, output: place.Output)))
+        _ = Task.Run(() => want.Node.Type == "tracker" ? RetuneTracker(want, stop, racks)
+                : !MovesCuts(want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, want.Voice) && want.Voice.RetuneInstrument(
+                    block, (place, playing) => Retuned(want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place, playing, want.Current.Measures)))
             .ContinueWith(
                 t =>
                 {

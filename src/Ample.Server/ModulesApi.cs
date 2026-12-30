@@ -150,6 +150,7 @@ internal static class ModulesApi
         lock (state)
         {
             Check(state.Document, b);
+            s.PasteFiles.Write(Str(b, "text"), s.Root, c.RequestAborted);
             ProjectSession.UpdateModuleDoc(state, Str(b, "text"));
         }
         events!.Publish("doc.changed", new { state.Document.Path, state.Document.Version });

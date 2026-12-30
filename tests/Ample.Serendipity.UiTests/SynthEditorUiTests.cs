@@ -127,7 +127,7 @@ public sealed class SynthEditorUiTests
         studio.Keys(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
         studio.Menu("File", "Save");
         string file = Path.Combine(scratch, "project", "song.amplet");
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(file).Contains("cutoff " + held, StringComparison.Ordinal), Wait, Poll).Result);
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(file).Contains("cutoff " + held, StringComparison.Ordinal), Wait, Poll).Result);
     }
 
     /// <summary>The project's look "metal" (settings.look) gives the editor's buttons the brushed-metal style; the picture shows it.</summary>
@@ -140,7 +140,7 @@ public sealed class SynthEditorUiTests
         first.CloseApp();
         File.WriteAllText(Path.Combine(scratch, "project", "song.amplet"), Song);
         string file = Path.Combine(scratch, "project", ".ample", "project.json");
-        System.Text.Json.Nodes.JsonObject project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        System.Text.Json.Nodes.JsonObject project = System.Text.Json.Nodes.JsonNode.Parse(StudioApp.TextOf(file))!.AsObject();
         project["settings"]!.AsObject()["look"] = "metal";
         File.WriteAllText(file, project.ToJsonString());
 
@@ -182,7 +182,7 @@ public sealed class SynthEditorUiTests
             return OnDisk();
         }
 
-        string OnDisk() => File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal);
+        string OnDisk() => StudioApp.TextOf(file).Replace("\r\n", "\n", StringComparison.Ordinal);
 
         void AssertKeeps(string before, string text)
         {
@@ -256,7 +256,7 @@ public sealed class SynthEditorUiTests
         Assert.NotNull(reason);
         Assert.Equal("loud", cutoff.AsTextBox().Text);
         Assert.Null(studio.DocumentTab("song.amplet*"));
-        Assert.Equal(Song, File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal));
+        Assert.Equal(Song, StudioApp.TextOf(file).Replace("\r\n", "\n", StringComparison.Ordinal));
     }
 
     private static bool TryFocus(AutomationElement? element, out TextBox? box)

@@ -25,6 +25,11 @@ test('the same module path inside another song is another target', () => {
   assert.equal(sameTarget(documentTarget(moduleOfA), documentTarget(moduleOfB)), false);
 });
 
+test('the same song path in another project is another target', () => {
+  assert.equal(sameTarget(documentTarget({ ...songA, project: { id: 'p1' } }), documentTarget({ ...songA, project: { id: 'p2' } })), false);
+  assert.equal(sameTarget(documentTarget({ ...songA, project: { id: 'p1' } }), documentTarget({ ...songA, project: { id: 'p1' } })), true);
+});
+
 test('no open song never matches', () => {
   const none = documentTarget({ path: null, moduleStack: [], modulePath: null });
   assert.equal(sameTarget(none, none), false);

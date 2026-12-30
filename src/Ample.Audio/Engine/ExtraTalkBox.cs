@@ -121,6 +121,18 @@ public static class TalkBox
             e = fx = d0 = d1 = d2 = d3 = d4 = u0 = u1 = u2 = u3 = u4 = 0f;
         }
 
+        /// <summary>Puts an empty machine where its windows are after <paramref name="frame"/> frames (it works on every second frame).</summary>
+        /// <param name="frame">The frame of the take that comes next.</param>
+        public void PlaceAt(long frame)
+        {
+            kk = (int)(frame & 1);
+            p0 = (int)(frame / 2 % n);
+            p1 = (int)(((frame / 2) + (n / 2)) % n);
+        }
+
+        /// <summary>Gets the frames of two windows: what an empty machine needs to hear before it speaks as one that heard everything.</summary>
+        public int WarmFrames => 4 * n;
+
         /// <summary>One sample: <paramref name="o"/> is analysed (the voice), <paramref name="x"/> speaks (the carrier). Before the gain.</summary>
         /// <param name="o">The analysed sample, -1 to 1.</param>
         /// <param name="x">The excitation sample, -1 to 1.</param>

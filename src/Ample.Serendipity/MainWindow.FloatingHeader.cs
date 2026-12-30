@@ -144,8 +144,9 @@ public partial class MainWindow
     /// <summary>Makes a second position slider seek as the slider of this window (their values are tied).</summary>
     internal void ConnectSeek(PositionSlider slider)
     {
-        slider.PreviewMouseDown += PositionPressed;
-        slider.PreviewMouseUp += PositionReleased;
+        slider.DragBegan += PositionPressed;
+        slider.DragDone += PositionReleased;
+        slider.DragCancelled += PositionLetBe;
         slider.PreviewKeyDown += PositionKeyDown;
         slider.UiaSeek += PositionUiaSeek;
     }

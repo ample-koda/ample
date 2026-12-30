@@ -144,6 +144,25 @@ public sealed class LspTests
         Assert.Equal(1, (int)sig["activeParameter"]!);
     }
 
+    /// <summary>A block on one line has the same help as over several lines, also while its closing brace is not typed (#3570).</summary>
+    [Theory]
+    [InlineData("volume v { gain 3 dB }", 20, "gain")]
+    [InlineData("volume v { gain ", 16, "gain")]
+    [InlineData("eq e { low 2 dB  high ", 22, "high")]
+    [InlineData("eq e { low 2 dB; high 1 dB }", 12, "low")]
+    [InlineData("volume v { gain 3 dB }", 6, null)]
+    [InlineData("volume v { gain 3 dB }  ", 24, null)]
+    public async Task Signature_help_works_in_a_block_on_one_line(string line, int column, string? setting)
+    {
+        await using LspClient c = await LspClient.StartAsync();
+        await c.DiagnosticsAfterOpenAsync(Uri, "composition \"demo\" { ample 4  tempo 92  master-seed 1 }\n" + line + "\n");
+        JsonNode? sig = await c.RequestAsync("textDocument/signatureHelp", At(1, column));
+        if (setting is null) { Assert.Null(sig); return; }
+        JsonNode one = sig!["signatures"]![0]!;
+        Assert.StartsWith(line.Split(' ')[0] + "(", (string?)one["label"], StringComparison.Ordinal);
+        Assert.Equal(setting, (string?)one["parameters"]![(int)sig["activeParameter"]!]!["label"]);
+    }
+
     /// <summary>The public Remix formats what a visitor sends: 160 KB of braces used up all memory (issue 3342).</summary>
     [Fact]
     public async Task Formatting_a_deep_song_answers_with_a_small_text()

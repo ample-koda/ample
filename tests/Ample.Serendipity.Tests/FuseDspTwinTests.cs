@@ -53,6 +53,21 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
           from lead.audio -> audio
         }
 
+        ringmod sung {
+          follow notes
+          ratio auto(1:0.5, 2:2)
+          mix 80 %
+          from lead.audio -> audio
+          from melody.notes -> notes
+        }
+
+        normalize pushed {
+          mode loudness
+          loudness -9
+          limit on
+          from lead.audio -> audio
+        }
+
         pitch same {
           semitones 0
           from lead.audio -> audio
@@ -139,15 +154,37 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
     [Theory]
     [InlineData("level")]   // W30: the peak mode
     [InlineData("loud")]   // and the loudness mode (the integrated loudness of the whole input)
+    [InlineData("pushed")]   // with limit on: the gain of the rounds of the build, and its limiter
     public async Task A_normalize_with_the_gain_measured_on_its_input_take_gives_the_engines_samples(string block)
     {
         (short[][] input, int rate) = await TakeOf("lead");
-        await AssertTwin(block, "lead", text => StreamingEffects.Normalize(text, StreamingEffects.Analyse(input, rate, Ample.Audio.Engine.SampleMath.Legacy), 2, FusePlan.TimingOf(Parse(), rate)));
+        await AssertTwin(block, "lead", text => StreamingEffects.Normalize(
+            text, StreamingEffects.Analyse(input, rate, Ample.Audio.Engine.SampleMath.Legacy, text), 2, FusePlan.TimingOf(Parse(), rate)));
         Assert.Null(StreamingEffects.Create("normalize", Reader(block), rate, 2));   // without the analysis there is no twin
     }
 
     [Fact]
-    public async Task A_loudness_normalize_with_limit_on_has_no_live_twin_and_the_take_plays()
+    public async Task A_ring_mod_that_follows_notes_gives_the_engines_samples_and_new_notes_make_the_tree_again()
+    {
+        AmpleDocument doc = Parse();
+        FusePlan plan = FusePlan.For(doc, session!.Spec, "sung")!;
+        Assert.Contains("sung", plan.Live);
+        (_, int rate) = await TakeOf("lead");
+        BlockNode sung = doc.Blocks.First(b => b.Name == "sung");
+        Dictionary<string, NormalizeAnalysis> found = (await FuseChainHost.AnalysesAsync(session, songPath, Song, doc, plan))!;
+        Assert.NotEqual(StreamingEffects.NoHeldNotes, found["sung"].RingNotes);
+        StreamTiming timing = FusePlan.TimingOf(doc, rate);
+        await AssertTwin("sung", "lead", text => FuseChainHost.MakeEffect(sung, text, rate, 2, false, timing, false, plan, found)!);
+        Assert.Null(FuseChainHost.MakeEffect(sung, Reader("sung"), rate, 2, false, timing, false, plan, new Dictionary<string, NormalizeAnalysis>()));   // without its notes
+
+        // the clip feeds the synth and the ring mod: the synth alone taking the new notes would leave the tone on the old ones
+        (bool done, string why) = await FuseChainHost.RenoteAsync(session, songPath, Song, doc, plan, null!, ["melody"], rate);
+        Assert.False(done);
+        Assert.Contains("sung", why, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_limiter_switched_on_while_the_song_plays_gets_a_live_twin()
     {
         (short[][] input, int rate) = await TakeOf("lead");
         AmpleDocument doc = Parse();
@@ -155,9 +192,11 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
         FusePlan plan = FusePlan.For(doc, session!.Spec, "loud")!;
         Func<string, string> plain = FuseParameters.Of(loud, session.Spec, Ample.Language.AmpleVersions.Of(doc));
         Func<string, string> limited = name => name == "limit" ? "on" : plain(name);
-        Dictionary<string, NormalizeAnalysis> measured = new() { ["loud"] = StreamingEffects.Analyse(input, rate, Ample.Audio.Engine.SampleMath.Legacy) };
-        Assert.NotNull(FuseChainHost.MakeEffect(loud, plain, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured));
-        Assert.Null(FuseChainHost.MakeEffect(loud, limited, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured));
+        Dictionary<string, NormalizeAnalysis> measured = new() { ["loud"] = StreamingEffects.Analyse(input, rate, Ample.Audio.Engine.SampleMath.Legacy, limited) };
+        Assert.Equal(0, FuseChainHost.MakeEffect(loud, plain, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured)!.LatencyFrames);
+        IStreamingEffect twin = FuseChainHost.MakeEffect(loud, limited, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured)!;
+        Assert.True(twin.Exact);
+        Assert.True(twin.LatencyFrames > 0);   // the look-ahead of the limiter
     }
 
     [Fact]

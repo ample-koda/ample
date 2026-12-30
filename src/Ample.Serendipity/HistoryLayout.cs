@@ -12,7 +12,12 @@ namespace Ample.Serendipity;
 /// <param name="OnPath">Whether it is on the path from the root to the chosen branch.</param>
 /// <param name="Match">Whether the search found it; null when nothing is searched.</param>
 public sealed record BranchBox(
-    OutlineLine Line, string? Parent, double X, double Y, OutlineNode? Tip, IReadOnlyList<OutlineNode> Dots, bool HasChildren, bool Folded, bool OnPath, bool? Match);
+    OutlineLine Line, string? Parent, double X, double Y, OutlineNode? Tip, IReadOnlyList<OutlineNode> Dots,
+    bool HasChildren, bool Folded, bool OnPath, bool? Match)
+{
+    /// <summary>Gets the branch that has everything of this one through a merge, or null.</summary>
+    public string? MergedInto { get; init; }
+}
 
 /// <summary>The tree of the Branches tab, laid out (the twin of <c>branchTree</c> in <c>web/app/history-layout.js</c>): one row per branch, one column per level.</summary>
 /// <param name="Boxes">The branches from top to bottom.</param>
@@ -54,7 +59,10 @@ public sealed record BranchTree(IReadOnlyList<BranchBox> Boxes, double Width, do
                 : line.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) || tip?.Message.Contains(needle, StringComparison.OrdinalIgnoreCase) == true;
             boxes.Add(new BranchBox(
                 line, parent, Margin + (depth * LevelWidth), Margin + (boxes.Count * RowHeight), tip, [.. model.NodesOf(line.Name).TakeLast(MaxDots)],
-                children.Count > 0, shut, path.Contains(line.Name), match));
+                children.Count > 0, shut, path.Contains(line.Name), match)
+            {
+                MergedInto = model.MergedInto(line.Name),
+            });
             if (shut) return;
             foreach (OutlineLine child in children) Walk(child, line.Name, depth + 1);
         }
@@ -133,7 +141,11 @@ public enum BranchStep
 /// <param name="To">The lane it ends in.</param>
 /// <param name="Branch">The branch whose colour it has.</param>
 /// <param name="Dashed">Whether revisions between the two are left out.</param>
-public sealed record RevisionLink(int From, int To, string Branch, bool Dashed);
+public sealed record RevisionLink(int From, int To, string Branch, bool Dashed)
+{
+    /// <summary>Gets a value indicating whether it is the line of a merge: from the checkpoint of the other branch to the one it came into.</summary>
+    public bool Merge { get; init; }
+}
 
 /// <summary>A revision in the graph: its lane, the lines that leave its place, and its marks.</summary>
 /// <param name="Node">The revision.</param>
@@ -156,6 +168,12 @@ public sealed record GraphSlot(
 
     /// <summary>Gets a value indicating whether revisions between it and <see cref="Parent"/> are left out.</summary>
     public bool Dashed { get; init; }
+
+    /// <summary>Gets the revision of the other branch that was merged in (the nearest one that is drawn), or null.</summary>
+    public string? Merged { get; init; }
+
+    /// <summary>Gets a value indicating whether revisions between it and <see cref="Merged"/> are left out.</summary>
+    public bool MergedDashed { get; init; }
 
     /// <summary>Gets what a screen reader says and the list shows on a hover.</summary>
     public string Name => $"Checkpoint {HistoryModel.ShortId(Node.NodeId)}: {Node.Message} ({Branch ?? "no branch"})";
@@ -211,13 +229,12 @@ public sealed record HistoryGraph(IReadOnlyList<GraphSlot> Slots, IReadOnlyList<
         Dictionary<string, int> place = new(StringComparer.Ordinal);
         for (int i = 0; i < nodes.Count; i++) place.TryAdd(nodes[i].NodeId, i);
         List<RevisionLink>[] links = [.. nodes.Select(_ => new List<RevisionLink>())];
-        (string? Id, bool Dashed)[] parents = new (string?, bool)[nodes.Count];
+        (string? Id, bool Dashed)[] parents = new (string?, bool)[nodes.Count], merged = new (string?, bool)[nodes.Count];
         for (int i = 0; i < nodes.Count; i++)
         {
             string branch = model.LineOf(nodes[i].NodeId) ?? string.Empty;
-            OutlineNode? parent = model.Node(nodes[i].ParentId);
-            bool skipped = false;
-            for (; parent is not null && !place.ContainsKey(parent.NodeId); parent = model.Node(parent.ParentId)) skipped = true;
+            (OutlineNode? parent, bool skipped) = Drawn(nodes[i].ParentId);
+            merged[i] = MergeLine(i, parent?.NodeId);
             if (parent is null) continue;
             parents[i] = (parent.NodeId, skipped);
             int mine = laneOf[branch], from = laneOf[model.LineOf(parent.NodeId) ?? string.Empty], at = place[parent.NodeId];
@@ -232,12 +249,45 @@ public sealed record HistoryGraph(IReadOnlyList<GraphSlot> Slots, IReadOnlyList<
             }
         }
 
+        // the nearest revision on the way back that has a place
+        (OutlineNode? Node, bool Skipped) Drawn(string? id)
+        {
+            OutlineNode? node = model.Node(id);
+            bool skipped = false;
+            for (; node is not null && !place.ContainsKey(node.NodeId); node = model.Node(node.ParentId)) skipped = true;
+            return (node, skipped);
+        }
+
+        // the line of a merge runs in the lane of the other branch and turns right next to the revision it came into
+        (string? Id, bool Dashed) MergeLine(int i, string? parent)
+        {
+            (OutlineNode? other, bool skipped) = nodes[i].OtherId is { } id ? Drawn(id) : (null, false);
+            if (other is null || other.NodeId == parent || other.NodeId == nodes[i].NodeId) return (null, false);
+            string from = model.LineOf(other.NodeId) ?? string.Empty;
+            int mine = laneOf[model.LineOf(nodes[i].NodeId) ?? string.Empty], theirs = laneOf[from], at = place[other.NodeId];
+            for (int c = Math.Min(at, i); c < Math.Max(at, i); c++)
+            {
+                bool turns = at < i ? c == i - 1 : c == i;
+                RevisionLink link = !turns ? new(theirs, theirs, from, skipped) : at < i ? new(theirs, mine, from, skipped) : new(mine, theirs, from, skipped);
+                Add(links[c], link with { Merge = true });
+            }
+
+            return (other.NodeId, skipped);
+        }
+
         return new HistoryGraph(
             [
                 .. nodes.Select((n, i) => new GraphSlot(
                     n, model.LineOf(n.NodeId), laneOf[model.LineOf(n.NodeId) ?? string.Empty], links[i], n.NodeId == model.HereId, n.NodeId == model.StudioId,
                     model.IsArchived(n.NodeId), model.TagsAt(n.NodeId), i % 2 == 1)
-                    { Last = i == nodes.Count - 1, Starts = model.StartingAt(n.NodeId), Parent = parents[i].Id, Dashed = parents[i].Dashed }),
+                    {
+                        Last = i == nodes.Count - 1,
+                        Starts = model.StartingAt(n.NodeId),
+                        Parent = parents[i].Id,
+                        Dashed = parents[i].Dashed,
+                        Merged = merged[i].Id,
+                        MergedDashed = merged[i].Dashed,
+                    }),
             ],
             lanes);
     }

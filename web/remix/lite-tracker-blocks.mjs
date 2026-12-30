@@ -1,6 +1,7 @@
 // The tracker blocks of a song text, as Remix needs them: their name, their settings and where the value of a setting stands. The Studio has the song from its parser; this page
 // only has the text. Pure text work. @ample:lite-tracker-blocks
 import { findEmbedded, songLines } from '../lib/tracker-host/embedded-text.mjs';
+import { spreadSong } from '../lib/one-line-block.mjs';
 
 const HEADER = /^(\s*)tracker\s+("[^"]*"|[\w-]+)(?:\s+(.*?))?\s*\{\s*(?:#.*)?$/;
 
@@ -20,6 +21,12 @@ const placementsOf = (words) => [...words.replace(/"(?:[^"\\]|\\.)*"/g, '""').ma
 
 /** [{ name, line, source, params, lines: { name: { from, to } }, sections: [{ kind, label, params }], parts: [{ at, length }] }]; line counts from 0. */
 export function findTrackers(song) {
+  const spread = spreadSong(song);
+  if (spread) {   // a tracker block on one line: read as the block over several lines, each value at its place in the text
+    return findTrackers(spread.text).map((b) => ({
+      ...b, line: spread.line(b.line), lines: Object.fromEntries(Object.entries(b.lines).map(([k, v]) => [k, { from: spread.offset(v.from), to: spread.offset(v.to) }])),
+    }));
+  }
   const all = songLines(song), found = [];
   for (let i = 0; i < all.length; i++) {
     const header = HEADER.exec(all[i].text);

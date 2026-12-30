@@ -21,7 +21,7 @@ public sealed class LaterPanelsUiTests
 
         // the saved layout as an older Studio wrote it: no Build Log panel at all
         string settingsFile = Path.Combine(scratch, "settings.json");
-        JsonNode settings = JsonNode.Parse(File.ReadAllText(settingsFile))!;
+        JsonNode settings = JsonNode.Parse(StudioApp.TextOf(settingsFile))!;
         JsonObject layout = FindLayout(settings) ?? throw new InvalidOperationException("no layout in the settings");
         string key = layout.Select(p => p.Key).First(k => k.Equals("DockXml", StringComparison.OrdinalIgnoreCase));
         XDocument dock = XDocument.Parse(layout[key]!.GetValue<string>());

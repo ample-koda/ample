@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
@@ -94,89 +93,32 @@ public sealed class BlockClipboard
             return (new(text, context, clip.Source, SamePath(clip.Song, song) ? BlockPasteSort.SameSong : BlockPasteSort.OtherSong, null), null);
         }
 
-        if (!Directory.Exists(clip.Project)) return (null, "The project of the copy is not there any more.");
-        try
-        {
-            BlockFileScan files = BlockFileScan.Of(clip.Source, context.Spec, clip.Project, project, ampleRoot, token);
-            return (new(text, context, clip.Source, BlockPasteSort.OtherProject, files), null);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
-        {
-            return (null, "The files of the copy could not be read: " + ex.Message);
-        }
+        return BlockPasteWork.FromProject(text, context, clip.Source, clip.Project, project, ampleRoot, token);
     }
 
-    /// <summary>What a project says about a path in a text from outside: only whether it stays inside and whether something is there. The file is not opened.</summary>
-    /// <param name="project">The folder of the project.</param>
-    /// <param name="path">The path as the text writes it.</param>
-    /// <param name="set">Whether it names a folder of samples, which can also be a pack of this computer.</param>
-    /// <returns>The state.</returns>
-    internal static BlockFileState StateOf(string project, string path, bool set)
-    {
-        try
-        {
-            string full = EngineFiles.Resolve(project, path);
-            return set || File.Exists(full) || Directory.Exists(full) ? BlockFileState.There : BlockFileState.Missing;
-        }
-        catch (Exception ex) when (ex is AmpleException or ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
-        {
-            return BlockFileState.Refused;
-        }
-    }
+    /// <summary>What a project says about a path in a text from outside: <see cref="PastedFiles.StateOf"/>.</summary>
+    internal static BlockFileState StateOf(string project, string path, bool set) => PastedFiles.StateOf(project, path, set);
 
-    /// <summary>What a copy says: the blocks, and how much belongs to them.</summary>
+    /// <summary>What a copy says: <see cref="BlockCopy.Copied"/>.</summary>
     /// <param name="doc">The song.</param>
     /// <param name="spec">The language data.</param>
     /// <param name="blocks">The chosen blocks.</param>
     /// <returns>One line.</returns>
-    public static string Copied(AmpleDocument doc, SpecData spec, IReadOnlyList<string> blocks)
-    {
-        ArgumentNullException.ThrowIfNull(blocks);
-        BlockNeeds needs = BlockNeeds.Of(doc, spec, blocks);
-        IReadOnlyList<BlockNeed> own = [.. needs.Needs.Where(BlockPasteChoices.OtherSong.Takes)];
-        List<string> parts = [];
-        foreach ((BlockNeedKind kind, string one, string more) in Words)
-        {
-            int count = own.Count(n => n.Kind == kind);
-            if (count > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? one : more)}"));
-        }
+    public static string Copied(AmpleDocument doc, SpecData spec, IReadOnlyList<string> blocks) => BlockCopy.Copied(doc, spec, blocks);
 
-        string all = parts.Count > 1 ? string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1] : string.Concat(parts);
-        return parts.Count == 0
-            ? $"Copied {Count(blocks)}."
-            : $"Copied {Count(blocks)}: {all} {(own.Count == 1 ? "belongs" : "belong")} to {(blocks.Count == 1 ? "it" : "them")}.";
-    }
-
-    /// <summary>What a paste says: the new blocks, then what changed or stayed behind.</summary>
+    /// <summary>What a paste says: <see cref="BlockCopy.Pasted"/>.</summary>
     /// <param name="verb">What was done.</param>
     /// <param name="plan">The paste.</param>
     /// <returns>One line.</returns>
-    public static string Pasted(string verb, BlockPastePlan plan)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        return string.Join(' ', [Done(verb, plan), .. plan.Notes.Select(n => n.Text)]);
-    }
+    public static string Pasted(string verb, BlockPastePlan plan) => BlockCopy.Pasted(verb, plan);
 
     /// <summary>The name of the change for the history.</summary>
     /// <param name="verb">What was done.</param>
     /// <param name="plan">The paste.</param>
     /// <returns>One line.</returns>
-    public static string Done(string verb, BlockPastePlan plan)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        return $"{verb} {Count([.. plan.Names.Select(n => n.To)])}.";
-    }
+    public static string Done(string verb, BlockPastePlan plan) => BlockCopy.Done(verb, plan);
 
-    private static readonly (BlockNeedKind Kind, string One, string More)[] Words =
-    [
-        (BlockNeedKind.Notes, "clip", "clips"),
-        (BlockNeedKind.Control, "control", "controls"),
-        (BlockNeedKind.Voice, "voice", "voices"),
-        (BlockNeedKind.Effect, "effect", "effects"),
-        (BlockNeedKind.Send, "send", "sends"),
-    ];
-
-    private static string Count(IReadOnlyList<string> blocks) => blocks.Count == 1 ? blocks[0] : string.Create(CultureInfo.InvariantCulture, $"{blocks.Count} blocks");
+    private static string Count(IReadOnlyList<string> blocks) => BlockCopy.Count(blocks);
 
     private static bool SamePath(string one, string other) =>
         string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(one)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(other)), StringComparison.OrdinalIgnoreCase);

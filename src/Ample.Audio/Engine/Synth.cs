@@ -44,8 +44,7 @@ internal sealed partial class SynthRenderer : IBlockRenderer
             bool gainCurve = Automation.Is(gainText);
             if (gainCurve) settings = settings with { Gain = 32768 };   // the voices play at 0 dB, the curve is applied to the sum
             // a curve on the detune (cents, 0..50): the second oscillator takes its detune from the curve at every sample, in hundredths of a cent
-            double[]? detuneCents = CurveReader.PerSample(Text("detune"), r.SamplesPerBar, rate, r.FirstBar, length, 0, 50);
-            if (detuneCents is not null) settings = settings with { DetuneCurve = [.. detuneCents.Select(v => (int)Math.Round(v * 100, MidpointRounding.AwayFromZero))] };
+            settings = settings with { DetuneCurve = DetuneCurveOf(Text("detune"), r.SamplesPerBar, rate, r.FirstBar, length) };
             (List<SynthNote> voices, Dictionary<int, List<(int Start, int End, int Pitch)>> slidePaths) = VoicesOf(
                 r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, rate, TieJoin.FramesOf(r));
             int[]? right = voices.Any(n => n.Pan != 0) ? (rightRented = ScratchPool.Rent<int>(length, clear: true)) : null;
@@ -180,6 +179,17 @@ internal sealed partial class SynthRenderer : IBlockRenderer
         static long Held(int n, int attack, int decay, int sustain) => n < attack ? 32768L * n / attack : n < attack + decay ? 32768 - ((32768L - sustain) * (n - attack) / decay) : sustain;
         return i < held ? Held(i, attack, decay, sustain) : Held(held, attack, decay, sustain) * (release - (i - held)) / release;
     }
+
+    /// <summary>The detune at every sample of the take in hundredths of a cent, or null when it is not a curve (the build and the live twin).</summary>
+    /// <param name="text">The text of the parameter.</param>
+    /// <param name="samplesPerBar">The samples of a bar.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="firstBar">The first bar of the take.</param>
+    /// <param name="length">The samples of the take.</param>
+    /// <returns>The curve, or null.</returns>
+    internal static int[]? DetuneCurveOf(string text, int samplesPerBar, int rate, int firstBar, int length) =>
+        CurveReader.PerSample(text, samplesPerBar, rate, firstBar, length, 0, 50) is { } cents
+            ? [.. cents.Select(v => (int)Math.Round(v * 100, MidpointRounding.AwayFromZero))] : null;
 
     /// <summary>The settings of a synth block as the renderer reads them (also for its streaming twin).</summary>
     internal static SynthSettings SettingsOf(Func<string, string> text, int rate)

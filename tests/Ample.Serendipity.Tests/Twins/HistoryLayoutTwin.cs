@@ -38,6 +38,7 @@ public sealed class HistoryLayoutTwin : TwinAdapter
             ["folded"] = b.Folded,
             ["onPath"] = b.OnPath,
             ["match"] = b.Match,
+            ["mergedInto"] = b.MergedInto,
         }),
     };
 
@@ -51,6 +52,8 @@ public sealed class HistoryLayoutTwin : TwinAdapter
             ["lane"] = s.Lane,
             ["parent"] = s.Parent,
             ["dashed"] = s.Dashed,
+            ["merged"] = s.Merged,
+            ["mergedDashed"] = s.MergedDashed ? true : null,
             ["here"] = s.Here,
             ["studio"] = s.Studio,
             ["dropped"] = s.Dropped,
@@ -73,6 +76,7 @@ public sealed class HistoryLayoutTwin : TwinAdapter
             h.Items("tags", t => new OutlineTag(t.Word("name"), t.Word("nodeId"), string.Empty)),
             h.Items("nodes", n => new OutlineNode(
                 n.Word("nodeId"), n.Text("parentId"), n.Word("message"), n.Word("at"), n.Word("kind"), n.Whole("files"),
-                n["redux"] is null ? null : n.Whole("redux")))));
+                n["redux"] is null ? null : n.Whole("redux"))
+            { OtherId = n.Text("otherId") })));
     }
 }

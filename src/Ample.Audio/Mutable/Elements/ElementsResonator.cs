@@ -25,6 +25,7 @@
 //
 // See http://creativecommons.org/licenses/MIT/ for more information.
 
+using System.Numerics;
 using Ample.Audio.Mutable.Stmlib;
 
 namespace Ample.Audio.Mutable.Elements;
@@ -39,7 +40,15 @@ internal sealed class ElementsResonator
     private const int MaxBowedModes = 8;
     private const int MaxDelayLineSize = 1024;
 
-    private readonly Svf[] f = new Svf[MaxModes];
+    // the modes: their coefficients and memories side by side, so that several are worked out at once
+    private readonly float[] g = new float[MaxModes];
+    private readonly float[] r = new float[MaxModes];
+    private readonly float[] h = new float[MaxModes];
+    private readonly float[] state1 = new float[MaxModes];
+    private readonly float[] state2 = new float[MaxModes];
+    private readonly Svf shape = new();   // works out the coefficients of a mode
+    private readonly float[] ringing = new float[MaxModes * ElementsPart.BlockSize];   // what every mode gives, mode by mode within a sample
+    private readonly float[] excitation = new float[ElementsPart.BlockSize];
     private readonly Svf[] fBow = new Svf[MaxBowedModes];
     private readonly DelayLine[] dBow = new DelayLine[MaxBowedModes];
     private readonly CosineOscillator amplitudes = new();
@@ -59,7 +68,6 @@ internal sealed class ElementsResonator
 
     public ElementsResonator()
     {
-        for (int i = 0; i < MaxModes; i++) f[i] = new Svf();
         for (int i = 0; i < MaxBowedModes; i++)
         {
             fBow[i] = new Svf();
@@ -69,7 +77,12 @@ internal sealed class ElementsResonator
 
     public void Init()
     {
-        for (int i = 0; i < MaxModes; i++) f[i].Init();
+        shape.Init();
+        Array.Fill(g, shape.G);
+        Array.Fill(r, shape.R);
+        Array.Fill(h, shape.H);
+        Array.Clear(state1);
+        Array.Clear(state2);
         for (int i = 0; i < MaxBowedModes; i++)
         {
             fBow[i].Init();
@@ -153,14 +166,15 @@ internal sealed class ElementsResonator
             else modes = i + 1;
             if (update)
             {
-                f[i].SetFQ(FrequencyApproximation.Fast, partialFrequency, 1.0f + (partialFrequency * q));
+                shape.SetFQ(FrequencyApproximation.Fast, partialFrequency, 1.0f + (partialFrequency * q));
+                (g[i], r[i], h[i]) = (shape.G, shape.R, shape.H);
                 if (i < MaxBowedModes)
                 {
                     int period = (int)(1.0f / partialFrequency);
                     while (period >= MaxDelayLineSize) period >>= 1;
                     dBow[i].SetDelay(period);
                     loopGain[i] = Steady && period < ShortPeriod ? ShortLoop : LongLoop;
-                    fBow[i].SetGQ(f[i].G, 1.0f + (partialFrequency * 1500.0f));
+                    fBow[i].SetGQ(g[i], 1.0f + (partialFrequency * 1500.0f));
                 }
             }
 
@@ -176,12 +190,65 @@ internal sealed class ElementsResonator
         return modes;
     }
 
+    // A mode that has rung out keeps falling, for ever, into numbers so small that a processor works them out many times slower: most of the time of a held note went there (compare
+    // Engine.Vanishing). Under this both memories are 0. A voice sleeps long before all of its modes are this small, and next to any that still sounds it is less than a rounding.
+    private const float Nothing = 1e-30f;
+
+    // every mode over the block, in the arithmetic of Svf.Process(BandPass): the modes do not hear each other, so as many as fit in a vector go together and each
+    // number is the one it is alone
+    private void Ring(ReadOnlySpan<float> x, int modes)
+    {
+        int wide = Vector<float>.Count, i = 0;
+        Vector<float> nothing = new(Nothing);
+        for (; i + wide <= modes; i += wide)
+        {
+            Vector<float> vg = new(g, i), vr = new(r, i), vh = new(h, i), s1 = new(state1, i), s2 = new(state2, i);
+            for (int n = 0; n < x.Length; n++)
+            {
+                Vector<float> hp = (new Vector<float>(x[n]) - (vr * s1) - (vg * s1) - s2) * vh;
+                Vector<float> up = vg * hp, bp = up + s1;
+                s1 = up + bp;
+                Vector<float> over = vg * bp, lp = over + s2;
+                s2 = over + lp;
+                bp.CopyTo(ringing, (n * MaxModes) + i);
+            }
+
+            Vector<int> alive = Vector.GreaterThan(Vector.Max(Vector.Abs(s1), Vector.Abs(s2)), nothing);
+            Vector.ConditionalSelect(alive, s1, Vector<float>.Zero).CopyTo(state1, i);
+            Vector.ConditionalSelect(alive, s2, Vector<float>.Zero).CopyTo(state2, i);
+        }
+
+        for (; i < modes; i++)
+        {
+            float s1 = state1[i], s2 = state2[i];
+            for (int n = 0; n < x.Length; n++)
+            {
+                float hp = (x[n] - (r[i] * s1) - (g[i] * s1) - s2) * h[i];
+                float bp = (g[i] * hp) + s1;
+                s1 = (g[i] * hp) + bp;
+                float lp = (g[i] * bp) + s2;
+                s2 = (g[i] * bp) + lp;
+                ringing[(n * MaxModes) + i] = bp;
+            }
+
+            (state1[i], state2[i]) = Math.Max(Math.Abs(s1), Math.Abs(s2)) > Nothing ? (s1, s2) : (0.0f, 0.0f);
+        }
+    }
+
+    /// <summary>Renders a block of at most 16 samples.</summary>
+    /// <param name="bowStrength">The strength of the bow, per sample.</param>
+    /// <param name="input">The exciter.</param>
+    /// <param name="center">Gets the centre channel.</param>
+    /// <param name="sides">Gets the side channel.</param>
     public void Process(ReadOnlySpan<float> bowStrength, ReadOnlySpan<float> input, Span<float> center, Span<float> sides)
     {
         int modes = ComputeFilters();
         int bandedWaveguides = Math.Min(MaxBowedModes, modes);
         // Linearly interpolate position. This parameter is extremely sensitive to zipper noise.
         float positionIncrement = (position - previousPosition) / input.Length;
+        Span<float> driven = excitation.AsSpan(0, input.Length);
+        for (int n = 0; n < input.Length; n++) driven[n] = Math.Abs(input[n]) > Nothing ? input[n] * 0.125f : 0.0f;
+        Ring(driven, modes);
         for (int n = 0; n < input.Length; n++)
         {
             // 0.5 Hz LFO used to modulate the position of the stereo side channel.
@@ -193,16 +260,17 @@ internal sealed class ElementsResonator
             auxAmplitudes.InitApproximate(modulationOffset + lfo);
 
             // Render normal modes. The pickup is a comb filter applied in the frequency domain, as amplitudes of the modes.
-            float x = input[n] * 0.125f;
+            float x = driven[n];
             float sumCenter = 0.0f;
             float sumSide = 0.0f;
-            amplitudes.Start();
-            auxAmplitudes.Start();
-            for (int i = 0; i < modes; i++)
+            // the two cosines of the pickup (CosineOscillator.Start and Next)
+            float ca = amplitudes.Coefficient, a1 = ca * 0.25f, a0 = 0.5f, cb = auxAmplitudes.Coefficient, b1 = cb * 0.25f, b0 = 0.5f;
+            foreach (float s in ringing.AsSpan(n * MaxModes, modes))
             {
-                float s = f[i].Process(FilterMode.BandPass, x);
-                sumCenter += s * amplitudes.Next();
-                sumSide += s * auxAmplitudes.Next();
+                sumCenter += s * (a0 + 0.5f);
+                sumSide += s * (b0 + 0.5f);
+                (a0, a1) = ((ca * a0) - a1, a0);
+                (b0, b1) = ((cb * b0) - b1, b0);
             }
 
             sides[n] = sumSide - sumCenter;

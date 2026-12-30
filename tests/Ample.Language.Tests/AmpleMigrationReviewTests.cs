@@ -262,30 +262,37 @@ public sealed class AmpleMigrationReviewTests
     // an arpeggiator: notes that come through a block other than a clip may cross a bar line (SongFacts.MayTie)
     private const string Arpeggio = "midi-clip k at 1 for 4 {\n  chords Am F\n}\narpeggiator m {\n  from k.notes -> notes\n}\n";
 
-    // review of #2024 with #2031: a header must end with "{" in 0.1.32 and in every version since (AMP1100, checked with the 0.1.32 release),
-    // so a synth, piano or sampler written on one line is no block and gets no notes; the migration keeps the line and its error as they are
+    // a synth, piano or sampler on one line (from AMPLE 0.5) gets the same words from the migration as the one over several lines, and the lines are written for it only then
     [Theory]
     [InlineData("ample 1", "synth lead at 1 for 4 { from m.notes -> notes }")]
     [InlineData("ample 1", "synth lead { from m.notes -> notes }")]
     [InlineData("ample 1", "synth lead at 1 for 4 { from m.notes -> notes; wave saw }")]
     [InlineData("ample 1", "piano lead at 1 for 4 { from m.notes -> notes }   # one line")]
     [InlineData("ample 1", "sampler lead at 1 for 4 { from m.notes -> notes }")]
-    [InlineData("ample 1", "synth lead at 1 for 4 { from m.notes -> notes\n  wave saw\n}")]
-    [InlineData("ample 2", "synth lead at 1 for 4 { from m.notes -> notes }")]
     [InlineData("", "synth lead at 1 for 4 { from m.notes -> notes }")]
-    public void A_block_written_on_one_line_is_no_block_in_any_version_and_migrates_as_it_is(string version, string block)
+    [InlineData("ample 3", "volume lead { gain -3 dB }")]
+    public void A_block_on_one_line_migrates_as_the_block_over_several_lines(string version, string block)
     {
         string head = $"composition \"x\" {{ {version}  tempo 100  master-seed 1 }}\n\n".Replace("{   ", "{ ", StringComparison.Ordinal);
-        foreach (string text in new[] { head + Arpeggio + block + "\n", (head + Arpeggio + block + "\n").Replace("\n", "\r\n", StringComparison.Ordinal) })
-        {
-            AmpleDocument doc = Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal));
-            Assert.DoesNotContain(doc.Blocks, b => b.Name == "lead");
-            Assert.Contains("AMP1100", Errors(doc));
-            if (version == "ample 2") continue;
-            SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
-            Assert.Contains(block.Split('\n')[0], plan.Text, StringComparison.Ordinal);
-            Assert.Empty(Errors(Parse(plan.Text.Replace("\r\n", "\n", StringComparison.Ordinal))).Except(Errors(doc)));
-        }
+        string one = head + Arpeggio + block + "\n", several = SpreadText.Of(one)!.Text;
+        SongMigrationPlan plan = AmpleMigration.Plan(one, Corpus.Spec);
+        string wanted = AmpleMigration.Plan(several, Corpus.Spec).Text;
+        Assert.Equal(wanted, SpreadText.Of(plan.Text)?.Text ?? plan.Text);
+        Assert.Equal(version == "ample 3", plan.Text.Contains(block, StringComparison.Ordinal));
+        Assert.Equal(plan.Text, AmpleMigration.Plan(one.Replace("\n", "\r\n", StringComparison.Ordinal), Corpus.Spec).Text.Replace("\r\n", "\n", StringComparison.Ordinal));
+    }
+
+    // a line with text after its brace that does not close is no block in any version; the migration keeps the line and its error
+    [Fact]
+    public void A_header_with_text_after_its_brace_stays_an_error_and_migrates_as_it_is()
+    {
+        const string Block = "synth lead at 1 for 4 { from m.notes -> notes";
+        string text = Head1 + Arpeggio + Block + "\n  wave saw\n}\n";
+        AmpleDocument doc = Parse(text);
+        Assert.Contains("AMP1100", Errors(doc));
+        SongMigrationPlan plan = AmpleMigration.Plan(text, Corpus.Spec);
+        Assert.Contains(Block, plan.Text, StringComparison.Ordinal);
+        Assert.Empty(Errors(Parse(plan.Text)).Except(Errors(doc)));
     }
 
     // a block left open at the end of the song (AMP1101, no closing line) took the guard of a one-line block, and the migration refused the song

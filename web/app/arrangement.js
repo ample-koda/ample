@@ -5,6 +5,8 @@ import { movedClip, resizedClip, rulerStep } from '../lib/arrangement-keys.mjs';
 import { createPendingSteps } from '../lib/pending-steps.mjs';
 import { $, activatable, ask, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
+import { blockColour, setBlockColour } from './block-colour.js';
+import { familyColour } from '../lib/group-colours.mjs';
 import { S, build, edit, flat, notify, readOnly, select } from './store.js';
 import { markThing, wireOnce } from '../lib/view-menu.mjs';
 import { barOfRuler, drawSections, markSection, sectionWiring } from './view-sections.js';
@@ -379,6 +381,7 @@ export function renderArrangement() {
         'aria-label': barLabel(n.title, kindWord, p.at, p.length),
       });
       b.dataset.block = n.id;
+      setBlockColour(b, blockColour(n.id, n.params) ?? familyColour(n.tpl));
       b.dataset.part = String(parts.indexOf(p));
       b.style.left = `${axis.x(p.at)}px`;
       b.style.width = `${axis.width(p.at, p.length) - 2}px`;
@@ -451,8 +454,9 @@ export function renderArrangement() {
     });
     arr.append(t);
   });
-  // the controls (a follow, curve or map block): a lane with the curve of the latest take, on the same bars
-  nodes.filter((n) => n.outs.some((o) => String(o[1]).startsWith('control'))).forEach((n) => {
+  // the controls (a follow, curve or map block): a lane with the curve of the latest take, on the same bars. A block with sound (a limiter with its reduction) has its own lane
+  // above and gets no second one, as in Serendipity
+  nodes.filter((n) => n.outs.some((o) => String(o[1]).startsWith('control')) && !n.outs.some((o) => o[1] === 'audio')).forEach((n) => {
     const t = el('div', { className: 'track control-lane', style: `width:${W}px` });
     drawBarLines(t, axis, bars);
     const lab = el('div', { className: 'tlabel', textContent: `\u2307 ${n.title}`, title: 'A control: click to select the block', style: 'cursor:pointer' });

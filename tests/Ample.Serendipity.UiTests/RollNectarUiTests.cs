@@ -61,7 +61,7 @@ public sealed class RollNectarUiTests
 
     private static string ClipText(StudioApp studio, string clip)
     {
-        string text = File.ReadAllText(Path.Combine(studio.ProjectFolder, "song.amplet"));
+        string text = StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "song.amplet"));
         int from = text.IndexOf("midi-clip " + clip, StringComparison.Ordinal);
         return text[from..text.IndexOf('}', from)];
     }

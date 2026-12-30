@@ -454,14 +454,15 @@ public partial class MainWindow : Window
     }
 
     // where the notices go: the bottom right of the visible document area (asked when a notice is shown, so no work while nothing is said)
-    private Thickness? NoticePlace()
+    private Thickness? NoticePlace() => DocumentArea() is var (area, parent) ? ToastLook.Margin(area, parent) : null;
+
+    private (Rect Area, Size Parent)? DocumentArea()
     {
         if (NoticeHost.Parent is not FrameworkElement parent) return null;
         foreach (AvalonDock.Controls.LayoutDocumentPaneControl pane in Descendants<AvalonDock.Controls.LayoutDocumentPaneControl>(Dock))
         {
             if (!pane.IsVisible || pane.ActualWidth < 1 || !pane.IsDescendantOf(parent)) continue;
-            Rect area = pane.TransformToAncestor(parent).TransformBounds(new Rect(pane.RenderSize));
-            return ToastLook.Margin(area, parent.RenderSize);
+            return (pane.TransformToAncestor(parent).TransformBounds(new Rect(pane.RenderSize)), parent.RenderSize);
         }
 
         return null;
@@ -3152,6 +3153,7 @@ public partial class MainWindow : Window
             case "checkpoint": CheckpointClick(this, none); return true;
             case "new-branch": NewBranchClick(this, none); return true;
             case "tag-here": TagHereClick(this, none); return true;
+            case "merge": RunHistory(() => HistoryActs.MergeAsync()); return true;
             case "promote": PromoteClick(this, none); return true;
             case "clean-history": CleanHistoryClick(this, none); return true;
             case "look-only": LookOnlyClick(this, none); return true;
@@ -3314,7 +3316,10 @@ public partial class MainWindow : Window
 
     private void RecordHintMoved(object sender, MouseEventArgs e) => Hints.ShowFor(RecordHintHost);
 
-    private void PositionPressed(object sender, MouseButtonEventArgs e) => seeking = true;
+    private void PositionPressed() => seeking = true;
+
+    // Esc, or the mouse went to another window: the line follows the playback again
+    private void PositionLetBe() => seeking = false;
 
     // the time under the pointer, in a tip above the line (never over the line itself)
     private void PositionMoved(object sender, MouseEventArgs e)
@@ -3354,10 +3359,10 @@ public partial class MainWindow : Window
 
     private void PositionUiaSeek(double seconds) => SeekTo(seconds);
 
-    private void PositionReleased(object sender, MouseButtonEventArgs e)
+    private void PositionReleased(double seconds)
     {
         seeking = false;
-        SeekTo(Position.Value);
+        SeekTo(seconds);
     }
 
     /// <summary>Moves the position slider, the time and the play lights (of the song that plays) with the playback.</summary>
@@ -3397,6 +3402,7 @@ public partial class MainWindow : Window
         {
             if (LoopToggle.IsChecked == true && built is not null) { audio.Play(built, TimeSpan.Zero); return; }
             playTimer.Stop();
+            ListenMeter.Rest();
             ShowPauseLabel(false);
         }
     }
@@ -3535,6 +3541,7 @@ public partial class MainWindow : Window
             FuseChainHost.Shared.Stop();   // nor the live chain (J2)
         }
         playTimer.Stop();
+        ListenMeter.Rest();   // the clock that moves it stands still now
         metronome?.Rest();
         Tempo.ShowPlaying(null);
         TimeSpan was = audio.Position;

@@ -9,7 +9,7 @@ using static Ample.Server.Routes;
 namespace Ample.Server;
 
 /// <summary>The storage overview and the clean-up for the studio: dry run first, then a background run with progress events that can be cancelled.</summary>
-internal static class StorageApi
+internal static partial class StorageApi
 {
     private static readonly ConditionalWeakTable<ProjectSession, Runner> Runners = [];
     private static readonly ConditionalWeakTable<ProjectSession, OverviewMemo> OverviewMemos = [];
@@ -436,6 +436,7 @@ internal static class StorageApi
     internal static async Task<IResult> PlanClean(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
+        if (b.TryGetProperty("song", out _)) return Ok(await StorageApi.PlanSongAsync(s, Str(b, "song"), WithImported(b), c.RequestAborted));
         return Ok(StorageApi.Plan(s, StorageReasons(b), !(b.TryGetProperty("includeTemp", out JsonElement t) && t.ValueKind == JsonValueKind.False)));
     }
 
@@ -447,6 +448,11 @@ internal static class StorageApi
     internal static async Task<IResult> StartClean(ProjectSession s, HttpContext c, EventBus events)
     {
         JsonElement b = await Body(c);
+        if (b.TryGetProperty("song", out _))
+        {
+            return Ok(await StorageApi.StartSongAsync(s, Str(b, "song"), WithImported(b), Str(b, "fingerprint"), (name, data) => events.Publish(name, data), c.RequestAborted));
+        }
+
         bool includeTemp = !(b.TryGetProperty("includeTemp", out JsonElement t) && t.ValueKind == JsonValueKind.False);
         return Ok(StorageApi.Start(s, StorageReasons(b), includeTemp, Str(b, "fingerprint"), (name, data) => events.Publish(name, data)));
     }

@@ -41,6 +41,7 @@ public static class PlaylistPreview
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(layout);
+        if (doc.Again is { } read && SpreadText.Of(text) is { } spread) (doc, text) = (read(spread.Text), spread.Text);   // it is only played, so it need not go back
         IReadOnlyList<PlaylistLine> heard = Heard(layout.Lines, muted, solo);
         if (heard.Count == 0) return (null, "Every line is muted: nothing to hear.");
         if (heard.Count == 1 && (solo.Count > 0 || layout.MixBlock is null) && heard[0].TakeBlock is { } alone)

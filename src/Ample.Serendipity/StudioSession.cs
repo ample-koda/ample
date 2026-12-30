@@ -449,6 +449,18 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         return Parser.Parse(text, Spec, options);
     }
 
+    /// <summary>A song of another state of the project, with the settings of now and the components of that state.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="files">The text files of that state, by project path.</param>
+    /// <returns>The document.</returns>
+    internal AmpleDocument Parse(string text, IReadOnlyDictionary<string, string> files)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        ParseOptions options = modules.SnapshotOptions(text, Spec, files);
+        options.MigrationCheck = false;   // as in the parse of the editor
+        return Parser.Parse(text, Spec, options);
+    }
+
     /// <summary>The song as written (no component expansion): the board shows these blocks and a move edits this text.</summary>
     /// <param name="text">The song text.</param>
     /// <returns>The document.</returns>

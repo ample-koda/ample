@@ -80,7 +80,7 @@ const visible = (node) => !node.classList.contains('menu-away');
 
 // ---- the keys of an open menu --------------------------------------------------------------------------------------------------------------------------
 
-const rowsOf = (list) => [...list.children].filter((c) => visible(c) && (c.getAttribute?.('role') === 'menuitem' || c.classList.contains('menu-iconrow')));
+const rowsOf = (list) => [...list.children].filter((c) => visible(c) && (c.getAttribute?.('role')?.startsWith('menuitem') || c.classList.contains('menu-iconrow')));
 const buttonsOf = (group) => [...group.querySelectorAll(':scope > [role="menuitem"], :scope > [role="menuitemcheckbox"]')];
 const focusRow = (row) => {
   if (!row) return;
@@ -182,7 +182,12 @@ function menuKey(event) {
     field.focus();
     return;
   } else if (event.key === 'Backspace' && field?.value) { field.focus(); return; }
-  else return;
+  else if (printable && !field && items.some((r) => r.dataset.access === event.key.toLowerCase())) {
+    // a menu of the menu bar: the underlined letter chooses its row
+    const hit = items.find((r) => r.dataset.access === event.key.toLowerCase());
+    focusRow(hit);
+    if (hit.classList.contains('sub')) openList(hit); else hit.click();
+  } else return;
   event.preventDefault();
   event.stopPropagation();
 }
@@ -241,6 +246,19 @@ function describe(node, text) {
   node.setAttribute('aria-describedby', id);
 }
 
+// the name of a row: plain text, or, for a row with an access letter, one span with that letter underlined
+function nameNodes(name, it, tail = '') {
+  const at = it.access?.at;
+  if (at === undefined) return [document.createTextNode(name + tail)];
+  const text = h('span', { className: 'menu-name' }, [name.slice(0, at), h('u', { textContent: name.slice(at, at + 1) }), name.slice(at + 1)]);
+  return tail ? [text, h('span', { className: 'menu-arrow', textContent: tail, 'aria-hidden': 'true' })] : [text];
+}
+
+/** Folds the lists that are open beside the rows of `list`, but not the one of `keep`. */
+function foldLists(list, keep = null) {
+  for (const row of list.children) if (row !== keep && row.classList.contains('open')) { row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); }
+}
+
 function renderRows(rows, into, ctx) {
   for (const row of rows) {
     if (row.type === 'line') { into.append(h('hr')); continue; }
@@ -252,12 +270,13 @@ function renderRows(rows, into, ctx) {
     const icon = ctx.icons ? [it.icon || menuIcon(row.name)] : (it.icon ? [it.icon] : []);
     if (row.type === 'submenu') {
       const d = h('div', { className: 'sub menu-item-with-icon', title: row.info || '', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', tabIndex: -1 },
-        [...icon, document.createTextNode(`${row.name} ›`)]);
+        [...icon, ...nameNodes(row.name, it, ' ›')]);
+      if (it.access) d.dataset.access = it.access.letter;
       d.onmousedown = (e) => e.preventDefault();
       const fly = h('div', { className: 'flyout', role: 'menu' });
       renderRows(row.children, fly, ctx);
       d.append(fly);
-      const foldOthers = () => [...d.parentElement.children].forEach((o) => { if (o !== d) { o.classList?.remove('open'); o.setAttribute?.('aria-expanded', 'false'); } });
+      const foldOthers = () => foldLists(d.parentElement, d);
       d.onmouseenter = () => { if (ctx.sheet) return; foldOthers(); d.classList.add('open'); d.setAttribute('aria-expanded', 'true'); ctx.fits(fly, d); };
       d.onclick = (e) => {
         e.stopPropagation(); it.onOpen?.();
@@ -272,12 +291,15 @@ function renderRows(rows, into, ctx) {
     }
     const d = h('div', { className: `${it.danger ? 'danger ' : ''}${disabled ? 'disabled ' : ''}menu-item-with-icon`,
       title: disabled && reason ? reason : row.info || '', role: 'menuitem', tabIndex: -1 });
-    d.append(...icon, document.createTextNode(row.name), ...(row.keys ? [h('span', { className: 'menu-hint', textContent: row.keys })] : []));
+    d.append(...icon, ...nameNodes(row.name, it), ...(row.keys ? [h('span', { className: 'menu-hint', textContent: row.keys })] : []));
+    if (it.access) d.dataset.access = it.access.letter;
     if (disabled) d.setAttribute('aria-disabled', 'true');
     if (ctx.planned) describe(d, disabled ? reason || row.info : row.info);   // an old menu has its title only
     if (it.checked !== undefined) { d.setAttribute('role', 'menuitemcheckbox'); d.setAttribute('aria-checked', String(Boolean(it.checked))); }
     d.onmousedown = (e) => e.preventDefault();
     d.onclick = (e) => { e.stopPropagation(); if (disabled) return; it.leave?.(); closeMenu(); it.fn?.(); };
+    // a row without a list of its own folds the list that is open beside it; the short wait lets the mouse cross this row on its way into that list
+    d.addEventListener('mouseenter', () => setTimeout(() => { if (!ctx.sheet && d.matches(':hover')) foldLists(into); }, 200));
     if (it.hover) { d.onmouseenter = () => it.hover(); d.onmouseleave = () => it.leave?.(); }   // a menu item can do something while the pointer is on it (hear a sound)
     into.append(d);
   }
@@ -394,7 +416,7 @@ export function showMenu(x, y, items, options = {}) {
   document.getElementById('menu-infos')?.replaceChildren();
   menu.innerHTML = '';   // a menu that opens again starts closed inside and with an empty field
   menuState = { menu, opener, thing: options.thing instanceof Element ? options.thing : null, actions, field: null, chosen: null, readOnly: Boolean(options.readOnly) };
-  if (actions.length >= SEARCH_FROM) {
+  if (options.search !== false && actions.length >= SEARCH_FROM) {
     const field = h('input', { type: 'text', className: 'menu-search-field', placeholder: 'Find an action', autocomplete: 'off', spellcheck: false, 'aria-label': 'Find an action',
       role: 'searchbox', 'aria-controls': 'menu' });
     field.setAttribute('autocapitalize', 'off');
@@ -405,7 +427,7 @@ export function showMenu(x, y, items, options = {}) {
     menu.append(h('div', { className: 'menu-search' }, [field]));
   }
   // a menu with a plan, the plain one too, shows only the icons it brings; a menu without one still guesses them
-  renderRows(rows, menu, { sheet, fits, planned: Boolean(planned), icons: !planned, readOnly: Boolean(options.readOnly) });
+  renderRows(rows, menu, { sheet, fits, planned: Boolean(planned), icons: !planned && options.icons !== false, readOnly: Boolean(options.readOnly) });
   menu.dataset.plan = options.plan ?? '';
   menu.dataset.unplanned = planned ? planned.unplanned.join(' | ') : '';   // the rows of the view that no line of the plan names (the specs read it)
   menu.style.display = 'block';

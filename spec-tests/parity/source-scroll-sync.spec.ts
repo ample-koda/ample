@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { freshServer, openApp, setSrc, srcText } from '../../web/tests/support';
+import { freshServer, openApp, setSrc, srcText, phoneView } from '../../web/tests/support';
 
 // On a phone the browser scrolls ahead of the page's own scripts, so a layer that is moved along with a script (the wavy lines, the line numbers) lagged behind the text.
 // They are part of the editor itself now: inside the same scroller as the text, so they cannot be out of step.
@@ -8,7 +8,7 @@ test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }
 
 test('the wavy lines and the line numbers scroll with the text because they are inside the scroller', async ({ page }) => {
   await openApp(page, { reset: false });
-  await page.click('#vs-source');
+  await phoneView(page, 'Source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);
   const filler = Array.from({ length: 150 }, (_, i) => `# line ${i + 1}`).join('\n');
   await setSrc(page, 'composition "p" { ample 1  tempo 100  master-seed 3 }\n\nmidi-clip a at 1 for auto {\n  notes "1:0:1:60:100 9:9:9"\n}\n\n' + filler + '\n');
@@ -30,7 +30,7 @@ test('the wavy lines and the line numbers scroll with the text because they are 
 
 test('the gutter has the dark background of the editor (not the light grey of the base theme of CodeMirror) and is opaque, so scrolled text does not show through it', async ({ page }) => {
   await openApp(page, { reset: false });
-  await page.click('#vs-source');
+  await phoneView(page, 'Source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);
   const look = await page.locator('.cm-gutters').evaluate((e) => { const s = getComputedStyle(e); return { background: s.backgroundColor, editor: getComputedStyle(e.closest('.cm-editor') as Element).backgroundColor, border: s.borderRightWidth }; });
   expect(look.border).toBe('0px');

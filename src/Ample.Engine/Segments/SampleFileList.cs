@@ -13,6 +13,61 @@ public static class SampleFileList
     /// <summary>The most files one list holds; what is beyond it is hashed when it is played.</summary>
     public const int MaxFiles = 20_000;
 
+    /// <summary>
+    /// The sample files and folders that blocks of a song name and that are not there, as the song writes them or from the project folder, never a path of the
+    /// machine. Sound packs are <see cref="Library.PackNeeds"/>' part; a path the project refuses is left to Build, which says why.
+    /// </summary>
+    /// <param name="doc">The song, expanded.</param>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="token">Stops it.</param>
+    /// <returns>Each block with a file it misses, at most <see cref="MaxMissing"/>.</returns>
+    public static IReadOnlyList<(string Block, string File)> Missing(AmpleDocument doc, string projectRoot, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(projectRoot);
+        List<(string Block, string File)> missing = [];
+        foreach (BlockNode block in doc.Blocks)
+        {
+            token.ThrowIfCancellationRequested();
+            if (block.Skipped || block.Flags.Contains("disabled") || missing.Count >= MaxMissing) continue;
+            string? Written(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } value
+                && !value.StartsWith("pack:", StringComparison.Ordinal) ? value : null;
+            bool There(string value)
+            {
+                try
+                {
+                    string full = EngineFiles.Resolve(projectRoot, value);
+                    return File.Exists(full) || Directory.Exists(full);
+                }
+                catch (Exception e) when (e is Ample.Core.Abstractions.AmpleException or IOException or ArgumentException)
+                {
+                    return true;
+                }
+            }
+
+            if (block.Type is "sampler" or "import-audio" or "ambience" or "convolution" or "vocoder"
+                && !(block.Type == "convolution" && block.Parameters.Any(p => p.Name == "ir" && p.Value.Trim() != "file"))
+                && Written("file") is { } file && !There(file))
+            {
+                missing.Add((block.Name, file));
+            }
+
+            foreach (string name in SampleSet.Parameters)
+            {
+                if (Written(name) is { } folder && folder.Contains('/', StringComparison.Ordinal) && !DrumKitSources.IsSynth(folder)
+                    && folder != DrumKits.Rusty && !There(folder))
+                {
+                    missing.Add((block.Name, folder));
+                }
+            }
+        }
+
+        return missing;
+    }
+
+    /// <summary>The most missing files one answer names.</summary>
+    public const int MaxMissing = 200;
+
     /// <summary>The files of a song, added to a set.</summary>
     /// <param name="doc">The song, expanded.</param>
     /// <param name="spec">The language.</param>

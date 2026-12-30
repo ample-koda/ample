@@ -4,6 +4,7 @@
 // fields this view does not show (pan, fine, slide, group ...) stay in the text untouched. Maths lives in web/lib/lite-roll-model.mjs. @ample:pianoroll-lite
 
 import { ask, el, toast } from './ui.js';
+import { registerEditor } from './edit-acts.js';
 import { addWindowChrome, jamIcon } from './window-chrome.js';
 import { createJamInstrument } from './jam-instrument.js';
 import { S, applyText, edit, flat, notify, readOnly, redo, select, songClock, subscribe, undo } from './store.js';
@@ -16,6 +17,7 @@ import { activateReceiver, registerReceiver } from './keys-router.js';
 import { drums } from './keys-drums.js';
 import { PEDAL, clipCurves, pressureMarks } from '../lib/live-take.mjs';
 import { resolveRollInstrument } from '../lib/roll-instrument.mjs';
+import { frame as phoneFrame } from './phone-frame.js';
 import { midiActive, midiCan, midiNames, onMidiNote, onMidiState, restoreMidi, toggleMidi } from './midi-hub.js';
 import './keys-play.js';
 import { snapTicks, splitAtBars } from '../lib/virtual-keys.mjs';
@@ -73,6 +75,9 @@ let sessionRect = null;   // where the last AMPLE Jam window was (this page sess
 let RACK_W = 252, LED_X = 14, PAN_X = 40, KNOB_X = 67, NUM_X = 85, NAME_X = 113;   // the Grid's channel rack: LED, pan knob, volume knob, row number, name, and a selection bar on the right
 /** The channel rack is narrower on a phone (no row number), so the cells keep most of the screen. */
 function setRackLayout(compact) { if (compact) { RACK_W = 124; LED_X = 11; PAN_X = 29; KNOB_X = 53; NUM_X = NAME_X = 70; } else { RACK_W = 252; LED_X = 14; PAN_X = 40; KNOB_X = 67; NUM_X = 85; NAME_X = 113; } }
+// the metal of the drum rows of the Grid: a theme sets --roll-<name>
+const ROLL = [['face1', '#6a7686'], ['face2', '#2a323c'], ['plate1', '#445060'], ['plate2', '#2f3946'], ['num', '#1d242d'], ['numOn', '#46566a'],
+  ['step1', '#444e5b'], ['step2', '#2c343e'], ['bar1', '#66717f'], ['bar2', '#454e59'], ['groove', '#141a21'], ['mark', '#e8eef5'], ['pan', '#2de2ff']];
 const GROUP_COLORS = ['#e0a030', '#30c0e0', '#c060e0', '#60e090', '#e05060', '#a0a030', '#3060e0', '#e0309a'];
 // the height of the lower lane: dragged at its top edge, kept in the browser (min 64, at most half of the roll)
 const LANE_H_KEY = 'ample.roll.laneHeight';
@@ -327,7 +332,25 @@ export function openPianoRollLite(blockId, options = {}) {
   const closeButton = el('button', { type: 'button', className: 'mls-close', textContent: '✕', title: 'Close', 'aria-label': 'Close AMPLE Jam', onclick: () => closeWindow() });
   const menuButton = el('button', { type: 'button', className: 'mls-wbtn mls-menu-btn', textContent: '☰', title: 'Menu', 'aria-label': 'Menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   contextButton.append(el('span', { className: 'mls-context-full', textContent: 'Hear in the song' }), el('span', { className: 'mls-context-short', textContent: 'Hear', 'aria-hidden': 'true' }));
-  const title = el('div', { className: 'mls-title metal-title' }, [el('span', { className: 'mls-eqbg', 'aria-hidden': 'true' }, Array.from({ length: 46 }, (_, i) => { const bar = el('i'); bar.style.setProperty('--d', (0.7 + ((i * 37) % 11) / 10 * 1.5).toFixed(2)); bar.style.setProperty('--dl', (((i * 13) % 10) / 10).toFixed(2)); return bar; })), jamIcon(), el('strong', { textContent: 'AMPLE Jam' }), el('span', { className: 'mls-clip', textContent: node.title }), badgeEl, contextButton, menuButton, closeButton]);
+  // on a phone the roll is reached from its bar, which names no clip: the title is where another one is chosen
+  function clipName() {
+    const clips = phoneFrame() ? flat().nodes.filter((n) => n.tpl === 'midi-clip') : [];
+    if (clips.length < 2 || !clips.some((n) => n.id === node.id)) return el('span', { className: 'mls-clip', textContent: node.title });
+    const pick = el('select', { className: 'mls-clip', 'aria-label': 'Clip in the piano roll' },
+      clips.map((n) => el('option', { value: n.id, textContent: n.title || n.id, selected: n.id === node.id })));
+    pick.addEventListener('pointerdown', (e) => e.stopPropagation());
+    pick.onchange = () => { const next = pick.value; closeWindow(); openRoll(next); };
+    return pick;
+  }
+  const eqBar = (_, i) => {
+    const bar = el('i');
+    bar.style.setProperty('--d', (0.7 + ((i * 37) % 11) / 10 * 1.5).toFixed(2));
+    bar.style.setProperty('--dl', (((i * 13) % 10) / 10).toFixed(2));
+    return bar;
+  };
+  const eq = el('span', { className: 'mls-eqbg', 'aria-hidden': 'true' }, Array.from({ length: 46 }, eqBar));
+  const title = el('div', { className: 'mls-title metal-title' },
+    [eq, jamIcon(), el('strong', { textContent: 'AMPLE Jam' }), clipName(), badgeEl, contextButton, menuButton, closeButton]);
   const toolsGroup = el('span', { className: 'mls-tools', role: 'group', 'aria-label': 'Tools' }, [...toolButtons.values()]);
   const toolbar = el('div', { className: 'mls-toolbar', role: 'toolbar', 'aria-label': 'AMPLE Jam tools' }, [el('span', { className: 'mls-tools mls-modes', role: 'group', 'aria-label': 'View' }, [...modeButtons.values()]), rowAdd, toolsGroup, typingButton, octaveDown, octaveLabel, octaveUp, ...(midiButton ? [midiButton] : []), touchButton, recordButton, playButton, selButton, stopButton, metroButton, loopButton, followButton, snapSelect, zoomOut, zoomIn, fitButton]);
   // Record, Play, Stop and Loop stay in reach when the toolbar is scrolled on a phone (issue 259): the style pins them one after the other
@@ -411,7 +434,12 @@ export function openPianoRollLite(blockId, options = {}) {
   }
   let frame = 0;
   function requestDraw() { if (!frame && panel.isConnected) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }
-  const tokens = () => { const css = getComputedStyle(panel), get = (name) => css.getPropertyValue(name).trim(); return { panel: get('--panel'), panel2: get('--panel2'), panel3: get('--panel3'), line: get('--line'), strong: get('--line-strong'), text: get('--text'), dim: get('--dim'), acc: get('--acc'), bad: get('--bad'), ok: get('--ok') }; };
+  const tokens = () => {
+    const css = getComputedStyle(panel), get = (name) => css.getPropertyValue(name).trim();
+    return { panel: get('--panel'), panel2: get('--panel2'), panel3: get('--panel3'), line: get('--line'), strong: get('--line-strong'),
+      text: get('--text'), dim: get('--dim'), acc: get('--acc'), bad: get('--bad'), ok: get('--ok'),
+      roll: Object.fromEntries(ROLL.map(([name, hex]) => [name, get(`--roll-${name.toLowerCase()}`) || hex])) };
+  };
 
   function draw() {
     const t = tokens(), list = rows(), end = endTick(), w = gridW(), h = gridH();
@@ -543,28 +571,32 @@ export function openPianoRollLite(blockId, options = {}) {
       // the pan knob: an arc from the middle (straight up) to the left or the right
       const panSum = pans.get(pitch), pan = panSum ? panSum[0] / panSum[1] : 0, pr = Math.min(11, rh / 2 - 3), pa = -Math.PI / 2 + (pan / 100) * Math.PI * 0.75;
       c.save(); c.globalAlpha = muted ? 0.45 : 1;
-      const pface = c.createRadialGradient(PAN_X - 3, cy - 4, 1, PAN_X, cy, pr); pface.addColorStop(0, '#6a7686'); pface.addColorStop(1, '#2a323c');
+      const pface = c.createRadialGradient(PAN_X - 3, cy - 4, 1, PAN_X, cy, pr); pface.addColorStop(0, t.roll.face1); pface.addColorStop(1, t.roll.face2);
       c.beginPath(); c.arc(PAN_X, cy, pr, 0, Math.PI * 2); c.fillStyle = pface; c.fill(); c.lineWidth = 1; c.strokeStyle = '#10151b'; c.stroke();
-      c.lineCap = 'round'; c.lineWidth = 2.4; c.strokeStyle = '#141a21'; c.beginPath(); c.arc(PAN_X, cy, pr + 3, -Math.PI * 1.25, Math.PI * 0.25); c.stroke();
-      if (Math.abs(pan) > 1) { c.strokeStyle = '#2de2ff'; c.beginPath(); c.arc(PAN_X, cy, pr + 3, Math.min(-Math.PI / 2, pa), Math.max(-Math.PI / 2, pa)); c.stroke(); }
-      c.lineWidth = 1.6; c.strokeStyle = '#e8eef5'; c.beginPath(); c.moveTo(PAN_X + Math.cos(pa) * pr * 0.35, cy + Math.sin(pa) * pr * 0.35); c.lineTo(PAN_X + Math.cos(pa) * pr * 0.9, cy + Math.sin(pa) * pr * 0.9); c.stroke();
+      c.lineCap = 'round'; c.lineWidth = 2.4; c.strokeStyle = t.roll.groove; c.beginPath(); c.arc(PAN_X, cy, pr + 3, -Math.PI * 1.25, Math.PI * 0.25); c.stroke();
+      if (Math.abs(pan) > 1) { c.strokeStyle = t.roll.pan; c.beginPath(); c.arc(PAN_X, cy, pr + 3, Math.min(-Math.PI / 2, pa), Math.max(-Math.PI / 2, pa)); c.stroke(); }
+      c.lineWidth = 1.6; c.strokeStyle = t.roll.mark; c.beginPath(); c.moveTo(PAN_X + Math.cos(pa) * pr * 0.35, cy + Math.sin(pa) * pr * 0.35);
+      c.lineTo(PAN_X + Math.cos(pa) * pr * 0.9, cy + Math.sin(pa) * pr * 0.9); c.stroke();
       c.restore(); knobCap(c, PAN_X, cy, pr, muted);
       // the volume knob: an arc from the lower left over the top to the lower right
       const kr = Math.min(11, rh / 2 - 3), volume = sum ? sum[0] / sum[1] : 0, a0 = Math.PI * 0.75, a1 = a0 + Math.PI * 1.5 * (volume / 127);
       c.save(); c.globalAlpha = muted ? 0.45 : 1;
-      const face = c.createRadialGradient(KNOB_X - 3, cy - 4, 1, KNOB_X, cy, kr); face.addColorStop(0, '#6a7686'); face.addColorStop(1, '#2a323c');
+      const face = c.createRadialGradient(KNOB_X - 3, cy - 4, 1, KNOB_X, cy, kr); face.addColorStop(0, t.roll.face1); face.addColorStop(1, t.roll.face2);
       c.beginPath(); c.arc(KNOB_X, cy, kr, 0, Math.PI * 2); c.fillStyle = face; c.fill(); c.lineWidth = 1; c.strokeStyle = '#10151b'; c.stroke();
-      c.lineCap = 'round'; c.lineWidth = 2.4; c.strokeStyle = '#141a21'; c.beginPath(); c.arc(KNOB_X, cy, kr + 3, a0, a0 + Math.PI * 1.5); c.stroke();
+      c.lineCap = 'round'; c.lineWidth = 2.4; c.strokeStyle = t.roll.groove; c.beginPath(); c.arc(KNOB_X, cy, kr + 3, a0, a0 + Math.PI * 1.5); c.stroke();
       if (sum) { c.strokeStyle = velocityColor(volume); c.beginPath(); c.arc(KNOB_X, cy, kr + 3, a0, a1); c.stroke(); }
-      c.lineWidth = 1.6; c.strokeStyle = '#e8eef5'; c.beginPath(); c.moveTo(KNOB_X + Math.cos(a1) * kr * 0.35, cy + Math.sin(a1) * kr * 0.35); c.lineTo(KNOB_X + Math.cos(a1) * kr * 0.9, cy + Math.sin(a1) * kr * 0.9); c.stroke();
+      c.lineWidth = 1.6; c.strokeStyle = t.roll.mark; c.beginPath(); c.moveTo(KNOB_X + Math.cos(a1) * kr * 0.35, cy + Math.sin(a1) * kr * 0.35);
+      c.lineTo(KNOB_X + Math.cos(a1) * kr * 0.9, cy + Math.sin(a1) * kr * 0.9); c.stroke();
       c.restore(); knobCap(c, KNOB_X, cy, kr, muted);
       // the row number, in a small box (a click selects the row's notes)
-      if (NUM_X < NAME_X - 2) { roundRect(c, NUM_X, y + 3, 22, rh - 6, 3, 3); c.fillStyle = selectedPitches.has(pitch) ? '#46566a' : '#1d242d'; c.fill(); c.strokeStyle = '#0b0f14'; c.lineWidth = 1; c.stroke();
+      if (NUM_X < NAME_X - 2) {
+        roundRect(c, NUM_X, y + 3, 22, rh - 6, 3, 3); c.fillStyle = selectedPitches.has(pitch) ? t.roll.numOn : t.roll.num; c.fill();
+        c.strokeStyle = '#0b0f14'; c.lineWidth = 1; c.stroke();
       c.fillStyle = muted ? '#7d8a99' : '#cfd8e3'; c.font = '11px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), NUM_X + 11, cy + 0.5); c.textAlign = 'start'; c.textBaseline = 'alphabetic'; }   // no row number on a phone: the rack is narrower
       // the name, as a button
       const nx = NAME_X, nw = keyW - NAME_X - 14, nh = rh - 6;
       roundRect(c, nx, y + 3, nw, nh, 4, 4);
-      const plate = c.createLinearGradient(0, y + 3, 0, y + 3 + nh); plate.addColorStop(0, lit ? shadeHsl(t.acc, 6) : '#445060'); plate.addColorStop(1, lit ? t.acc : '#2f3946');
+      const plate = c.createLinearGradient(0, y + 3, 0, y + 3 + nh); plate.addColorStop(0, lit ? shadeHsl(t.acc, 6) : t.roll.plate1); plate.addColorStop(1, lit ? t.acc : t.roll.plate2);
       c.fillStyle = plate; c.fill(); c.strokeStyle = lit ? '#fff' : '#0b0f14'; c.globalAlpha = lit ? 0.7 : 1; c.lineWidth = 1; c.stroke(); c.globalAlpha = 1;
       c.fillStyle = lit ? t.panel : t.text; c.globalAlpha = muted ? 0.45 : 1; c.font = `600 ${Math.min(13, Math.max(11, Math.round(rh * 0.46)))}px system-ui`; c.textBaseline = 'middle';
       c.fillText(laneLabel(pitch), nx + 8, cy + 0.5, nw - 14); c.globalAlpha = 1; c.textBaseline = 'alphabetic';
@@ -587,7 +619,7 @@ export function openPianoRollLite(blockId, options = {}) {
         const py = y + 3, ph = state.gridRowH - 6, rad = Math.min(4, ph / 4);
         if (!info.rows.length) {
           const barStart = time.place(col * step).start === 0, warm = barStart ? ['#6b565e', '#4a3a40'] : ['#54444a', '#382d32'];
-          const face = group ? warm : (barStart ? ['#66717f', '#454e59'] : ['#444e5b', '#2c343e']);
+          const face = group ? warm : (barStart ? [t.roll.bar1, t.roll.bar2] : [t.roll.step1, t.roll.step2]);
           roundRect(c, x, py, width, ph, rad, rad); c.fillStyle = '#080b0f'; c.fill();   // the rim
           if (width > 5 && ph > 8) {
             roundRect(c, x + 1, py + 1, width - 2, ph - 2, Math.max(1, rad - 1), Math.max(1, rad - 1));
@@ -2355,6 +2387,37 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
   };
   velocity.addEventListener('pointerup', velocityUp); velocity.addEventListener('pointercancel', velocityUp);
 
+  // ---- Cut, Copy, Paste, Delete and Select all of notes: the keys below and the Edit menu (edit-acts.js) both come here ----
+  function editWhyNotes(act) {
+    if (locked && ['cut', 'paste', 'delete'].includes(act)) return 'These notes cannot be changed here.';
+    if (['cut', 'copy', 'delete'].includes(act) && !state.selected.size) return 'Choose some notes first.';
+    return act === 'paste' && !liteClipboard.length ? 'Nothing to paste: copy notes first.' : null;
+  }
+  function editNotes(act) {
+    if (act === 'undo' || act === 'redo') {
+      if (options.pseudo) stepHistory(act === 'undo'); else (act === 'undo' ? undo : redo)();
+      return;
+    }
+    if (editWhyNotes(act)) return;
+    if (act === 'selectAll') { state.selected = new Set(rows().map((n) => n.index)); requestDraw(); return; }
+    if (act === 'paste') { pasteItems(liteClipboard); return; }
+    const picked = rowsBySelection();
+    if (!picked.length) return;
+    if (act !== 'delete') {
+      liteClipboard = copyItems(model, picked);
+      // the in-app clipboard works without the clipboard of the computer
+      try { navigator.clipboard?.writeText(clipboardText(liteClipboard, ppq)).catch(() => {}); } catch { /* no clipboard access */ }
+      toast(`${picked.length} note${picked.length === 1 ? '' : 's'} ${act === 'cut' ? 'cut' : 'copied'}`);
+    }
+    if (act !== 'copy') {
+      const next = removeRows(model, picked);
+      state.selected = new Set();
+      if (next !== model) commit(next);
+    }
+    requestDraw();
+  }
+  const endEditor = registerEditor({ rank: 4, owns: (node) => panel.contains(node) && !node.closest?.('input, select, textarea'), why: editWhyNotes, run: editNotes });
+
   // ---- keyboard: only while the panel has focus, so typing in Properties never reaches it ----
   const typed = new Map();   // key -> voice id, for the typing keyboard
   panel.addEventListener('keydown', (event) => {
@@ -2374,7 +2437,7 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       if (!locked) voiceSelection(event.code === 'Digit2' ? 'drop2' : event.shiftKey ? (key === 'ArrowUp' ? 'open' : 'close') : key === 'ArrowUp' ? 'inversion-up' : 'inversion-down');
       return;
     }
-    if (mod && key.toLowerCase() === 'a') { event.preventDefault(); state.selected = new Set(rows().map((n) => n.index)); requestDraw(); return; }
+    if (mod && key.toLowerCase() === 'a') { event.preventDefault(); editNotes('selectAll'); return; }
     if (key === ' ') { event.preventDefault(); if (event.repeat) return; if (mod) togglePlay(false); else if (state.player) { stopPlayback(false); state.playhead = state.playOrigin; requestDraw(); } else togglePlay(false); return; }
     if (event.altKey && !mod && /^Numpad[2-6]$/.test(event.code)) { event.preventDefault(); setOctave(Number(event.code.slice(6))); return; }
     if (state.typing && !mod && !event.altKey) {
@@ -2387,14 +2450,7 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     if (key === 'Escape' && state.stamp) { event.preventDefault(); state.stamp = null; toast('Stopped stamping.'); return; }
     if (key === 'Escape' && !helpCard.hidden) { event.preventDefault(); helpCard.hidden = true; return; }
     if (key === '?' && !mod) { event.preventDefault(); helpCard.hidden = !helpCard.hidden; return; }
-    if (mod && (lower === 'c' || lower === 'x')) {
-      event.preventDefault(); const picked = rowsBySelection(); if (!picked.length) return;
-      if (lower === 'x' && locked) return;
-      liteClipboard = copyItems(model, picked);
-      try { navigator.clipboard?.writeText(clipboardText(liteClipboard, ppq)).catch(() => {}); } catch { /* no clipboard access: the in-app clipboard still works */ }
-      if (lower === 'x') { const next = removeRows(model, picked); state.selected = new Set(); if (next !== model) commit(next); }
-      requestDraw(); toast(`${picked.length} note${picked.length === 1 ? '' : 's'} ${lower === 'x' ? 'cut' : 'copied'}`); return;
-    }
+    if (mod && (lower === 'c' || lower === 'x')) { event.preventDefault(); editNotes(lower === 'x' ? 'cut' : 'copy'); return; }
     if (mod && lower === 'v' && event.shiftKey) {
       event.preventDefault(); if (locked) return;
       Promise.resolve().then(() => navigator.clipboard.readText()).then((text) => {
@@ -2404,7 +2460,7 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       }).catch(() => toast('The browser did not allow reading the clipboard.'));
       return;
     }
-    if (mod && lower === 'v') { event.preventDefault(); if (!locked && liteClipboard.length) pasteItems(liteClipboard); return; }
+    if (mod && lower === 'v') { event.preventDefault(); editNotes('paste'); return; }
     if (event.shiftKey && !mod && !event.altKey && /^Digit[1-5]$/.test(event.code)) {
       event.preventDefault(); const n = Number(event.code.slice(5)), centre = gridW() / 2;
       if (n <= 3) { const factor = zoomPreset(n) / state.pxBeat; applyView(zoomAnchor(viewNow(), { x: centre, y: 0 }, factor, 'time')); }
@@ -2418,7 +2474,7 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       if (next !== model) { model = next; selectKeys(keysOfRows(picked, shift.dTick, 0)); commit(next); requestDraw(); }
       return;
     }
-    if ((key === 'Delete') && !locked && state.selected.size) { event.preventDefault(); const next = removeRows(model, rowsBySelection()); state.selected = new Set(); if (next !== model) commit(next); requestDraw(); return; }
+    if (key === 'Delete' && !editWhyNotes('delete')) { event.preventDefault(); editNotes('delete'); return; }
     if ((key === 'b' || key === 'B') && !mod && !event.altKey && !event.shiftKey && !locked && state.selected.size) {
       event.preventDefault(); bendSelected(); return; }   // B: the bend of the selected notes
     if (key === 'Backspace') { event.preventDefault(); if (state.snap === 'off') setSnap(state.snapBefore); else { state.snapBefore = state.snap; setSnap('off'); } requestDraw(); return; }
@@ -2520,6 +2576,7 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     layoutTimer = setTimeout(() => { lastLayout = performance.now(); layout(); markView(true); rememberRect(); }, Math.max(0, 125 - (performance.now() - lastLayout)));
   });
   resizeObserver.observe(body);
+  document.addEventListener('ample:theme', requestDraw);   // the grid and the keys are drawn with the colours of the theme
   if (options.track) lanesCtl.setVisible(true);
   panel.addEventListener('close', () => {
     flushWheel(); saveViewNow();
@@ -2529,7 +2586,10 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       rec.notes = []; rec.open.clear(); rec.waiting = false; rec.on = false;
       toast(discardedMessage(played));
     }
-    stopPlayback(false); unregisterKeys(); stopMidiState(); stopMidiNotes(); review.stop(); vkb.dispose(); audition.dispose(); stopStore(); resizeObserver.disconnect(); clearTimeout(layoutTimer); cancelAnimationFrame(frame); cancelAnimationFrame(tickFrame); clearInterval(metroTimer); cancelAnimationFrame(autoFrame);
+    stopPlayback(false); endEditor(); unregisterKeys(); stopMidiState(); stopMidiNotes(); review.stop(); vkb.dispose();
+    audition.dispose(); stopStore(); resizeObserver.disconnect(); document.removeEventListener('ample:theme', requestDraw);
+    clearTimeout(layoutTimer); cancelAnimationFrame(frame);
+    cancelAnimationFrame(tickFrame); clearInterval(metroTimer); cancelAnimationFrame(autoFrame);
     jamVoice?.stop(); rememberRect(); windowChrome.dispose(); if (openPanels.get(blockId) === panel) openPanels.delete(blockId); panel.remove(); stopNames(); options.onClose?.();
   });
   panel.mlsDebug = { calls, history, freePitches, remapLane, endTone, liveRows: () => liveRows(), model: () => model, state, endTick, rows, previewRevision: () => audition.preview.revision };   // read by the DOM specs only

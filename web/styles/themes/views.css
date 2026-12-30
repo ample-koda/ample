@@ -1,0 +1,129 @@
+/* The instruments of the Studio in Metal, Neon and Dark: channel rack, Playlist, mixer, knobs, faders and meters, as StudioMaterials draws
+   them. A block keeps its own colour everywhere (--mc, app/block-colour.js); the materials are tokens of the theme. */
+
+/* knobs: a turned cap in a dark track, with the value as a lit arc */
+:root[data-native]{--knob-grad:var(--knob-face)}
+:root[data-native] .studio-knob-bezel{fill:var(--knob-track);stroke:var(--key-edge)}
+:root[data-native] .studio-knob-body{stroke:var(--key-edge)}
+:root[data-native] .studio-knob-arc{stroke-width:6;filter:drop-shadow(0 0 3px var(--knob-accent))}
+:root[data-native] :is(.mixview,.rack-list) .studio-knob-arc{stroke:var(--mc,var(--knob-accent));stroke-width:9;
+  filter:drop-shadow(0 0 3px var(--mc,var(--knob-accent)))}
+:root[data-native] .studio-knob-indicator{stroke:var(--knob-mark);stroke-width:5}
+:root[data-native] .studio-knob-ticks line{stroke:var(--line-strong)}
+:root[data-theme="metal"] .studio-knob stop:nth-child(1){stop-color:#f4f2f8}
+:root[data-theme="metal"] .studio-knob stop:nth-child(2){stop-color:#a9a4b4}
+:root[data-theme="metal"] .studio-knob stop:nth-child(3){stop-color:#6d6876}
+:root[data-theme="neon"] .studio-knob stop:nth-child(1){stop-color:#8c6bc4}
+:root[data-theme="neon"] .studio-knob stop:nth-child(2){stop-color:#4a2f78}
+:root[data-theme="neon"] .studio-knob stop:nth-child(3){stop-color:#2a1a48}
+:root[data-theme="dark"] .studio-knob stop:nth-child(1){stop-color:#5a5a60}
+:root[data-theme="dark"] .studio-knob stop:nth-child(2){stop-color:#3a3a3e}
+:root[data-theme="dark"] .studio-knob stop:nth-child(3){stop-color:#2d2d30}
+:root[data-native] .studio-knob-value{text-shadow:var(--digits-glow);color:var(--digits)}
+:root[data-native] .studio-knob-value:disabled{color:var(--dim);text-shadow:none}
+
+/* channel rack: rows on a dark ground, the head of a block on a plate, the steps are keys that light up in the colour of the block */
+:root[data-native] .rack-list{background:var(--row-bg)}
+:root[data-native] .rack-row{border-bottom-color:var(--edge)}
+:root[data-native] .rack-row.block{background:var(--group-bg);box-shadow:inset 4px 0 0 var(--mc,var(--acc))}
+:root[data-native] .rack-row.on{background:var(--pick)}
+:root[data-native] .rack-name{box-shadow:inset 4px 0 0 var(--mc,var(--acc));text-align:left;padding-left:12px}
+:root[data-native] .rack-light{border-color:var(--key-edge);background:linear-gradient(#4a4651,#1a181d)}
+/* on a phone the lamp is a dot in a button a finger can hit: the dot keeps the ring and the glow of the lamp */
+:root[data-native] body[data-frame] .rack-light::before{border:2px solid var(--key-edge);background:linear-gradient(#4a4651,#1a181d);
+  box-shadow:0 0 0 1px #ffffff40}
+:root[data-native] body[data-frame] .rack-light.on::before{background:radial-gradient(circle,#d5ffe2,var(--ok) 55%,#2f8a50);
+  box-shadow:0 0 0 1px #ffffff40,0 0 6px var(--ok)}
+:root[data-native] .rack-light.on{background:radial-gradient(circle,#d5ffe2,var(--ok) 55%,#2f8a50);box-shadow:0 0 6px var(--ok)}
+:root[data-native] .rack-notes{background:var(--field-bg);border-color:var(--key-edge)}
+:root[data-native] .rack-notes svg{fill:var(--mc,var(--acc))}
+:root[data-native] .seqc{background:var(--step);border-color:var(--key-edge);border-radius:3px;box-shadow:var(--key-shine)}
+:root[data-native] .seqc.beat{background:var(--step-beat)}
+:root[data-native] .seqc:is(.vx,.vD,.vU,.vX){color:#120e16;
+  background:radial-gradient(circle,color-mix(in srgb,var(--mc,var(--acc)) 35%,#fff),var(--mc,var(--acc)) 75%);
+  box-shadow:0 0 6px var(--mc,var(--acc))}
+:root[data-native] .seqc.vX{outline:1px solid var(--warn)}
+:root[data-native] .seqc:is(.vo,.vd,.vu){background:color-mix(in srgb,var(--mc,var(--acc)) 38%,var(--row-bg));color:var(--hi)}
+
+/* the choice of parts above them: names, the shown ones with a line */
+:root[data-native] .nectar-choose button{background:transparent;border-color:var(--line);box-shadow:none;color:var(--dim)}
+:root[data-native] .nectar-choose button:hover{background:var(--hover);color:var(--hi)}
+:root[data-native] .nectar-choose button.on{color:var(--text);border-color:var(--line-strong);box-shadow:inset 0 -2px 0 var(--fill)}
+:root[data-native] :is(#rack-add,.rack-foot button){white-space:nowrap;flex:none}
+
+/* Playlist and arrangement: dark lanes, clips with a dark body and a head in the colour of the block */
+:root[data-native] :is(.pl-scroll,.arr-shell){background:var(--row-bg)}
+:root[data-native] :is(.pl-label,.pl-gutter){border-right-color:var(--edge)}
+:root[data-native] .pl-group .pl-label{background:var(--group-bg)}
+:root[data-native] .pl-line .pl-label{box-shadow:inset 4px 0 0 var(--mc,transparent)}
+:root[data-native] .pl-ruler-row{background:var(--head-grad)}
+:root[data-native] .pl-ruler{background-color:var(--panel2)}
+:root[data-native] .pl-clip:not(.lane,.st-failed,.silent,.ghost){
+  background-color:color-mix(in srgb,var(--mc,var(--acc)) 40%,#18141c);border-color:var(--mc,var(--acc));color:#f4f1f8;
+  border-radius:3px;border-top-width:5px}
+:root[data-native] .arr .bar:not(.dyn){background:oklch(from var(--mc,#bcb6c8) clamp(.74,l,.9) c h);color:#120e16;
+  box-shadow:inset 0 1px 0 #ffffff59}
+
+/* mixer: a strip is brushed metal in the colour of its block, the name plate in that colour, the fader a cap in a groove */
+:root[data-native] .mixstrip{background:var(--grain),var(--strip);border-color:var(--edge);box-shadow:var(--key-shine)}
+:root[data-native] .mixview .mixchan{border-color:var(--edge);box-shadow:var(--key-shine);
+  background:var(--grain),linear-gradient(color-mix(in srgb,var(--mc,var(--strip-top)) var(--strip-tint),var(--strip-top)),
+    color-mix(in srgb,var(--mc,var(--strip-bottom)) var(--strip-tint),var(--strip-bottom)))}
+:root[data-native] .mixview .mixchan>.mixhead{align-self:stretch;border-radius:3px;color:#120e16;background:#bcb6c8;
+  background:oklch(from var(--mc,#bcb6c8) clamp(.74,l,.93) c h)}
+:root[data-native] .mixview .mixchan>.mixhead :is(.mixsrc,.mixicon){color:inherit}
+/* a block without a colour of its own has no pale plate: the name is in the light text of the theme, under the line of the strip */
+:root[data-native] .mixview .mixchan:not([style*="--mc"])>.mixhead{background:var(--groove);color:var(--text)}
+:root[data-native] .mixview .mixticks span{color:var(--text)}
+:root[data-native] .mixchan output{background:var(--lcd-bg);border:1px solid var(--lcd-edge);border-radius:3px;color:var(--digits);
+  padding:0 3px;text-shadow:var(--digits-glow);min-width:44px;text-align:center}
+:root[data-native] .mixchan output.above{color:var(--warn)}
+:root[data-native] .mixfader{-webkit-appearance:none;appearance:none;background:transparent;border:0;box-shadow:none;padding:0}
+:root[data-native] .mixfader::-webkit-slider-runnable-track{width:6px;border-radius:3px;background:var(--groove);
+  border:1px solid var(--key-edge);box-shadow:1px 0 0 #ffffff26}
+:root[data-native] .mixfader::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:28px;margin-left:-8px;border-radius:3px;
+  border:1px solid var(--key-edge);background:var(--cap);box-shadow:0 2px 3px #000a;cursor:ns-resize}
+:root[data-native] .mixfader::-moz-range-track{width:6px;border-radius:3px;background:var(--groove);border:1px solid var(--key-edge)}
+:root[data-native] .mixfader::-moz-range-thumb{width:20px;height:28px;border-radius:3px;border:1px solid var(--key-edge);
+  background:var(--cap);box-shadow:0 2px 3px #000a}
+:root[data-native] .mixfader.above::-webkit-slider-thumb{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn)}
+:root[data-native] .mixfader.above::-moz-range-thumb{border-color:var(--warn)}
+:root[data-native] .mixfader:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+:root[data-native] :is(.mixchm,.mixbars){background:var(--groove);border-color:var(--key-edge)}
+:root[data-native] :is(.mixbar,.mixchm b:not(.mixpk)){background:linear-gradient(0deg,#3fd0c9,#7be06a 55%,#ffd65a 80%,#ff5a5f)}
+:root[data-native] .mixchm::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent 0 3px,var(--groove) 3px 4px)}
+:root[data-native] :is(.mixmute,.mixsolo){background:var(--group-bg);color:var(--dim)}
+:root[data-native] .mixmute.on{background:var(--warn);border-color:var(--warn);color:var(--on-warn)}
+:root[data-native] .mixsolo.on{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
+
+/* the volume of the whole Studio */
+:root[data-native] .vol-meter{background:var(--groove);border-color:var(--key-edge)}
+:root[data-native] .volume-popup input[type=range]::-webkit-slider-thumb{background:var(--cap);border-color:var(--key-edge)}
+:root[data-native] .volume-popup input[type=range]::-moz-range-thumb{background:var(--cap);border-color:var(--key-edge)}
+
+/* the sound browser */
+:root[data-native] .sounds-row:hover{background:var(--hover)}
+:root[data-native] .sounds-row.on{background:var(--pick)}
+:root[data-native] .sounds-wave{background:var(--field-bg);border-color:var(--key-edge)}
+
+/* a knob's value in the mixer is a small display like the level of a strip, not an underlined link */
+:root[data-native] .mixview .studio-knob-value{background:var(--lcd-bg);border:1px solid var(--lcd-edge);border-radius:3px;padding:0 3px;
+  color:var(--digits);min-width:28px}
+:root[data-native] .mixview .studio-knob-value:disabled{color:var(--dim)}
+
+/* the ruler never breaks a bar number over two lines; with little room the seconds are left out (playlist.js) */
+:root .pl-ruler span{white-space:nowrap;overflow:hidden}
+
+
+/* View > Waveform style (app/block-wave-art.js): the art lies faintly over the head or the body; the player keeps a slim line to scrub */
+.node .bwave{position:absolute;left:0;top:26px;width:100%;height:calc(100% - 26px);color:var(--text);opacity:.14;pointer-events:none}
+.node .node-nameplate{position:relative}
+.node .node-nameplate .bwave{left:26px;top:0;width:calc(100% - 52px);height:100%;opacity:.24}
+.node[data-waves]:not([data-waves=row]) .player .plbg{height:10px}
+.node[data-waves]:not([data-waves=row]) .player .plbg canvas{opacity:0}
+
+/* the head of a card in the colour of its group, as on the board of Serendipity; the name is dark on it */
+:root[data-native] .node.has-mc .node-nameplate{background:oklch(from var(--mc) clamp(.74,l,.9) c h)}
+:root[data-native] .node.has-mc .node-nameplate :is(.t,.node-title-editor,.node-pin){color:#120e16}
+:root[data-native] .node.has-mc .node-nameplate .bwave{color:#000}

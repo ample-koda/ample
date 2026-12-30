@@ -43,16 +43,28 @@ public sealed partial class SongDocument
         string text = editor.Text;
         AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
         if (model.Blocks.FirstOrDefault(b => b.Name == block && b.Type == "drum-voice") is not { } node) return null;
-        (string? song, string? file, string? why) = DrumVoiceFile.Extract(text, node, DrumVoiceFile.DefaultPath(block));
+        (string? song, string? file, string? why) = Extracted(model, text, node, DrumVoiceFile.DefaultPath(block));
         if (song is null || file is null) { StatusChanged?.Invoke(why ?? string.Empty); return null; }
         string? path = Ample.Audio.IO.NewProjectFile.Write(session.ProjectRoot, DrumVoiceFile.DefaultPath(block), file, DrumVoiceFile.IsPath, out string? error);
         if (path is null) { StatusChanged?.Invoke("The voices were not extracted: " + error); return null; }
         ApplyEdit(
             (doc, current) => doc.Blocks.FirstOrDefault(b => b.Name == block) is { } n
-                ? DrumVoiceFile.Extract(current, n, path) is { Song: { } next } ? (next, null) : (null, "the voices changed meanwhile")
+                ? Extracted(doc, current, n, path) is { Song: { } next } ? (next, null) : (null, "the voices changed meanwhile")
                 : (null, $"{block} is gone."),
             $"{block}: the voices are in {path} now and the block reads that file");
         return path;
+    }
+
+    // the voices of a block to a file; a block on one line is written over several lines first, in the same step
+    private static (string? Song, string? File, string? Error) Extracted(AmpleDocument doc, string text, BlockNode node, string path)
+    {
+        string? file = null;
+        (string? Text, string? Error)? made = Edits.OnLines(doc, text, node.Name, (d, t) =>
+        {
+            (string? song, file, string? why) = DrumVoiceFile.Extract(t, d.Blocks.First(b => b.Name == node.Name), path);
+            return (song, why);
+        });
+        return made is { } spread ? (spread.Text, file, spread.Error) : DrumVoiceFile.Extract(text, node, path);
     }
 
     /// <summary>Copies the voices of the block's .ampledrum file into the song in place of its file line (the file stays), in one step that can be undone.</summary>
@@ -67,7 +79,9 @@ public sealed partial class SongDocument
         }
 
         ApplyEdit(
-            (doc, current) => doc.Blocks.FirstOrDefault(b => b.Name == block) is { } n ? DrumVoiceFile.Embed(current, n, text) : (null, $"{block} is gone."),
+            (doc, current) => doc.Blocks.FirstOrDefault(b => b.Name == block) is { } n
+                ? Edits.OnLines(doc, current, block, (d, t) => DrumVoiceFile.Embed(t, d.Blocks.First(b => b.Name == block), text)) ?? DrumVoiceFile.Embed(current, n, text)
+                : (null, $"{block} is gone."),
             $"{block}: the voices of {file} are in the song now ({file} is still there)");
     }
 }

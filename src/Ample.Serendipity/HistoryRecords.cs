@@ -25,6 +25,9 @@ public sealed record OutlineTag(string Name, string NodeId, string Reason);
 /// <param name="Reclaimed">Whether a clean-up removed its content.</param>
 public sealed record OutlineNode(string NodeId, string? ParentId, string Message, string At = "", string Kind = "", int Files = 0, long? Redux = null, bool Reclaimed = false)
 {
+    /// <summary>Gets the checkpoint of the other branch that a merge brought in, or null.</summary>
+    public string? OtherId { get; init; }
+
     /// <summary>Gets the name of its AMPLE Redux record ("AR-12"), or null.</summary>
     public string? ReduxRef => Redux is long sequence ? ReduxRecordReference.Compact(sequence) : null;
 }

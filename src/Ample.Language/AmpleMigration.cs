@@ -117,6 +117,14 @@ public static partial class AmpleMigration
         using Inner inside = Inner.Enter();
         ParseOptions context = Context(components, setShift, sequenceBends, sfzOffsets);
         string normal = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        // the steps write the lines of a block: a block on one line goes in over several lines, and stays on its line when no step changes it
+        if (SpreadText.Of(normal, spec) is { } spread)
+        {
+            SongMigrationPlan several = Plan(spread.Text, spec, steps, components, to, setShift, newSound, sequenceBends, sfzOffsets);
+            string back = spread.Back(several.Text);
+            return several with { Text = back, Changes = Diff(normal, back) };
+        }
+
         AmpleDocument doc = Parser.Parse(normal, spec, context);
         RefuseUnknownVersion(doc);
         int from = AmpleVersions.Of(doc.Project);
@@ -224,6 +232,7 @@ public static partial class AmpleMigration
         SongMigrationPlan whole = Plan(text, spec, null, components, null, setShift, sequenceBends: sequenceBends, sfzOffsets: sfzOffsets);
         if (whole.Choices.Count == 0) return [];
         string normal = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        normal = SpreadText.Of(normal, spec)?.Text ?? normal;
         using Inner inside = Inner.Enter();
         ParseOptions context = Context(components, setShift, sequenceBends, sfzOffsets);
         AmpleDocument doc = Parser.Parse(normal, spec, context);
@@ -512,8 +521,8 @@ public static partial class AmpleMigration
                 string? quoted = statements ? Ample2Form(template, p.Name, value) : null;
                 if (old is null)
                 {
-                    // a header must end with "{" in every version (AMP1100), so the parser makes no block that closes on its own line; this guard only
-                    // keeps a new line from landing after a closing brace. A block left open at the end of the song (CloseLine -1, AMP1101) takes it
+                    // Plan gives the steps a text without blocks on one line; this guard keeps a new line from landing after a closing brace when a host
+                    // writes the steps itself. A block left open at the end of the song (CloseLine -1, AMP1101) takes it
                     if (block.CloseLine >= 0 && block.CloseLine <= block.Line)
                     {
                         throw new InvalidOperationException($"\"{block.Name}\" is written on one line; write its parameters on lines of their own first.");
@@ -652,12 +661,13 @@ public static partial class AmpleMigration
             }
             else
             {
-                AmpleDocument doc = read ?? Parser.Parse(text, spec, context);
+                SpreadText? spread = SpreadText.Of(text, spec);   // as Plan does
+                AmpleDocument doc = spread is null ? read ?? Parser.Parse(text, spec, context) : Parser.Parse(spread.Text, spec, context);
                 RefuseUnknownVersion(doc);
-                Migrated song = Migrate(doc, text, from, AmpleVersions.Current, applied, spec, context, null, quietFolders);
+                Migrated song = Migrate(doc, spread?.Text ?? text, from, AmpleVersions.Current, applied, spec, context, null, quietFolders);
                 // the check of `ample migrate`: the quick fix is offered only when the migrated song reads as the build reads the old one
                 if (verify && !quietFolders) Verify(doc, song, spec, context, from);
-                migrated = song.Text;
+                migrated = spread?.Back(song.Text) ?? song.Text;
                 reads = song.Reads;
             }
         }

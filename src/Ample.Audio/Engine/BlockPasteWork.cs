@@ -1,7 +1,8 @@
 using System.Globalization;
+using Ample.Core.Abstractions;
 using Ample.Language;
 
-namespace Ample.Serendipity;
+namespace Ample.Audio.Engine;
 
 /// <summary>A paste as it was worked out: the plan of the text and the files that are written before it.</summary>
 /// <param name="Plan">The text, the names and the notes.</param>
@@ -41,6 +42,32 @@ public enum BlockPasteSort
 /// <param name="Files">The files of a paste from another project, or null.</param>
 public sealed record BlockPasteWork(string Text, SongEditContext Context, BlockPasteSource Source, BlockPasteSort Sort, BlockFileScan? Files)
 {
+    /// <summary>A paste from another project: its files are read and compared first. The same way for Serendipity and the web Studio.</summary>
+    /// <param name="text">The song that gets the blocks.</param>
+    /// <param name="context">The language data and the parser of that song.</param>
+    /// <param name="source">What was copied.</param>
+    /// <param name="fromRoot">The folder of the project of the copy.</param>
+    /// <param name="toRoot">The folder of the project that gets the blocks.</param>
+    /// <param name="ampleRoot">The folder of AMPLE, for its packs.</param>
+    /// <param name="token">Cancels the reading.</param>
+    /// <param name="mostBytes">The most the files may hold together.</param>
+    /// <returns>The paste, or why there is none.</returns>
+    public static (BlockPasteWork? Work, string? Error) FromProject(
+        string text, SongEditContext context, BlockPasteSource source, string fromRoot, string toRoot, string? ampleRoot, CancellationToken token, long mostBytes = long.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (!Directory.Exists(fromRoot)) return (null, "The project of the copy is not there any more.");
+        try
+        {
+            BlockFileScan files = BlockFileScan.Of(source, context.Spec, fromRoot, toRoot, ampleRoot, token, mostBytes);
+            return (new(text, context, source, BlockPasteSort.OtherProject, files), null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
+        {
+            return (null, "The files of the copy could not be read: " + ex.Message);
+        }
+    }
+
     /// <summary>Gets what goes along when nothing is chosen.</summary>
     public BlockPasteChoices Usual => Sort == BlockPasteSort.SameSong ? BlockPasteChoices.SameSong : BlockPasteChoices.OtherSong;
 
@@ -200,7 +227,7 @@ public sealed class PasteSpecialModel
     }
 
     /// <summary>For a test: forgets what was chosen in earlier windows.</summary>
-    internal static void Forget() => Remembered.Clear();
+    public static void Forget() => Remembered.Clear();
 
     private bool On(string id, bool usual) => chosen.TryGetValue(id, out bool now) ? now : Remembered.TryGetValue((work.Sort, id), out bool before) ? before : usual;
 

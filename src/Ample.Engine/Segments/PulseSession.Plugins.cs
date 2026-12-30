@@ -13,7 +13,7 @@ public sealed partial class PulseSession
 
     /// <summary>
     /// Starts a second program for the plugins that play, once the song sounds, so the first edit is heard as soon as the later ones. One after the other, the instruments first:
-    /// an effect with other values starts again anyhow.
+    /// not every effect can go on with other values.
     /// </summary>
     /// <param name="most">The most programs that wait for an edit; 0 starts none.</param>
     /// <param name="log">Told what did not start; any thread.</param>

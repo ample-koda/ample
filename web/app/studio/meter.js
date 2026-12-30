@@ -1,8 +1,9 @@
-import { el } from '../ui.js';
+import { el, redrawOnTheme } from '../ui.js';
 
 export function meter(options) {
   let value = options.value, peak = options.peak ?? options.value, heldPeak = peak, holdUntil = 0, lastFrame = 0, frame = 0;
   const canvas = el('canvas', { className: `studio-meter${options.mode === 'reduction' ? ' reduction' : ''}`, role: 'meter', 'aria-label': options.label, 'aria-valuemin': String(options.min), 'aria-valuemax': String(options.max), 'aria-valuenow': String(options.value), 'aria-valuetext': `${options.value}${options.unit ? ` ${options.unit}` : ''}` });
+  redrawOnTheme(canvas, () => { cancelAnimationFrame(frame); draw(); });
   const draw = (now = performance.now()) => {
     const rect = canvas.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.round(rect.width * dpr)); canvas.height = Math.max(1, Math.round(rect.height * dpr));

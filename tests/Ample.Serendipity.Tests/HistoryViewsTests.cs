@@ -95,6 +95,27 @@ public sealed class HistoryViewsTests
     });
 
     [Fact]
+    public void A_merged_branch_says_where_it_went_and_keeps_room_for_its_own_name() => Check((_, host) =>
+    {
+        BranchesView view = new(host);
+        Shown(view);
+        OutlineNode merge = Node("m", "d", "Merged a-long-bass-idea into garage") with { Kind = "merge", OtherId = "i" };
+        view.Show(new HistoryModel(Tree with
+        {
+            Lines = [new("studio", "e", false), new("garage", "m", false), new("a-long-bass-idea", "i", false), new("demo", "g", true)],
+            Nodes = [.. Tree.Nodes, Node("i", "c", "idea"), merge],
+        }));
+        view.UpdateLayout();
+        DialogParts.Picture(Window.GetWindow(view), "branch-merged");
+        ListBoxItem box = Named<ListBoxItem>(view, "Branch a-long-bass-idea: idea");
+        Assert.Equal("merged into garage", AutomationProperties.GetItemStatus(box));
+        TextBlock name = All<TextBlock>(box).Single(t => t.Text == "a-long-bass-idea"), where = All<TextBlock>(box).Single(t => t.Text == "merged into garage");
+        Assert.True(name.ActualWidth >= 60, $"the name has {name.ActualWidth}");
+        Assert.True(name.TranslatePoint(new Point(name.ActualWidth, 0), box).X <= where.TranslatePoint(default, box).X, "the label lies over the name");
+        Assert.DoesNotContain(All<ListBoxItem>(view).Except([box]), i => AutomationProperties.GetItemStatus(i).Contains("merged", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void The_graph_shows_a_revision_with_its_files_and_its_acts() => Check((asked, host) =>
     {
         HistoryGraphView view = new(host);
@@ -329,7 +350,7 @@ public sealed class HistoryViewsTests
 
     private const SourceControlFeatures Everything = SourceControlFeatures.Promote | SourceControlFeatures.DropAndBringBack | SourceControlFeatures.CleanUp | SourceControlFeatures.LookOnly
         | SourceControlFeatures.Tags | SourceControlFeatures.MoveTags | SourceControlFeatures.ReduxLinks
-        | SourceControlFeatures.RestoreRevision | SourceControlFeatures.RenameBranch | SourceControlFeatures.Samples;
+        | SourceControlFeatures.RestoreRevision | SourceControlFeatures.RenameBranch | SourceControlFeatures.Samples | SourceControlFeatures.Merge;
 
     [Fact]
     public void Any_branch_but_studio_can_be_made_the_main_one_and_its_own_branches_renamed() => Check((asked, host) =>
@@ -337,14 +358,17 @@ public sealed class HistoryViewsTests
         HistoryModel model = new(new OutlineHistory(
             "garage", [new("studio", "a", false), new("garage", "a", false), new("idea", "a", false), new("gone", "a", true)], [], [Node("a", null, "first")]));
         string[] both = ["Make this the main branch...", "Rename..."];
+        string into = "Merge into garage...";   // not the open branch and not a dropped one
+        Assert.Equal(["studio", "idea"], model.Lines.Where(l => Labels(HistoryMenus.Branch(model, l, host)).Contains(into)).Select(l => l.Name));
         Assert.Equal(["studio", "garage", "gone", "idea"], model.Lines.Select(l => l.Name));
         Assert.Equal(["", both[0], "", string.Join(' ', both)], model.Lines.Select(
             line => string.Join(' ', Labels(HistoryMenus.Branch(model, line, host)).Intersect(both))));
         ContextMenu idea = HistoryMenus.Branch(model, model.Line("idea")!, host);
+        Choose(idea, into);
         Choose(idea, both[0]);
         Choose(idea, both[1]);
         Choose(HistoryMenus.Revision(model, model.Node("a")!, host), "Restore this checkpoint...");
-        Assert.Equal(["promote idea", "rename idea", "restore a"], Taken(asked));
+        Assert.Equal(["merge idea", "promote idea", "rename idea", "restore a"], Taken(asked));
     });
 
     [Fact]
@@ -527,6 +551,8 @@ public sealed class HistoryViewsTests
         public Task MoveTagAsync(string tag) => Note("move " + tag);
 
         public Task RemoveTagAsync(string tag) => Note("remove " + tag);
+
+        public Task MergeAsync(string? line = null) => Note("merge " + line);
 
         public Task PromoteAsync(string? line = null) => Note("promote " + line);
 

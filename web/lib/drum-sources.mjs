@@ -31,7 +31,7 @@ export function songBlocks(text) {
     if (!m || /^\s/.test(lines[i]) || found.has(m[2])) continue;
     const block = { name: m[2], type: m[1], header: i };
     if (m[1] === 'drum-voice' || m[1] === 'drums') {
-      const { voices, file, close } = blockVoices(text, i), kit = lines.slice(i + 1, close).findLast((l, k) => /^\s*kit\s/.test(l)
+      const { voices, file, close, lines: inside } = blockVoices(text, i), kit = inside.slice(i + 1, close).findLast((l, k) => /^\s*kit\s/.test(l)
         && !voices.some((v) => i + 1 + k >= v.line && i + 1 + k <= v.closeLine));
       Object.assign(block, { voices, file: file ? file.value : '', kit: kit ? unquote(kit.trim().slice(3)) : '' });
     }

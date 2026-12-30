@@ -38,7 +38,7 @@ public sealed class PlaylistUiTests
         first.CloseApp();   // the settings are written on closing
 
         string file = System.IO.Path.Combine(scratch, "settings.json");
-        System.Text.Json.Nodes.JsonObject settings = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(file))!.AsObject();
+        System.Text.Json.Nodes.JsonObject settings = System.Text.Json.Nodes.JsonNode.Parse(StudioApp.TextOf(file))!.AsObject();
         string appearanceKey = settings.Select(p => p.Key).First(k => k.Equals("Appearance", StringComparison.OrdinalIgnoreCase));
         System.Text.Json.Nodes.JsonObject appearance = settings[appearanceKey]!.AsObject();
         string tabKey = appearance.Select(p => p.Key).FirstOrDefault(k => k.Equals("PlaylistTab", StringComparison.OrdinalIgnoreCase)) ?? "playlistTab";

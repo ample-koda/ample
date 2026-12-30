@@ -46,6 +46,34 @@ public static class Vocoder
     /// </summary>
     public sealed record VocoderCurves(double[]? Low, double[]? High, double[]? Width, double[]? Sibilance, double[]? Shift, double[]? Mix, double[]? Gain)
     {
+        /// <summary>The parameters that may follow a curve, with their range.</summary>
+        internal static readonly (string Name, double Min, double Max)[] Ranges =
+            [("low", 40, 2000), ("high", 1000, 16000), ("width", 50, 300), ("sibilance", 0, 100), ("shift", -24, 24), ("mix", 0, 100), ("gain", -36, 12)];
+
+        /// <summary>The curves of a block, one value per sample of its take, or null when nothing in it moves.</summary>
+        /// <param name="text">The parameters.</param>
+        /// <param name="samplesPerBar">The samples of a bar.</param>
+        /// <param name="rate">The rate.</param>
+        /// <param name="firstBar">The bar the take starts at.</param>
+        /// <param name="length">The samples of the take.</param>
+        /// <returns>The curves, or null.</returns>
+        internal static VocoderCurves? Of(Func<string, string> text, int samplesPerBar, int rate, int firstBar, int length)
+        {
+            double[]?[] c = [.. Ranges.Select(p => CurveReader.PerSample(text(p.Name), samplesPerBar, rate, firstBar, length, p.Min, p.Max))];
+            return c.All(v => v is null) ? null : new VocoderCurves(c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+        }
+
+        // puts the bank at a sample: the bands every CurveBlock samples, the hiss every sample
+        internal void Move(Bank bank, int rate, int i, Settings s)
+        {
+            if (Retunes && i % CurveBlock == 0)
+            {
+                bank.Tune(rate, At(Low, i, s.LowHz), At(High, i, s.HighHz), At(Width, i, s.Width * 100) / 100, At(Shift, i, s.ShiftSemitones));
+            }
+
+            if (Sibilance is not null) bank.Sibilance = Math.Clamp(At(Sibilance, i, s.Sibilance * 100) / 100, 0, 1);
+        }
+
         /// <summary>Gets whether a curve moves the bands (and not only the levels).</summary>
         public bool Retunes => Low is not null || High is not null || Width is not null || Shift is not null;
     }
@@ -83,16 +111,7 @@ public static class Vocoder
                 x[c] = i < carrier[c].Length ? carrier[c][i] : 0;
             }
 
-            if (s.Curves is { } curves)
-            {
-                if (curves.Retunes && i % CurveBlock == 0)
-                {
-                    bank.Tune(rate, At(curves.Low, i, s.LowHz), At(curves.High, i, s.HighHz), At(curves.Width, i, s.Width * 100) / 100, At(curves.Shift, i, s.ShiftSemitones));
-                }
-
-                if (curves.Sibilance is not null) bank.Sibilance = Math.Clamp(At(curves.Sibilance, i, s.Sibilance * 100) / 100, 0, 1);
-            }
-
+            s.Curves?.Move(bank, rate, i, s);
             bank.Step(i < modulator.Length ? modulator[i] : 0, x, y);
             for (int c = 0; c < carrier.Length; c++)
             {
@@ -111,7 +130,7 @@ public static class Vocoder
                 double unit = ScaleOf(energyOut[c], energyCarrier[c], s with { GainDb = 0 });
                 for (int i = 0; i < length; i++)
                 {
-                    double mix = Math.Clamp(At(curves.Mix, i, s.Mix * 100) / 100, 0, 1), gain = MathOf(s).Pow(10, Math.Clamp(At(curves.Gain, i, s.GainDb), -36, 12) / 20);
+                    double mix = Math.Clamp(At(curves.Mix, i, s.Mix * 100) / 100, 0, 1), gain = GainOf(At(curves.Gain, i, s.GainDb), s);
                     double dry = i < carrier[c].Length ? carrier[c][i] : 0;
                     double scaled = unit * gain;   // the same product as ScaleOf, so a constant curve gives the fixed sound to the bit
                     result[c][i] = (dry * (1 - mix)) + (result[c][i] * scaled * mix);
@@ -171,6 +190,7 @@ public static class Vocoder
                 x[c] = i < carrier[c].Length ? carrier[c][i] : 0;
             }
 
+            s.Curves?.Move(bank, rate, i, s);
             bank.Step(i < modulator.Length ? modulator[i] : 0, x, y);
             for (int c = 0; c < carrier.Length; c++)
             {
@@ -212,9 +232,15 @@ public static class Vocoder
 
     internal static double ScaleOf(double energyOut, double energyCarrier, Settings s)
     {
-        double gain = MathOf(s).Pow(10, Math.Clamp(s.GainDb, -36, 12) / 20);
+        double gain = GainOf(s.GainDb, s);
         return energyOut > 1e-12 ? Math.Sqrt(energyCarrier / energyOut) * gain : 0;
     }
+
+    /// <summary>A level in dB as the factor a vocoder puts on its scale.</summary>
+    /// <param name="db">The level.</param>
+    /// <param name="s">The settings (their maths).</param>
+    /// <returns>The factor.</returns>
+    internal static double GainOf(double db, Settings s) => MathOf(s).Pow(10, Math.Clamp(db, -36, 12) / 20);
 
     private static (double B0, double A1, double A2) Coefficients(double centre, double q, double rate, SampleMath m)
     {
@@ -569,11 +595,9 @@ internal sealed class VocoderRenderer : ExtraEffect
         }
 
         double[][] channels = stereo ? [carrierLeft, carrierRight] : [carrierLeft];
-        double[]? Curve(string name, double min, double max) => CurveReader.PerSample(Text(r, name), r.SamplesPerBar, rate, r.FirstBar, Math.Max(mono.Length, carrierLeft.Length), min, max);
-        Vocoder.VocoderCurves curves = new(Curve("low", 40, 2000), Curve("high", 1000, 16000), Curve("width", 50, 300), Curve("sibilance", 0, 100), Curve("shift", -24, 24),
-            Curve("mix", 0, 100), Curve("gain", -36, 12));
-        bool curved = curves.Retunes || curves.Sibilance is not null || curves.Mix is not null || curves.Gain is not null;
-        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curved ? curves : null, Exact = SampleMath.Of(r).Exact };
+        // curves step 7: low, high, width, sibilance, shift, mix and gain may be curves (auto, lfo, env) in the unit of the song
+        Vocoder.VocoderCurves? curves = Vocoder.VocoderCurves.Of(name => Text(r, name), r.SamplesPerBar, rate, r.FirstBar, Math.Max(mono.Length, carrierLeft.Length));
+        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curves, Exact = SampleMath.Of(r).Exact };
         double[][] made = Vocoder.Process(mono, channels, rate, settings, r.Seed, cancellationToken);
         foreach (double[] channel in made)
         {
@@ -607,11 +631,8 @@ internal sealed class VocoderRenderer : ExtraEffect
 
         double[][] channels = stereo ? [[.. carrier.Left.Select(v => (double)v)], [.. carrier.Right.Select(v => (double)v)]] : [[.. carrier.Left.Select(v => (double)v)]];
         // curves step 7: low, high, width, sibilance, shift, mix and gain may be curves (auto, lfo, env) in the unit of the song
-        double[]? Curve(string name, double min, double max) => CurveReader.PerSample(Text(r, name), r.SamplesPerBar, rate, r.FirstBar, Math.Max(mono.Length, carrier.Left.Length), min, max);
-        Vocoder.VocoderCurves curves = new(Curve("low", 40, 2000), Curve("high", 1000, 16000), Curve("width", 50, 300), Curve("sibilance", 0, 100), Curve("shift", -24, 24),
-            Curve("mix", 0, 100), Curve("gain", -36, 12));
-        bool curved = curves.Retunes || curves.Sibilance is not null || curves.Mix is not null || curves.Gain is not null;
-        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curved ? curves : null, Exact = SampleMath.Of(r).Exact };
+        Vocoder.VocoderCurves? curves = Vocoder.VocoderCurves.Of(name => Text(r, name), r.SamplesPerBar, rate, r.FirstBar, Math.Max(mono.Length, carrier.Left.Length));
+        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curves, Exact = SampleMath.Of(r).Exact };
         double[][] made = Vocoder.Process(mono, channels, rate, settings, r.Seed, cancellationToken);
         short[][] clipped = [.. made.Select(c => c.Select(Vocoder.Limited).ToArray())];
         return Out(Encode(clipped[0], stereo ? clipped[1] : clipped[0], rate, stereo));

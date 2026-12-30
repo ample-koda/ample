@@ -1,5 +1,7 @@
 // The body of source { } or sequence { } in a song as a text of its own, and the way back: a change of that text becomes a change of the song, with the indent the song
 // has there. The lines are those that the parser reads (Parser.Tracker.cs). The twin of src/Ample.Language/EmbeddedText.cs. A patch is { start, length, replacement }.
+import { readOneLine } from '../one-line-block.mjs';
+
 const indentOf = (line) => line.length - line.trimStart().length;
 // RawBodies.Closes: a } alone behind the same indent as the opening line, the same characters and not only as many
 const leadOf = (line) => line.slice(0, indentOf(line));
@@ -61,6 +63,7 @@ class EmbeddedText {
 export function findEmbedded(song, headerLine, name) {
   const all = songLines(song);
   if (headerLine < 0 || headerLine >= all.length) return null;
+  if (readOneLine(all[headerLine].text)) return null;   // a block on one line holds no text of its own
   const outer = indentOf(all[headerLine].text);
   let open = -1;
   for (let i = headerLine + 1; i < all.length && open < 0; i++) {

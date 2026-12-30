@@ -6,7 +6,7 @@ import { isSound, trackOf } from '../route-targets.mjs';
 import { documentOf, graphOf, templates } from './twin-graph.mjs';
 import { formatDrums, parseDrums } from '../stepseq-model.js';
 import { parseSeq } from '../seq-model.mjs';
-import { drumPattern, patternPlace, rackDrop, rackRows, visibleRows, withLength, withoutClip, withSteps } from '../rack-model.mjs';
+import { drumPattern, patternPlace, rackDrop, rackRows, rowHeightIn, visibleByTop, withLength, withoutClip, withSteps } from '../rack-model.mjs';
 
 // the sounds and strips of every shared case are held below; the steps go through the whole page in spec-tests/parity/nectar-rack.spec.ts; here the rows are made of a small model by hand
 const song = (blocks) => ({
@@ -60,9 +60,16 @@ test('a drag on one voice writes that voice and leaves the options and the odd s
 });
 
 test('only the rows in view are drawn', () => {
-  assert.deepEqual(visibleRows(1000, 30, 3000, 300, 8), { first: 92, last: 118 });
-  assert.deepEqual(visibleRows(3, 30, 0, 300, 8), { first: 0, last: 3 });
-  assert.deepEqual(visibleRows(0, 30, 0, 300), { first: 0, last: 0 });
+  const even = (n) => Array.from({ length: n }, (_, i) => i * 30);
+  assert.deepEqual(visibleByTop(even(1000), 30000, 3000, 300, 8), { first: 92, last: 118 });
+  assert.deepEqual(visibleByTop(even(3), 90, 0, 300, 8), { first: 0, last: 3 });
+  assert.deepEqual(visibleByTop([], 0, 0, 300), { first: 0, last: 0 });
+  // rows of their own heights: the second one is the first in view once the first is scrolled away
+  assert.deepEqual(visibleByTop([0, 140, 188], 288, 150, 20, 0), { first: 1, last: 2 });
+  assert.equal(rowHeightIn('', { steps: [1] }), 30);
+  assert.deepEqual([rowHeightIn('touch', { steps: [1] }), rowHeightIn('narrow', { steps: [1] }), rowHeightIn('narrow', {})], [40, 84, 40]);
+  assert.equal(rowHeightIn('rail', {}), 46);
+  assert.equal(rowHeightIn('bar', { steps: Array(16).fill('.') }), 140);
 });
 
 const drops = JSON.parse(fs.readFileSync(new URL('../../../spec-tests/nectar/rack-drop.json', import.meta.url), 'utf8')).cases;

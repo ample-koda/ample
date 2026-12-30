@@ -1,0 +1,29 @@
+{
+  "description": "Blocks on one line (docs/language/03-syntax.md): the same blocks as over several lines.",
+  "project": {
+    "name": "demo",
+    "tempo": 120,
+    "masterSeed": 424242
+  },
+  "blocks": [
+    {
+      "type": "midi-clip",
+      "name": "a",
+      "class": "stable",
+      "version": "1.1"
+    },
+    {
+      "type": "synth",
+      "name": "lead",
+      "class": "stable",
+      "version": "2.0"
+    },
+    {
+      "type": "master",
+      "name": "out",
+      "class": "live",
+      "version": "1.0"
+    }
+  ],
+  "diagnostics": []
+}

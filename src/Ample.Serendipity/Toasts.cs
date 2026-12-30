@@ -52,6 +52,13 @@ public static class ToastLook
         double bottom = Math.Max(0, parent.Height - area.Bottom) + BelowTabs;
         return new Thickness(0, 0, right, bottom);
     }
+
+    /// <summary>The margin of a notice with a button: at the same height as the others, from the left edge of the document area to its right edge at most.</summary>
+    /// <param name="area">The document area, in the coordinates of the notice's parent.</param>
+    /// <param name="parent">The size of the notice's parent.</param>
+    /// <returns>The margin, or null when the area is not there or too small.</returns>
+    public static Thickness? WideMargin(Rect area, Size parent) =>
+        Margin(area, parent) is { } corner ? corner with { Left = Math.Max(0, area.Left) + 14 } : null;
 }
 
 /// <summary>

@@ -3,11 +3,16 @@
 ## Unreleased
 
 ### Changed
+- A `compressor` with `mode nectar`, `reduction db` or a knee plays live in the Studio, with the sound of the build. It played its take, so a song with one on its master was
+  silent until that take was built. The live chain of the web page still plays its take.
+- In the Studio these play live too, with the sound of the build: a curve on a band of `peq` or `eq`, a curve on `left_gain` or `right_gain` of `volume`, and a `shift` of up to 0.1 s
+  earlier. A `volume` with a moving fader follows it live in a song with float takes; it played at its gain alone.
+- A `mixer` or `bus` written from bar 1 to the end of the song (`mixer x at 1 for 104`) plays live in the Studio, as one without a place does. It played its take.
 - The version of the language definition is `4.0` (it was `1.1`): its first number is now the `ample N` of the songs. No song changes. An `.ampletx` package made before this gives the notice that its language data has another version.
 
 ### Fixed
 - A word of a choice (`scale(E, major, snap=down)`) gave the warning `AMP2082` inside a helper.
-- A block on one line (`synth x { release 200 ms }`) is still `AMP1100`; the message now says what is wrong, and its fix writes the block over several lines.
+- A block on one line that cannot be read (see Added) is still `AMP1100`; the message now says what is wrong, and its fix writes the block over several lines.
 - Migrating gives the same song from `ample migrate`, the dialog and the quick fix of the editor. The quick fix refused a song with a `variants` block, a caught `fail` or an imported component, and left old port names.
 - Migrating writes the old words into the process of a component that the song itself declares, so its blocks keep their sound. It used to write them in blocks of the song and in component files only.
   An eq, filter, bitcrusher, deesser, width, duck, stretch or pitch in a process takes the word `takes="ample-legacy-v0.3.0"`, so a component file with one can be migrated too.
@@ -19,6 +24,9 @@
 - A `|> bake` stage writes its notes as bars of the song's meter (3 beats in 3/4) from `ample 4`. Ample 3 and older keep 4/4 bars.
 
 ### Added
+- A block may stand on one line, in every version: `midi-clip a at 1 for 4 { notes "1:0:1:60:100" }`. Between two settings stands a `;` or two spaces. A body with a text of its
+  own (`sequence`, `source`, `pattern { }`, `notes { }`, `scratch`) and a comment between the braces stay an error, and so does a line where it is not clear if a word starts a new
+  setting. No song that could be read before changes ([03](03-syntax.md#a-block-on-one-line)). An older AMPLE refuses the form with `AMP1100`.
 - `delay`: `sync` takes the dotted notes `1/2d`, `1/4d`, `1/8d` and `1/16d`, also with `step`. An older AMPLE refuses them with `AMP2104`; `ample 1` reads them as `off`, as before.
 - `synth`: `pulse-offset`. From `ample 4` a pulse that is not 50 % wide lies around zero, so its notes have no low thump at the start and the end. Older songs keep their sound, and
   migrating writes `pulse-offset ample-legacy-v0.3.2` into such a synth, or nothing for one that takes the new sound.

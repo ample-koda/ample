@@ -15,6 +15,7 @@ public static partial class Queries
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(spec);
+        if (InOneLine(doc, line, col) is { } there) return ValueDetailAt(there.Doc, spec, there.Line, there.Col);
         spec = doc.Spec ?? spec;
         string raw = Line(doc, line);
         BlockNode? owner = OwnerAt(doc, line);
@@ -57,7 +58,7 @@ public static partial class Queries
     public static BlockNode? OwnerAt(AmpleDocument doc, int line)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        return doc.Blocks.LastOrDefault(b => b.Line < line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
+        return doc.Blocks.LastOrDefault(b => (b.Line < line - 1 || (b.Line == line - 1 && b.CloseLine == b.Line)) && (b.CloseLine < 0 || b.CloseLine >= line - 1));
     }
 
     private static string? ValueHoverAt(AmpleDocument doc, SpecData spec, int line, int col) => ValueDetailAt(doc, spec, line, col)?.Text;

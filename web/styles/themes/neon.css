@@ -1,0 +1,33 @@
+/* AMPLE Neon: StudioTheme.NeonTable and NeonBar (an indigo night with violet lines, hot pink and cyan). */
+:root[data-theme="neon"] {
+  color-scheme:dark;
+  --bg:#140b26;--panel:#1a1030;--panel2:#221338;--panel3:#160d2a;--line:#3d2867;--line-strong:#6f5f94;--grid:#221540;--edge:#0a0610;
+  --text:#f4ecff;--dim:#ab9dcf;--hi:#ffffff;--acc:#ff6ab8;--on-accent:#140b26;--ok:#5fd08a;--on-ok:#140b26;--warn:#ffd27a;--on-warn:#140b26;
+  --bad:#ff6b9a;--on-data:#140b26;--fill:#d6228c;--on-fill:#ffffff;--pick:#51207e;--hover:#33215a;--link:#2de2ff;--digits:#3fd0ff;
+  --focus:0 0 0 2px #2de2ff;
+  /* materials: flat indigo plates with violet lines, a sunrise line under the bars, glow */
+  --grain:linear-gradient(transparent,transparent);
+  --menubar-hover:linear-gradient(#6a4f96,#4b3672);--menubar-open:linear-gradient(#a8327f,#6e2a72);
+  --bar-bg:linear-gradient(#3b2d54,#2a1e3e 50%,#1d1429);--menubar-bg:linear-gradient(#34274b,#241a36 55%,#1d1430);
+  --head-grad:linear-gradient(#2e2244,#221338);
+  --status-bg:linear-gradient(90deg,#6a1fa0,#b51f84 50%,#c93a4a 85%,#b4501f);--status-text:#ffffff;
+  --title-line:linear-gradient(90deg,#2de2ff,#b14cff 40%,#ff4fd8 75%,#ff9a3d);--title-line-h:2px;--title-glow:0 0 10px #ff4fd8d9;
+  --key:linear-gradient(#ffffff1f 0 1px,#0000 1px),linear-gradient(#3f3058,#2a1f3e);
+  --key-hover:linear-gradient(#ffffff1f 0 1px,#0000 1px),linear-gradient(#4c3a69,#33264b);
+  --key-down:linear-gradient(#1f1630,#2e2244);--key-edge:#120c1c;--key-shine:inset 0 1px 0 #ffffff1f;--key-text:#e8e0f0;
+  --key-on:linear-gradient(#6a3580,#3e2459);--key-on-edge:#e33d9a;--fill-face:linear-gradient(#d6228c,#b81d79);
+  --tab-face:linear-gradient(#d6228c,#c41f81);--tab-on-text:#ffffff;--tool-tab-text:#2de2ff;
+  --menu-bg:linear-gradient(#2e2244,#211832);--menu-edge:#0a0610;
+  --field-bg:#26173f;--lcd-bg:linear-gradient(#06040b,#120b1d 45%,#1a1128);--lcd-edge:#0a0610;--digits-glow:0 0 6px #3fd0ff8c;
+  --well:linear-gradient(#0e0918,#181024);--groove:#0b0712;--row-bg:#170e2c;--group-bg:#2a1a48;
+  --strip:linear-gradient(#33244f,#1f1435);--strip-tint:24%;--strip-top:#33244f;--strip-bottom:#1f1435;
+  --cap:linear-gradient(#f4ecff,#b9a7dc 45%,#2de2ff 47%,#2de2ff 53%,#9a86c4 55%,#5a3f8a);
+  --knob-face:radial-gradient(circle at 35% 30%,#8c6bc4,#4a2f78 55%,#2a1a48);--knob-mark:#2de2ff;--knob-track:#0b0712;
+  --step:linear-gradient(#4a3470,#33215a);--step-beat:linear-gradient(#5e3f96,#44297a);
+  --honey:#ff4fd8;--shadow-1:0 3px 12px #0006;--shadow-2:0 14px 36px #000b;--inset:inset 0 1px 3px #0008;--r-s:4px;--r-m:6px;--r-l:8px;
+  --tip-bg:linear-gradient(#2e1c4f,#221338);--tip-arrow:#221338;--tip-line:#5a3f8a;--tip-text:#f4ecff;--tip-dim:#ab9dcf;
+  --tip-field:#26173f;--tip-field-line:#0a0610;--pop-bg:#1a1030;--pop-inner:#140b26;--pop-text:#f4ecff;--log-bg:#160d2a;--log-text:#e2d8fa;
+  --roll-face1:#8c6bc4;--roll-face2:#2a1a48;--roll-plate1:#4c3a69;--roll-plate2:#2a1f3e;--roll-num:#160d2a;--roll-numon:#51207e;
+  --roll-step1:#4a3470;--roll-step2:#33215a;--roll-bar1:#5e3f96;--roll-bar2:#44297a;--roll-groove:#0b0712;--roll-mark:#e8e0f0;
+  --roll-pan:#2de2ff;
+}

@@ -127,6 +127,23 @@ public static class TrackerBlockFollow
         }
 
         if (headerLine < 0 || headerLine >= lines.Count) return patches;
+        if (OneLineBlock.Read(lines[headerLine].Text) is { Problem: null } form)
+        {
+            // a block on one line: the same lines, each at its place in the line
+            string block = string.Join('\n', OneLineBlock.Lines(lines[headerLine].Text, form));
+            if (SpreadText.Of(lines[headerLine].Text) is not { } spread) return patches;
+            foreach (TextPatch p in Patches(block, 0, numbers))
+            {
+                string before = block[..p.Start];
+                int line = before.Count(c => c == '\n'), from = before.LastIndexOf('\n') + 1;
+                int start = lines[headerLine].At + spread.Here(line, p.Start - from).Column;
+                // a setting that goes away takes its line there, and only its own text here
+                patches.Add(p.Start == from ? new TextPatch(start, block.IndexOf('\n', p.Start) - p.Start - 2, "") : p with { Start = start });
+            }
+
+            return patches;
+        }
+
         int outer = IndentOf(lines[headerLine].Text);
         for (int i = headerLine + 1; i < lines.Count; i++)
         {

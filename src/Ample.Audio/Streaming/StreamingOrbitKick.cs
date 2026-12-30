@@ -27,6 +27,8 @@ public static partial class StreamingEffects
             this.channels = channels;
         }
 
+        private TakePlace place;   // the wave and the noise follow the frame, also after a jump
+
         public string BlockType => "orbitkick";
 
         public bool Exact => true;
@@ -42,6 +44,15 @@ public static partial class StreamingEffects
 
         /// <summary>The float path of the build (<see cref="OrbitKickRenderer"/>): the core at its own scale, written as it is.</summary>
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            int before = place.Next(takeFrame, frames, out long to);
+            if (before > 0) Run(interleaved, before);
+            if (to < 0) return;
+            core.PlaceAt(to);
+            Run(interleaved[(before * channels)..], frames - before);
+        }
+
+        private void Run(Span<float> interleaved, int frames)
         {
             for (int f = 0; f < frames; f++)
             {
@@ -66,6 +77,21 @@ public static partial class StreamingEffects
 
         public void Process(Span<int> interleaved, int frames)
         {
+            place.GoOn(frames);
+            Run(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            int before = place.Next(takeFrame, frames, out long to);
+            if (before > 0) Run(interleaved, before);
+            if (to < 0) return;
+            core.PlaceAt(to);
+            Run(interleaved[(before * channels)..], frames - before);
+        }
+
+        private void Run(Span<int> interleaved, int frames)
+        {
             for (int f = 0; f < frames; f++)
             {
                 int i = f * channels;
@@ -76,6 +102,10 @@ public static partial class StreamingEffects
             }
         }
 
-        public void Reset() => core.Reset();
+        public void Reset()
+        {
+            core.Reset();
+            place = default;
+        }
     }
 }

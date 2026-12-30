@@ -28,6 +28,7 @@ export async function offerPacks({ again, play, force = false }) {
 }
 
 function show(path, packs, key, again, play) {
+  document.querySelector('#samples-card')?.remove();   // the card about a missing pack after a build says more than the one of the opening
   closePacksCard();
   const text = cardText(packs);
   const said = el('p', { id: 'packs-step', className: 'note', role: 'status', 'aria-live': 'polite' });
@@ -88,6 +89,7 @@ function show(path, packs, key, again, play) {
       await play(take);
     } catch (error) { said.textContent = error.message || String(error); } finally { without.disabled = false; }
   };
+  box.onkeydown = (event) => { if (event.key !== 'Escape') return; event.preventDefault(); event.stopPropagation(); later.click(); };
   document.querySelector('#canvaswrap').append(box);
   (get.hidden ? without : get).focus({ preventScroll: true });
 }

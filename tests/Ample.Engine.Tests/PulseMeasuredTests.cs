@@ -26,30 +26,18 @@ public sealed class PulseMeasuredTests
 
         using PulseSession session = await PulseSession.OpenAsync(
             fresh.Engine, fresh.Bank, EngineRig.Spec, EngineRig.Parse(Song(type)), fresh.ProjectRoot, PulseOptions.Default with { Mode = mode });
-
-        Assert.Null(PulseSession.MeasuredRefusal(AmpleVersions.ForBuild(EngineRig.Parse(Song(type)))));
     }
 
     [Theory]
     [InlineData(PulseMode.Exact)]
     [InlineData(PulseMode.Dynamic)]
     [InlineData(PulseMode.Quick)]
-    public async Task A_normalize_with_limit_on_is_still_refused_with_the_reason(PulseMode mode)
+    public async Task A_normalize_with_limit_on_opens_in_every_segment_mode(PulseMode mode)
     {
         using EngineRig fresh = await EngineRig.CreateAsync();
 
-        NotSupportedException refused = await Assert.ThrowsAsync<NotSupportedException>(() => PulseSession.OpenAsync(
-            fresh.Engine, fresh.Bank, EngineRig.Spec, EngineRig.Parse(Song("normalize", "  mode loudness\n  limit on\n")), fresh.ProjectRoot, PulseOptions.Default with { Mode = mode }));
-
-        Assert.Equal("no normalize with limit on in Pulse (fx)", refused.Message);
-    }
-
-    [Fact]
-    public void A_bypassed_normalize_or_denoise_is_not_refused()
-    {
-        Assert.Null(PulseSession.MeasuredRefusal(AmpleVersions.ForBuild(EngineRig.Parse(Song("normalize", "  enabled off\n")))));
-        Assert.Null(PulseSession.MeasuredRefusal(AmpleVersions.ForBuild(EngineRig.Parse(Song("denoise", "  enabled off\n")))));
-        Assert.Null(PulseSession.MeasuredRefusal(AmpleVersions.ForBuild(EngineRig.Parse(Song("delay")))));
+        using PulseSession session = await PulseSession.OpenAsync(
+            fresh.Engine, fresh.Bank, EngineRig.Spec, EngineRig.Parse(Song("normalize", "  mode loudness\n  limit on\n")), fresh.ProjectRoot, PulseOptions.Default with { Mode = mode });
     }
 
     private const int Bars = 2;
@@ -77,6 +65,8 @@ public sealed class PulseMeasuredTests
     [InlineData("normalize", 1, "")]
     [InlineData("normalize", 1, "  mode loudness\n  loudness -20\n")]
     [InlineData("denoise", 1, "")]
+    [InlineData("normalize", 1, "  mode loudness\n  loudness -6\n  limit on\n")]
+    [InlineData("normalize", 3, "  mode loudness\n  loudness -6\n  limit on\n")]
     [InlineData("normalize", 3, "")]
     [InlineData("normalize", 3, "  mode loudness\n  loudness -20\n")]
     [InlineData("denoise", 3, "")]
@@ -153,13 +143,5 @@ public sealed class PulseMeasuredTests
 
         Assert.Contains(made.Frames[0], v => v != 0);
         Assert.True(made.ApproximateStarts > 0, "the measured part is an estimate and must count as an approximate start");
-    }
-
-    [Fact]
-    public void The_Studio_plays_the_live_tree_on_this_refusal()
-    {
-        string host = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity", "FuseChainHost.Segments.cs"));
-
-        Assert.Contains("PulseSession.MeasuredRefusal(parsed) is { } measured", host, StringComparison.Ordinal);
     }
 }

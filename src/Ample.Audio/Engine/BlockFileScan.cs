@@ -1,13 +1,11 @@
 using System.Globalization;
-using System.IO;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
-using Ample.Audio.Engine;
 using Ample.Audio.Instruments;
 using Ample.Audio.IO;
 using Ample.Language;
 
-namespace Ample.Serendipity;
+namespace Ample.Audio.Engine;
 
 /// <summary>A file that a paste writes in the project.</summary>
 /// <param name="Source">The full path of the file in the other project.</param>
@@ -38,7 +36,7 @@ public sealed record BlockFilePlan(BlockPasteSource Source, IReadOnlyList<BlockF
 /// The files that copied blocks read in another project, compared with the project that gets them by content (plan/block-clipboard/PLAN.md, section 4): the same file is used where it
 /// is, a free name is copied to the same place, and a taken name gives the copy a free one, which the text follows. Files of an installed pack are no files of the project.
 /// </summary>
-public sealed class BlockFileScan
+public sealed partial class BlockFileScan
 {
     private const int MostFiles = 20_000;
 
@@ -50,6 +48,9 @@ public sealed class BlockFileScan
     private readonly Dictionary<string, List<string>> missing = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> places = new(StringComparer.OrdinalIgnoreCase);   // a new name stays the same, also after its file was written
     private readonly HashSet<string> written = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly Dictionary<string, List<string>> imports = new(StringComparer.OrdinalIgnoreCase);   // a component file and the files it imports
+    private long bytes;   // of every file that is read, against the one limit
 
     private BlockFileScan(BlockPasteSource source, SpecData spec, string to)
     {
@@ -74,8 +75,10 @@ public sealed class BlockFileScan
     /// <param name="toRoot">The folder of the project that gets the blocks.</param>
     /// <param name="ampleRoot">The folder of AMPLE, for its packs.</param>
     /// <param name="token">Cancels the work.</param>
+    /// <param name="mostBytes">The most the files may hold together; counted before a file is read.</param>
     /// <returns>The files.</returns>
-    public static BlockFileScan Of(BlockPasteSource source, SpecData spec, string fromRoot, string toRoot, string? ampleRoot, CancellationToken token)
+    public static BlockFileScan Of(
+        BlockPasteSource source, SpecData spec, string fromRoot, string toRoot, string? ampleRoot, CancellationToken token, long mostBytes = long.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(source);
         BlockFileScan scan = new(source, spec, toRoot);
@@ -92,19 +95,26 @@ public sealed class BlockFileScan
                 token.ThrowIfCancellationRequested();
                 if (Inside(fromRoot, full) is not { } relative) continue;   // a pack
                 own.Add(relative);
-                if (scan.files.ContainsKey(relative)) continue;
-                if (scan.files.Count >= MostFiles) throw new IOException($"The blocks read more than {MostFiles} files.");
-                scan.files[relative] = Compare(fs, full, relative, toRoot, token);
+                scan.Take(fs, full, relative, mostBytes, token);
             }
 
             scan.ofBlock[b.Name] = own;
-            scan.missing[b.Name] = [.. Named(source.Document, spec, b).Where(p => BlockClipboard.StateOf(fromRoot, p, false) != BlockFileState.There)];
+            scan.missing[b.Name] = [.. Named(source.Document, spec, b).Where(p => PastedFiles.StateOf(fromRoot, p, false) != BlockFileState.There)];
         }
 
-        foreach (ComponentImport i in BlockPaste.ImportsOf(source.Document, [.. wanted]))
+        // the component files of the blocks and everything these import, however deep
+        Queue<string> ahead = new(BlockPaste.ImportsOf(source.Document, [.. wanted]).Select(i => i.Target));
+        while (ahead.TryDequeue(out string? target))
         {
-            string full = EngineFiles.Resolve(fromRoot, i.Target);
-            if (File.Exists(full) && Inside(fromRoot, full) is { } relative) scan.files[relative] = Compare(fs, full, relative, toRoot, token);
+            token.ThrowIfCancellationRequested();
+            string name = Plain(target);
+            if (name.StartsWith(BuiltInComponents.Prefix, StringComparison.Ordinal) || scan.imports.ContainsKey(name)) continue;
+            string full = EngineFiles.Resolve(fromRoot, target);
+            if (!File.Exists(full) || Inside(fromRoot, full) is not { } relative) continue;
+            scan.Take(fs, full, relative, mostBytes, token);   // counted before it is read
+            ParseOptions file = new() { RequireProjectLine = false, ComponentFile = true, ReadFile = _ => null };
+            scan.imports[name] = [.. Parser.Parse(File.ReadAllText(full), spec, file).ComponentImports.Select(i => Plain(i.Target))];
+            foreach (string next in scan.imports[name]) ahead.Enqueue(next);
         }
 
         return scan;
@@ -157,13 +167,16 @@ public sealed class BlockFileScan
             if (folder) folders.Add(new(place, 0, string.Empty, [.. unit.Select(r => Path.GetFileName(r))]));
         }
 
-        foreach (ComponentImport i in BlockPaste.ImportsOf(source.Document, taken))
+        Queue<string> ahead = new(BlockPaste.ImportsOf(source.Document, taken).Select(i => Plain(i.Target)));
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        while (ahead.TryDequeue(out string? relative))
         {
-            string relative = i.Target.Replace('\\', '/');
-            if (!files.TryGetValue(relative.StartsWith("./", StringComparison.Ordinal) ? relative[2..] : relative, out Found? file)) return Refuse($"{i.Target} is not in the other project.");
-            if (file.State == State.Taken) return Refuse($"{i.Target} is another file in this project. Rename one of the two first.");
+            if (relative.StartsWith(BuiltInComponents.Prefix, StringComparison.Ordinal) || !seen.Add(relative)) continue;
+            if (!files.TryGetValue(relative, out Found? file)) return Refuse($"{relative} is not in the other project.");
+            if (file.State == State.Taken) return Refuse($"{relative} is another file in this project. Rename one of the two first.");
             if (file.State == State.Free) copies.Add(new(file.Full, relative, file.Size, file.Sha));
             all.Add(new(file.Full, relative, file.Size, file.Sha));
+            foreach (string next in imports.GetValueOrDefault(relative, [])) ahead.Enqueue(next);
         }
 
         PhysicalFileSystem fs = new();
@@ -179,7 +192,7 @@ public sealed class BlockFileScan
 
     /// <summary>Files of this plan that were written: they are not copied again.</summary>
     /// <param name="copies">The files.</param>
-    internal void Wrote(IReadOnlyList<BlockFileCopy> copies) => written.UnionWith(copies.Select(c => c.Destination));
+    public void Wrote(IReadOnlyList<BlockFileCopy> copies) => written.UnionWith(copies.Select(c => c.Destination));
 
     /// <summary>How many files, and how much.</summary>
     /// <param name="copies">The files.</param>
@@ -190,56 +203,6 @@ public sealed class BlockFileScan
         double bytes = copies.Sum(c => (double)c.Size);
         string size = bytes >= 1_000_000 ? (bytes / 1_000_000).ToString("0.0", CultureInfo.InvariantCulture) + " MB" : Math.Ceiling(bytes / 1000).ToString("0", CultureInfo.InvariantCulture) + " KB";
         return $"{copies.Count.ToString(CultureInfo.InvariantCulture)} {(copies.Count == 1 ? "file" : "files")} ({size})";
-    }
-
-    /// <summary>Writes the files, all of them or none: when one cannot be written the ones before it go again. Nothing in the project is replaced.</summary>
-    /// <param name="copies">The files.</param>
-    /// <param name="toRoot">The folder of the project.</param>
-    /// <param name="token">Cancels the work.</param>
-    /// <returns>What was made, files before the folders they are in: for <see cref="TakeBack"/>.</returns>
-    /// <exception cref="IOException">A file changed since the paste was worked out, its place was taken, or it could not be written.</exception>
-    public static IReadOnlyList<string> Write(IReadOnlyList<BlockFileCopy> copies, string toRoot, CancellationToken token)
-    {
-        ArgumentNullException.ThrowIfNull(copies);
-        PhysicalFileSystem fs = new();
-        List<string> made = [], folders = [];
-        try
-        {
-            foreach (BlockFileCopy c in copies)
-            {
-                token.ThrowIfCancellationRequested();
-                string full = Place(fs, toRoot, c.Destination);
-                for (string? up = Path.GetDirectoryName(full); up is not null && !Directory.Exists(up); up = Path.GetDirectoryName(up)) folders.Add(up);
-                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-                if (Place(fs, toRoot, c.Destination) != full) throw new IOException($"{c.Destination} is not a place in the project.");   // again, after the folder was made
-                string part;
-                using (FileStream target = AtomicFile.CreateTemp(full, out part))
-                {
-                    try
-                    {
-                        if (CopyAndHash(c.Source, target, token) != c.Sha) throw new IOException($"{Path.GetFileName(c.Source)} changed while it was copied.");
-                    }
-                    catch
-                    {
-                        target.Dispose();
-                        AtomicFile.TryDelete(part);
-                        throw;
-                    }
-                }
-
-                AtomicFile.MoveOrDelete(part, full, overwrite: false);
-                made.Add(full);
-            }
-
-            return Made();
-        }
-        catch
-        {
-            TakeBack(Made());
-            throw;
-        }
-
-        List<string> Made() => [.. made, .. folders.Distinct().OrderByDescending(f => f.Length)];
     }
 
     /// <summary>Writes the files and then looks once more at the ones that are used as they are (<see cref="Check"/>); when one of those changed, what was written goes again.</summary>
@@ -303,6 +266,21 @@ public sealed class BlockFileScan
         }
     }
 
+    private void Take(PhysicalFileSystem fs, string full, string relative, long mostBytes, CancellationToken token)
+    {
+        if (files.ContainsKey(relative)) return;
+        if (files.Count >= MostFiles) throw new IOException($"The blocks read more than {MostFiles} files.");
+        if ((bytes += new FileInfo(full).Length) > mostBytes) throw new IOException($"The blocks read more than {mostBytes / 1_000_000} MB of files.");
+        files[relative] = Compare(fs, full, relative, to, token);
+    }
+
+    // an import target as the key of its file
+    private static string Plain(string target)
+    {
+        string path = target.Replace('\\', '/');
+        return path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path;
+    }
+
     private static string Place(PhysicalFileSystem fs, string root, string relative)
     {
         if (ProjectPath.IsPrivate(relative, anyDepth: true)) throw new IOException($"{relative} is in the private folder of the project.");
@@ -327,21 +305,6 @@ public sealed class BlockFileScan
     {
         using FileStream read = File.OpenRead(file);
         return Hash(read);
-    }
-
-    private static string CopyAndHash(string source, FileStream target, CancellationToken token)
-    {
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using FileStream read = File.OpenRead(source);
-        byte[] part = new byte[1 << 20];
-        for (int n = read.Read(part); n > 0; n = read.Read(part))
-        {
-            token.ThrowIfCancellationRequested();
-            hash.AppendData(part, 0, n);
-            target.Write(part, 0, n);
-        }
-
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     private static string Hash(Stream read) => Convert.ToHexStringLower(SHA256.HashData(read));
@@ -374,7 +337,7 @@ public sealed class BlockFileScan
             .Append(Value("fallback")).Where(f => f.Contains('/', StringComparison.Ordinal)).Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in folders)
         {
-            if (BlockClipboard.StateOf(root, folder, set: false) != BlockFileState.There) continue;   // a pack, or not there
+            if (PastedFiles.StateOf(root, folder, set: false) != BlockFileState.There) continue;   // a pack, or not there
             foreach (string wav in EngineFiles.FilesIn(EngineFiles.Resolve(root, folder), "*.wav")) yield return wav;
         }
     }

@@ -2,6 +2,7 @@
 // project and song (the same per-project, per-song scope as the block groups in store.js), keyed by block id. @ample:pianoroll-lite
 
 import { helperBarsInMeter } from '../lib/helper-bars.mjs';
+import { frame } from './phone-frame.js';
 import { S, applyText, edit, flat, readOnly, songClock } from './store.js';
 import { songChanges } from './song-time.js';
 import { api } from './api.js';
@@ -108,6 +109,7 @@ export async function openRoll(blockId, options = {}) {
   const node = flat().nodes.find((n) => n.id === blockId);
   if (!node) return null;
   lastRoll = blockId;
+  document.dispatchEvent(new CustomEvent('ample:place'));   // a view was asked for: nothing stays over it (phone-frame.js)
   const jam = await import('./pianoroll-lite.js');
   if (rollable(node)) return jam.openPianoRollLite(blockId, options);
   const line = writtenLine(node);
@@ -188,7 +190,8 @@ export async function openRollFor(blockId = null) {
     if (sequencer.sequencerInfo?.() && sequencer.openChosenRoll) return sequencer.openChosenRoll();
   }
   const target = rollTargetOf(flat(), blockId ?? S.sel, lastRoll);
-  if (target.kind === 'none') { toast(target.why); return null; }
+  // a phone reaches the roll from its bar with nothing chosen: then the clips of the song are listed
+  if (target.kind === 'none') return frame() ? chooseClip(target.why) : (toast(target.why), null);
   if (target.kind === 'file') return openMidiFileRoll(target.id);
   if (target.kind === 'sequencer') { const sequencer = await import('./sequencer.js'); return sequencer.openSequencer(target.id); }
   if (target.kind === 'choose') {
@@ -200,6 +203,14 @@ export async function openRollFor(blockId = null) {
   const shown = openPanel(target.id);
   if (shown) { shown.querySelector('.mls-close')?.click(); return null; }
   return openRoll(target.id);
+}
+
+// the one at the start of the chosen bars, else the first: the title of the roll changes to another one
+function chooseClip(why) {
+  const clips = flat().nodes.filter((n) => n.tpl === 'midi-clip'), at = S.range?.firstBar || 1;
+  if (!clips.length) { toast(why); return null; }
+  const here = clips.find((n) => (n.parts ?? []).some((part) => part.at <= at && at < part.at + (Number(part.length) || 1)));
+  return openRoll((here ?? clips[0]).id);
 }
 
 /** The notes of a MIDI file as compact notes text in ticks of the file (a note over a bar line is cut at the line; channel, bank and program are kept). */

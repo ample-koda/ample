@@ -306,6 +306,9 @@ public sealed class AmpleDocument
     /// <summary>Gets the lines of the text without line endings.</summary>
     public IReadOnlyList<string> Lines { get; init; } = [];
 
+    /// <summary>Gets what reads another text with the options of this one (a text with the blocks over several lines, <see cref="SpreadText"/>), or null.</summary>
+    public Func<string, AmpleDocument>? Again { get; init; }
+
     /// <summary>Gets what reads the music of a tracker block that plays a file (<see cref="ParseOptions.TrackerMusic"/>), or null.</summary>
     public Func<BlockNode, TrackerScore?>? TrackerMusic { get; init; }
 

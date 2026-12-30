@@ -129,6 +129,10 @@ try {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\issue-sync\sync.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  if (Test-Path (Join-Path $repositoryRoot 'tools\code-stats')) { # internal, not in a public tree
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\code-stats\rules.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
   # finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)
   if (Test-Path (Join-Path $repositoryRoot 'tools\remote\nginx-routes.test.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\remote\nginx-routes.test.mjs')
@@ -181,6 +185,14 @@ try {
 
   if (Test-Path (Join-Path $repositoryRoot 'tools\slow-tests.test.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\slow-tests.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # two rules on the source of the Studio that only its Windows tests check, read without Windows
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-studio-source.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-studio-source.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-studio-source.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 

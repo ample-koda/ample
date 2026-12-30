@@ -89,7 +89,7 @@ public partial class MainWindow
         ReadChangesSoon();
     }
 
-    private async Task RefreshHistoryAsync()
+    internal async Task RefreshHistoryAsync()
     {
         long mine = historyReads.Next();
         StudioSession? current = session;
@@ -133,7 +133,8 @@ public partial class MainWindow
         [.. read.Lines.Select(l => new OutlineLine(l.Name, l.Head, l.Archived))],
         [.. read.Tags.Select(t => new OutlineTag(t.Name, t.NodeId, t.Reason))],
         [.. read.Nodes.Select(n => new OutlineNode(
-            n.NodeId, n.ParentId, n.Message, n.At.ToString("o", System.Globalization.CultureInfo.InvariantCulture), n.Kind, n.Files.Count, n.ReduxSequence, n.Reclaimed))]);
+            n.NodeId, n.ParentId, n.Message, n.At.ToString("o", System.Globalization.CultureInfo.InvariantCulture), n.Kind, n.Files.Count, n.ReduxSequence, n.Reclaimed)
+            { OtherId = n.OtherId })]);
 
     private Task<IReadOnlyDictionary<string, string>> FilesOfRevisionAsync(string nodeId) =>
         Task.FromResult(historyNow?.Nodes.FirstOrDefault(n => n.NodeId == nodeId)?.Files ?? new Dictionary<string, string>());
@@ -250,6 +251,8 @@ public partial class MainWindow
     private void CompareClick(object sender, RoutedEventArgs e) => ShowCompare();
 
     private void CheckpointClick(object sender, RoutedEventArgs e) => RunHistory(HistoryActs.CheckpointAsync);
+
+    private void MergeClick(object sender, RoutedEventArgs e) => RunHistory(() => HistoryActs.MergeAsync());
 
     private void PromoteClick(object sender, RoutedEventArgs e) => RunHistory(() => HistoryActs.PromoteAsync());
 

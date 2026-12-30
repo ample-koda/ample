@@ -11,6 +11,9 @@ public interface IContinuousRenderer
     /// <returns>The key.</returns>
     string RunKey(RenderRequest request);
 
+    /// <summary>Gets a value indicating whether a program that runs can get the other values of an edit; else it is started again for them.</summary>
+    bool Retunes => true;
+
     /// <summary>Starts the program of a block.</summary>
     /// <param name="request">The block, without its notes.</param>
     /// <param name="cancellationToken">Stops the start.</param>
@@ -108,8 +111,8 @@ public sealed class ContinuousRuns : IDisposable
     }
 
     /// <summary>
-    /// Borrows the run of a block, or starts one. A spare one that is on its way is waited for, as it is ready sooner than another, unless it is an effect with other settings:
-    /// that one starts again anyhow.
+    /// Borrows the run of a block, or starts one. A spare one that is on its way is waited for, as it is ready sooner than another, unless it would be
+    /// started again for the settings of the edit.
     /// </summary>
     /// <param name="renderer">The renderer of the block.</param>
     /// <param name="request">The block, without its notes.</param>
@@ -127,7 +130,7 @@ public sealed class ContinuousRuns : IDisposable
         {
             ObjectDisposedException.ThrowIf(closed, this);
             found = idle.Remove(block, out there);
-            if (!found && starting.TryGetValue(block, out (string Key, Task Done) spare) && (spare.Key == key || request.Block.Type != Ample.Language.PluginSchema.EffectType)) coming = spare.Done;
+            if (!found && starting.TryGetValue(block, out (string Key, Task Done) spare) && (spare.Key == key || renderer.Retunes)) coming = spare.Done;
         }
 
         if (coming is not null)

@@ -2,6 +2,7 @@
 // file line in their place, Embed does the opposite, and reading a file is untrusted (a size cap, only voice sections, a cap on their number). Extract followed
 // by Embed gives the same song text. Shared corpus: spec-tests/drum-voice/file.json. Pure, tested without a DOM. @ample:drum-voice-file
 import { readSection, sectionStart } from './sections.mjs';
+import { asLines } from './one-line-block.mjs';
 
 export const MAX_BYTES = 256 * 1024;
 export const MAX_VOICES = 256;
@@ -17,9 +18,9 @@ export const isPath = (path) => !!String(path ?? '').trim() && !/^([A-Za-z]:)?[\
 const linesOf = (text) => String(text ?? '').replace(/\r\n/g, '\n').split('\n');
 const indentOf = (line) => line.length - line.trimStart().length;
 
-/** The voice sections of the block whose header is on headerLine (0-based), its file line and the line of its closing brace. */
+/** The voice sections of the block whose header is on headerLine (0-based), its file line and the line of its closing brace, in `lines` (a block on one line over several). */
 export function blockVoices(text, headerLine) {
-  const lines = linesOf(text), blockIndent = indentOf(lines[headerLine] ?? ''), voices = [];
+  const { lines } = asLines(linesOf(text), headerLine), blockIndent = indentOf(lines[headerLine] ?? ''), voices = [];
   let file = null, close = lines.length - 1;
   for (let i = headerLine + 1; i < lines.length; i++) {
     const trimmed = lines[i].trim();

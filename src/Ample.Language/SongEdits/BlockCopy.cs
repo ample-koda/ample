@@ -1,13 +1,12 @@
 using System.Globalization;
 using System.Text;
-using Ample.Language;
 
-namespace Ample.Serendipity;
+namespace Ample.Language;
 
 /// <summary>
 /// Copy, paste, duplicate and delete-and-disconnect of blocks on the board (plan/native-studio-gaps.md B1, B9), as text changes of the song.
 /// A copy is plain song text: the blocks as they are written and their layout lines, so it can be pasted into another song or into the source editor too.
-/// The Studio keeps the song it came from beside it (<see cref="BlockClipboard"/>); what a paste makes of it is worked out in <see cref="BlockPaste"/>.
+/// The Studio keeps the song it came from beside it; what a paste makes of it is worked out in <see cref="BlockPaste"/>.
 /// </summary>
 public static class BlockCopy
 {
@@ -83,4 +82,61 @@ public static class BlockCopy
 
         return (next, null);
     }
+
+    /// <summary>What a copy says: the blocks, and how much belongs to them.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="blocks">The chosen blocks.</param>
+    /// <returns>One line.</returns>
+    public static string Copied(AmpleDocument doc, SpecData spec, IReadOnlyList<string> blocks)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        BlockNeeds needs = BlockNeeds.Of(doc, spec, blocks);
+        IReadOnlyList<BlockNeed> own = [.. needs.Needs.Where(BlockPasteChoices.OtherSong.Takes)];
+        List<string> parts = [];
+        foreach ((BlockNeedKind kind, string one, string more) in Words)
+        {
+            int count = own.Count(n => n.Kind == kind);
+            if (count > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? one : more)}"));
+        }
+
+        string all = parts.Count > 1 ? string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1] : string.Concat(parts);
+        return parts.Count == 0
+            ? $"Copied {Count(blocks)}."
+            : $"Copied {Count(blocks)}: {all} {(own.Count == 1 ? "belongs" : "belong")} to {(blocks.Count == 1 ? "it" : "them")}.";
+    }
+
+    /// <summary>What a paste says: the new blocks, then what changed or stayed behind.</summary>
+    /// <param name="verb">What was done.</param>
+    /// <param name="plan">The paste.</param>
+    /// <returns>One line.</returns>
+    public static string Pasted(string verb, BlockPastePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return string.Join(' ', [Done(verb, plan), .. plan.Notes.Select(n => n.Text)]);
+    }
+
+    /// <summary>The name of the change for the history.</summary>
+    /// <param name="verb">What was done.</param>
+    /// <param name="plan">The paste.</param>
+    /// <returns>One line.</returns>
+    public static string Done(string verb, BlockPastePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return $"{verb} {Count([.. plan.Names.Select(n => n.To)])}.";
+    }
+
+    private static readonly (BlockNeedKind Kind, string One, string More)[] Words =
+    [
+        (BlockNeedKind.Notes, "clip", "clips"),
+        (BlockNeedKind.Control, "control", "controls"),
+        (BlockNeedKind.Voice, "voice", "voices"),
+        (BlockNeedKind.Effect, "effect", "effects"),
+        (BlockNeedKind.Send, "send", "sends"),
+    ];
+
+    /// <summary>One block by its name, more by their number.</summary>
+    /// <param name="blocks">The blocks.</param>
+    /// <returns>The words.</returns>
+    public static string Count(IReadOnlyList<string> blocks) => blocks.Count == 1 ? blocks[0] : string.Create(CultureInfo.InvariantCulture, $"{blocks.Count} blocks");
 }

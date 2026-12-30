@@ -57,13 +57,13 @@ public sealed class RollChordKeysUiTests
     {
         studio.Menu("File", "Save");
         studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet"), Patience, Poll).Result);
-        return File.ReadAllText(Path.Combine(studio.ProjectFolder, "song.amplet"));
+        return StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "song.amplet"));
     }
 
     // one chord action from the saved song: the clip text is the expected chord, and one Undo gives the saved song back
     private static void Action(StudioApp studio, AutomationElement roll, string expected, VirtualKeyShort key, params VirtualKeyShort[] held)
     {
-        string before = File.ReadAllText(Path.Combine(studio.ProjectFolder, "song.amplet"));
+        string before = StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "song.amplet"));
         Keys(studio, roll, VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL);   // select the chord (all notes of the clip)
         Keys(studio, roll, key, held);
         studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Patience, Poll).Result);
@@ -95,6 +95,6 @@ public sealed class RollChordKeysUiTests
         Keys(studio, roll, VirtualKeyShort.UP, VirtualKeyShort.ALT);
         UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("made by a pipeline", StringComparison.Ordinal), Patience, Poll).Result, studio.StatusText());
         Assert.NotNull(studio.DocumentTab("song.amplet"));   // nothing was written
-        Assert.Equal(Song, File.ReadAllText(Path.Combine(studio.ProjectFolder, "song.amplet")));
+        Assert.Equal(Song, StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "song.amplet")));
     }
 }

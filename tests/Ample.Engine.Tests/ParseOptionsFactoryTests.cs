@@ -407,6 +407,8 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
     // the files outside the factory that may read a text with options of their own, how often, and why it is no host that shows or builds the song
     private static readonly Dictionary<string, (int Count, string Why)> Allowed = new(StringComparer.Ordinal)
     {
+        ["src/Ample.Audio/Engine/BlockFileScan.cs"] = (2, "a component file of the other project is read only for the files it imports; "
+            + "the blocks of a copy are found again after its files got other names (the song with the paste is read with the options of the caller)"),
         ["src/Ample.Cli/DrumVoiceCommands.cs"] = (1, "finds the block an edit writes to"),
         ["src/Ample.Cli/LibraryCommands.cs"] = (1, "finds the blocks a bundle or a library item takes"),
         ["src/Ample.Cli/MidiCommands.cs"] = (1, "reads the tempo and the clips of an export"),
@@ -439,7 +441,6 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
         ["src/Ample.Plugins/Package/TxTrackers.cs"] = (1, "lists the files a package takes"),
         ["src/Ample.Serendipity/AssistantTools.Song.cs"] = (1, "finds the block an edit writes to"),
         ["src/Ample.Serendipity/Bench.cs"] = (1, "measures the reader alone"),
-        ["src/Ample.Serendipity/BlockFileScan.cs"] = (1, "finds the blocks of a copy again after its files got other names; the song with the paste is read with the options of the caller"),
         ["src/Ample.Serendipity/BlockGraph.cs"] = (1, "finds the block it just added"),
         ["src/Ample.Serendipity/ComponentMenus.cs"] = (1, "lists the components of a file"),
         ["src/Ample.Serendipity/ComponentSourceActions.cs"] = (1, "finds the component an edit writes to"),

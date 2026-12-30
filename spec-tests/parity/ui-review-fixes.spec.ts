@@ -122,7 +122,8 @@ test('project settings: the tabs know their panels and Home and End move between
 
 test('the projects view stacks nav above the body at 390 px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.click('#btn-projects');
+  await page.locator('#btn-more').click();
+  await page.locator('#more-popup').getByRole('menuitem', { name: 'Projects…' }).click();
   await page.locator('#pm [data-page="settings"]').evaluate((b) => (b as HTMLElement).click());
   const nav = (await page.locator('.pmnav').boundingBox())!, body = (await page.locator('#pm-body').boundingBox())!;
   for (const b of [nav, body]) { expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(391); }

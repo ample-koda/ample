@@ -39,6 +39,7 @@ public static class Workflow
         new("roll.scale", ["off", "on"], "off", "on"),
         new("knob.wheel", ["focus", "hover"], "focus", "hover"),
         new("remix.start", ["code", "rack"], "code", "rack"),
+        new("panels.swipe", ["on", "off"], "on", "on"),
         new("keys.typing", ["off", "on"], "off", "on"),
         new("take.connect", ["auto", "ask", "off"], "auto", "auto"),
         new("roll.letters", ["all", "selection"], "all", "selection"),

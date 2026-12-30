@@ -42,6 +42,7 @@ public static class TimelineClipEdits
     /// <returns>The new text, or why it was refused.</returns>
     public static (string? Text, string? Error) CopyAfter(AmpleDocument doc, string text, string block, int partIndex)
     {
+        if (Edits.OnLines(doc, text, null, (d, t) => CopyAfter(d, t, block, partIndex)) is { } spread) return spread;
         if (Find(doc, block, partIndex) is not { } found) return (null, Missing(doc, block, partIndex));
         (BlockNode b, Part part, (int AtStart, int AtEnd, int LenStart, int LenEnd, int End) range, string _) = found;
         int at = part.At + part.Length;

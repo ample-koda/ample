@@ -11,12 +11,12 @@ namespace Ample.Audio.Engine;
 /// is the <c>controls</c> of the notes as they are: the clip decides there what its version hears (<c>drawn</c>), a reader never asks for a version.
 /// An instance remembers the place it read last, so it belongs to one reader (<see cref="Again"/>); reading a frame allocates nothing.
 /// </summary>
-public sealed class ClipLevelCurve
+public sealed class ClipLevelCurve : ITakeLevels
 {
-    private readonly Line[] levels;
-    private readonly Line? pan;
+    private readonly CurveLine[] levels;
+    private readonly CurveLine? pan;
 
-    private ClipLevelCurve(Line[] levels, Line? pan, string key)
+    private ClipLevelCurve(CurveLine[] levels, CurveLine? pan, string key)
     {
         this.levels = levels;
         this.pan = pan;
@@ -47,8 +47,8 @@ public sealed class ClipLevelCurve
         if (notes is null || notes.Length == 0 || notes[0] != '{' || notes.AsSpan().IndexOf("\"controls\""u8) < 0) return null;
         using JsonDocument doc = JsonDocument.Parse(notes);
         if (!doc.RootElement.TryGetProperty("controls", out JsonElement controls) || controls.ValueKind != JsonValueKind.Array) return null;
-        List<Line> levels = [];
-        Line? pan = null;
+        List<CurveLine> levels = [];
+        CurveLine? pan = null;
         StringBuilder key = new();
         key.Append(CultureInfo.InvariantCulture, $"levels;bar={samplesPerBar};rate={rate}");
         foreach (JsonElement entry in controls.EnumerateArray())
@@ -63,8 +63,8 @@ public sealed class ClipLevelCurve
                 : drawn && RandomCurves.Is(text) ? [.. RandomCurves.Points(text, samplesPerBar, rate).Select(p => (p.Sample, (int)Math.Clamp(p.Value * 100L, -1000000, 1000000)))]
                 : [(0, Decibels.Hundredths(text, 0))];
             key.Append('\n').Append(unit).Append(drawn ? "!" : mark == JsonValueKind.False ? "-" : "=").Append(text);
-            if (unit == "db") levels.Add(new Line(points, -9600, 0));
-            else pan = new Line(points, -10000, 10000);
+            if (unit == "db") levels.Add(new CurveLine(points, -9600, 0));
+            else pan = new CurveLine(points, -10000, 10000);
         }
 
         return levels.Count == 0 && pan is null ? null : new ClipLevelCurve([.. levels], pan, key.ToString());
@@ -73,12 +73,15 @@ public sealed class ClipLevelCurve
     /// <summary>The same levels for another reader (each reader remembers its own place).</summary>
     public ClipLevelCurve Again() => new([.. levels.Select(l => l.Again())], pan?.Again(), Key);
 
+    /// <inheritdoc/>
+    ITakeLevels ITakeLevels.ForAnotherReader() => Again();
+
     /// <summary>The volume and expression together at a frame, in hundredths of a dB (each 0 down to -9600, added).</summary>
     /// <param name="frame">The frame, counted from bar 1.</param>
     public int LevelAt(long frame)
     {
         int sum = 0;
-        foreach (Line line in levels) sum += line.At(frame);
+        foreach (CurveLine line in levels) sum += line.At(frame);
         return sum;
     }
 
@@ -133,39 +136,5 @@ public sealed class ClipLevelCurve
     {
         int position = centi * PanTable.Range / 100;   // hundredths of a pan step
         return (PanTable.LeftGainCenti(position), PanTable.RightGainCenti(position));
-    }
-
-    // points joined by straight lines, a frame at a time: the numbers of Automation.CurveFrom
-    private sealed class Line
-    {
-        private readonly long[] places;
-        private readonly int[] values;
-        private int last;
-
-        public Line(IReadOnlyList<(long Sample, int Value)> points, int min, int max)
-            : this([.. points.Select(p => p.Sample)], [.. points.Select(p => Math.Clamp(p.Value, min, max))])
-        {
-        }
-
-        private Line(long[] places, int[] values) => (this.places, this.values) = (places, values);
-
-        public bool Moves => values.Any(v => v != values[0]);
-
-        public Line Again() => new(places, values);
-
-        public int At(long frame)
-        {
-            if (frame < places[0]) return values[0];
-            if (frame < places[last])
-            {
-                int found = Array.BinarySearch(places, frame);
-                last = found >= 0 ? found : ~found - 1;
-            }
-
-            while (last + 1 < places.Length && frame >= places[last + 1]) last++;
-            if (last + 1 >= places.Length) return values[^1];
-            long from = places[last], to = places[last + 1];
-            return (int)(values[last] + ((values[last + 1] - (long)values[last]) * (frame - from) / Math.Max(1, to - from)));
-        }
     }
 }

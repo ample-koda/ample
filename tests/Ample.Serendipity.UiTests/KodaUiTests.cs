@@ -94,7 +94,7 @@ public sealed class KodaUiTests
             using StudioApp studio = StudioApp.Start();
             studio.WaitForTab("song.amplet");
             string song = Path.Combine(studio.ProjectFolder, "song.amplet");
-            string before = File.ReadAllText(song);
+            string before = StudioApp.TextOf(song);
             studio.Menu("Assistance", "Koda", "Show Koda");
             studio.WaitFor("Koda helper").Patterns.Invoke.Pattern.Invoke();
             AutomationElement Pill() => FlaUI.Core.Tools.Retry.WhileNull(
@@ -110,9 +110,9 @@ public sealed class KodaUiTests
             question.AsTextBox().Text = "Add a comment.";
             studio.WaitFor("Ask").Patterns.Invoke.Pattern.Invoke();
             AutomationElement undo = studio.WaitFor("Nevermind, and undo", TimeSpan.FromSeconds(30));
-            Assert.Contains("# a live comment", File.ReadAllText(song), StringComparison.Ordinal);   // taken over at once
+            Assert.Contains("# a live comment", StudioApp.TextOf(song), StringComparison.Ordinal);   // taken over at once
             undo.Patterns.Invoke.Pattern.Invoke();
-            UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => File.ReadAllText(song) == before, TimeSpan.FromSeconds(10)).Result);
+            UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => StudioApp.TextOf(song) == before, TimeSpan.FromSeconds(10)).Result);
             studio.WaitFor("Thanks").Patterns.Invoke.Pattern.Invoke();
             studio.WaitFor("Koda helper").Patterns.Invoke.Pattern.Invoke();
             studio.WaitFor("New conversation").Patterns.Invoke.Pattern.Invoke();   // what Koda may do is fixed while a conversation goes on
@@ -121,7 +121,7 @@ public sealed class KodaUiTests
             Assert.Null(studio.FindAnywhere("I understand, turn it on"));
             Pill().Patterns.Invoke.Pattern.Invoke();
             UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: draft", TimeSpan.FromSeconds(10)).Result);
-            string settings = File.ReadAllText(Path.Combine(studio.ScratchFolder, "settings.json"));
+            string settings = StudioApp.TextOf(Path.Combine(studio.ScratchFolder, "settings.json"));
             Assert.Contains("\"LiveAcknowledged\": true", settings, StringComparison.Ordinal);   // remembered
         }
         finally

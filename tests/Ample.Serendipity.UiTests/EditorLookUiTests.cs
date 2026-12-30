@@ -60,7 +60,7 @@ public sealed class EditorLookUiTests
         File.WriteAllBytes(Path.Combine(scratch, "project", "samples", "a.wav"), Tone(220));   // a real file, so the waveform shows
         File.WriteAllBytes(Path.Combine(scratch, "project", "samples", "b.wav"), Tone(440));
         string file = Path.Combine(scratch, "project", ".ample", "project.json");
-        System.Text.Json.Nodes.JsonObject project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        System.Text.Json.Nodes.JsonObject project = System.Text.Json.Nodes.JsonNode.Parse(StudioApp.TextOf(file))!.AsObject();
         project["settings"]!.AsObject()["look"] = look;
         File.WriteAllText(file, project.ToJsonString());
 

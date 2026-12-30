@@ -39,8 +39,16 @@ public sealed partial class FuseChainVoice
     private void ReadUnder()
     {
         IFuseInput bottom = input is PlacedInput placed ? placed.Inner : input;
-        IReadOnlyList<FuseChainVoice> under = bottom switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, SwapInput w => [w.Current], _ => [] };
-        IReadOnlyList<FuseBranch?> rings = bottom switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
+        IReadOnlyList<FuseChainVoice> under = bottom switch
+        {
+            MixSource m => m.Voices,
+            SendSource s => s.Voices,
+            JoinSource j => j.Voices,
+            CutSource c => c.Voices,
+            SwapInput w => [w.Current],
+            _ => [],
+        };
+        IReadOnlyList<FuseBranch?> rings = bottom switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, CutSource c => c.Rings, _ => [] };
         for (int i = 0; i < under.Count; i++) under[i].ReadBy(this, i < rings.Count ? rings[i] : null);
         SharedBranch.ReadBy(this);
         (bottom as MixSource)?.MeteredBy(this);

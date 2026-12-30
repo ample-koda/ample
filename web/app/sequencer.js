@@ -164,9 +164,10 @@ export function leaveSequencerDiscarding() {
 /**
  * F6: the channel rack. In the Nectar layout that is the rack of the whole song, made when the song has none; once more closes it. Otherwise it is the sequencer of the chosen block, or the
  * first one, as before; without one the message offers to add a rack, so a key never adds something on its own.
+ * `show`: a rack that is open stays open.
  */
-export async function openRack() {
-  const { hasRack, makeRack, toggleRackWindow } = await import('./rack.js');
+export async function openRack({ show = false } = {}) {
+  const { hasRack, makeRack, toggleRackWindow, rackWindowOpen } = await import('./rack.js');
   const make = behaviour('rack.open') === 'make';
   const nodes = flat().nodes, node = nodes.find((n) => n.tpl === 'sequencer' && (n.id === S.sel || S.selSet?.has?.(n.id))) ?? nodes.find((n) => n.tpl === 'sequencer');
   if (!make && node) { await openSequencer(node.id); return; }
@@ -179,7 +180,7 @@ export async function openRack() {
     return;
   }
   // the layout has a place for the rack: the key goes there; else it has a window of its own
-  if (document.querySelector('#nectar-rack .rack')) focusRack(); else toggleRackWindow();
+  if (document.querySelector('#nectar-rack .rack')) focusRack(); else if (!show || !rackWindowOpen()) toggleRackWindow();
 }
 const focusRack = () => document.querySelector('#nectar-rack .rack .seqc, #nectar-rack .rack .rack-name, #nectar-rack #rack-add')?.focus();
 export { mountRack } from './rack.js';

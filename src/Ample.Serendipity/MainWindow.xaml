@@ -335,6 +335,8 @@
             <MenuItem Header="_New branch from here…" Click="NewBranchClick" Tag="keys:new-branch"
                       local:Hint.Text="Try something without touching this branch" />
             <MenuItem Header="_Tag this checkpoint…" Click="TagHereClick" Tag="keys:tag-here" local:Hint.Text="Give this checkpoint a name" />
+            <MenuItem Header="Mer_ge a branch into the open one…" Click="MergeClick" Tag="keys:merge"
+                      local:Hint.Text="Its changes come along, block by block" />
             <MenuItem Header="Make a branch the _main branch…" Click="PromoteClick" Tag="keys:promote"
                       local:Hint.Text="studio gets the files of the open branch" />
             <MenuItem Header="Clean _up unreachable checkpoints…" Click="CleanHistoryClick" Tag="keys:clean-history"
@@ -443,8 +445,8 @@
       <Border BorderBrush="{DynamicResource BarTopEdge}" BorderThickness="0,1,0,0" Padding="10,6,10,0">
       <DockPanel>
         <!-- the position: a thin bar the full width of the window -->
-        <local:PositionSlider x:Name="Position" DockPanel.Dock="Bottom" Style="{StaticResource BarPositionSlider}" Margin="-10,6,-10,0" Minimum="0" Maximum="1" IsEnabled="False"
-                AutomationProperties.Name="Play position" PreviewMouseDown="PositionPressed" PreviewMouseUp="PositionReleased" MouseMove="PositionMoved" MouseLeave="PositionLeft"
+        <local:PositionSlider x:Name="Position" DockPanel.Dock="Bottom" Style="{StaticResource BarPositionSlider}" Margin="-10,2,-10,0" Minimum="0" Maximum="1" IsEnabled="False"
+                AutomationProperties.Name="Play position" DragBegan="PositionPressed" DragDone="PositionReleased" DragCancelled="PositionLetBe" MouseMove="PositionMoved" MouseLeave="PositionLeft"
                 ValueChanged="PositionValueChanged" PreviewKeyDown="PositionKeyDown" UiaSeek="PositionUiaSeek" />
         <!-- the zones; when they do not fit, the hints go first, then the views, the toggles and the audio meter go into the » menu (BarFold; owner, 2026-12-24) -->
         <local:BarFold x:Name="BarRow" Gap="8">
@@ -656,9 +658,6 @@
     <!-- a MIDI device that was not used before, while MIDI in is off (MainWindow.MidiPanels.cs) -->
     <controls:InlineMessage x:Name="MidiNotice" DockPanel.Dock="Top" Margin="12,4" CanDismiss="True" />
 
-    <!-- an act of the history that can be undone (MainWindow.HistoryActs.cs) -->
-    <controls:InlineMessage x:Name="HistoryNotice" DockPanel.Dock="Top" Margin="12,4" CanDismiss="True" />
-
     <!-- one quiet line for a project without source control (MainWindow.SourceControl.cs) -->
     <Border x:Name="SourceControlHint" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Chrome}" BorderBrush="{DynamicResource Line}"
             BorderThickness="0,1,0,1" Padding="12,3" AutomationProperties.Name="About source control">
@@ -796,6 +795,11 @@
     </avalon:DockingManager>
     <local:KodaGaze x:Name="KodaLines" />
     <local:KodaLayer x:Name="KodaHelper" />
+    <!-- an act of the history that can be undone (MainWindow.HistoryActs.cs): it lies over the documents, so nothing moves when it comes or goes -->
+    <Border x:Name="HistoryNoticeBox" Visibility="{Binding Visibility, ElementName=HistoryNotice}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+            Margin="18" Padding="12,3" CornerRadius="4" BorderThickness="1" Background="{DynamicResource Chrome}" BorderBrush="{DynamicResource StatusGood}">
+      <controls:InlineMessage x:Name="HistoryNotice" CanDismiss="True" />
+    </Border>
     <local:ToastHost x:Name="NoticeHost" />
     <!-- the grey busy screen: it takes every click while something that would make the window stutter runs, and is shown only when that takes over about 120 ms -->
     <Border x:Name="BusyOverlay" Visibility="Collapsed" Background="#B0101010" Focusable="True">

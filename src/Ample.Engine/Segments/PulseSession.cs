@@ -328,7 +328,6 @@ public sealed partial class PulseSession : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         string master = doc.Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped)?.Name ?? throw new NotSupportedException("the song has no master block");
         if (IsMapped(doc)) return await OpenMappedAsync(engine, bank, spec, doc, projectRoot, options, master, log, token).ConfigureAwait(false);
-        if (MeasuredRefusal(doc) is { } measured) throw new NotSupportedException(measured);
         string[] wanted = [.. doc.Blocks.SelectMany(b => b.Froms.Where(f => f.Input == Ample.Audio.Streaming.StreamingInstruments.NotesInput(b.Type) && !f.Disabled)).Select(f => f.Block)
             .Concat(doc.Blocks.Where(b => b.Type == "curve").Select(b => b.Name))
             // a tracker whose controls (the row, a channel's volume) steer another block
@@ -343,7 +342,7 @@ public sealed partial class PulseSession : IDisposable
         HashSet<string> heard = HeardFrom(doc, master);
         IReadOnlyDictionary<string, BlockNode> voiceBlocks = Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks);
         Dictionary<string, string> fromTake = doc.Blocks.Where(b => !b.Skipped && heard.Contains(b.Name))
-            .Select(b => (b.Name, Why: SegmentPlanner.PluginTakeReason(b, options.Mode == PulseMode.Exact) ?? (options.Mode == PulseMode.Exact
+            .Select(b => (b.Name, Why: SegmentPlanner.PluginTakeReason(b, options.Mode == PulseMode.Exact, doc.Blocks) ?? (options.Mode == PulseMode.Exact
                 ? SegmentPlanner.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks)
                 : Ample.Audio.Streaming.StreamingInstruments.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks))))
             .Where(x => x.Why is not null).ToDictionary(x => x.Name, x => x.Why!, StringComparer.Ordinal);
@@ -816,28 +815,6 @@ public sealed partial class PulseSession : IDisposable
         }
 
         return [.. doc.Blocks.Where(b => !b.Skipped && b.Name != master && heard.Contains(b.Name) && Floats(b, 0)).Select(b => b.Name)];
-    }
-
-    /// <summary>
-    /// Why the segment modes cannot play a song with a normalize the master hears, or null. A normalize and a denoise are played from a measurement of their whole input
-    /// (<see cref="SegmentPlanner"/>, SegmentPlanner.Measured.cs); only a normalize with <c>limit on</c> has no live form (a look-ahead limiter over its whole input), so Exact
-    /// never had a frame of it and Dynamic and Quick played an approximation without it. A normalize with <c>enabled off</c> passes its input on and is played.
-    /// </summary>
-    /// <param name="doc">The song as the build reads it (<see cref="Ample.Language.AmpleVersions.ForBuild"/>).</param>
-    /// <returns>The reason, naming the first such block the master hears, or null.</returns>
-    public static string? MeasuredRefusal(AmpleDocument doc)
-    {
-        ArgumentNullException.ThrowIfNull(doc);
-        string? master = doc.Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped)?.Name;
-        if (master is null || IsMapped(doc)) return null;   // a song with later tempos plays what Build made of it
-        HashSet<string> heard = HeardFrom(doc, master);
-        foreach (BlockNode block in doc.Blocks.Where(b => !b.Skipped && heard.Contains(b.Name) && b.Type == "normalize"))
-        {
-            string Value(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
-            if (Ample.Audio.Streaming.StreamingEffects.MeasuredReason(block.Type, Value, false, 44100) is not null) return $"no normalize with limit on in Pulse ({block.Name})";
-        }
-
-        return null;
     }
 
     /// <summary>The name of the master whose tail the build makes (the last master that is not skipped, with <c>tail on</c>), or null.</summary>

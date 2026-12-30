@@ -112,7 +112,7 @@ const filterOf = (ctx) => {
   if (!filterReady.has(ctx)) {
     const entry = { ready: false };
     filterReady.set(ctx, entry);
-    ctx.audioWorklet?.addModule('/lib/pressure-filter-worklet.mjs').then(() => { entry.ready = true; }).catch(() => {});
+    ctx.audioWorklet?.addModule(new URL('../lib/pressure-filter-worklet.mjs', import.meta.url)).then(() => { entry.ready = true; }).catch(() => {});
   }
   return filterReady.get(ctx).ready ? new AudioWorkletNode(ctx, 'ample-pressure-filter', { outputChannelCount: [2] }) : null;
 };

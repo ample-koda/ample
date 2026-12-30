@@ -1,4 +1,5 @@
 // Small DOM helpers shared by the panels: element builder, toast, context menu and the confirm dialog.
+import './theme-boot.js';
 
 export const $ = (s) => document.querySelector(s);
 
@@ -11,15 +12,22 @@ document.addEventListener('ample:session-lost', () => {
 });
 sessionWarning.addEventListener('cancel', (event) => event.preventDefault());
 
-const THEME_KEY = 'ample.theme';
-export function setTheme(name) {
-  const themes = ['studio-dark', 'light', 'high-contrast', 'auto', 'classic'];
-  if (!themes.includes(name)) throw new RangeError('Unknown theme');
-  document.documentElement.dataset.theme = name;
-  try { localStorage.setItem(THEME_KEY, name); } catch { /* storage may be blocked */ }
-}
+// The themes live in theme-boot.js, which index.html also runs before the first paint. A change fires 'ample:theme' on the document.
+export const THEMES = globalThis.ampleTheme.THEMES;
+export const currentTheme = () => globalThis.ampleTheme.current();
+export const setTheme = (name) => globalThis.ampleTheme.set(name);
 
-try { setTheme(localStorage.getItem(THEME_KEY) || 'studio-dark'); } catch { setTheme('studio-dark'); }
+/** Draws a canvas again when the theme changes, for as long as it is on the page: a canvas keeps the colours it was drawn with. */
+export function redrawOnTheme(canvas, draw) {
+  let shown = false;
+  const redraw = () => {
+    shown ||= canvas.isConnected;
+    if (canvas.isConnected) draw();
+    else if (shown) document.removeEventListener('ample:theme', redraw);
+  };
+  requestAnimationFrame(() => { shown ||= canvas.isConnected; });
+  document.addEventListener('ample:theme', redraw);
+}
 
 export function el(tag, props = {}, kids = []) {
   const e = document.createElement(tag);
@@ -57,6 +65,9 @@ export function showRecentMessages() {
   return ask('Recent messages', 'The last messages of this session, newest first.', [{ label: 'Close', value: true, primary: true }], [body]);
 }
 
+/** A text that names the right button, for the person who has a finger: there it is a long press. */
+export const forPointer = (text) => (matchMedia('(pointer: coarse)').matches
+  ? text.replace(/Right[- ]click/g, 'Long press').replace(/right[- ]click/g, 'long press') : text);
 /** A message for a few seconds. With `action` ({ label, run }) it has a button that does the thing the message asks for, and stays a little longer. */
 export function toast(msg, action = null) {
   recentMessages.push({ text: String(msg), at: new Date() });

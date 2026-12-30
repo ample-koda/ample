@@ -8662,6 +8662,31 @@
         }
       }
     },
+    "/api/samples/missing": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "The sample files and folders that blocks of a song (path) name and that are not there: the block and the name as written. Sound packs are /api/packs/missing.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/sampleset/file": {
       "get": {
         "tags": [
@@ -8992,7 +9017,7 @@
         "tags": [
           "storage"
         ],
-        "summary": "Starts the clean-up of a dry run in the background (its fingerprint must still match); progress goes to the event stream.",
+        "summary": "Starts the clean-up of a dry run in the background (its fingerprint must still match); progress goes to the event stream. With song (and withImported) it clears the takes of that song; no build runs meanwhile.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -9115,7 +9140,7 @@
         "tags": [
           "storage"
         ],
-        "summary": "The dry run of a clean-up: takes and data that would go, per reason and per block, what stays protected, free space before and after.",
+        "summary": "The dry run of a clean-up: takes and data that would go, per reason and per block, what stays protected, free space before and after. With song (and withImported) the dry run of Clear the takes of this song.",
         "description": "Read only.",
         "security": [
           {
@@ -9392,6 +9417,31 @@
         ],
         "summary": "The block templates, port types and classes of the language (the palette is generated from this).",
         "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/text/blocks": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Copy, cut and paste of blocks with the rules of the block clipboard, on texts the page holds; a paste from another project of this computer also copies the sound files the blocks name.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []

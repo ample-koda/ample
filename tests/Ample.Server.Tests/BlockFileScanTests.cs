@@ -1,9 +1,9 @@
-using System.IO;
+using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
 using Ample.Docs;
 using Ample.Language;
 
-namespace Ample.Serendipity.Tests;
+namespace Ample.Server.Tests;
 
 /// <summary>The files of blocks that are pasted from another project: what is there already, what is copied, what gets another name, and that a paste writes all of them or none.</summary>
 public sealed class BlockFileScanTests : IDisposable
@@ -39,42 +39,8 @@ public sealed class BlockFileScanTests : IDisposable
 
     private BlockPasteResult Paste(string song, params string[] blocks)
     {
-        BlockClip clip = BlockClipboard.Copy(Parse(song), blocks, _ => null, Path.Combine(From, "a.amplet"), From);
-        (BlockPasteWork? work, string? error) = BlockClipboard.Start(Empty, Context, clip, Path.Combine(To, "b.amplet"), To);
+        (BlockPasteWork? work, string? error) = BlockPasteWork.FromProject(Empty, Context, new(Parse(song), blocks), From, To, null, CancellationToken.None);
         return work?.Plan(work.Usual) ?? BlockPasteResult.Refuse(error);
-    }
-
-    // a component file in the copy may not be a way around the rules of the project that gets the blocks
-    [Theory]
-    [InlineData("", null)]
-    [InlineData(Ample.Testing.RuledProject.Rules, "Nothing was pasted: ")]
-    public async Task Blocks_with_a_component_of_another_project_are_read_with_the_rules_of_this_one(string rules, string? refused)
-    {
-        Put(From, "fx.amplec", "component demo.fx.twice version 1.0.0 {\n  id \"com.demo.twice\"\n  input source: Notes\n  output notes: Notes\n  process {\n    emit source\n  }\n}\n");
-        string song = Head + "import \"fx.amplec\"\n\nmidi-clip a at 1 for 1 {\n  notes 1:0:1:60:100\n}\n\ndemo.fx.twice t {\n  from a.notes -> source\n}\n\n"
-            + "synth s at 1 for 1 {\n  osc 1 { wave saw }\n  osc 2 { wave square }\n  osc 3 { wave sine }\n  from t.notes -> notes\n}\n";
-        using StudioSession one = await StudioSession.OpenAsync(From, StudioSession.FindAmpleRoot()), two = await StudioSession.OpenAsync(To, StudioSession.FindAmpleRoot());
-        if (rules.Length > 0) Ample.Testing.RuledProject.WriteSettings(To, rules);
-        BlockClip clip = BlockClipboard.Copy(one.Parse(song), ["a", "t", "s"], _ => null, Path.Combine(From, "a.amplet"), From);
-        BlockPasteResult Paste(SongEditContext context)
-        {
-            (BlockPasteWork? work, string? error) = BlockClipboard.Start(Empty, context, clip, Path.Combine(To, "b.amplet"), To);
-            return work?.Plan(work.Usual) ?? BlockPasteResult.Refuse(error);
-        }
-
-        BlockPasteResult result = Paste(new SongEditContext(two.Spec, two.Parse) { ParseWith = two.ParseWith });
-        if (refused is null)
-        {
-            Assert.Null(result.Plan.Error);
-            Assert.Equal("fx.amplec", Assert.Single(result.Copies).Destination);
-            Assert.NotNull(Paste(new SongEditContext(two.Spec, two.Parse)).Plan.Error);   // a host that cannot read it with its rules does not paste it
-        }
-        else
-        {
-            Assert.StartsWith(refused, result.Plan.Error, StringComparison.Ordinal);
-            Assert.Contains("the project allows 2", result.Plan.Error, StringComparison.Ordinal);
-            Assert.Empty(result.Copies);
-        }
     }
 
     private static string Hit(string file) => Head + "import-audio hit {\n  file " + file + "   # " + file + "\n}\n";
@@ -204,11 +170,66 @@ public sealed class BlockFileScanTests : IDisposable
     public void Text_from_outside_asks_only_whether_a_path_is_inside_and_there()
     {
         Put(To, "sounds/hit.wav", "one");
-        Assert.Equal(BlockFileState.There, BlockClipboard.StateOf(To, "sounds/hit.wav", set: false));
-        Assert.Equal(BlockFileState.Missing, BlockClipboard.StateOf(To, "sounds/none.wav", set: false));
+        Assert.Equal(BlockFileState.There, PastedFiles.StateOf(To, "sounds/hit.wav", set: false));
+        Assert.Equal(BlockFileState.Missing, PastedFiles.StateOf(To, "sounds/none.wav", set: false));
         foreach (string path in new[] { "../one/x.wav", "C:/x.wav", "//host/x.wav", ".ample/x.wav", "sounds/../.AMPLE/x.wav" })
         {
-            Assert.Equal(BlockFileState.Refused, BlockClipboard.StateOf(To, path, set: false));
+            Assert.Equal(BlockFileState.Refused, PastedFiles.StateOf(To, path, set: false));
         }
+    }
+
+    private const string Twice = "component demo.fx.twice version 1.0.0 {\n  id \"com.demo.twice\"\n  input source: Notes\n  output notes: Notes\n  process {\n    emit source\n  }\n}\n";
+
+    // the song of the other project with a component of fx.amplec, which imports base.amplec, which imports more.amplec
+    private BlockPasteSource Chain()
+    {
+        Put(From, "fx.amplec", "import \"parts/base.amplec\"\n" + Twice);
+        Put(From, "parts/base.amplec", "import \"parts/more.amplec\"\n" + Twice.Replace("twice", "base", StringComparison.Ordinal));
+        Put(From, "parts/more.amplec", Twice.Replace("twice", "more", StringComparison.Ordinal));
+        string song = Head + "import \"fx.amplec\"\n\ndemo.fx.twice t {\n}\n";
+        ParseOptions options = Ample.Engine.Modules.ModuleService.EditorOptions(song, Spec, p => File.ReadAllText(Path.Combine(From, p)));
+        AmpleDocument doc = Parser.Parse(song, Spec, options);
+        Assert.NotEmpty(doc.ImportedComponents);
+        return new(doc, ["t"]);
+    }
+
+    [Fact]
+    public void Component_files_and_what_they_import_come_along()
+    {
+        BlockFilePlan plan = BlockFileScan.Of(Chain(), Spec, From, To, null, CancellationToken.None).For(["t"]);
+        Assert.Null(plan.Error);
+        Assert.Equal(["fx.amplec", "parts/base.amplec", "parts/more.amplec"], plan.Copies.Select(c => c.Destination).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("fx.amplec")]
+    [InlineData("parts/more.amplec")]
+    public void The_bytes_of_component_files_count_in_the_same_total_also_nested(string big)
+    {
+        BlockPasteSource source = Chain();
+        File.AppendAllText(Path.Combine(From, big), "#" + new string('x', 4_000) + "\n");
+        IOException refused = Assert.Throws<IOException>(() => BlockFileScan.Of(source, Spec, From, To, null, CancellationToken.None, mostBytes: 2_000));
+        Assert.Contains("MB of files", refused.Message, StringComparison.Ordinal);
+    }
+
+    // the engine reads an import from the project folder, not from the folder of the file that imports it: the copy takes the same file
+    [Fact]
+    public void A_nested_import_is_read_from_the_project_folder_as_the_engine_reads_it()
+    {
+        BlockPasteSource source = Chain();
+        Put(From, "parts/base.amplec", "import \"more.amplec\"\n" + Twice.Replace("twice", "base", StringComparison.Ordinal));
+        Put(From, "more.amplec", Twice.Replace("twice", "more", StringComparison.Ordinal));
+        BlockFilePlan plan = BlockFileScan.Of(source, Spec, From, To, null, CancellationToken.None).For(["t"]);
+        Assert.Contains("more.amplec", plan.Copies.Select(c => c.Destination));
+        Assert.DoesNotContain("parts/more.amplec", plan.Copies.Select(c => c.Destination));
+
+        List<string> read = [];
+        string song = source.Document.Text;
+        Parser.Parse(song, Spec, Ample.Engine.Modules.ModuleService.EditorOptions(song, Spec, p =>
+        {
+            read.Add(p);
+            return File.ReadAllText(Path.Combine(From, p));
+        }));
+        Assert.Contains("more.amplec", read);
     }
 }

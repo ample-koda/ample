@@ -2,12 +2,13 @@
 // the keys of the person on top of them (localStorage `ample.keymap`: { "<command id>": ["Ctrl+K"] }; the keys sheet has a Change button per command), the sheet that lists
 // them (? or F1) and the command palette (Ctrl+Shift+P).
 import { el, toast } from './ui.js';
-import { S, flat, notify, readOnly, select } from './store.js';
+import { S, flat, readOnly } from './store.js';
 import { behaviour, onBehaviour, setBehaviour } from './workflow.js';
 import { clashes, commandId, KEY_SETS, KEY_SET_TITLES, keyText, scopeOf, scopesMeet, setKeysOf } from '../lib/key-sets.mjs';
 import { emptyText, findEntries } from '../lib/command-search.mjs';
 import { arrange } from '../lib/thing-menu.mjs';
 import { openLeft } from './layout.js';
+import { frame } from './phone-frame.js';
 import { V } from './views.js';
 import { leavesSpace } from './keep-focus.js';
 
@@ -86,13 +87,13 @@ const owners = [];
 /** A view with keys of its own: owns(event) says whether it takes this key now, and then no shortcut of the page runs. */
 export function keysBelongTo(owns) { owners.push(owns); }
 let capturing = null;   // while a key is being chosen for a command: (event) => void
-/** Runs a command, by the id of this page or by the name both Studios have for it ("view-rack"). */
-export function runCommand(id) {
+/** Runs a command, by the id of this page or by the name both Studios have for it ("view-rack"). `how.show`: a view is shown, never folded away. */
+export function runCommand(id, how = {}) {
   const command = commands.get(commandId(id));
   if (!command) return false;
   const why = command.why?.();
   if (why) { toast(why); return true; }
-  try { Promise.resolve(command.run()).catch((error) => { if (!error?.toasted) toast(error?.message || String(error)); }); } catch (error) { toast(error?.message || String(error)); }
+  try { Promise.resolve(command.run(how)).catch((error) => { if (!error?.toasted) toast(error?.message || String(error)); }); } catch (error) { toast(error?.message || String(error)); }
   return true;
 }
 
@@ -119,16 +120,25 @@ export async function call(file, name, missing, ...args) {
 }
 
 const typingIn = (target) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || !!target.closest?.('.cm-editor'));
-const clickTab = (name) => { const tab = [...document.querySelectorAll('#btabs button[data-t]')].find((b) => b.dataset.t === name); if (tab) tab.click(); else toast('That view is not available here.'); };
+// a key pressed once more folds the panel away; what a person chose by name (`show`) is shown, also when it was there already
+const clickTab = (name, show = false) => {
+  if ((name === 'mixer' || name === 'playlist') && frame()) { showPart(name, true).catch((error) => toast(error.message)); return; }
+  const tab = [...document.querySelectorAll('#btabs button[data-t]')].find((b) => b.dataset.t === name);
+  if (!tab) toast('That view is not available here.');
+  else if (!show || !tab.classList.contains('on') || document.querySelector('#bottom').classList.contains('min')) tab.click();
+  if (tab && !frame()) document.dispatchEvent(new CustomEvent('ample:place'));   // a panel over the work goes, also on a tablet
+};
 const selectedNode = () => flat().nodes.find((n) => S.selSet?.has?.(n.id) || n.id === S.sel);
 // a window of the page over the song (AMPLE Jam, a panel of a block) has Space for itself; in the layout of Nectar those windows float beside the song and Space plays it
 const noWindow = () => !document.querySelector(behaviour('layout') === 'nectar' ? 'dialog:modal' : 'dialog[open]');
 const onControl = (target) => target instanceof HTMLElement && !leavesSpace(target) && (typingIn(target) || ['BUTTON', 'A'].includes(target.tagName) || !!target.closest?.('[role="slider"]'));
 const nectarLayout = () => behaviour('layout') === 'nectar';
-const showPart = (part) => import('./nectar-layout.js').then((m) => m.togglePart(part));
+const showPart = (part, show = false) => import('./nectar-layout.js').then((m) => (show ? m.showPart : m.togglePart)(part));
+// on a phone a view command goes where the button of the bar or rail goes, in every workflow
+const partsInPlace = () => nectarLayout() || Boolean(frame());
 /** F6 in the lanes: shows, takes or hides the rack; a song without one gets it here when the person has chosen that (rack.open). */
-async function showRack() {
-  await showPart('rack');
+async function showRack(show) {
+  await showPart('rack', show);
   if (behaviour('rack.open') !== 'make' || (await import('./nectar-layout.js')).activePart() !== 'rack') return;
   let rack = null;
   try { rack = await import('./rack.js'); } catch (error) { console.warn('rack', error); }   // the place of the rack says what is missing
@@ -138,13 +148,14 @@ async function showRack() {
 registerCommand({ id: 'palette', label: 'Command palette: go to a block or run a command (Ctrl+K stays Koda)', words: ['search', 'find a command'], run: () => openPalette() });
 registerCommand({ id: 'help.keys', label: 'Show the keys', words: ['shortcuts', 'keyboard'], run: () => openSheet() });
 registerCommand({ id: 'view.playlist', group: 'Views', label: 'Playlist (the arrangement)', words: ['timeline', 'song view', 'tracks'],
-  run: () => (nectarLayout() ? showPart('playlist') : clickTab('arr')) });
-registerCommand({ id: 'view.sequencer', group: 'Views', label: 'Sequencer of the selected block (or the first one)', words: ['channel rack', 'step sequencer', 'patterns', 'drum steps'], run: () => {
-  if (nectarLayout()) return showRack();
-  const node = selectedNode()?.tpl === 'sequencer' ? selectedNode() : flat().nodes.find((n) => n.tpl === 'sequencer');
-  if (!node) { toast('There is no sequencer block in this song.'); return undefined; }
-  return import('./sequencer.js').then((m) => m.openSequencer(node.id));
-} });
+  run: ({ show } = {}) => (partsInPlace() ? showPart('playlist', show) : clickTab('arr', show)) });
+registerCommand({ id: 'view.sequencer', group: 'Views', label: 'Channel rack (the sequencer of the selected block, or the rack of the song)',
+  words: ['sequencer', 'step sequencer', 'patterns', 'drum steps'],
+  run: ({ show } = {}) => {
+    if (partsInPlace()) return showRack(show);
+    document.dispatchEvent(new CustomEvent('ample:place', { detail: 'rack' }));
+    return import('./sequencer.js').then((m) => m.openRack({ show }));
+  } });
 registerCommand({ id: 'view.tracker', group: 'Views', label: 'Tracker of the selected block (or the first one)', words: ['pattern editor', 'module'], run: () => {
   const node = selectedNode()?.tpl === 'tracker' ? selectedNode() : flat().nodes.find((n) => n.tpl === 'tracker');
   if (!node) { toast('There is no tracker block in this song.'); return undefined; }
@@ -176,7 +187,8 @@ export function focusLibrarySearch(text = null) {
   box.select?.();
 }
 registerCommand({ id: 'view.browser', group: 'Views', label: 'Block library: search', words: ['browser', 'plugins', 'instruments', 'sounds', 'samples'], run: () => focusLibrarySearch() });
-registerCommand({ id: 'view.mixer', group: 'Views', label: 'Mixer', words: ['faders', 'volume', 'levels'], run: () => (nectarLayout() ? showPart('mixer') : clickTab('mixer')) });
+registerCommand({ id: 'view.mixer', group: 'Views', label: 'Mixer', words: ['faders', 'volume', 'levels'], 
+  run: ({ show } = {}) => (partsInPlace() ? showPart('mixer', show) : clickTab('mixer', show)) });
 
 // keys that work without this registry: every editor has its own step back and its own save, so they stay the same everywhere (listed on the sheet so they can be found)
 const FIXED = [
@@ -239,13 +251,15 @@ export function registerSongCommands({ playOrStop, build, stop }) {
   for (const tab of document.querySelectorAll('#btabs button[data-t]')) {
     const name = tab.dataset.t, label = tab.textContent.trim();
     if (['mixer', 'arr'].includes(name)) continue;   // they have a command of their own
-    add(`tab.${name}`, 'Views', label, name === 'log' ? ['build log', 'errors'] : name === 'hist' ? ['versions', 'undo list'] : [], () => clickTab(name));
+    add(`tab.${name}`, 'Views', label, name === 'log' ? ['build log', 'errors'] : name === 'hist' ? ['versions', 'undo list'] : [], ({ show } = {}) => clickTab(name, show));
   }
 }
 
 /** The keys of the board; canvas.js asks pressed() for them, so they are listed and can be changed here. */
-export function registerBoardCommands(run) {
-  const add = (id, label, words = []) => registerCommand({ id, group: 'Board', label, words, late: true, allow: () => false, run: () => run(id) });
+export function registerBoardCommands(run, why) {
+  const add = (id, label, words = []) => registerCommand({
+    id, group: 'Board', label, words, late: true, allow: () => false, why: () => why(id), run: () => run(id),
+  });
   add('board-delete', 'Delete the selected block or link', ['remove']);
   add('board-delete-links', 'Delete the selected blocks and their links', ['remove']);
   add('board-select-all', 'Select every block');
@@ -342,11 +356,11 @@ export function openPalette() {
   let items = [], at = 0;
   const entries = () => [
     ...listCommands().filter((c) => !c.fixed).map((c) => ({
-      label: c.label, words: c.words, hint: keysOf(c.id).join(' / ') || c.group, kind: 'command', id: c.id, why: c.why?.() ?? null, run: () => runCommand(c.id),
+      label: c.label, words: c.words, hint: keysOf(c.id).join(' / ') || c.group, kind: 'command', id: c.id, why: c.why?.() ?? null, run: () => runCommand(c.id, { show: true }),
     })),
     ...flat().nodes.map((n) => ({
       label: n.title || n.id, words: [], hint: `${n.tpl} block`, kind: 'block', why: null,
-      run: () => { select(n.id); notify(); document.dispatchEvent(new CustomEvent('ample:reveal', { detail: n.id })); },
+      run: () => { import('./open-block.js').then((m) => m.revealBlock(n.id)).catch((error) => toast(error.message || String(error))); },
     })),
     ...thingEntries(),
   ];

@@ -207,6 +207,9 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
     /// <summary>Gets the take on the key input the instrument follows (a synth 2.0 with the follow source), or null: a knob makes its twin again with it.</summary>
     public byte[]? Key { get; init; }
 
+    /// <summary>Gets the notes and hits that cut the instrument (its choke inputs, by name), or null: a knob makes its twin again with them.</summary>
+    public IReadOnlyDictionary<string, byte[]>? Cuts { get; init; }
+
     /// <summary>Gets the output of the block this place plays (a sequencer's lane), or null for its main sound; a retuned twin is made for the same output.</summary>
     public string? Output { get; init; }
 
@@ -291,7 +294,8 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
             long at = Math.Min(instrument.Position, renoted.LengthFrames);
             if (Floats(renoted) == Floats(instrument))
             {
-                renoted.SkipTo(at);
+                // speech: the voice that plays goes on until the one with the new notes is made
+                if (renoted is not Ample.Audio.Streaming.IRetunableInstrument { ComesLater: true } later || !later.TakeOver(instrument)) renoted.SkipTo(at);
                 instrument = renoted;
             }
             else

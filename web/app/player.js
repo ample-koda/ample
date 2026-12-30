@@ -63,7 +63,7 @@ async function prepareMeterAudio() {
     channelData = channelAnalysers.map((analyser) => new Float32Array(analyser.fftSize));
     if (context.state === 'suspended') await context.resume();
     try {   // loudness: a worklet next to the meters; without it the song plays on and only the LUFS readout stays empty
-      await context.audioWorklet.addModule('/lib/lufs-worklet.mjs');
+      await context.audioWorklet.addModule(new URL('../lib/lufs-worklet.mjs', import.meta.url));
       const meter = new AudioWorkletNode(context, 'ample-lufs', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
       const silent = context.createGain(); silent.gain.value = 0;
       meterAnalyser.connect(meter).connect(silent).connect(context.destination);   // a worklet without a path to the destination may not be run

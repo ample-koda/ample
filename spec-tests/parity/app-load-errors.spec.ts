@@ -9,8 +9,11 @@ test('the app loads without script errors, on a wide screen and on a narrow one'
   for (const tab of ['struct', 'tpl', 'lib']) await page.locator(`#ltabs button[data-l="${tab}"]`).click();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.waitForTimeout(500);
-  await page.locator('#vs-source').click();
-  await page.locator('#vs-blocks').click();
+  // a narrow screen has one switch of views: the other views are in More
+  for (const view of ['Source', 'Blocks']) {
+    await page.locator('#btn-more').click();
+    await page.locator('#more-popup').getByRole('menuitem', { name: view, exact: true }).click();
+  }
   await page.waitForTimeout(500);
   expect(errors).toEqual([]);
 });

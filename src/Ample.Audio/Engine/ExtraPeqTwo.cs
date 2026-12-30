@@ -13,7 +13,17 @@ internal sealed partial class PeqRenderer
     /// <summary>The bands of a block with sections, as the flat parameters and the sections give them.</summary>
     internal sealed record BandTwo(
         string Type, int Slope, string Stereo, string Dynamic, double Threshold, double Ratio, double AttackMs, double ReleaseMs,
-        double[]? HzCurve, double Hz, double[]? GainCurve, double Gain, double[]? QCurve, double Q);
+        double[]? HzCurve, double Hz, double[]? GainCurve, double Gain, double[]? QCurve, double Q)
+    {
+        /// <summary>Gets the frequency at a frame of the take where it moves and plays live (<see cref="HzCurve"/> is then only a sign that it moves).</summary>
+        public Func<long, double>? HzLive { get; init; }
+
+        /// <summary>Gets the gain at a frame, live.</summary>
+        public Func<long, double>? GainLive { get; init; }
+
+        /// <summary>Gets the quality factor at a frame, live.</summary>
+        public Func<long, double>? QLive { get; init; }
+    }
 
     private static readonly double[] DefaultHz = [80, 250, 800, 2500, 6000, 12000, 4000, 16000];
 
@@ -150,7 +160,9 @@ internal sealed partial class PeqRenderer
             if (i == 0 || !primed || (varying && i % CurveBlock == 0))
             {
                 int at = (int)Math.Min(i, int.MaxValue);
-                double hz = Math.Clamp(At(b.HzCurve, at, b.Hz), 20, 20000), gain = Math.Clamp(At(b.GainCurve, at, b.Gain), -24, 24), q = Math.Clamp(At(b.QCurve, at, b.Q), 0.1, 18);
+                long block = i - (i % CurveBlock);   // a live twin that starts inside a block reads the value the build has for it
+                double hz = Math.Clamp(b.HzLive?.Invoke(block) ?? At(b.HzCurve, at, b.Hz), 20, 20000);
+                double gain = Math.Clamp(b.GainLive?.Invoke(block) ?? At(b.GainCurve, at, b.Gain), -24, 24), q = Math.Clamp(b.QLive?.Invoke(block) ?? At(b.QCurve, at, b.Q), 0.1, 18);
                 if (dynamic)
                 {
                     double level = 8.685889638065037 * EngineMath.Log(Math.Max(env, 1e-9) / 32768);

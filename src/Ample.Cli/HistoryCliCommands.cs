@@ -2,6 +2,9 @@ using System.CommandLine;
 using System.Globalization;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
+using Ample.Docs;
+using Ample.Engine.Modules;
+using Ample.Language;
 using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 using Ample.Storage.Projects;
@@ -9,7 +12,7 @@ using Ample.Storage.Takes;
 
 namespace Ample.Cli;
 
-/// <summary>The history commands: history, checkpoint, tag, fork, go, peek, promote, drop, cleanup.</summary>
+/// <summary>The history commands: history, checkpoint, tag, fork, go, peek, merge, promote, drop, cleanup.</summary>
 internal static class HistoryCliCommands
 {
     private static readonly PhysicalFileSystem Fs = new();
@@ -148,7 +151,62 @@ internal static class HistoryCliCommands
             return (act.Acceptance, act.DryRunAsync(context, t).AsTask(), () => act.RunAsync(journal, context, "cli", p.GetValue(accept)!, p.GetValue(reason)!, t).AsTask());
         }));
 
-        return [history, checkpoint, tag, fork, go, peek, promote, drop, cleanup];
+        return [history, checkpoint, tag, fork, go, peek, Merge(output, project, yes), promote, drop, cleanup];
+    }
+
+    private static Command Merge(TextWriter output, Option<string?> project, Option<bool> yes)
+    {
+        Argument<string> branch = new("branch") { Description = "The branch whose changes come into the open one." };
+        Option<string[]> take = new("--take")
+        {
+            Description = "A block (or file) that both branches changed: take it from the other branch.",
+            AllowMultipleArgumentsPerToken = true,
+        };
+        Option<string[]> keep = new("--keep")
+        {
+            Description = "A block (or file) that both branches changed: keep it as it is here.",
+            AllowMultipleArgumentsPerToken = true,
+        };
+        Command merge = new("merge", "Shows what a branch brings into the open one, block by block; --yes does it.") { branch, project, take, keep, yes };
+        merge.SetAction(async (p, t) => await WithHistory(output, p.GetValue(project), async (h, _, context) =>
+        {
+            MergeSides sides = await h.ReadMergeAsync(p.GetValue(branch)!, t);
+            SpecData spec = SpecRoot.Find().LoadSpecData();
+            using ModuleService modules = ModuleService.WithUserLibrary(context.ProjectRoot, Clock);
+            ProjectMerge plan = ProjectMerge.Of(sides, (text, files) => Parser.Parse(text, spec, modules.SnapshotOptions(text, spec, files)));
+            if (plan.ChangesNothing)
+            {
+                output.WriteLine($"{sides.To} has everything of {sides.From} already.");
+                return 0;
+            }
+
+            foreach (MergeArrival a in plan.Arrivals) output.WriteLine($"  {a.Change,-8} {a.What}{(a.What == a.Path ? string.Empty : "  (" + a.Path + ")")}");
+            HashSet<string> taken = [.. p.GetValue(take) ?? []], kept = [.. p.GetValue(keep) ?? []];
+            bool Names(HashSet<string> names, MergeChoice c) => names.Contains(c.What) || names.Contains(c.Path + ":" + c.What);
+            int open = 0;
+            foreach (MergeChoice c in plan.Choices)
+            {
+                bool one = Names(taken, c), other = Names(kept, c);
+                if (one == other) open++;
+                output.WriteLine($"  both     {c.What}{(c.Key is null ? string.Empty : "  (" + c.Path + ")")}: {(one == other ? "choose with --take or --keep" : one ? sides.From : sides.To)}");
+            }
+
+            string[] unknown = [.. taken.Concat(kept).Where(n => !plan.Choices.Any(c => n == c.What || n == c.Path + ":" + c.What))];
+            if (unknown.Length > 0) throw new AmpleException("AMP5243", $"Not changed on both branches: {string.Join(", ", unknown)}.");
+            IReadOnlyDictionary<string, string> merged = plan.Files(new HashSet<MergeChoice>(plan.Choices.Where(c => Names(taken, c))));
+            foreach (string error in plan.NewErrors(merged)) output.WriteLine($"  error    {error}");
+            if (!p.GetValue(yes)) return 0;
+            if (open > 0)
+            {
+                output.WriteLine($"Nothing was merged: {open.ToString(CultureInfo.InvariantCulture)} to choose.");
+                return 1;
+            }
+
+            NodeInfo made = await h.MergeAsync(sides, merged, t);
+            output.WriteLine($"Merged {sides.From} into {sides.To}: {Short(made.NodeId)}.");
+            return 0;
+        }));
+        return merge;
     }
 
     private static string Short(string id) => id.Length > 14 ? id[..14] : id;

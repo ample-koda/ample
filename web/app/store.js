@@ -125,6 +125,15 @@ function rootFlat() {
 export const activeDoc = () => (S.moduleStack.length && S.moduleDoc ? S.moduleDoc : S.doc);
 export function flat() { return S.moduleStack.length && S.moduleFlat ? S.moduleFlat : rootFlat(); }
 
+// the blocks of a graph by name: one index per graph, for the views that ask for every clip and row of a big song
+const indexes = new WeakMap();
+export function blockById(id) {
+  const graph = flat();
+  let index = indexes.get(graph);
+  if (!index) indexes.set(graph, index = new Map(graph.nodes.map((n) => [n.id, n])));
+  return index.get(id);
+}
+
 export const container = () => S.stack[S.stack.length - 1];
 export const current = () => S.moduleStack.length && S.moduleFlat ? containerView(S.moduleFlat, {}, 'root') : containerView(flat(), S.groups, container());
 export const errors = () => ((S.moduleStack.length ? S.moduleDoc : S.doc)?.diagnostics.filter((d) => d.severity === 'error') || []);
@@ -812,12 +821,12 @@ async function putText(text) {
  * The text belongs to the document that is open now: when another one is open by its turn, nothing is written. It was made from the text as it is
  * now: when an edit that was on its way changed the song before its turn, writing it would silently take that edit back, so nothing is written then either.
  */
-export function applyText(text) {
+export function applyText(text, { target = documentTarget(S) } = {}) {
   if (thrown.has(S.path) && !S.moduleStack.length) return Promise.resolve(null);   // the text of before a revert that is under way
-  const target = documentTarget(S);
+  // target: the document the text was made for, when that was settled before this call (an answer of the server that came later)
   const madeFrom = otherEdits;
   const p = chain.then(() => {
-    if (target && !sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return null; }
+    if (!sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return null; }
     if (otherEdits !== madeFrom && text !== activeText()) { toast(changedOnTheWay); return null; }
     return applyTextNow(text);
   });
@@ -1360,3 +1369,6 @@ export function select(id, additive = false) {
   }
   S.selLink = null;
 }
+
+// a theme change draws again: what is drawn on a canvas reads its colours while it draws
+document.addEventListener('ample:theme', () => { notify(); dispatchEvent(new Event('resize')); });

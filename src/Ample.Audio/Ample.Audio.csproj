@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- the sound is worked out while it plays, also in the Studio someone runs from Visual Studio: without the optimiser a synth cost about four times as much and a
+       song in Live stuttered after a jump (2026-12-29). DEBUG and its checks stay as they are. To step through this code: build with -p:OptimizeSound=false -->
+  <PropertyGroup Condition="'$(OptimizeSound)' != 'false'">
+    <Optimize>true</Optimize>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NVorbis" />
     <ProjectReference Include="../Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />

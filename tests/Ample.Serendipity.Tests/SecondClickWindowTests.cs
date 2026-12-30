@@ -29,10 +29,10 @@ public sealed class SecondClickWindowTests
     [Fact]
     public void Every_bar_above_the_documents_keeps_its_second_click() => Check(rig =>
     {
-        FrameworkElement[] bars = [.. ((DockPanel)rig.Window.HistoryNotice.Parent).Children.OfType<FrameworkElement>()
+        FrameworkElement[] bars = [.. ((DockPanel)rig.Window.MidiNotice.Parent).Children.OfType<FrameworkElement>()
             .SkipWhile(c => !ReferenceEquals(c, rig.Window.LookBanner)).TakeWhile(c => DockPanel.GetDock(c) == Dock.Top)];
-        Assert.Contains(rig.Window.HistoryNotice, bars);
-        foreach (FrameworkElement bar in bars)
+        Assert.Contains(rig.Window.MidiNotice, bars);
+        foreach (FrameworkElement bar in bars.Append(rig.Window.HistoryNotice))   // that one lies over the documents
         {
             Assert.False(Press(bar, 1));
             Assert.True(Press(rig.Window.Dock, 2), $"{bar.Name} is not in the list of SecondClick in MainWindow");

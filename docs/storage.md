@@ -19,7 +19,7 @@ Never touched: the `renders/` folder and every other file of yours.
 ## Dry run, impact, progress
 - **Studio:** Projects, Storage: a bar (protected / can be given back), the reasons, the free space of the drive; "See what a clean-up would do…" shows the impact (takes and GB per reason and per block, free space before and after, what stays protected); "Clean up" runs it in the background with a **progress bar** and **Cancel** (it stops between items and leaves a consistent store).
 - **CLI:** `ample storage show`, `ample storage clean` (dry run, prints a fingerprint), `ample storage clean --accept <fingerprint>`, `ample storage settings --soft-limit-gb 10 --keep-superseded 1 --archive-path D:\ample-archive --auto-clean on`.
-- **API:** `GET /api/storage`, `POST /api/storage/plan`, `POST /api/storage/clean` (the fingerprint of the dry run must still match), `GET /api/storage/status`, `POST /api/storage/cancel`, `POST /api/storage/settings`; progress also goes to the event stream (`storage.progress`, `storage.done`).
+- **API:** `GET /api/storage`, `POST /api/storage/plan`, `POST /api/storage/clean` (the fingerprint of the dry run must still match), `GET /api/storage/status`, `POST /api/storage/cancel`, `POST /api/storage/settings`; progress also goes to the event stream (`storage.progress`, `storage.done`). With `song` (and `withImported`) instead of `reasons`, plan and clean do Build > Clear the takes of this song, for the desktop and the web Studio with one rule; no build of the server runs while the takes go.
 - Temporary working files (finished AI tasks, `.ample/tmp`) older than a day are part of the dry run.
 
 ## Soft limit

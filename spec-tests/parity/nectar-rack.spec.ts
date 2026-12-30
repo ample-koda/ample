@@ -613,4 +613,7 @@ test('the word that says how notes are written stands beside their picture and n
   expect(word.x).toBeGreaterThanOrEqual(all.x);
   expect(picture.width).toBeGreaterThan(200);
   await page.locator('#nectar-rack').screenshot({ path: info.outputPath('formula.png') });
+  await page.setViewportSize({ width: 420, height: 860 });   // the same word on a phone
+  await expect(page.locator('body[data-frame]')).toBeVisible();
+  await expect(page.locator('.rack-how:visible').first()).toHaveText('formula');
 });

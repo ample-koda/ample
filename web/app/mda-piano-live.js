@@ -9,7 +9,7 @@ const loaded = new WeakMap();
 /** { set(params), noteOn(pitch, velocity, at), noteOff(pitch, at), allOff(), connect(destination) } for an audio context (a promise). */
 export function mdaPianoLive(ctx) {
   if (!loaded.has(ctx)) {
-    loaded.set(ctx, Promise.all([ctx.audioWorklet.addModule('/lib/mda-piano-worklet.mjs'), loadTwinData('mda-piano-waves', getToken())]).then(([, bytes]) => {
+    loaded.set(ctx, Promise.all([ctx.audioWorklet.addModule(new URL('../lib/mda-piano-worklet.mjs', import.meta.url)), loadTwinData('mda-piano-waves', getToken())]).then(([, bytes]) => {
       const node = new AudioWorkletNode(ctx, 'ample-mda-piano', { numberOfInputs: 0, outputChannelCount: [2] });
       const send = (message) => node.port.postMessage(message);
       send({ type: 'waves', bytes });

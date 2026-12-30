@@ -153,7 +153,8 @@ public sealed class FloatEveryTwinTests
         IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.Single(r => r.BlockType == type).RenderAsync(request, CancellationToken.None);
         (float[] takeLeft, float[] takeRight, _, _) = FloatTake.Decode(outputs.First(o => o.Role is "audio" or "out" or "master").Data);
 
-        string Text(string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? spec.Parameters.GetValueOrDefault(name) ?? string.Empty;
+        string Text(string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value
+            ?? Ample.Audio.Streaming.StreamingEffects.PresetText(block, name) ?? spec.Parameters.GetValueOrDefault(name) ?? string.Empty;
         Ample.Audio.Streaming.StreamTiming timing = new(1, Frames, Rate, Rate, 4, 4, true, true);
         Ample.Audio.Streaming.IStreamingEffect? twin = Ample.Audio.Streaming.StreamingEffects.Create(type, Text, Rate, 2, timing: timing);
         if (twin is null)

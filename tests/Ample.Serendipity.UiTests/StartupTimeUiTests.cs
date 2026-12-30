@@ -43,7 +43,7 @@ public sealed partial class StartupTimeUiTests
             string[] Approvals() => [.. File.ReadAllLines(trace).Where(l => l.Contains("phase", StringComparison.Ordinal) && l.Contains("plugin approvals", StringComparison.Ordinal))];
             string[] approvals = [];
             FlaUI.Core.Tools.Retry.WhileFalse(() => (approvals = Approvals()).Length > 0, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(200));
-            Assert.True(approvals.Length == 1, $"expected one plugin approvals phase, found {approvals.Length}:{Environment.NewLine}{File.ReadAllText(trace)}");
+            Assert.True(approvals.Length == 1, $"expected one plugin approvals phase, found {approvals.Length}:{Environment.NewLine}{StudioApp.TextOf(trace)}");
             Assert.EndsWith("bg)", approvals[0]);
         }
         finally

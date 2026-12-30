@@ -1,3 +1,4 @@
+using Ample.Audio.Engine;
 using System.IO;
 using System.Windows;
 using Ample.Language;

@@ -28,8 +28,38 @@ export function setChannelVolume(side, value) {
   apply();
 }
 export function setVolumeLinked(on) { linked = !!on; if (linked) left = right = Math.max(left, right); apply(); }
+/** The sample rate of the sound output that is open, or 0 before the first sound. */
+export const outputRate = () => [...chains].map((ref) => ref.deref()?.context).find((c) => c && c.state !== 'closed')?.sampleRate ?? 0;
+
+const DEVICE_KEY = 'ample.audio.output';
+let deviceId = '';
+try { deviceId = localStorage.getItem(DEVICE_KEY) ?? ''; } catch { /* storage may be blocked */ }
+/** The output device that was chosen in Audio setup; '' is the one of the system. */
+export const outputDeviceId = () => deviceId;
+// a device that cannot be opened leaves the context on the output of the system
+const toDevice = (context) => context.setSinkId?.(deviceId)?.catch?.(() => {});
+
+/** Sends every sound of the page to the device, where the browser can; a refusal of the browser is thrown and the choice stays as it was. */
+export async function setOutputDevice(id) {
+  const open = [...chains].map((ref) => ref.deref()?.context).filter((c) => c && c.state !== 'closed' && c.setSinkId);
+  await Promise.all(open.map((context) => context.setSinkId(id)));
+  deviceId = id;
+  try { localStorage.setItem(DEVICE_KEY, id); } catch { /* as above */ }
+}
+/** The context that files and test sounds play in. */
+export const playbackContext = () => (mediaContext ||= getContext());
+
+/** The samples of the last moment of the first output that runs, for the visualiser; empty when nothing plays. */
+export function outputWave() {
+  const chain = [...chains].map((ref) => ref.deref()).find((c) => c && c.context.state === 'running');
+  if (!chain) return [];
+  chain.analysers[0].getFloatTimeDomainData(chain.buffer);
+  return chain.buffer;
+}
+
 export function playbackOutput(context) {
   if (outputs.has(context)) return outputs.get(context).input;
+  if (deviceId) toDevice(context);
   const input = context.createGain();
   input.channelCount = 2; input.channelCountMode = 'explicit'; input.channelInterpretation = 'speakers';   // mono sources are spread over both channels
   const split = context.createChannelSplitter(2), merge = context.createChannelMerger(2);

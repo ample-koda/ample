@@ -281,9 +281,10 @@ dialog.automation-dialog #dlg-b:empty{display:none}
   scrollbar-gutter:stable;
 }
 /* build and project logs: a dark console in every theme (fixed light text); the song log uses tokens and follows the theme */
-#blog,#plog{background:#171a1f}
+#blog,#plog{background:var(--log-bg)}
 #slog{background:var(--panel3)}
-#blog .build-log-row,#plog .project-log-row{display:grid;grid-template-columns:76px 64px minmax(0,1fr);gap:10px;padding:0 8px;color:#d4d4d4}
+#blog .build-log-row,#plog .project-log-row{display:grid;grid-template-columns:76px 64px minmax(0,1fr);gap:10px;padding:0 8px;
+  color:var(--log-text)}
 #blog .build-log-row:hover,#plog .project-log-row:hover{background:rgba(255,255,255,.035)}
 #blog .build-log-time,#blog .build-log-elapsed,#plog .build-log-time{color:#858b96;white-space:nowrap}
 #blog .build-log-message,#plog .build-log-message{min-width:0;overflow-wrap:anywhere}
@@ -462,10 +463,9 @@ dialog.volume-dialog h3{margin:0 0 8px;font-size:13px}
 /* each button is as wide as its longest label in the font of this machine: an unseen line of no height, never a number of pixels (#3187) */
 @media (min-width:900px){
   .transport-combo>#btn-preview{flex:1 1 auto}
-  .transport-combo>#btn-preview,#btn-stop{white-space:nowrap}
-  .transport-combo>#btn-preview::after,#btn-stop::after{display:block;height:0;overflow:hidden;visibility:hidden}
+  .transport-combo>#btn-preview{white-space:nowrap}
+  .transport-combo>#btn-preview::after{display:block;height:0;overflow:hidden;visibility:hidden}
   .transport-combo>#btn-preview::after{content:'▶ Build and play'}
-  #btn-stop::after{content:'■ Cancel preview';font-weight:650}
 }
 .transport-combo,.transport-volume{position:relative;display:inline-flex;align-items:stretch}.transport-combo>#btn-preview{border-radius:6px 0 0 6px}.transport-combo>#btn-play-options{border-radius:0 6px 6px 0;border-left:1px solid color-mix(in srgb,var(--fg) 20%,transparent);padding-inline:6px}.transport-popup{position:absolute;top:calc(100% + 7px);right:0;z-index:1500;min-width:110px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);box-shadow:0 6px 24px #0008}.transport-popup[hidden]{display:none}.transport-popup>#btn-loop{width:100%;white-space:nowrap;text-align:left}.volume-adjusted{color:var(--warn)!important;border-color:var(--warn)!important;background:color-mix(in srgb,var(--warn) 15%,var(--panel))!important}
 .node-status{width:15px;height:15px;min-width:15px;flex:none;border-radius:50%;padding:0;border:2px solid var(--dim);background:transparent;color:var(--dim);font:bold 10px/11px sans-serif;cursor:pointer}.node-status.ok{background:#70cf72;border-color:#70cf72}.node-status.hit{border-color:#70cf72}.node-status.invalid{background:var(--bad);border-color:var(--bad);color:white}.node-status.blocked{background:var(--warn);border-color:var(--warn);color:var(--on-warn)}.node-status.run{background:var(--acc);border-color:var(--acc);animation:node-status-pulse 1.2s ease-in-out infinite}.node-status:focus-visible{outline:2px solid var(--acc);outline-offset:3px}@keyframes node-status-pulse{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--acc) 25%,transparent);opacity:.55}}.log-focus{outline:2px solid var(--acc);background:color-mix(in srgb,var(--acc) 15%,var(--panel))!important}@media(prefers-reduced-motion:reduce){.node-status.run{animation:none}}
@@ -564,9 +564,14 @@ body.ai-busy .ai-peek-audio,body.ai-busy .ai-peek-play{pointer-events:none;opaci
 .ai-clip-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .ai-clip-dismiss{margin-left:auto;padding:0 7px;font-size:18px;line-height:1}.ai-clip-history{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin:3px 0}.ai-clip-history button{padding:2px 7px;font-size:11px}
 .ai-clips-scroll{max-height:45vh;overflow-y:auto;overscroll-behavior:auto;padding-right:6px}.ai-clip-settings{font-size:11px;margin:6px 0;color:var(--dim)}.ai-clip-settings summary{cursor:pointer;overflow-wrap:anywhere}.ai-clip-settings pre{max-height:220px;overflow:auto;white-space:pre-wrap;background:var(--bg);padding:8px;border-radius:4px}
-.palette-tooltip { position: fixed; z-index: 10000; width: max-content; max-width: min(320px, 80vw); white-space: pre-line; padding: 10px 13px 9px; border: 1px solid #70839a; border-radius: 9px; background: linear-gradient(180deg, #3d4a5a 0%, #2a3440 100%); color: #f2f7fc; box-shadow: 0 0 0 1px #000a, 0 14px 30px #000d, inset 0 1px 0 #ffffff33; font-size: 12px; line-height: 1.45; opacity: 0; transform: translateY(4px); transition: opacity .16s ease, transform .16s ease; pointer-events: none; }
-.palette-tooltip::after { content: ""; position: absolute; left: 20px; bottom: -6px; width: 10px; height: 10px; background: #2a3440; border-right: 1px solid #70839a; border-bottom: 1px solid #70839a; transform: rotate(45deg); }
-.palette-tooltip .pt-hint { margin-top: 7px; padding-top: 6px; border-top: 1px solid #ffffff22; color: #a9b8c8; font-size: 11px; }
+.palette-tooltip { position: fixed; z-index: 10000; width: max-content; max-width: min(320px, 80vw); white-space: pre-line;
+  padding: 10px 13px 9px; border:1px solid var(--tip-line); border-radius: 9px; background:var(--tip-bg); color:var(--tip-text);
+  box-shadow: 0 0 0 1px #000a, 0 14px 30px #000d, inset 0 1px 0 #ffffff33; font-size: 12px; line-height: 1.45; opacity: 0;
+  transform: translateY(4px); transition: opacity .16s ease, transform .16s ease; pointer-events: none; }
+.palette-tooltip::after { content: ""; position: absolute; left: 20px; bottom: -6px; width: 10px; height: 10px;
+  background: var(--tip-arrow); border-right: 1px solid var(--tip-line); border-bottom: 1px solid var(--tip-line);
+  transform: rotate(45deg); }
+.palette-tooltip .pt-hint { margin-top: 7px; padding-top: 6px; border-top: 1px solid #ffffff22; color: var(--tip-dim); font-size: 11px; }
 .palette-tooltip .pt-body:empty { display: none }
 .palette-tooltip.visible { opacity: 1; transform: translateY(0); }
 .log-tabs{display:flex;gap:4px}.log-tabs button.on{border-color:var(--accent,#56adff);color:var(--text,#edf3fa)}.log-tab-content[hidden]{display:none}
@@ -789,7 +794,10 @@ body.fs-on #btn-fs{color:var(--acc)}
 /* volume: speaker icon with a small live meter, and a popup with a left and a right fader beside their level meters */
 .transport-volume>#btn-volume{width:40px;min-width:40px;height:28px;padding:0 4px;display:inline-flex;align-items:center;justify-content:center;gap:4px}
 #btn-volume .vol-icon{flex:none;display:block}
-#btn-volume .vol-mini{display:flex;align-items:flex-end;gap:1px;height:14px}
+#btn-volume{position:relative}
+/* silent, the two bars are two dots that read as cut words: they are shown once there is a level */
+#btn-volume .vol-mini{position:absolute;right:4px;top:calc(50% - 7px);display:flex;align-items:flex-end;gap:1px;height:14px;visibility:hidden}
+#btn-volume.sounding .vol-mini{visibility:visible}
 #btn-volume .vol-mini i{display:block;width:3px;height:100%;border-radius:1px;background:linear-gradient(to top,#38c172 0 60%,#e8c53a 60% 85%,#e4572e 85%);transform-origin:bottom;transform:scaleY(.06);opacity:.9}
 .transport-volume>.volume-popup{left:50%;right:auto;transform:translateX(-50%);min-width:0;padding:10px 12px;display:flex;flex-direction:column;align-items:center;gap:8px}
 .transport-volume>.volume-popup[hidden]{display:none}   /* the popup rule above sets display and would otherwise win over [hidden] */
@@ -989,12 +997,16 @@ dialog.defrag::backdrop { background: color-mix(in srgb, var(--bg, #000) 70%, tr
 .sqclip:hover{filter:brightness(1.1) saturate(1.1)}
 .sqclip.on{outline:2px solid #fff;outline-offset:1px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 0 14px 1px color-mix(in srgb,var(--c,#888) 70%,transparent)}
 .sqclip .sqgrip{width:9px;background:repeating-linear-gradient(0deg,rgba(0,0,0,.34) 0 2px,rgba(0,0,0,.12) 2px 4px);border-left:1px solid rgba(0,0,0,.3);border-radius:0 5px 5px 0}
-.sq-tip{position:fixed;z-index:10000;width:max-content;max-width:min(340px,80vw);padding:11px 13px 10px;border:1px solid #70839a;border-radius:10px;background:linear-gradient(180deg,#3d4a5a,#2a3440);color:#f2f7fc;box-shadow:0 0 0 1px #000a,0 14px 30px #000d,inset 0 1px 0 #ffffff33;font-size:12px;line-height:1.45;opacity:0;transform:translateY(4px);transition:opacity .15s ease,transform .15s ease;pointer-events:none}
+.sq-tip{position:fixed;z-index:10000;width:max-content;max-width:min(340px,80vw);padding:11px 13px 10px;
+  border:1px solid var(--tip-line);border-radius:10px;background:var(--tip-bg);color:var(--tip-text);
+  box-shadow:0 0 0 1px #000a,0 14px 30px #000d,inset 0 1px 0 #ffffff33;font-size:12px;line-height:1.45;opacity:0;
+  transform:translateY(4px);transition:opacity .15s ease,transform .15s ease;pointer-events:none}
 .sq-tip.visible{opacity:1;transform:none}
 .sq-tip strong{display:block;font-size:14px;margin:4px 0 5px}
 .sq-tip p{margin:0 0 6px}
 .sq-tip-kind{display:inline-block;padding:1px 8px;border-radius:9px;font-size:10px;font-weight:800;letter-spacing:.08em;color:#10141a;background:var(--kc,#8fe03f)}
-.sq-tip-hint{display:block;margin-top:7px;padding-top:6px;border-top:1px solid #ffffff22;color:#a9b8c8;font-size:11px;font-style:normal}
+.sq-tip-hint{display:block;margin-top:7px;padding-top:6px;border-top:1px solid #ffffff22;color:var(--tip-dim);font-size:11px;
+  font-style:normal}
 /* air between the playlist's buttons and the ruler */
 .sqplaylist>.row{margin:0 0 10px!important;padding:4px 2px 0;gap:8px}
 /* the engine parameter of the ACE blocks (app/engine-field.js): a place and a model side by side, and what would stop the build */
@@ -1079,7 +1091,8 @@ tr.project-group-head td{padding:8px 6px 4px;color:var(--mut);font-size:12px;bor
 
 /* the time of a block in the source: "at X for Y" is underlined (dotted); on hover the start, end and duration in seconds */
 #se-hl .tm{text-decoration:underline dotted var(--acc);text-decoration-thickness:1px;text-underline-offset:3px}
-#se-timetip{position:fixed;z-index:120;display:none;pointer-events:none;padding:4px 9px;border-radius:7px;background:#0b0e24;border:1px solid var(--acc);color:#dfe5ff;font:12px/1.4 system-ui;box-shadow:0 6px 18px #0009;white-space:nowrap}
+#se-timetip{position:fixed;z-index:120;display:none;pointer-events:none;padding:4px 9px;border-radius:7px;background:var(--pop-bg);
+  border:1px solid var(--acc);color:var(--pop-text);font:12px/1.4 system-ui;box-shadow:0 6px 18px #0009;white-space:nowrap}
 
 /* a region (the joins of a loop) has its own colour: it never connects to audio */
 .port.region{background:var(--warn)}
@@ -1087,7 +1100,9 @@ tr.project-group-head td{padding:8px 6px 4px;color:var(--mut);font-size:12px;bor
 /* listening to one port: a play triangle in the dot, and the player that hangs by it */
 .port .pp{position:absolute;inset:0;display:grid;place-items:center;font:normal 7px/1 system-ui;color:#0b0e24;pointer-events:none;padding-left:1px}
 .port.playable{cursor:pointer}
-.port-preview{position:fixed;z-index:110;width:250px;padding:8px 10px;border-radius:10px;background:#0b0e24;border:1px solid var(--warn);box-shadow:0 8px 24px #000a;color:#dfe5ff;font:12px/1.4 system-ui;display:flex;flex-direction:column;gap:6px}
+.port-preview{position:fixed;z-index:110;width:250px;padding:8px 10px;border-radius:10px;background:var(--pop-bg);
+  border:1px solid var(--warn);box-shadow:0 8px 24px #000a;color:var(--pop-text);font:12px/1.4 system-ui;display:flex;
+  flex-direction:column;gap:6px}
 .port-preview .pp-head{display:flex;align-items:center;gap:6px}.port-preview .pp-sp{flex:1}
 .port-preview .pp-x{background:none;border:0;color:inherit;font-size:16px;cursor:pointer;padding:0 4px}
 .port-preview .pp-choices{display:flex;flex-direction:column;gap:2px}.port-preview .pp-opt{display:flex;gap:6px;align-items:center}
@@ -1157,11 +1172,13 @@ dialog.ask-dialog:has(textarea.notes-editor) #dlg-extra{max-width:100%}
 
 /* the tooltip of a helper or built-in under the pointer in the source editor */
 #se-doctip{position:fixed;z-index:121;display:none;max-width:min(520px,calc(100vw - 16px));max-height:60vh;overflow:auto;
-  padding:8px 11px;border-radius:8px;background:#0b0e24;border:1px solid var(--acc);color:#dfe5ff;font:12px/1.45 system-ui;box-shadow:0 8px 24px #000a}
+  padding:8px 11px;border-radius:8px;background:var(--pop-bg);border:1px solid var(--acc);color:var(--pop-text);
+  font:12px/1.45 system-ui;box-shadow:0 8px 24px #000a}
 #se-doctip p{margin:0 0 6px}#se-doctip p:last-child,#se-doctip ul:last-child,#se-doctip pre:last-child{margin-bottom:0}
 #se-doctip ul{margin:0 0 6px;padding-left:16px}#se-doctip li{margin:2px 0}
 #se-doctip code{font:11.5px ui-monospace,Consolas,monospace;color:#9fe3ff}
-#se-doctip pre{margin:0 0 6px;padding:5px 7px;border-radius:5px;background:#05071a;font:11.5px ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#cfe8ff}
+#se-doctip pre{margin:0 0 6px;padding:5px 7px;border-radius:5px;background:var(--pop-inner);font:11.5px ui-monospace,Consolas,monospace;
+  white-space:pre-wrap;color:#cfe8ff}
 #se-doctip .dt-badge{float:right;margin:0 0 4px 12px;padding:1px 7px;border-radius:9px;border:1px solid color-mix(in srgb,var(--acc) 60%,transparent);color:#9fe3ff;font:10.5px system-ui;letter-spacing:.2px;white-space:nowrap}
 /* the tooltip has room to breathe, and the value of a variable (which can be very long) wraps and is cut off after a few lines */
 #se-doctip{padding:11px 14px 12px;line-height:1.5;max-width:min(560px,calc(100vw - 16px))}
@@ -1205,6 +1222,7 @@ dialog.ask-dialog:has(textarea.notes-editor) #dlg-extra{max-width:100%}
 .dc-choices{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px}
 .dc-custom{width:100%;margin-top:6px;font-family:monospace;font-size:12px}
 
+#se-moretools{display:none}   /* phone only, see phone-frame.css */
 .se-suggest { position: absolute; right: 14px; bottom: 12px; z-index: 5; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); cursor: pointer; opacity: .85; }
 .se-suggest:hover, .se-suggest:focus-visible { color: var(--text); opacity: 1; }
 @media (pointer: coarse) { .se-suggest { width: 44px; height: 44px; } }
@@ -1369,6 +1387,7 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 @media(max-width:700px){.mixfader{height:min(34vh,260px)}.mixmeterbody{height:calc(min(34vh,260px) + 38px)}.mixview{padding:6px;gap:6px}.mixstrip{min-width:84px;padding:6px}.mixfaders{gap:2px}.mixchan{width:36px}.mixpan{width:34px;font-size:10px}.mixname{max-width:120px;font-size:12px}.mixmeter{margin-left:0}}
 /* GUI flow 8: stars and the Favourites and Recent sections of the block library */
 .tplitem{position:relative}
+.tplitem:has(>.tplstar){padding-right:40px}   /* the star is a button of 31 wide at the right: nothing of the row lies under it */
 .tplstar{position:absolute;right:6px;top:4px;padding:0 4px;background:none;border:0;color:var(--dim);opacity:.3;cursor:pointer;line-height:1}
 .tplitem:hover .tplstar,.tplstar.on{opacity:1}.tplstar.on{color:var(--warn)}
 .lib-special>summary{color:var(--acc)}
@@ -1418,9 +1437,9 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 .mixview .mixsrc{max-width:60px;font-size:11px;font-weight:600;color:var(--fg,inherit);text-align:center}
 .mixpan.studio-knob .studio-knob-label{display:none}
 .mixpan.studio-knob{gap:0}.mixpan .studio-knob-value{font-size:10px}
-.mixview .mixfw{flex:1 1 70px;min-height:70px;position:relative;align-items:stretch;gap:1px}
+.mixview .mixfw{flex:1 1 62px;min-height:62px;position:relative;align-items:stretch;gap:1px}
 /* the scale, the fader and the meter together are as wide as the inside of a strip (62 px): spec-tests/parity/nectar-mixer-fit.spec.ts */
-.mixview .mixfader{height:auto;align-self:stretch;min-height:64px;width:20px;accent-color:var(--mc,var(--acc))}
+.mixview .mixfader{height:auto;align-self:stretch;min-height:56px;width:20px;accent-color:var(--mc,var(--acc))}
 .mixview .mixsingle .mixfw{min-height:120px}
 .mixticks{position:relative;width:17px;flex:none;margin:8px 0}
 .mixticks span{position:absolute;right:0;transform:translateY(50%);font:9px ui-monospace,Consolas,monospace;color:var(--dim);line-height:1}
@@ -1449,6 +1468,7 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 
 /* Mixer: send knobs (reverb, delay) */
 .mixsends{display:flex;gap:0;justify-content:center;width:100%}
+.mixextra{display:none}   /* phone only, see phone-frame.css */
 .mixsend.studio-knob .studio-knob-label{font-size:8px;letter-spacing:0}.mixsend .studio-knob-value{font-size:9px}.mixsend.studio-knob{gap:0}
 .mixview .mixsend.studio-knob{flex:0 0 50%;width:50%;min-width:0}.mixview .mixsend .studio-knob-value{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 
@@ -1466,7 +1486,7 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 .mixview .mixsingle{width:68px}
 
 /* Mixer chores (2026-11-13): a taller panel by default, a compact mixer picker above the row, a toggle for the empty inputs at the end, a clearer peak-hold line */
-#bottom:has(>#bbody>#b-mixer.on),#bottom:has(#b-mixer.on){height:var(--bh,470px)}
+#bottom:not(.min):has(#b-mixer.on){height:var(--bh,470px)}   /* folded it is a row of tabs, also with the mixer chosen */
 #b-mixer.on{display:flex;flex-direction:column}
 #b-mixer.on>.mixview{flex:1 1 0;height:auto;min-height:0}
 .mixscopebar{flex:none;display:flex;align-items:center;padding:3px 10px 0}
@@ -1564,3 +1584,7 @@ dialog.folder-consent[open]{display:flex;flex-direction:column}
 .mixfold{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 4px;font-size:11px}
 
 @media (pointer:coarse){.thing-menu-target{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}
+/* the unit stands with the number, also while there is none yet; the three readouts are one column of equal parts */
+.mixlufs .mixlufs-s::after,.mixlufs .mixlufs-i::after{content:' LUFS';font-size:10px;font-weight:400}
+.mixlufs .mixpeakval::after{content:' dB';font-size:10px;font-weight:400}
+.mixlufs div{min-width:64px}

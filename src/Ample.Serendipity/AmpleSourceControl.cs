@@ -25,7 +25,7 @@ public sealed class AmpleSourceControl : ISourceControlProvider
         SourceControlFeatures.Promote | SourceControlFeatures.DropAndBringBack | SourceControlFeatures.CleanUp | SourceControlFeatures.LookOnly
         | SourceControlFeatures.Tags | SourceControlFeatures.MoveTags | SourceControlFeatures.ReduxLinks
         | SourceControlFeatures.PartialCommit | SourceControlFeatures.RestoreRevision | SourceControlFeatures.RenameBranch
-        | SourceControlFeatures.Samples;
+        | SourceControlFeatures.Samples | SourceControlFeatures.Merge;
 
     /// <inheritdoc/>
     public string? Unavailable(SourceControlProject project)

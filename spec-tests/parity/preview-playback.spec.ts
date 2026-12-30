@@ -95,3 +95,30 @@ test('a chosen bar range can be previewed', async ({ page }) => {
   await page.click('#arr-preview');
   await expect.poll(async () => (await playerState(page)).playing).toBe(true);
 });
+
+test('Stop stays a small square beside Play while the song plays: its colour changes, not its size', async ({ page }) => {
+  await build(page);
+  const stop = page.locator('#btn-stop');
+  const square = async (when: string) => {
+    for (const width of [1440, 1280, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      const box = (await stop.boundingBox())!;
+      expect(box.width, `${when}, ${width} wide: ${box.width} by ${box.height}`).toBeLessThanOrEqual(box.height + 4);
+    }
+  };
+  await square('standing still');
+  await page.click('#btn-preview');
+  await expect(stop).toHaveClass(/playing/);
+  await square('playing');
+});
+
+test('playing the song asks for no sound of a take that has none', async ({ page }) => {
+  const refused: string[] = [];
+  page.on('response', (r) => { if (r.status() >= 400 && r.url().includes('/api/takes/')) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  await build(page);
+  const asked = page.waitForResponse((r) => r.url().includes('/peaks?points=800'));
+  await page.click('#btn-preview');
+  await asked;
+  await page.waitForTimeout(1500);
+  expect(refused).toEqual([]);
+});

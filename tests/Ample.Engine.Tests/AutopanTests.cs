@@ -203,10 +203,17 @@ public sealed class AutopanTests : IDisposable
     [InlineData("depth")]
     [InlineData("phase")]
     [InlineData("width")]
-    public void A_curve_has_no_live_twin_and_plays_from_its_take(string name)
+    public void A_curve_has_a_live_twin_and_a_fade_plays_its_take(string name)
     {
+        // the samples of the curves: LiveMovingEffectsTests
         Dictionary<string, string> map = Values("mode=autopan;depth=50;rate=2");
-        map[name] = "auto(1:10, 2:30)";
-        Assert.Null(StreamingEffects.Create("tremolo", n => map.GetValueOrDefault(n) ?? string.Empty, Rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, Rate, Rate, Rate)));
+        IStreamingEffect? Twin(string value)
+        {
+            map[name] = value;
+            return StreamingEffects.Create("tremolo", n => map.GetValueOrDefault(n) ?? string.Empty, Rate, 2, timing: Ample.Testing.TwinTimings.Sixteen(1, Rate, Rate, Rate));
+        }
+
+        Assert.NotNull(Twin("auto(1:10, 2:30)"));
+        Assert.Null(Twin("fadein(2)"));
     }
 }

@@ -5,7 +5,7 @@ import { registerPlaybackAudio } from './playback-volume.js';
 
 import { beginFileDrag } from './dragfile.js';
 import { stop as stopPlayer } from './player.js';
-import { el, showMenu, toast } from './ui.js';
+import { el, showMenu, toast, redrawOnTheme } from './ui.js';
 import { copyItems, copyText } from './copy-path.js';
 import { clockText as clock } from '../lib/display-text.mjs';
 import { clearSound, setSound } from './sound-source.js';
@@ -47,6 +47,7 @@ export async function openFilePreview(item) {
   document.body.append(box);
 
   let peaks = null, frame = 0;
+  redrawOnTheme(canvas, () => { cancelAnimationFrame(frame); draw(); });
   const draw = () => {
     const g = canvas.getContext('2d');
     g.clearRect(0, 0, WIDTH, HEIGHT);

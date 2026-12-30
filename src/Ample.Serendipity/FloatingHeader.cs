@@ -82,7 +82,7 @@ public sealed class FloatingHeader : UserControl
 
         DockPanel inside = new();
         PositionSlider position = PositionLine();
-        position.Margin = new Thickness(-10, full ? 6 : 4, -10, 0);
+        position.Margin = new Thickness(-10, full ? 2 : 0, -10, 0);
         DockPanel.SetDock(position, Dock.Bottom);
         inside.Children.Add(position);
         inside.Children.Add(row);

@@ -84,6 +84,16 @@ internal static class PeqLinearMoving
         return result;
     }
 
+    /// <summary>A band at a grid point as a fixed band, where its curves hold only the value of that point (the live twin).</summary>
+    /// <param name="b">The band.</param>
+    /// <param name="env">The level its detector has there.</param>
+    /// <param name="rate">The sample rate.</param>
+    internal static PeqRenderer.BandTwo Fixed(PeqRenderer.BandTwo b, double env, int rate)
+    {
+        (double B0, double B1, double B2, double A1, double A2) unused = default;
+        return At(b, 0, env, ref unused, rate, b.Dynamic != "off");
+    }
+
     // one band at one grid point as a fixed band
     private static PeqRenderer.BandTwo At(PeqRenderer.BandTwo b, int i, double env, ref (double B0, double B1, double B2, double A1, double A2) dc, int rate, bool dynamic)
     {

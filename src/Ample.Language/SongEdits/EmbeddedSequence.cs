@@ -33,6 +33,7 @@ public static partial class EmbeddedSequence
     {
         List<string> lines = [.. (text ?? string.Empty).Split('\n').Select(l => l.TrimEnd('\r'))];
         int blockIndent = IndentOf(lines.ElementAtOrDefault(headerLine) ?? string.Empty);
+        if (OneLineBlock.Read(lines.ElementAtOrDefault(headerLine) ?? string.Empty) is not null) return new Part(headerLine, -1, -1, headerLine, blockIndent + 2, lines);
         int blockEnd = lines.Count - 1, open = -1, close = -1;
         for (int i = headerLine + 1; i < lines.Count; i++)
         {

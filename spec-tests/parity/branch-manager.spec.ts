@@ -61,3 +61,46 @@ test('a revision that no branch reaches has a place in the graph and in the list
   await page.click('#h-layout');
   await expect(page.locator('#history-git-view [data-node="node:left"]')).toContainText('no branch');
 });
+
+test('the chosen row of the list and the row under the mouse keep their dot in sight', async ({ page }) => {
+  await withDroppedParent(page);
+  await openApp(page, { reset: false });
+  await bottomTab(page, 'hist');
+  await page.click('#h-layout');
+  // the drawing lets the mouse through; here it takes the mouse, so that the element found at a dot is the one that is painted on top
+  await page.addStyleTag({ content: '.git-history-graph, .git-history-graph * { pointer-events: auto !important }' });
+  const onTop = (index: number) => page.evaluate((i) => {
+    const row = document.querySelectorAll('.git-history-row')[i], dot = document.querySelectorAll('.git-history-graph circle')[i];
+    row.scrollIntoView({ block: 'nearest' });
+    const box = dot.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === dot;
+  }, index);
+  const rows = page.locator('.git-history-row');
+  await rows.first().click();
+  await expect(rows.first()).toHaveClass(/selected/);
+  expect(await onTop(0)).toBe(true);
+  await rows.nth(1).hover();
+  expect(await onTop(1)).toBe(true);
+});
+
+test('a merged branch says where it went, beside its own name', async ({ page }) => {
+  await page.route('**/api/history/graph', async (route) => {
+    const graph = await (await route.fetch()).json();
+    const garage = graph.lines.find((line: { name: string }) => line.name === 'garage');
+    const node = { message: 'an idea', kind: 'checkpoint', at: '2026-12-22T10:00:00+00:00', files: 1, reduxRef: null };
+    graph.nodes.push({ ...node, nodeId: 'node:idea', parentId: graph.nodes[0].nodeId });
+    graph.nodes.push({ ...node, nodeId: 'node:merge', parentId: garage.head, message: 'Merged a-long-bass-idea into garage', kind: 'merge', otherId: 'node:idea' });
+    graph.lines.push({ name: 'a-long-bass-idea', head: 'node:idea', archived: false });
+    garage.head = 'node:merge';
+    await route.fulfill({ json: graph });
+  });
+  await openApp(page, { reset: false });
+  await page.click('#vs-branches');
+  await expect(page.locator('.bmbox .tag.merged')).toHaveText(['merged into garage']);
+  const box = page.locator('.bmbox[data-line="a-long-bass-idea"]');
+  const [name, tag, whole] = await Promise.all([box.locator('b').boundingBox(), box.locator('.tag.merged').boundingBox(), box.boundingBox()]);
+  expect(name!.width).toBeGreaterThan(60);
+  expect(name!.x + name!.width).toBeLessThanOrEqual(tag!.x + 0.5);
+  expect(tag!.x + tag!.width).toBeLessThanOrEqual(whole!.x + whole!.width);
+  if (process.env.AMPLE_BM_SHOT) await box.screenshot({ path: process.env.AMPLE_BM_SHOT });
+});

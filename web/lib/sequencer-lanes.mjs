@@ -1,9 +1,11 @@
 // The lanes of a sequencer block, read from its text for the Playlist: which channels sit on which lane (\`lanes lane1=kick lane2=hat+open ...\`), which channels each
 // pattern plays, and where the playlist of the block puts its clips (\`clip pulse track=1 at=1 for=32\`) and sections. Pure, tested without a DOM. @ample:sequencer-lanes
 
+import { asLines } from './one-line-block.mjs';
+
 /** The text of the block that starts at line `start` (0-based): up to its matching closing brace. */
 export function blockLines(text, start) {
-  const lines = String(text || '').split('\n');
+  const { lines } = asLines(String(text || '').split('\n'), start);   // a block on one line: the same lines as over several
   let depth = 0, seen = false;
   const out = [];
   for (let i = start; i < lines.length; i++) {

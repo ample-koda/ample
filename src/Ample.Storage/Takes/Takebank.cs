@@ -707,8 +707,8 @@ public sealed partial class Takebank
     });
 
     /// <summary>
-    /// Takes a drop back: a take id is the hash of its plan and its data, so a take that is made again after it was dropped is the same row, still marked dropped, and the
-    /// build cache would never find it. Only the build cache of Remix calls this.
+    /// Takes a drop back without writing the take again, for a cache that finds it has the take it dropped. A take that is written again is taken back by the write
+    /// itself (<c>WriteTakeAsync</c>).
     /// </summary>
     public void Revive(string takeId) => Run(c =>
     {
@@ -1108,6 +1108,8 @@ public sealed partial class Takebank
         {
             using SqliteTransaction tx = c.BeginTransaction();
             Exec(c, tx, "INSERT OR IGNORE INTO takes (take_id, plan_id, created_at, meta_json) VALUES ($t, $p, $at, $m)", ("$t", takeId), ("$p", planId), ("$at", now), ("$m", meta));
+            // a take id is the hash of its plan and its data: one that is made again after a clean-up is the same row, and is there again
+            Exec(c, tx, "UPDATE takes SET tombstoned = 0, tombstone_reason = NULL, tombstone_at = NULL WHERE take_id = $t", ("$t", takeId));
             foreach (TakeDataRef r in refs)
             {
                 Exec(c, tx, "INSERT OR IGNORE INTO take_data (take_id, role, data_id) VALUES ($t, $r, $d)", ("$t", takeId), ("$r", r.Role), ("$d", r.DataId));

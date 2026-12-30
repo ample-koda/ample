@@ -1,0 +1,10 @@
+[
+  {
+    "code": "AMP1100",
+    "severity": "error",
+    "line": 2,
+    "col": 30,
+    "endCol": 31,
+    "message": "A block on one line takes no comment between its braces."
+  }
+]

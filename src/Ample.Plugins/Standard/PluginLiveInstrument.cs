@@ -44,6 +44,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     private int waitTurns;
     private float fadeGain = 1f;   // the audio thread only: 1 plays the plugin, 0 is the end of the fade-out
     private bool floats;
+    private readonly PluginBend? bend;   // the bend of the notes, worked out by the pump; null when nothing bends
     private readonly PluginFollower? follower;   // the copy of the keys: what changes in the plugin of the song
     private readonly Dictionary<string, double> followed = new(StringComparer.Ordinal);   // of it, what waits for the next block (the pump only)
     private PluginLead? lead;
@@ -61,9 +62,10 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
 
     private PluginLiveInstrument(
         string name, Func<CancellationToken, IPluginBlocks> open, List<(int At, bool On, int Note, int Velocity)> events, long length, PluginLead? adaptive = null,
-        PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null, PluginFollower? follower = null)
+        PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null, PluginFollower? follower = null, PluginBend? bend = null)
     {
         this.follower = follower;
+        this.bend = bend;
         lead = adaptive;
         this.timeline = timeline;
         this.controllers = controllers ?? [];
@@ -174,14 +176,15 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     /// <param name="timeline">The tempo, meter and song position sent with every block, or null for none.</param>
     /// <param name="controllers">The controller changes of the clip (frame, controller, value), or null.</param>
     /// <param name="follower">What changes in the plugin this one is a copy of, or null.</param>
+    /// <param name="bend">The bend of the notes, or null when nothing bends.</param>
     /// <returns>The twin.</returns>
     internal static PluginLiveInstrument Over(
         string name, Func<CancellationToken, IPluginBlocks> open, List<(int At, bool On, int Note, int Velocity)> events, long length,
         int deviceBufferFrames = 0, TimeProvider? clock = null, PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null,
-        PluginFollower? follower = null) =>
+        PluginFollower? follower = null, PluginBend? bend = null) =>
         new(
             name, open, events, length, deviceBufferFrames > 0 ? new PluginLead(PluginLead.BlockFor(deviceBufferFrames), clock ?? TimeProvider.System) : null,
-            timeline, controllers, follower);
+            timeline, controllers, follower, bend);
 
     /// <summary>Queues the new value of a parameter from any thread; the pump sends it as a <c>param</c> event in the next block it sends, in the same plugin process.</summary>
     /// <param name="key">The key the plugin knows the parameter by (the wire key of <see cref="PluginValues"/>).</param>
@@ -253,9 +256,10 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     /// <param name="deviceBufferFrames">The frames of one device buffer, or 0 (the fixed lead).</param>
     /// <param name="sessions">The running plugins of the project: the twin borrows the one of its block (the window and an effect twin share it), or null to start its own.</param>
     /// <param name="follower">What changes in the plugin of the song, for the copy of the keys; the twin ends it.</param>
+    /// <param name="floats">Whether the take of the block is a float take.</param>
     /// <returns>The twin.</returns>
     internal static PluginLiveInstrument? Create(
-        InstalledPlugin plugin, RenderRequest request, int deviceBufferFrames, PluginLiveSessions? sessions, PluginFollower? follower = null)
+        InstalledPlugin plugin, RenderRequest request, int deviceBufferFrames, PluginLiveSessions? sessions, PluginFollower? follower = null, bool floats = false)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(request);
@@ -277,7 +281,11 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
             deviceBufferFrames > 0 ? new PluginLead(PluginLead.BlockFor(deviceBufferFrames), TimeProvider.System) : null,
             PluginTimeline.Of(request),
             PluginExpression.Of(request, length),
-            follower);
+            follower,
+            PluginBend.Of(request, floats))
+        {
+            floats = floats,
+        };
     }
 
     // the running plugin of the block, shared with its window and with whoever else plays it
@@ -434,7 +442,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
             PluginLiveInstrument? made = null;
             try
             {
-                made = Create(plugin, request, LeadFramesFor(root), SessionsFor(block.Name, root), follower);
+                made = Create(plugin, request, LeadFramesFor(root), SessionsFor(block.Name, root), follower, TakePrecision.Makes("plugin-instrument", false, timing.FloatMode));
             }
             finally
             {
@@ -443,7 +451,6 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
 
             if (made is null) return null;
             if (block.Name.StartsWith(OwnCopy, StringComparison.Ordinal)) made.PlaysKeys(LeadFramesFor(root));
-            made.floats = TakePrecision.Makes("plugin-instrument", false, timing.FloatMode);
             PluginLiveCounts.Add(OriginalOrOwn(block.Name), made);
             return made;
         }
@@ -713,7 +720,13 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                 if (next < 0) next = events.Count;
                 sounding.Clear();
                 Volatile.Write(ref produced, Math.Max(0, plugFrame - latency));
+                bend?.StartAt(Math.Max(0, plugFrame - latency), false);
                 resend = StateAt(plugFrame, next, out nextController);
+            }
+
+            else
+            {
+                bend?.StartAt(0, false);
             }
 
             while (!token.IsCancellationRequested)
@@ -752,6 +765,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                     next = 0;
                     nextController = 0;
                     resend.Clear();
+                    bend?.StartAt(0, false);
                     Volatile.Write(ref produced, 0);
                 }
 
@@ -776,6 +790,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                 if (running is SessionBlocks shared && shared.Session.SongInAsync(token).GetAwaiter().GetResult() && !restart)
                 {
                     plugFrame = validFrom = Volatile.Read(ref produced);
+                    bend?.StartAt(plugFrame, true);
                     next = events.FindIndex(e => e.At >= plugFrame);
                     if (next < 0) next = events.Count;
                     sounding.Clear();
@@ -842,6 +857,18 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                 {
                     long take = plugFrame + i - latency;
                     if (take < validFrom) continue;
+                    if (bend is not null)
+                    {
+                        bend.Write(0, take, audio[i * 2], audio[(i * 2) + 1]);
+                        for (int bus = 0; bus < buses; bus++)
+                        {
+                            bool has = bus < aux.Count && aux[bus].Length >= (i * 2) + 2;
+                            bend.Write(bus + 1, take, has ? aux[bus][i * 2] : 0f, has ? aux[bus][(i * 2) + 1] : 0f);
+                        }
+
+                        continue;
+                    }
+
                     int at = (int)(take % RingFrames) * 2;
                     ring[at] = audio[i * 2];
                     ring[at + 1] = audio[(i * 2) + 1];
@@ -856,7 +883,8 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                 }
 
                 plugFrame += blockNow;
-                if (seen == Volatile.Read(ref generation)) Volatile.Write(ref produced, Math.Max(validFrom, plugFrame - latency));
+                bend?.Move(Volatile.Read(ref position), length, [ring, .. auxRing]);
+                if (seen == Volatile.Read(ref generation)) Volatile.Write(ref produced, bend?.Done ?? Math.Max(validFrom, plugFrame - latency));
             }
         }
         catch (Exception ex)

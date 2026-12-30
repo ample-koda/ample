@@ -56,4 +56,82 @@ public sealed class HistoryCommandTests : IDisposable
         Assert.Equal(1, Run("drop", "studio", "--project", p).Code);
         Assert.Contains("Dry run only", Run("cleanup", "--project", p).Output, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_branch_is_merged_block_by_block()
+    {
+        string p = Path.Combine(folder, "merged"), song = Path.Combine(p, "song.amplet");
+        Assert.Equal(0, Run("new", p).Code);
+        void Checkpoint(int a, int b, string name)
+        {
+            File.WriteAllText(song, Song(a, b));
+            Assert.Equal(0, Run("checkpoint", "-m", name, "--project", p).Code);
+        }
+
+        Checkpoint(1, 1, "start");
+        Assert.Equal(0, Run("fork", "idea", "--project", p).Code);
+        Checkpoint(2, 1, "mine");
+        Assert.Equal(0, Run("go", "idea", "--project", p).Code);
+        Checkpoint(3, 4, "theirs");
+        Assert.Equal(0, Run("go", "garage", "--project", p).Code);
+
+        (int code, string text) = Run("merge", "idea", "--project", p);
+        Assert.Equal(0, code);
+        Assert.Contains("changed  b  (song.amplet)", text, StringComparison.Ordinal);
+        Assert.Contains("a  (song.amplet): choose with --take or --keep", text, StringComparison.Ordinal);
+        Assert.Equal(Song(2, 1), File.ReadAllText(song));
+        (code, text) = Run("merge", "idea", "--yes", "--project", p);
+        Assert.Equal(1, code);
+        Assert.Contains("Nothing was merged: 1 to choose.", text, StringComparison.Ordinal);
+        Assert.Equal(1, Run("merge", "idea", "--take", "b", "--yes", "--project", p).Code);   // only idea changed it
+        Assert.Equal(Song(2, 1), File.ReadAllText(song));
+        (code, text) = Run("merge", "idea", "--take", "a", "--yes", "--project", p);
+        Assert.Equal(0, code);
+        Assert.Contains("Merged idea into garage", text, StringComparison.Ordinal);
+        Assert.Equal(Song(3, 4), File.ReadAllText(song));
+        Assert.Contains("garage has everything of idea already.", Run("merge", "idea", "--project", p).Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_merge_reads_each_side_with_its_own_components_and_the_rules_of_the_project()
+    {
+        string p = Path.Combine(folder, "components-merged"), component = Path.Combine(p, "components", "up.amplec"), other = Path.Combine(p, "other.amplet");
+        Assert.Equal(0, Run("new", p).Code);
+        Directory.CreateDirectory(Path.GetDirectoryName(component)!);
+        void Checkpoint(string name) => Assert.Equal(0, Run("checkpoint", "-m", name, "--project", p).Code);
+        File.WriteAllText(component, Up);
+        File.WriteAllText(other, Song(1, 1));
+        Checkpoint("start");
+        Assert.Equal(0, Run("fork", "idea", "--project", p).Code);
+        File.WriteAllText(other, Song(1, 1).Replace("synth a", "import \"components/up.amplec\"\n\nsynth a", StringComparison.Ordinal));
+        Checkpoint("garage uses the component");
+        Assert.Equal(0, Run("go", "idea", "--project", p).Code);
+        File.Delete(component);
+        Checkpoint("idea has it no more");
+        Assert.Equal(0, Run("go", "garage", "--project", p).Code);
+
+        (int code, string text) = Run("merge", "idea", "--project", p);
+        Assert.Equal(0, code);
+        Assert.Contains("removed  components/up.amplec", text, StringComparison.Ordinal);
+        Assert.Contains("error    other.amplet: ", text, StringComparison.Ordinal);   // it is still on the disk: only the merged state lacks it
+        Assert.Contains("up.amplec", text[text.IndexOf("error    ", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.True(File.Exists(component));
+    }
+
+    private const string Up = """
+        ample 1
+        component koda.notes.up version 1.0.0 current {
+          id "demo.koda.test.up"
+          input source: Notes
+          output notes: Notes
+          process {
+            emit source |> transpose(12)
+          }
+        }
+        """;
+
+    private static string Song(int a, int b) =>
+        "composition \"s\" { ample 4  tempo 120  master-seed 1 }\n\n" + Synth("a", a) + Synth("b", b);
+
+    private static string Synth(string name, int octave) => $"synth {name} at 1 for 1 {{\n  notes C{octave}:1/4\n}}\n\n";
 }

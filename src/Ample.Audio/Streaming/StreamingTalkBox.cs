@@ -144,7 +144,7 @@ public static partial class StreamingEffects
 
         public void ProcessFloat(Span<float> interleaved, ReadOnlySpan<float> key, int frames, long takeFrame)
         {
-            if (takeFrame != expected) Reset();
+            if (takeFrame != expected) Place(takeFrame);
             expected = takeFrame + frames;
             for (int f = 0; f < frames; f++)
             {
@@ -158,10 +158,12 @@ public static partial class StreamingEffects
                 for (int ch = 0; ch < channels; ch++)
                 {
                     float carrier = interleaved[at + ch];
-                    float y = settings.Swap ? machines[ch].Step(carrier, voice) : machines[ch].Step(voice, carrier);
+                    float y = settings.Swap ? Step(ch, carrier, voice) : Step(ch, voice, carrier);
                     if (machines[ch].Factor is { } factor) y *= factor;
                     interleaved[at + ch] = y;
                 }
+
+                if (fade > 0) fade--;
             }
         }
 
@@ -173,7 +175,9 @@ public static partial class StreamingEffects
         private readonly TalkBox.Machine[] machines;
         private readonly TalkBox.VoiceLimit? limit;
         private readonly LevelEstimate? level;
+        private readonly TalkBox.Machine[] before;   // the machines of the place before a jump: they speak until the ones at the new place heard enough
         private long expected = -1;
+        private int fade;
 
         // gain: the level of the whole voice (1 for level raw), or null to estimate it as the voice comes in
         public TalkBoxStream(TalkBox.Settings settings, int rate, int channels, double ceiling, float? gain)
@@ -184,7 +188,8 @@ public static partial class StreamingEffects
             this.gain = gain ?? 1f;
             this.ceiling = ceiling;
             machines = new TalkBox.Machine[channels];
-            for (int c = 0; c < channels; c++) machines[c] = new TalkBox.Machine(rate, settings);
+            before = new TalkBox.Machine[channels];
+            for (int c = 0; c < channels; c++) (machines[c], before[c]) = (new TalkBox.Machine(rate, settings), new TalkBox.Machine(rate, settings));
             limit = double.IsNaN(ceiling) ? null : new TalkBox.VoiceLimit(rate, ceiling, settings.Exact);
             level = gain is null ? new LevelEstimate(rate) : null;
         }
@@ -204,7 +209,7 @@ public static partial class StreamingEffects
 
         public void Process(Span<int> interleaved, ReadOnlySpan<int> key, int frames, long takeFrame)
         {
-            if (takeFrame != expected) Reset();
+            if (takeFrame != expected) Place(takeFrame);
             expected = takeFrame + frames;
             for (int f = 0; f < frames; f++)
             {
@@ -218,15 +223,44 @@ public static partial class StreamingEffects
                 for (int ch = 0; ch < channels; ch++)
                 {
                     float carrier = interleaved[at + ch] / 32768f;
-                    float y = settings.Swap ? machines[ch].Step(carrier, voice) : machines[ch].Step(voice, carrier);
+                    float y = settings.Swap ? Step(ch, carrier, voice) : Step(ch, voice, carrier);
                     if (machines[ch].Factor is { } factor) y *= factor;
                     interleaved[at + ch] = Math.Clamp((int)Math.Round(y * 32768.0), short.MinValue, short.MaxValue);
                 }
+
+                if (fade > 0) fade--;
             }
+        }
+
+        // The windows lie where the frame puts them. After a jump without a Reset (a new lap) the voice goes on: the machines change places, and the
+        // ones that spoke fade out while the ones at the new place, which start empty, fill their windows.
+        private void Place(long takeFrame)
+        {
+            if (expected >= 0)
+            {
+                for (int c = 0; c < channels; c++) (machines[c], before[c]) = (before[c], machines[c]);
+                fade = machines[0].WarmFrames;
+            }
+
+            foreach (TalkBox.Machine m in machines)
+            {
+                m.Reset();
+                m.PlaceAt(takeFrame);
+            }
+        }
+
+        private float Step(int ch, float analysed, float speaks)
+        {
+            float y = machines[ch].Step(analysed, speaks);
+            if (fade == 0) return y;
+            float old = before[ch].Step(analysed, speaks);
+            return old + ((y - old) * Math.Clamp(1f - (2f * fade / machines[ch].WarmFrames), 0f, 1f));
         }
 
         public void Reset()
         {
+            expected = -1;
+            fade = 0;
             foreach (TalkBox.Machine m in machines) m.Reset();
             limit?.Reset();
             level?.Reset();

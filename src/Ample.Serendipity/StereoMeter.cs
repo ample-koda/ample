@@ -39,6 +39,18 @@ public sealed partial class StereoMeter : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>Gets what the two bars show now.</summary>
+    internal (double Left, double Right) Shown => (left, right);
+
+    /// <summary>Goes dark at once: the sound stopped, and nothing sets it until the next one.</summary>
+    public void Rest()
+    {
+        foreach (StereoMeter each in followers) each.Rest();
+        if (left == 0 && right == 0) return;
+        (left, right) = (0, 0);
+        InvalidateVisual();
+    }
+
     /// <summary>Gets the width of a bar as a fraction (0..1) for a peak: -60 dB is empty, 0 dB is full.</summary>
     public static double Fraction(float peak) => peak <= 0 ? 0 : Math.Clamp((20 * Math.Log10(peak) + 60) / 60, 0, 1);
 

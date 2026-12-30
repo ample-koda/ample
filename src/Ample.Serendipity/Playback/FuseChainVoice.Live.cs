@@ -15,13 +15,7 @@ public sealed partial class FuseChainVoice
         {
             if (found.Contains(v)) continue;
             found.Add(v);
-            IReadOnlyList<FuseChainVoice> under = v.input switch
-            {
-                MixSource mix => mix.Voices,
-                SendSource send => send.Voices,
-                JoinSource join => join.Voices,
-                _ => [],
-            };
+            IReadOnlyList<FuseChainVoice> under = v.Branched?.Voices ?? [];
             foreach (FuseChainVoice u in under) todo.Push(u);
             if (SharedBranch.Under(v) is { } shared) todo.Push(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))

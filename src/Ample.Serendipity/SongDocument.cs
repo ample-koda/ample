@@ -3674,23 +3674,25 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     // the power ring of a card: off writes "enabled off", on takes it out again (and a "disabled" flag), as one change that Undo takes back
     private void SwitchBlock(string block, bool on) => ApplyEdit(
-        (doc, text) =>
-        {
-            BlockNode? node = doc.Blocks.FirstOrDefault(b => b.Name == block);
-            if (node is null) return (null, $"There is no block named \"{block}\".");
-            List<TextEdit> edits = [];
-            if (on)
-            {
-                if (node.Flags.Contains("disabled") && Edits.RemoveFlag(doc, block, "disabled") is { Ok: true } flag) edits.AddRange(flag.Edits);
-                if (node.Parameters.Any(p => p.Name == "enabled") && Edits.RemoveParameter(doc, block, "enabled") is { Ok: true } parameter) edits.AddRange(parameter.Edits);
-                if (edits.Count == 0) return (null, block + " is already on.");
-                return (Edits.Apply(text, edits), null);
-            }
-
-            EditResult off = Edits.SetParameter(doc, block, "enabled", "off");
-            return off.Ok ? (Edits.Apply(text, off.Edits), null) : (null, off.Error);
-        },
+        (doc, text) => Edits.OnLines(doc, text, block, (d, t) => Switched(d, t, block, on)) ?? Switched(doc, text, block, on),
         on ? $"Switched {block} on." : $"Switched {block} off.");
+
+    private static (string? Text, string? Error) Switched(AmpleDocument doc, string text, string block, bool on)
+    {
+        BlockNode? node = doc.Blocks.FirstOrDefault(b => b.Name == block);
+        if (node is null) return (null, $"There is no block named \"{block}\".");
+        List<TextEdit> edits = [];
+        if (on)
+        {
+            if (node.Flags.Contains("disabled") && Edits.RemoveFlag(doc, block, "disabled") is { Ok: true } flag) edits.AddRange(flag.Edits);
+            if (node.Parameters.Any(p => p.Name == "enabled") && Edits.RemoveParameter(doc, block, "enabled") is { Ok: true } parameter) edits.AddRange(parameter.Edits);
+            if (edits.Count == 0) return (null, block + " is already on.");
+            return (Edits.Apply(text, edits), null);
+        }
+
+        EditResult off = Edits.SetParameter(doc, block, "enabled", "off");
+        return off.Ok ? (Edits.Apply(text, off.Edits), null) : (null, off.Error);
+    }
 
     private void AskBlockName(GraphNode node, Rect header)
     {

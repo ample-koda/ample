@@ -97,6 +97,7 @@ internal static class HistoryApi
             {
                 n.NodeId,
                 n.ParentId,
+                n.OtherId,
                 n.Kind,
                 n.Message,
                 n.At,

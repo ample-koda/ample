@@ -113,6 +113,21 @@ public sealed class GlueClapTests
         if (told) Assert.Equal(FakeClapPlugin.Mains["activate"], FakeClapPlugin.Mains["render 1"]);
     }
 
+    // Pins: CHOW Tape Model forgot its azimuth when it was activated again after it got the value
+    [Fact]
+    public void Other_values_reach_a_plugin_that_plays_on_and_it_is_not_activated_again()
+    {
+        nint entry = FakeClapPlugin.Fresh();
+        using GlueOnPipes glue = new("clap", () => ClapBackend.OpenEntry(entry));
+        glue.Block([]);
+        FakeClapPlugin.Blocks.Clear();
+        glue.Send(new JsonObject { ["type"] = "settle", ["params"] = new JsonObject { ["7"] = 0.5 } });
+        Assert.Equal(0, (int?)glue.Wait("settled")["latency"]);
+        Assert.Equal([(Param, 7, 0.5)], Assert.Single(FakeClapPlugin.Blocks));
+        Assert.Equal(1, FakeClapPlugin.Order.Count(o => o == "activate"));
+        glue.Block([]);
+    }
+
     [Fact]
     public void An_extension_is_asked_for_once()
     {

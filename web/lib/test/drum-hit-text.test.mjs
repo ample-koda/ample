@@ -41,9 +41,9 @@ mixer mix {
 }`);
 });
 
-test('a block that is not there, or that shares its line, is refused', () => {
+test('a block that is not there or is not closed is refused, and one on one line is read', () => {
   assert.equal(drumHitText(song, 'beats', 'kick'), null);
-  assert.equal(drumHitText('drums d { kit 808 }', 'd', 'kick'), null);
+  assert.equal(drumHitText('drums d { kit 808 }', 'd', 'kick'), drumHitText('drums d {\n  kit 808\n}', 'd', 'kick'));
   assert.equal(drumHitText('drums d {\n  kit 808\n', 'd', 'kick'), null);   // no end
 });
 

@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Globalization;
 using Ample.Audio.Engine;
 using Ample.Audio.Live;
@@ -26,7 +25,6 @@ public static class LiveMakers
     private const long TwinFrames = 1L << 27;   // the empty take a twin runs in: 46 minutes at 48 kHz, then a fresh one takes over
     private const double HeldSeconds = 30;   // how long the take of one note is held when nobody lets go
     private const double TailSeconds = 10;
-    private const double ModalShare = 0.5;   // the part of a core a modal block may take live
 
     private static readonly byte[] NoNotes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { notes = Array.Empty<object>() });
 
@@ -48,7 +46,6 @@ public static class LiveMakers
             "delay-llama" => LlamaOf(still, from),
             "speech" => SpeechOf(still, from),
             "sequencer" => ChannelOf(still, from),
-            "modal" => ModalOf(still, from),
             "plugin-instrument" => PluginOf(still, from),
             "tracker" => TrackerKeys.Of(still, from.ProjectRoot, from.Rate) is { } make ? new LiveTwin(make, from.Rate) : null,
             _ => TwinOf(still, from) ?? (LiveEngine?)TakesOf(still, from),
@@ -158,40 +155,6 @@ public static class LiveMakers
         }
 
         return Make(60, 100, -1) is { } first ? new LiveTakes(Make, from.Rate, first.Channels == 1) : null;
-    }
-
-    // the resonator of 64 modes costs about half a core per voice: as many voices as this machine plays in half of the time, and at least one
-    private static LiveTwin? ModalOf(BlockNode block, LiveSource from)
-    {
-        BlockNode With(int voices)
-        {
-            BlockNode copy = block.CopyHeader();
-            copy.Parameters.AddRange(block.Parameters.Where(p => p.Name != "voices"));
-            copy.Parameters.Add(new Parameter("voices", voices.ToString(CultureInfo.InvariantCulture), 0));
-            return copy;
-        }
-
-        if (StreamingInstruments.LiveLoadReason(block) is null) return TwinOf(block, from);
-        string written = block.Parameters.LastOrDefault(p => p.Name == "voices")?.Value.Trim().Trim('"') ?? string.Empty;
-        int most = int.TryParse(written, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? Math.Clamp(n, 1, 16) : 1;
-        for (int voices = most; voices > 1; voices--)
-        {
-            if (Twin(With(voices), from, NoNotes, from.Rate) is { } trial && ShareOf(trial, voices, from.Rate) <= ModalShare) return TwinOf(With(voices), from);
-        }
-
-        return TwinOf(With(1), from);
-    }
-
-    // the part of real time a twin takes with all its voices struck
-    private static double ShareOf(IStreamingInstrument twin, int voices, int rate)
-    {
-        for (int v = 0; v < voices; v++) twin.NoteOn(48 + (v * 5), 110);
-        int[] buffer = new int[512 * twin.Channels];
-        for (int warm = 0; warm < rate / 10; warm += 512) twin.Render(buffer, 512, twin.Channels);
-        Stopwatch clock = Stopwatch.StartNew();
-        int measured = 0;
-        for (; measured < rate / 5; measured += 512) twin.Render(buffer, 512, twin.Channels);
-        return clock.Elapsed.TotalSeconds * rate / measured;
     }
 
     private static LiveLlama LlamaOf(BlockNode block, LiveSource from)

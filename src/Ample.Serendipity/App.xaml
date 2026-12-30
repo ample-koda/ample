@@ -576,8 +576,7 @@
       </Setter>
     </Style>
     <Style x:Key="BarPositionSlider" TargetType="Slider">
-      <Setter Property="Height" Value="7" />
-      <Setter Property="IsMoveToPointEnabled" Value="True" />
+      <Setter Property="Height" Value="11" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
         <Setter.Value>
@@ -604,7 +603,7 @@
             </Border>
             </Grid>
             <ControlTemplate.Triggers>
-              <!-- the seek strip: 3 px, 7 px under the pointer (the slider itself is 7 px, so the bar does not move) -->
+              <!-- the seek strip: 3 px, 7 px under the pointer (the slider itself is 11 px, so it is easy to take and the bar does not move) -->
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Line" Property="Height" Value="7" />
               </Trigger>

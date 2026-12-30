@@ -1,5 +1,6 @@
 // The channels, instruments and subsongs that the block around a module names (lanes, mute, controls, subsong, channel 3 { }), after a command gave them another number or name.
 // The twin of src/Ample.Engine/Tracker/TrackerBlockFollow.cs.
+import { asLines } from '../one-line-block.mjs';
 import { byInstruments, withoutTrailing, MOST_INSTRUMENTS } from './routing.mjs';
 import { songLines } from './embedded-text.mjs';
 
@@ -79,6 +80,16 @@ export function followNumbers(command, module) {
 export function followPatches(song, headerLine, numbers) {
   const patches = [], lines = songLines(song), next = (i) => (i + 1 < lines.length ? lines[i + 1].at : song.length);
   if (headerLine < 0 || headerLine >= lines.length) return patches;
+  const at = asLines([lines[headerLine].text], 0);
+  if (at.spread) {   // a block on one line: the same lines, each at its place in the line
+    const block = at.lines.join('\n');
+    return followPatches(block, 0, numbers).map((p) => {
+      const before = block.slice(0, p.start), line = before.split('\n').length - 1, from = before.lastIndexOf('\n') + 1;
+      const start = lines[headerLine].at + at.here(line, p.start - from).column;
+      // a setting that goes away takes its line there, and only its own text here
+      return p.start === from ? { start, length: at.lines[line].length - 2, replacement: '' } : { ...p, start };
+    });
+  }
   const outer = indentOf(lines[headerLine].text);
   for (let i = headerLine + 1; i < lines.length; i++) {
     const { at, text: line } = lines[i], trimmed = line.trim(), indent = indentOf(line);

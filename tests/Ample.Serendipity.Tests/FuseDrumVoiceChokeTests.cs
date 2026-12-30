@@ -99,11 +99,32 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
         string song = SamplerSong("Dm Bb F C", Cut);
         AmpleDocument parsed = session!.Parse(song);
         BlockNode lead = parsed.Blocks.Single(b => b.Name == "lead");
-        (IReadOnlyDictionary<string, byte[]>? cuts, string why) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, lead);
+        (IReadOnlyDictionary<string, byte[]>? cuts, string why) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, lead, Rate);
         Assert.Equal(string.Empty, why);
         Assert.Equal(["choke"], cuts!.Keys);
         short[][] heard = Play(Twin(parsed, "lead", await NotesOf(song, "chords"), cuts), Odd);
         AssertSame(await TakeOf(song, "lead"), heard);
+    }
+
+    // the group is in another block, so the sampler itself cannot say that it misses its cuts: a turned knob made a twin that rang on
+    [Fact]
+    public async Task A_knob_on_a_sampler_that_a_drum_group_cuts_keeps_the_cuts()
+    {
+        string song = Header + "midi-clip chords at 1 for 2 {\n  chords Am F\n}\n"
+            + "sampler lead at 1 for 2 {\n  from chords.notes -> notes\n  file hit.wav\n  choke { group low }\n}\n"
+            + "drums beat at 1 for 2 {\n  kit 808\n  pattern \"kick:..x...x...x..x..\"\n  voice kick { choke { cuts low } }\n}\n"
+            + "mixer mix {\n  from lead.audio -> audio1\n  from beat.audio -> audio2\n}\nmaster out {\n  from mix.audio -> audio\n}\n";
+        AmpleDocument parsed = session!.Parse(song), turned = session.Parse(song.Replace("  file hit.wav\n", "  file hit.wav\n  gain -3 dB\n", StringComparison.Ordinal));
+        BlockNode lead = turned.Blocks.Single(b => b.Name == "lead");
+        (IReadOnlyDictionary<string, byte[]>? cuts, string why) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, lead, Rate);
+        Assert.Equal(string.Empty, why);
+        byte[] chords = await NotesOf(song, "chords");
+        InstrumentInput place = new(Twin(parsed, "lead", chords, cuts), Rate, 2, chords) { Cuts = cuts };
+        IStreamingInstrument fresh = Assert.IsType<IStreamingInstrument>(
+            FuseChainHost.Retuned(session.Spec, session.ProjectRoot, turned, lead, place, place.Instrument, null), exactMatch: false);
+        short[][] heard = Play(fresh, Odd);
+        AssertSame(Play(Twin(turned, "lead", chords, cuts), Odd), heard);
+        Assert.NotEqual(0, Differing(Play(Twin(turned, "lead", chords, null), Odd), heard));
     }
 
     [Fact]
@@ -111,7 +132,7 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     {
         string song = SamplerSong("Dm Bb F C", Cut), plain = SamplerSong("Dm Bb F C", "  choke { }\n");
         AmpleDocument parsed = session!.Parse(song);
-        (IReadOnlyDictionary<string, byte[]>? cuts, _) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, parsed.Blocks.Single(b => b.Name == "lead"));
+        (IReadOnlyDictionary<string, byte[]>? cuts, _) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, parsed.Blocks.Single(b => b.Name == "lead"), Rate);
         byte[] chords = await NotesOf(song, "chords");
         short[][] cut = Play(Twin(parsed, "lead", chords, cuts), Odd);
         short[][] free = Play(Twin(session.Parse(plain), "lead", chords, null), Odd);
@@ -136,7 +157,7 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
         short[][] empty = Play(Twin(parsed, "lead", chords, new Dictionary<string, byte[]>()), Odd);
         Assert.Equal(0, Differing(omitted, empty));
         Assert.Contains(omitted[0], s => s != 0);
-        (IReadOnlyDictionary<string, byte[]>? cuts, string why) = await FuseChainHost.ChokeNotesAsync(session!, songPath, song, parsed, parsed.Blocks.Single(b => b.Name == "lead"));
+        (IReadOnlyDictionary<string, byte[]>? cuts, string why) = await FuseChainHost.ChokeNotesAsync(session!, songPath, song, parsed, parsed.Blocks.Single(b => b.Name == "lead"), Rate);
         Assert.Null(cuts);
         Assert.Equal(string.Empty, why);
     }

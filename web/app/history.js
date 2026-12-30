@@ -2,7 +2,7 @@
 // (checkpoint, go, look only, fork, tag, promote, drop, compare, cleanup). @ample:history @ample:branches @ample:compare
 
 import { api } from './api.js';
-import { $, activatable, ask, el, showMenu, toast } from './ui.js';
+import { $, activatable, ask, el, showMenu, toast, forPointer } from './ui.js';
 import { S, editHistory, enterEditPeek, enterPeek, goLine, leavePeek, loadHistory, notify, reloadDoc, restoreEditPeek, save, saveForCheckpoint, CheckpointDraftConflict, firstCheckpointDraftConflict, resolveCheckpointDraft } from './store.js';
 import { dangerousAct } from './dangerous.js';
 import { diffHunks, diffStats, lineDiff } from './diff.js';
@@ -50,7 +50,8 @@ export function renderHistoryHeader() {
     if (S.peek.ai) {
       const task = S.peek.ai;
       const back = () => leavePeek().then(() => import('./ai.js').then((m) => m.openAiTask(task)));
-      ban.replaceChildren('Read-only preview of the AI proposal, in the real views. Right-click a block: Build and listen. Nothing is saved or changed. ', bannerButton('Back to the proposal', back));
+      const preview = 'Read-only preview of the AI proposal, in the real views. Right-click a block: Build and listen. Nothing is saved or changed. ';
+      ban.replaceChildren(forPointer(preview), bannerButton('Back to the proposal', back));
       ban.onclick = back;   // the whole banner still works for the pointer
     } else {
       const leave = () => leavePeek().then(() => toast('Back where you were.'));
@@ -363,10 +364,10 @@ export function renderHistory() {
   svg.innerHTML = '';
   $('#h-adv').textContent = 'Advanced view';
   $('#h-adv').setAttribute('aria-pressed', String(!!S.adv));
+  const gitHint = 'commit list · newest first · click to select, double-click or Enter to go, right-click or the menu key for actions';
   const treeHint = S.adv ? 'all checkpoints, archived branches, ids'
     : 'recent checkpoints and what matters (tips, studio, here, tags); "advanced" shows everything';
-  $('#h-hint').textContent = gitLayout
-    ? 'commit list · newest first · click to select, double-click or Enter to go, right-click or the menu key for actions' : treeHint;
+  $('#h-hint').textContent = forPointer(gitLayout ? gitHint : treeHint);
   if (!m) { gitView.replaceChildren(); return; }
   const laneH = 62, top = 56, x0 = 70, dx = 56;   // room above the dots too: the labels of every other revision sit above, so each one can be twice as wide
   const { lanes, slots } = revisionGraph(m, S.adv, false);
@@ -384,6 +385,11 @@ export function renderHistory() {
     const p = pos.get(v.node.nodeId), pp = pos.get(v.parent);
     const d = `M${pp.x} ${pp.y} C ${pp.x + 20} ${pp.y} ${p.x - 20} ${p.y} ${p.x} ${p.y}`;
     svg.append(mk('path', { d, stroke: 'var(--line)', fill: 'none', 'stroke-width': 2, 'stroke-dasharray': v.dashed ? '4 4' : '' }));
+  });
+  slots.filter((v) => v.merged).forEach((v) => {   // along the lane of the other branch, and into the merge right before it
+    const p = pos.get(v.node.nodeId), pp = pos.get(v.merged), stroke = slots.find((o) => o.node.nodeId === v.merged).branch === 'studio' ? 'var(--studio)' : 'var(--garage)';
+    const d = `M${pp.x} ${pp.y} H ${p.x - dx} C ${p.x - dx / 2} ${pp.y} ${p.x - dx / 2} ${p.y} ${p.x} ${p.y}`;
+    svg.append(mk('path', { d, stroke, fill: 'none', 'stroke-width': 1.2, 'stroke-dasharray': v.mergedDashed ? '4 4' : '' }));
   });
   const sel = S.selRev || m.hereId;
   slots.forEach((v) => {
@@ -519,9 +525,14 @@ function renderGitHistory(box, m, { lanes, slots }) {
   graph.style.height = `${slots.length * rowH}px`;
   const rowOf = new Map(slots.map((v, i) => [v.node.nodeId, i]));
   slots.forEach((v, i) => {
+    const x1 = laneX(v.lane), y1 = i * rowH + rowH / 2;
+    if (v.merged) {
+      const other = slots[rowOf.get(v.merged)], x = laneX(other.lane), y = rowOf.get(v.merged) * rowH + rowH / 2;
+      const d = `M${x1} ${y1} C${x1} ${y1 + rowH / 2} ${x} ${y1 + rowH / 2} ${x} ${y1 + rowH} V ${y}`;
+      graph.append(mk('path', { d, stroke: colorOf(other.branch), fill: 'none', 'stroke-width': 1.2 }));
+    }
     if (!v.parent) return;
-    const parent = rowOf.get(v.parent), x1 = laneX(v.lane), x2 = laneX(slots[parent].lane);
-    const y1 = i * rowH + rowH / 2, y2 = parent * rowH + rowH / 2;
+    const parent = rowOf.get(v.parent), x2 = laneX(slots[parent].lane), y2 = parent * rowH + rowH / 2;
     graph.append(mk('path', { d: `M${x1} ${y1} C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`, stroke: colorOf(v.branch), fill: 'none', 'stroke-width': 2 }));
   });
   slots.forEach((v, i) => {
@@ -544,7 +555,7 @@ function renderGitHistory(box, m, { lanes, slots }) {
     row.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); goToNode(n.nodeId); } else keyOnRevision(e, row, n, null); };
     rows.append(row);
   });
-  box.append(graph, rows);
+  box.append(rows, graph);   // the drawing last: the colour of the chosen row would cover its dot and lines
 }
 
 export function renderDetail() {
@@ -573,7 +584,7 @@ export function renderDetail() {
     el('button', { textContent: 'Create branch from here...', title: forkHelp, onclick: () => forkFrom(n.nodeId, false) }),
     el('button', { textContent: 'Tag...', onclick: () => tagNode(n.nodeId) }),
   );
-  box.append(r, r2, el('p', { className: 'note', textContent: 'Right-click a checkpoint for more.' }));
+  box.append(r, r2, el('p', { className: 'note', textContent: forPointer('Right-click a checkpoint for more.') }));
 }
 
 /* ---------- branches: one line laid out, and the structure list ---------- */

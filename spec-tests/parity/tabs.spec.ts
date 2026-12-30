@@ -141,17 +141,21 @@ test('a file open in another window can be taken back: that window closes and th
   expect(detached.isClosed() || await detached.evaluate(() => true).catch(() => true)).toBeTruthy();
 });
 
-test('on a phone the row is the active tab and one list button; Save all and the recent files are in the list', async ({ page }) => {
+test('on a phone there is no row of tabs: the name of the song opens the list, with close, Save all, New song and the recent files', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await makeFile('phone.txt'); await open(page, 'phone.txt');
   await putWorkingCopy('phone.txt', 'unsaved\n');
-  await expect(page.locator('#tabbar .tab[data-path="phone.txt"].dirty')).toBeVisible({ timeout: 8000 });
-  await expect(page.locator('#tabbar .tab:visible')).toHaveCount(1);   // only the active tab
-  await expect(page.locator('#tabs-saveall')).toBeHidden();
-  await expect(page.locator('#tabbar .recent-files-control')).toBeHidden();
-  await page.locator('#tabs-more').click();
-  await expect(page.locator('.tabs-sheet-save')).toBeVisible();
-  const box = await page.locator('#tabs-popup').boundingBox();
+  await expect(page.locator('#tabbar .tab[data-path="phone.txt"].dirty')).toHaveCount(1, { timeout: 8000 });
+  await expect(page.locator('#tabbar')).toBeHidden();
+  await page.locator('#h-project').click();
+  const sheet = page.locator('#tabs-popup');
+  await expect(sheet.locator('.tabs-sheet-save')).toBeVisible({ timeout: 8000 });
+  await expect(sheet.getByRole('button', { name: 'New song…' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Projects…' })).toBeVisible();
+  const rows = sheet.locator('.tabs-row');
+  await expect(rows.filter({ hasText: 'phone.txt' })).toBeVisible();
+  await expect(sheet.locator('.tabs-row-x').first()).toBeVisible();
+  const box = await sheet.boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);   // the sheet fits the screen
 });

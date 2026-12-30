@@ -73,6 +73,9 @@ internal sealed class CosineOscillator
         initialAmplitude = iirCoefficient * 0.25f;
     }
 
+    /// <summary>Gets the coefficient of the recursion, for a caller that runs several cosines side by side: it starts at a quarter of it and 0.5 (<see cref="Start"/>).</summary>
+    public float Coefficient => iirCoefficient;
+
     /// <summary>Restarts the cosine.</summary>
     public void Start()
     {

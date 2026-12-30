@@ -1,6 +1,8 @@
 // The text of a song in which a drums block plays one hit, for a kit that only the server can make (M25, LK3): the page asks the server to build that block from
 // this text once, and plays the hit under a pad. Nothing of the song itself changes. Pure.
 
+import { songOverLines } from './one-line-block.mjs';
+
 // where the hits fall, not how they sound; `from` brings patterns and rhythm in as well
 const RHYTHM = new Set(['pattern', 'patterns', 'song', 'steps', 'swing', 'humanize', 'nudge', 'bars', 'from']);
 const plain = (line) => line.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/#.*$/, '');   // no brace in a quoted text or a comment counts
@@ -12,7 +14,7 @@ const opensQuote = (line) => (line.replace(/\\./g, '').match(/"/g)?.length ?? 0)
  * Null when the block is not found or does not stand on lines of its own.
  */
 export function drumHitText(text, name, lane, steps = 16) {
-  const lines = String(text).split(/\r?\n/), escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const lines = songOverLines(text).split(/\r?\n/), escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const header = new RegExp(`^drums\\s+"?${escaped}"?((?:\\s+pinned\\s*@\\s*[\\d.]+)?)(?:\\s[^{]*)?\\{\\s*(?:#.*)?$`);
   const start = lines.findIndex((line) => header.test(line));
   if (start < 0) return null;

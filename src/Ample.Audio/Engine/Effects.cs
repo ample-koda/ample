@@ -2446,7 +2446,7 @@ public static class AudioEffects
     }
 
     /// <summary>The bits of <see cref="RoomFade"/>.</summary>
-    private const int RoomFadeBits = 9;
+    internal const int RoomFadeBits = 9;
 
     /// <summary>How many samples a comb of a room with a size curve keeps one length, and fades to the next one in (curves step 9).</summary>
     internal const int RoomFade = 1 << RoomFadeBits;
@@ -4058,7 +4058,7 @@ public static class AudioEffects
     }
 
     // the triangle (0..32767) of a phase in cycles
-    private static int TriangleOfCycles(double cycles)
+    internal static int TriangleOfCycles(double cycles)
     {
         double frac = cycles - Math.Floor(cycles);
         return (int)(frac < 0.5 ? frac * 2 * 32767 : (1 - frac) * 2 * 32767);

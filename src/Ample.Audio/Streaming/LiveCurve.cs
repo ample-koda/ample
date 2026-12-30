@@ -163,31 +163,34 @@ internal sealed class LiveCurve
 
     private int FadeScale { get; init; } = 32768;
 
+    /// <summary>Gets the highest value the curve reaches at a point (a fade: its whole amount).</summary>
+    public int Highest => fade is not null ? FadeScale : gains.Max() * factor;
+
+    /// <summary>Whether the value changes anywhere from a song sample on.</summary>
+    /// <param name="from">The song sample.</param>
+    /// <returns>True when a later value differs from the one there.</returns>
+    public bool MovesFrom(long from)
+    {
+        if (fade is not null) return from < fadeStart + fadeSpan;
+        int here = At(from);
+        for (int k = 0; k < samples.Length; k++)
+        {
+            if (samples[k] > from && gains[k] * factor != here) return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
-    /// The curve of an automated mix as the engine's effects read it (percent 0 to 100): a fade gives its amount in percent, a control its points, and
-    /// auto(bar:percent, ...) whole bars (<see cref="Automation.Parse"/>, as <c>Automation.Curve</c>). Null when it cannot be followed live.
+    /// The curve of an automated mix as the engine's effects read it (percent 0 to 100): a fade gives its amount in percent, any other
+    /// curve its points, in bars or in seconds, as the build's one reader takes them. Null when it cannot be followed live.
     /// </summary>
     /// <param name="text">The mix text.</param>
     /// <param name="timing">Where the take sits.</param>
     /// <returns>The curve, or null.</returns>
     public static LiveCurve? OfMix(string text, StreamTiming? timing)
     {
-        if (timing is null) return null;
-        bool shaped = Automation.HasShapes(text);   // a segment shape (plan ID13) is points between the points: read per sample like a control
-        bool perSample = Fades.Is(text) || ControlBinding.Is(text.Trim()) || shaped || timing.Span is not null;
-        // hundredths of a percent
-        if (perSample) return Of(text, timing, v => Math.Clamp(v, 0, 10000), fades: true, fadeScale: 10000, scale: 100);
-        try
-        {
-            IReadOnlyList<(int Bar, int Value)> points = Automation.Parse(text, 100);
-            if (points.Count == 0) return null;
-            return new LiveCurve(
-                [.. points.Select(p => timing.Song is { } song ? song.BarStart(p.Bar) : (long)(p.Bar - 1) * timing.SamplesPerBar)], [.. points.Select(p => Math.Clamp(p.Value, 0, 10000))]);
-        }
-        catch (Ample.Core.Abstractions.AmpleException)
-        {
-            return null;
-        }
+        return Of(text, timing, v => Math.Clamp(v, 0, 10000), fades: true, fadeScale: 10000, scale: 100);   // hundredths of a percent
     }
 
     /// <summary>The value at a song sample.</summary>
@@ -220,6 +223,12 @@ public sealed record NormalizeAnalysis(double Peak, double? Lufs)
 {
     /// <summary>Gets the input take of a denoise with its noise floor learnt (Z63), or null for a normalize.</summary>
     public DenoiseInput? Denoise { get; init; }
+
+    /// <summary>Gets the gain of a normalize with limit on, or null when it has none (another mode, silence, a sound too short to measure).</summary>
+    public NormalizeLimited? Limited { get; init; }
+
+    /// <summary>Gets the notes a ring mod follows (<see cref="StreamingEffects.HeldNotes"/>), or null.</summary>
+    public string? RingNotes { get; init; }
 
     /// <summary>Gets the scales of a vocoder measured on its inputs' takes (W29), or null.</summary>
     public VocoderInput? Vocoder { get; init; }

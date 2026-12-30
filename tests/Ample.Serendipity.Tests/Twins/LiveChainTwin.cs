@@ -33,6 +33,6 @@ public sealed class LiveChainTwin : TwinAdapter
                 ? new JsonObject { ["first"] = w.At, ["end"] = w.At + w.Bars }
                 : null;
         },
-        ["compressorLaw"] = a => StreamingEffects.TakeReason("compressor", n => a.Fields("params").GetValueOrDefault(n, string.Empty)) is not null,
+        ["compressorLaw"] = a => StreamingEffects.UsesCompressorLaw(n => a.Fields("params").GetValueOrDefault(n, string.Empty)),
     };
 }

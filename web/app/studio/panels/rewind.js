@@ -4,7 +4,7 @@
 // the whole rewind, drag the "back" label to change the jump back, double-click a flag to take it away, right-click for the rest. It writes the `events` text. @ample:rewind
 
 import { getContext } from '../../../lib/audio-engine.mjs';
-import { el, showMenu } from '../../ui.js';
+import { el, showMenu, redrawOnTheme } from '../../ui.js';
 import { registerStudioPanel } from './registry.js';
 import { auditionLabel } from './helpers.js';
 import { onPlayer, playerState, stop as stopSong } from '../../player.js';
@@ -126,6 +126,7 @@ function rewindPanel(context) {
   };
 
   const x = (seconds) => (duration ? (seconds / duration) * WIDTH : 0);
+  redrawOnTheme(canvas, () => draw());
   function draw() {
     const g = canvas.getContext('2d'), styles = getComputedStyle(document.documentElement);
     g.fillStyle = styles.getPropertyValue('--panel2').trim() || '#222';

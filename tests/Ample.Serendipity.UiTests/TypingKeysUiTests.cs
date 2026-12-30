@@ -74,7 +74,7 @@ public sealed class TypingKeysUiTests
         studio.WhileHeld(VirtualKeyShort.KEY_Z, () => Assert.Equal(string.Empty, Held(studio)));
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
         string file = Path.Combine(studio.ProjectFolder, "song.amplet"), last = string.Empty;
-        bool typed = Retry.WhileFalse(() => (last = File.ReadAllText(file)).TrimEnd().EndsWith('z'), Patience, Poll, ignoreException: true).Result;
+        bool typed = Retry.WhileFalse(() => (last = StudioApp.TextOf(file)).TrimEnd().EndsWith('z'), Patience, Poll, ignoreException: true).Result;
         UiAssert.True(typed, last);
     });
 

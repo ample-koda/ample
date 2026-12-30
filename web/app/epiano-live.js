@@ -19,7 +19,7 @@ export function ePianoSettings(params, defaults = templateDefaults()) {
 export function ePianoLive(ctx) {
   if (!loaded.has(ctx)) {
     loaded.set(ctx, (async () => {
-      const [waves] = await Promise.all([loadEPianoWaves(getToken()), ctx.audioWorklet.addModule('/lib/mda-epiano-worklet.mjs')]);
+      const [waves] = await Promise.all([loadEPianoWaves(getToken()), ctx.audioWorklet.addModule(new URL('../lib/mda-epiano-worklet.mjs', import.meta.url))]);
       const node = new AudioWorkletNode(ctx, 'mda-epiano', { numberOfInputs: 0, outputChannelCount: [2] });
       const send = (message) => node.port.postMessage(message);
       send({ type: 'waves', waves: waves.slice() });

@@ -63,6 +63,9 @@ public class HistoryDialog : Window
         return field;
     }
 
+    /// <summary>Takes the problem away: what was wrong is about the answers before.</summary>
+    private protected void ClearProblem() => problem.Text = string.Empty;
+
     private protected TextBox AddText(string name, string label, string initial = "")
     {
         TextBox field = Add(new TextBox { Text = initial, Padding = new Thickness(4) }, name, label);

@@ -7,9 +7,9 @@ summary: Play a song without building it first, and choose how close to the buil
 
 With **Build and play**, AMPLE makes the sound first and then plays it. **Pulse** starts playing without building the whole song first. Its four modes decide what you hear while the exact sound is not there yet. They never change what **Build** makes.
 
-> **Note** Pulse is still experimental. A standard release of Serendipity, the AMPLE desktop app, has no Pulse button. It has been tried on Windows only; other systems are not tested.
+> **Note** Pulse is still experimental. It is in Serendipity, the AMPLE desktop app, and not in AMPLE in the browser. It has been tried on Windows only; other systems are not tested.
 
-To use it, switch on **Fuse** in the header, then **Pulse**, and play the song. The song needs a `master` block. The status bar shows an icon for the mode the active song will use; click the icon to read what that mode does.
+To use it, choose **Pulse** next to **Build** and **Fuse** in the header, or under **Play**, then **Play mode**, and play the song. The song needs a `master` block. The status bar shows an icon for the mode the active song will use; click the icon to read what that mode does.
 
 ## Which mode to choose
 

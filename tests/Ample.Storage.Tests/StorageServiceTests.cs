@@ -314,6 +314,11 @@ public sealed class StorageServiceTests
             Assert.False(bank.GetTake(other).Tombstoned);   // a block of another song
             Assert.All(bank.GetTake(other).Data, d => Assert.True(bank.DataExists(d.DataId)));
             Assert.Empty(service.PlanSong(song).TakeIds);
+
+            // made again (the same plan, the same sound, so the same id): the take is there again and the build cache finds it
+            Assert.Equal(melody, await MakeForAsync(bank, "melody", "{\"v\":1}", "melody sound"));
+            Assert.False(bank.GetTake(melody).Tombstoned);
+            Assert.Equal(melody, bank.FindTakeForPlan(bank.GetTake(melody).PlanId)?.TakeId);
         }
         finally
         {

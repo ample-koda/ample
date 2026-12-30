@@ -17,6 +17,7 @@ public sealed class LookOnlyRulesTests
     [InlineData("build")]
     [InlineData("export-audio")]
     [InlineData("checkpoint")]
+    [InlineData("merge")]
     [InlineData("promote")]
     [InlineData("new-branch")]
     [InlineData("tag-here")]

@@ -18,9 +18,14 @@ public sealed class BuildLogUiTests
             () => studio.Main.FindAllDescendants().FirstOrDefault(e => e.Properties.Name.ValueOrDefault?.StartsWith("Built in ", StringComparison.Ordinal) == true
                 && e.Properties.Name.ValueOrDefault.Contains("from the cache", StringComparison.Ordinal)),
             TimeSpan.FromSeconds(60),
-            TimeSpan.FromMilliseconds(250)).Result;
+            TimeSpan.FromMilliseconds(250),
+            ignoreException: true).Result;   // a line of the log that goes while it is read: UI Automation throws, the next look reads the new ones
         Assert.NotNull(summary);
-        studio.Need(studio.Main.FindAllDescendants().FirstOrDefault(e => e.Properties.Name.ValueOrDefault?.StartsWith("Build and play: song.amplet", StringComparison.Ordinal) == true));
+        studio.Need(Retry.WhileNull(
+            () => studio.Main.FindAllDescendants().FirstOrDefault(e => e.Properties.Name.ValueOrDefault?.StartsWith("Build and play: song.amplet", StringComparison.Ordinal) == true),
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromMilliseconds(250),
+            ignoreException: true).Result);
         // the progress in the status bar is gone when no build runs
         UiAssert.True(Retry.WhileFalse(() => studio.FindAnywhere("Build progress") is not { IsOffscreen: false }, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
     }

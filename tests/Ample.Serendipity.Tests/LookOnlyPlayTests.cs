@@ -133,7 +133,9 @@ public sealed class LookOnlyPlayTests
             Assert.Equal(LookSide.Now, rig.Window.LookHears);
             Assert.Equal(32, rig.Window.Position.Maximum, 0.5);
 
+            rig.Window.ListenMeter.Set(0.8f, 0.8f);
             rig.Window.Run("exit-preview");
+            Assert.Equal((0d, 0d), rig.Window.ListenMeter.Shown);   // the sound stopped, so the meter is dark
         }
         finally
         {
@@ -163,7 +165,9 @@ public sealed class LookOnlyPlayTests
             Assert.EndsWith("Playing song.amplet as it is now.", rig.Window.Status.Text);
             Assert.Equal(32, rig.Window.Position.Maximum, 0.5);   // 8 bars of 4 seconds
 
+            rig.Window.ListenMeter.Set(0.5f, 0.4f);
             rig.Window.Run("stop");
+            Assert.Equal((0d, 0d), rig.Window.ListenMeter.Shown);   // no level stays lit
 
             // the choice of a build that is stopped stays for the next Play
             rig.Window.Run("exit-preview");

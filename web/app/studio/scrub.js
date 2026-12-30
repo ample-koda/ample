@@ -1,8 +1,9 @@
-import { el } from '../ui.js';
+import { el, redrawOnTheme } from '../ui.js';
 
 export function scrubBar(options) {
   let position = options.position || 0; let dragging = false; let initial = position; let loopAnchor = position; let loop = options.loop ? [...options.loop] : null; let initialLoop = null; let choosingLoop = false;
   const canvas = el('canvas', { className: 'studio-scrub', role: 'slider', tabindex: options.disabled ? '-1' : '0', 'aria-label': options.label, title: 'Drag to seek · Shift-drag to set loop region', 'aria-valuemin': '0', 'aria-valuemax': '1000', 'aria-valuenow': String(Math.round(position * 1000)) });
+  redrawOnTheme(canvas, () => draw());
   const draw = () => {
     const bounds = canvas.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.round(bounds.width * dpr)); canvas.height = Math.max(1, Math.round(bounds.height * dpr));

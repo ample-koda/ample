@@ -1,3 +1,6 @@
+using System.Windows;
+using Ample.Storage.History;
+
 namespace Ample.Serendipity;
 
 /// <summary>
@@ -65,6 +68,8 @@ public partial class MainWindow : IHistoryActions
     Task IHistoryActions.RemoveTagAsync(string tag) => Flows?.RemoveTagAsync(tag) ?? Task.CompletedTask;
 
     /// <inheritdoc/>
+    Task IHistoryActions.MergeAsync(string? line) => Flows?.MergeAsync(line) ?? Task.CompletedTask;
+
     Task IHistoryActions.PromoteAsync(string? line) => Flows?.PromoteAsync(line) ?? Task.CompletedTask;
 
     /// <inheritdoc/>
@@ -113,8 +118,14 @@ public partial class MainWindow : IHistoryActions
         {
             if (!Current) return;
             window.Status.Text = text;
+            if (window.DocumentArea() is var (area, parent)) window.HistoryNoticeBox.Margin = ToastLook.WideMargin(area, parent) ?? new Thickness(18);
             window.HistoryNotice.Show(
                 Controls.MessageKind.Done, text, "Undo", () => { if (Current) window.RunHistory(undo); }, TimeSpan.FromSeconds(12));
+        }
+
+        public void ShowWhereItIs(string? from)
+        {
+            if (Current) window.historyGraph?.ShowWhereItIs(from);
         }
 
         public IDisposable Busy(string text) => window.BeginBusy(text);
@@ -139,7 +150,10 @@ public partial class MainWindow : IHistoryActions
 
         public async Task<IReadOnlyList<string>> ReloadAsync(string description)
         {
-            IReadOnlyList<string> closed = await files.ReloadAsync(description);
+            IReadOnlyList<string> closed;
+            window.loadingFiles = true;   // the files are what the history put there: an open text that follows them is no save
+            try { closed = await files.ReloadAsync(description); }
+            finally { window.loadingFiles = false; }
             mine.FilesTouched();
             FuseChainHost.Shared?.FilesChanged();   // Pulse keeps a pass and controls per text: files under the same text can be other ones now
             return closed;
@@ -186,6 +200,17 @@ public partial class MainWindow : IHistoryActions
         public string? AskMainBranch(IReadOnlyList<string> names) =>
             new HistoryPickDialog("Make a branch the main branch", "studio gets the files of the branch you choose.", "Go on", [.. names.Select(n => (n, n))],
                 "What studio has now stays in the history.").Ask(window);
+
+        public string? AskMergeBranch(IReadOnlyList<string> names, string into) =>
+            new HistoryPickDialog("Merge a branch", $"Its changes come into {into}.", "Go on", [.. names.Select(n => (n, n))]).Ask(window);
+
+        public IReadOnlySet<MergeChoice>? AskMerge(ProjectMerge merge)
+        {
+            using MergePlayer player = window.PlayerOfMerge(mine);
+            return new MergeDialog(merge, player).Ask(window);
+        }
+
+        public Ample.Language.AmpleDocument Parse(string text, IReadOnlyDictionary<string, string> files) => mine.Parse(text, files);
 
         public bool AskRestore(string checkpoint, string branch) => FilesDialog.Restore(checkpoint, branch).Ask(window) == 0;
 

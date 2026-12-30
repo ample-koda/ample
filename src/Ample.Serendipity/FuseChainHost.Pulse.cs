@@ -192,7 +192,7 @@ public sealed partial class FuseChainHost
     {
         ArgumentNullException.ThrowIfNull(parsed);
         HashSet<(string, string)> found = [];
-        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped && StreamingInstruments.Types.Contains(b.Type)))
+        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped && StreamingInstruments.PlaysInRealTime(b.Type)))
         {
             foreach (FromLine f in b.Froms.Where(f => !f.Disabled && (f.Input == "notes" || (b.Type == "midi-render" && f.Input == "sequence")))) found.Add((f.Block, f.Output));
         }
@@ -218,19 +218,7 @@ public sealed partial class FuseChainHost
     /// </summary>
     /// <param name="parsed">The song.</param>
     /// <returns>The bars.</returns>
-    internal static int SongBars(AmpleDocument parsed)
-    {
-        ArgumentNullException.ThrowIfNull(parsed);
-        int bars = 0;
-        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped))
-        {
-            int end = b.Parts.Count > 0 ? b.Parts.Max(p => p.At + p.Length - 1)
-                : b.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double n } ? (int)n : 0;
-            bars = Math.Max(bars, end);
-        }
-
-        return bars == 0 ? 8 : bars;
-    }
+    internal static int SongBars(AmpleDocument parsed) => FusePlan.SongBars(parsed);
 
     /// <summary>What a measuring block waits for, in plain words ("master_loud measures its input (the take of mix) ..."), for those whose take still builds.</summary>
     /// <param name="measurers">Measuring block -> the block whose take it measures.</param>
@@ -292,9 +280,14 @@ public sealed partial class FuseChainHost
         long at = FramesOf(timing, 1, plan.PlacedBar - 1);   // the build's range starts at bar 1
         long length = bottom is TailedInput tailed ? tailed.TotalFrames   // Z99: the tail is part of what is placed
             : bottom is JoinSource joined ? joined.TotalFrames   // every part of a join and the gaps
+            : bottom is CutSource cut ? cut.TotalFrames   // the bars of the effect that reads it, not those of the sound
             : bottom is SendSource sent && FuseChainVoice.LongestLap(sent.Voices) is var longest and > 0 ? longest   // all of its inputs, not the first
             : bottom.FirstTake?.LengthFrames ?? (bottom as InstrumentInput)?.Instrument.LengthFrames ?? long.MaxValue;
-        if (parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts: [var part] }) length = Math.Min(length, FramesOf(timing, plan.PlacedBar, part.Length));   // its own bars
+        if (bottom is not CutSource && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts: [var part] })
+        {
+            length = Math.Min(length, FramesOf(timing, plan.PlacedBar, part.Length));   // its own bars
+        }
+
         // the lap: the song, and what rings on after it when the build has a tail; Pulse goes round with the song, and the echo rings on into the next lap
         long song = FramesOf(timing, 1, BuildSongBars(parsed, current));
         if (bottom is TakeInput { FirstTake: { } take } && length > song - at && song > at && Ample.Engine.Engine.BuildEngine.EchoEnds(parsed).Any(b => b.Name == plan.Source))
@@ -509,7 +502,11 @@ public sealed partial class FuseChainHost
         ArgumentNullException.ThrowIfNull(parsed);
         ArgumentNullException.ThrowIfNull(plan);
         bool mono;
-        if (plan.Inputs is { Count: > 0 } inputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } mixer)
+        if (plan.Cut is not null)
+        {
+            mono = ExpectedMono(parsed, spec, plan.Inputs![FusePlan.CutPort]);
+        }
+        else if (plan.Inputs is { Count: > 0 } inputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } mixer)
         {
             string? Value(string name) => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
             bool placed = (Value("pan") ?? "c").Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(p => p is not ("c" or "centre" or "center" or "0"))

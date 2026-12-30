@@ -61,6 +61,7 @@ public static partial class Edits
     /// <summary>Sets a parameter of a block, adding the line when it does not exist.</summary>
     public static EditResult SetParameter(AmpleDocument doc, string block, string name, string value, SpecData? spec = null)
     {
+        if (OnLines(doc, block, d => SetParameter(d, block, name, value, spec)) is { } spread) return spread;
         if (string.IsNullOrWhiteSpace(value))
         {
             // an empty value is not valid source ("name" alone breaks the block): empty means the parameter is not set
@@ -180,6 +181,7 @@ public static partial class Edits
     /// <returns>The edits, the first refusal, or null when the values must be set one after the other.</returns>
     public static EditResult? SetParametersAtOnce(AmpleDocument doc, string block, IReadOnlyList<(string Name, string Value)> changes, SpecData? spec = null)
     {
+        if (OneLine(doc, block)) return null;   // one after the other: the first one writes the block over several lines
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(changes);
         if (changes.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != changes.Count) return null;
@@ -261,6 +263,7 @@ public static partial class Edits
     /// <summary>Removes one simple parameter line so clearing a file field does not leave an empty value.</summary>
     public static EditResult RemoveParameter(AmpleDocument doc, string block, string name)
     {
+        if (OnLines(doc, block, d => RemoveParameter(d, block, name)) is { } spread) return spread;
         BlockNode? b = Find(doc, block);
         if (b is null) return EditResult.Refuse($"There is no block named \"{block}\".");
         if (SectionOption(doc, null, b, name, string.Empty) is { } sectionEdit) return sectionEdit;
@@ -463,6 +466,7 @@ public static partial class Edits
     /// <summary>Changes a block's arrangement parts by editing its source header. Notes that begin again at every placement go along (<see cref="NotesFollow"/>).</summary>
     public static EditResult SetParts(AmpleDocument doc, string block, IReadOnlyList<Part> parts)
     {
+        if (OnLines(doc, block, d => SetParts(d, block, parts)) is { } spread) return spread;
         BlockNode? b = Find(doc, block);
         if (b is null) return EditResult.Refuse($"There is no block named \"{block}\".");
         int last = LastBar(doc);
@@ -500,6 +504,7 @@ public static partial class Edits
     /// <returns>The edit; none for a block without a place.</returns>
     public static EditResult ClearParts(AmpleDocument doc, string block)
     {
+        if (OnLines(doc, block, d => ClearParts(d, block)) is { } spread) return spread;
         if (Find(doc, block) is not { } b) return EditResult.Refuse($"There is no block named \"{block}\".");
         string raw = doc.Lines[b.Line];
         int open = raw.LastIndexOf('{');
@@ -541,6 +546,7 @@ public static partial class Edits
     /// <summary>Adds a header flag (<c>bake</c>, <c>lock</c>, <c>refresh</c> or <c>disabled</c>) to a block when it is not there yet.</summary>
     public static EditResult AddFlag(AmpleDocument doc, string block, string flag)
     {
+        if (OnLines(doc, block, d => AddFlag(d, block, flag)) is { } spread) return spread;
         BlockNode? b = Find(doc, block);
         if (b is null)
         {
@@ -566,6 +572,7 @@ public static partial class Edits
     /// <summary>Sets the freeze level written in the block header: <c>free</c> (nothing written), <c>seeds</c> or <c>plan</c>.</summary>
     public static EditResult SetFreeze(AmpleDocument doc, string block, string level)
     {
+        if (OnLines(doc, block, d => SetFreeze(d, block, level)) is { } spread) return spread;
         BlockNode? b = Find(doc, block);
         if (b is null)
         {
@@ -592,6 +599,7 @@ public static partial class Edits
     /// <summary>Removes a header flag from a block when it is there.</summary>
     public static EditResult RemoveFlag(AmpleDocument doc, string block, string flag)
     {
+        if (OnLines(doc, block, d => RemoveFlag(d, block, flag)) is { } spread) return spread;
         BlockNode? b = Find(doc, block);
         if (b is null)
         {
@@ -644,6 +652,7 @@ public static partial class Edits
     /// <summary>Connects an output of one block to an input of another, checking that both ports exist and the types fit.</summary>
     public static EditResult Connect(AmpleDocument doc, SpecData spec, string fromBlock, string output, string toBlock, string input)
     {
+        if (OnLines(doc, toBlock, d => Connect(d, spec, fromBlock, output, toBlock, input)) is { } spread) return spread;
         BlockNode? src = Find(doc, fromBlock);
         BlockNode? dst = Find(doc, toBlock);
         if (src is null || dst is null)
@@ -702,6 +711,7 @@ public static partial class Edits
     /// <summary>Rewrites the source of an existing <c>from</c> line in place: the line keeps its place in the block, its input and what follows the arrow.</summary>
     internal static EditResult RewriteSource(AmpleDocument doc, string toBlock, string input, string newBlock, string newOutputPublic)
     {
+        if (OnLines(doc, toBlock, d => RewriteSource(d, toBlock, input, newBlock, newOutputPublic)) is { } spread) return spread;
         FromLine? f = Find(doc, toBlock)?.Froms.FirstOrDefault(x => x.Input == input);
         if (f is null)
         {
@@ -880,6 +890,7 @@ public static partial class Edits
     /// <summary>Removes the connection into an input.</summary>
     public static EditResult SetConnectionDisabled(AmpleDocument doc, string toBlock, string input, bool disabled)
     {
+        if (OnLines(doc, toBlock, d => SetConnectionDisabled(d, toBlock, input, disabled)) is { } spread) return spread;
         FromLine? connection = Find(doc, toBlock)?.Froms.FirstOrDefault(f => f.Input == input);
         if (connection is null) return EditResult.Refuse("The input has no connection.");
         string line = doc.Text.Split('\n')[connection.Line].TrimEnd('\r');
@@ -891,6 +902,7 @@ public static partial class Edits
     /// <summary>Removes the connection into an input.</summary>
     public static EditResult Disconnect(AmpleDocument doc, string toBlock, string input)
     {
+        if (OnLines(doc, toBlock, d => Disconnect(d, toBlock, input)) is { } spread) return spread;
         BlockNode? dst = Find(doc, toBlock);
         FromLine? f = dst?.Froms.FirstOrDefault(x => x.Input == input);
         return f is null ? EditResult.Refuse($"Input \"{input}\" of \"{toBlock}\" has no connection.") : EditResult.Of(new TextEdit(f.Line + 1, 1, f.Line + 2, 1, string.Empty));
@@ -905,6 +917,7 @@ public static partial class Edits
     /// <returns>The edit, or the reason it was refused.</returns>
     public static EditResult SetPropertyValue(AmpleDocument doc, string block, string name, string value, string mode)
     {
+        if (OnLines(doc, block, d => SetPropertyValue(d, block, name, value, mode)) is { } spread) return spread;
         BlockNode? b = Find(doc, block);
         Parameter? existing = b?.Parameters.FirstOrDefault(p => p.Name == name);
         PropertyBinding? binding = doc.Properties.FirstOrDefault(x => x.Block == block && x.Name == name);
@@ -934,6 +947,7 @@ public static partial class Edits
     /// <returns>The edits, or the reason it was refused.</returns>
     public static EditResult BakeDynamicHelpers(AmpleDocument doc, DateTime at, string? block = null)
     {
+        if (OnLines(doc, block, d => BakeDynamicHelpers(d, at, block)) is { } spread) return spread;
         if (block is not null && Find(doc, block) is null) return EditResult.Refuse($"There is no block named \"{block}\".");
         NotePipeline.Context context = BakeContext(doc, at, null, false);
         List<TextEdit> edits = [];
@@ -1020,6 +1034,13 @@ public static partial class Edits
     /// <returns>The edit, or the reason it was refused.</returns>
     public static EditResult BakeCallSite(AmpleDocument doc, int line, int col, DateTime at)
     {
+        if (doc.Blocks.Any(b => b.Line == line - 1 && b.CloseLine == b.Line) && SpreadText.Of(doc.Text) is { } lines && doc.Again?.Invoke(lines.Text) is { } several)
+        {
+            (int there, int column) = lines.There(line - 1, col - 1);
+            EditResult made = BakeCallSite(several, there + 1, column + 1, at);
+            return made.Ok ? made with { Edits = lines.Back(made.Edits) } : made;
+        }
+
         HelperInfo? h = Queries.HelperAt(doc, line, col);
         if (h is null || h.Kind != "helper" || !h.Dynamic) return EditResult.Refuse("Put the cursor on the name of a call of a dynamic helper, like phase() or hourShift(3).");
         if (h.Dependencies.Contains("os-random")) return EditResult.Refuse("A helper that reads osRandom() cannot be baked: its value is not repeatable.");
@@ -1067,6 +1088,7 @@ public static partial class Edits
     /// <summary>Renames a block: its header, every from line that reads it and its layout line.</summary>
     public static EditResult RenameBlock(AmpleDocument doc, string oldName, string newName)
     {
+        if (OnLines(doc, null, d => RenameBlock(d, oldName, newName)) is { } spread) return spread;
         BlockNode? b = Find(doc, oldName);
         if (b is null)
         {
@@ -1212,6 +1234,45 @@ public static partial class Edits
 
         return rest.Split(' ')[0];
     }
+
+    /// <summary>
+    /// An edit of a song in which a block stands on one line (<see cref="OneLineBlock"/>): it is made on the text with that block over several lines, and a block that it touches is written
+    /// that way. Several edits of one text that go together are one edit here, else each would write the lines of the block.
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block that is edited, or null when the edit may touch any.</param>
+    /// <param name="edit">The edit.</param>
+    /// <returns>The edits of the text as written, or null when no such block is on one line: the edit is then made as it is.</returns>
+    public static EditResult? OnLines(AmpleDocument doc, string? block, Func<AmpleDocument, EditResult> edit)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(edit);
+        if (!OneLine(doc, block)) return null;
+        if (doc.Again is null || SpreadText.Of(doc.Text) is not { } spread) return EditResult.Refuse("This block stands on one line. Write it over several lines first.");
+        EditResult made = edit(doc.Again(spread.Text));
+        return made.Ok ? made with { Edits = spread.Back(made.Edits) } : made;
+    }
+
+    /// <summary>The same for a change that gives the new text, or several edits of one text that go together.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="text">The text of the song.</param>
+    /// <param name="block">The block that is changed, or null when the change may touch any.</param>
+    /// <param name="change">The change: the song and its text in, the new text or the reason it was refused out.</param>
+    /// <returns>What the change made, with the blocks it did not touch on their line; or null when no such block is on one line.</returns>
+    public static (string? Text, string? Error)? OnLines(AmpleDocument doc, string text, string? block, Func<AmpleDocument, string, (string? Text, string? Error)> change)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(change);
+        if (!OneLine(doc, block)) return null;
+        if (doc.Again is null || SpreadText.Of(text) is not { } spread) return (null, "This block stands on one line. Write it over several lines first.");
+        (string? made, string? error) = change(doc.Again(spread.Text), spread.Text);
+        return (made is null ? null : spread.Back(made), error);
+    }
+
+    // whether a block (or any, for null) stands on one line
+    private static bool OneLine(AmpleDocument doc, string? block) => block is null
+        ? doc.Blocks.Any(b => b.CloseLine == b.Line) || doc.Uses.Any(u => u.CloseLine == u.Line)
+        : Find(doc, block) is { } found ? found.CloseLine == found.Line : doc.Uses.Any(u => u.Instance == block && u.CloseLine == u.Line);
 
     private static BlockNode? Find(AmpleDocument doc, string name) => doc.Blocks.FirstOrDefault(b => !b.Skipped && b.Name == name);
 

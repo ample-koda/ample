@@ -1,5 +1,5 @@
 // The tab Mappings of the keyboard dock (M25, contract part 8): every control that works something, what it does and how, learning an action, and presets. @ample:midi-learn
-import { el, showMenu } from './ui.js';
+import { el, showMenu, forPointer } from './ui.js';
 import { flat, tplOf } from './store.js';
 import { mappings } from './midi-learn.js';
 import { COMMAND_NAMES } from './midi-commands.js';
@@ -19,7 +19,7 @@ export const TAKEOVER_NAMES = [['pickup', 'Pick up'], ['scale', 'Scale'], ['dire
 const SCOPES = [['project', 'Project', 'Kept in this project'], ['global', 'Global', 'Kept with you, for every project']];
 const SHOWS = [['all', 'All'], ['project', 'This project'], ['global', 'Global'], ['perform', 'Perform']];
 const PRESSES = [['toggle', 'Toggle', 'Each press switches'], ['momentary', 'Momentary', 'Only while it is held']];
-const LEARN_TIP = 'Then click the knob to map, and turn a control', NONE = 'No mappings. Right-click a knob and choose MIDI Learn, or press MIDI Learn here and click a knob.';
+const LEARN_TIP = 'Then click the knob to map, and turn a control', NONE = forPointer('No mappings. Right-click a knob and choose MIDI Learn, or press MIDI Learn here and click a knob.');
 const TAKEOVER_TIP = 'When the knob stands elsewhere: Pick up waits until it is there, Scale moves in proportion, Jump goes there at once';
 const button = (text, onclick, title = '') => el('button', { type: 'button', className: 'mc-button', textContent: text, title, onclick });
 

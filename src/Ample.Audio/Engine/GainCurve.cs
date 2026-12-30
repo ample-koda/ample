@@ -18,6 +18,33 @@ public static class GainCurve
     public static bool Has(BlockNode block) =>
         Types.Contains(block.Type) && block.Parameters.FirstOrDefault(p => p.Name == "gain") is { } gain && Automation.Is(gain.Value.Trim().Trim('"'));
 
+    /// <summary>Whether the block has a curve that is followed per frame: not a fade or a control, which <see cref="CurveReader"/> does not read here.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>True when a live twin can follow it as the build does.</returns>
+    public static bool Follows(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (!Has(block)) return false;
+        string text = block.Parameters.First(p => p.Name == "gain").Value.Trim().Trim('"').Trim();
+        return !Fades.Is(text) && !ControlBinding.Is(text);
+    }
+
+    /// <summary>The lowest and highest gain of a template and the gain the renderer plays without the line, in dB.</summary>
+    /// <param name="template">The template.</param>
+    /// <returns>The range and the default.</returns>
+    internal static (double Min, double Max, double DefaultDb) RangeOf(TemplateSpec template)
+    {
+        TemplateParameterSpec? spec = template.ParameterSpecs.GetValueOrDefault("gain");
+        double defaultDb = Decibels.Hundredths(spec?.Unit is null ? "0" : template.Parameters.GetValueOrDefault("gain") ?? "0", 0) / 100.0;
+        return (spec?.Min ?? -60, spec?.Max ?? 48, defaultDb);
+    }
+
+    /// <summary>The factor of a gain on a sound that has the default gain in it.</summary>
+    /// <param name="db">The gain in dB.</param>
+    /// <param name="defaultDb">The default gain in dB.</param>
+    /// <returns>The factor.</returns>
+    internal static double Factor(double db, double defaultDb) => Math.Abs(db - defaultDb) < 1e-12 ? 1 : DeterministicMath.Exp10((db - defaultDb) / 20);
+
     /// <summary>
     /// A curve that holds one value over the whole range is that value: the block gets it as a plain number, so the renderer plays exactly the samples of the fixed
     /// value (the post step would scale the default render and round differently). Twin: web/lib/gain-curve.mjs.
@@ -73,8 +100,7 @@ public static class GainCurve
         ArgumentNullException.ThrowIfNull(r);
         ArgumentNullException.ThrowIfNull(original);
         string text = original.Parameters.First(p => p.Name == "gain").Value;
-        TemplateParameterSpec? spec = r.Template.ParameterSpecs.GetValueOrDefault("gain");
-        double defaultDb = Decibels.Hundredths(spec?.Unit is null ? "0" : r.Template.Parameters.GetValueOrDefault("gain") ?? "0", 0) / 100.0;
+        (double min, double max, double defaultDb) = RangeOf(r.Template);
         HashSet<string> audioRoles = [.. r.Template.Outputs.Where(p => p.Type == "audio").Select(p => p.Name)];
         List<RenderOutput> result = [];
         foreach (RenderOutput output in outputs)
@@ -88,7 +114,7 @@ public static class GainCurve
             bool stereo = ChannelAudio.IsStereo(output.Data);
             (StereoBuffer channels, int rate) = ChannelAudio.Decode(output.Data);
             int length = channels.Left.Length;
-            double[]? db = CurveReader.PerSample(text, r.SamplesPerBar, rate, r.FirstBar, length, spec?.Min ?? -60, spec?.Max ?? 48);
+            double[]? db = CurveReader.PerSample(text, r.SamplesPerBar, rate, r.FirstBar, length, min, max);
             if (db is null)
             {
                 result.Add(output);
@@ -122,7 +148,7 @@ public static class GainCurve
             if (now != lastDb)
             {
                 lastDb = now;
-                factor = Math.Abs(now - defaultDb) < 1e-12 ? 1 : DeterministicMath.Exp10((now - defaultDb) / 20);
+                factor = Factor(now, defaultDb);
             }
 
             scaled[i] = (float)(samples[i] * factor);
@@ -141,7 +167,7 @@ public static class GainCurve
             if (now != lastDb)
             {
                 lastDb = now;
-                factor = Math.Abs(now - defaultDb) < 1e-12 ? 1 : DeterministicMath.Exp10((now - defaultDb) / 20);
+                factor = Factor(now, defaultDb);
             }
 
             scaled[i] = (short)Math.Clamp(Math.Round(samples[i] * factor, MidpointRounding.ToEven), short.MinValue, short.MaxValue);

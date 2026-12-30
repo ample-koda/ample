@@ -6,6 +6,8 @@ import { api, getToken } from './api.js';
 import { planSaveAll } from '../lib/source-guards.mjs';
 import { S, editSerial, notify, select, subscribe, throwAway, undoHooks } from './store.js';
 import { $, ask, el, toast, wireThingMenu } from './ui.js';
+import { frame } from './phone-frame.js';
+import { runCommand } from './keymap.js';
 import { createRecentFilesToggle, recentFilePaths } from './recent-files.js';
 import { isOpenable } from '../lib/file-types.mjs';
 
@@ -441,10 +443,13 @@ function render() {
   requestAnimationFrame(() => { fit(list); more.classList.toggle('some', T.hidden > 0); });
 }
 
+/** The list of the open files by the button that asks for it: the list button of the row, or on a phone the name of the song. */
+export function toggleFileList(anchor) { togglePopup(anchor); }
+
 function togglePopup(anchor) {
   if (T.popup) { closePopup(); return; }
   const box = el('div', { id: 'tabs-popup', className: 'tabs-popup', role: 'listbox' });
-  const phone = window.matchMedia('(max-width: 700px)').matches;
+  const phone = Boolean(frame());
   const dirtyCount = T.tabs.filter((t) => factsOf(t.path).dirty).length;
   if (phone && dirtyCount) box.append(el('button', { type: 'button', className: 'tabs-sheet-save', textContent: `Save all (${dirtyCount})`, onclick: () => { closePopup(); saveAll(); } }));
   const filter = el('input', { type: 'search', placeholder: 'Filter open files', 'aria-label': 'Filter open files' });
@@ -457,7 +462,9 @@ function togglePopup(anchor) {
       const row = el('div', { className: `tabs-row${tab.path === T.active ? ' on' : ''}`, role: 'option', tabIndex: 0, 'data-path': tab.path }, [
         el('span', { className: 'tab-name', textContent: baseName(tab.path) }), el('span', { className: 'tabs-folder', textContent: folderOf(tab.path) }),
         el('span', { className: 'tabs-facts', textContent: [f.dirty ? 'unsaved' : '', f.graphBroken ? 'cannot be read into blocks' : f.errors ? `${f.errors} error(s)` : '', f.warnings ? `${f.warnings} warning(s)` : ''].filter(Boolean).join(' · ') })]);
-      if (tab.path !== T.active) row.append(el('button', { type: 'button', className: 'tabs-row-x', textContent: '×', title: 'Close', 'aria-label': `Close ${baseName(tab.path)}`, onclick: async (e) => { e.stopPropagation(); await closeTab(tab.path); paint(); } }));
+      const shut = async (e) => { e.stopPropagation(); await closeTab(tab.path); paint(); };
+      if (phone || tab.path !== T.active) row.append(el('button', {
+        type: 'button', className: 'tabs-row-x', textContent: '×', title: 'Close', 'aria-label': `Close ${baseName(tab.path)}`, onclick: shut }));
       row.onclick = () => { closePopup(); activate(tab.path); };
       row.onkeydown = (e) => { if (e.target === row && e.key === 'Enter') row.click(); };
       rows.append(row);
@@ -474,11 +481,15 @@ function togglePopup(anchor) {
     }
   };
   filter.oninput = paint;
+  // a phone has no row of tabs: the list is opened from the name of the song, so a new song and the other projects are in it too
+  if (phone) box.append(el('div', { className: 'tabs-sheet-actions' }, [['New song…', 'new-song'], ['Projects…', 'open-project']].map(([textContent, id]) => el('button', {
+    type: 'button', textContent, onclick: () => { closePopup(); runCommand(id); } }))));
   filter.onkeydown = (e) => { if (e.key === 'Enter') rows.firstElementChild?.click(); else if (e.key === 'Escape') closePopup(); };
   box.append(filter, rows); paint();
   document.body.append(box);
   const r = anchor.getBoundingClientRect();
-  box.style.top = `${r.bottom + 4}px`; box.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+  box.style.top = `${r.bottom + 4}px`;
+  if (r.left < innerWidth / 2) box.style.left = `${Math.max(8, r.left)}px`; else box.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
   T.popup = box; filter.focus();
   setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
 }
@@ -551,6 +562,28 @@ export async function tabsContextForKoda(subject = null) {
     } catch { /* a text is a help */ }
   }
   return `\n\n${lines.join('\n')}`;
+}
+
+/** Closes the tab of what is shown, as its cross does. */
+export async function closeActiveTab() { if (T.active) await closeTab(T.active); }
+
+/** Opens the tab that was closed last again. */
+export async function reopenClosedTab() {
+  if (!lastClose || lastClose.open) { toast('There is no closed tab to open again.'); return; }
+  const { path, index } = lastClose;
+  lastClose = null;
+  if (!T.tabs.some((t) => t.path === path)) T.tabs.splice(Math.min(index, T.tabs.length), 0, { path });
+  activate(path);
+  save(); render(); refreshState();
+}
+
+/** Asks which of the open files to go to. */
+export async function chooseOpenTab() {
+  if (!T.tabs.length) { toast('No file is open.'); return; }
+  const list = el('select', { size: Math.min(12, Math.max(3, T.tabs.length)), 'aria-label': 'Open files' }, T.tabs.map((t) => el('option', { value: t.path, textContent: t.path })));
+  list.value = T.active;
+  if (!(await ask('Open files', 'Switch to another open file.', [{ label: 'Cancel', value: false }, { label: 'Open', value: true, primary: true }], [list]))) return;
+  if (list.value) activate(list.value);
 }
 
 /** Starts the tabs: restores the open files of the project, follows the files the studio opens, and polls the marks of the other tabs. */

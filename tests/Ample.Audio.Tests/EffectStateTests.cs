@@ -21,6 +21,8 @@ public sealed class EffectStateTests(ITestOutputHelper output)
         { "filter", "type=highpass;cutoff=300", true },
         { "peq", "band1_gain=6;band2_gain=-4;band2_hz=500", true },
         { "compressor", "threshold=-30;ratio=4", true },
+        { "compressor", "mode=nectar;threshold=-30;ratio=4", true },
+        { "compressor", "reduction=db;knee=6;threshold=-30;ratio=4", true },
         { "gate", "threshold=-40;hold=80;release=150", true },
         { "deesser", "threshold=-50;ratio=4", true },
         { "pitch", "method=repsycho;semitones=-7.5;threshold=-20;hold=60;mix=70", true },

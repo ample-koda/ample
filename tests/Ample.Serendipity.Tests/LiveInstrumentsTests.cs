@@ -132,6 +132,7 @@ public sealed class LiveInstrumentsTests : IDisposable
     [InlineData("synth pad {\n}\n", "pad", typeof(LiveTwin))]
     [InlineData("macro mac {\n}\n", "mac", typeof(LiveTwin))]
     [InlineData("modal bell {\n}\n", "bell", typeof(LiveTwin))]
+    [InlineData("modal bell {\n  voices 8\n}\n", "bell", typeof(LiveTwin))]
     [InlineData("mda-epiano rhodes {\n}\n", "rhodes", typeof(LiveTwin))]
     [InlineData("opl chip {\n}\n", "chip", typeof(LiveTwin))]
     [InlineData("sampler one {\n  file tone.wav\n}\n", "one", typeof(LiveTwin))]

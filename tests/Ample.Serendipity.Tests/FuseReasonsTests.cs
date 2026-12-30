@@ -39,27 +39,23 @@ public sealed class FuseReasonsTests
     }
 
     [Fact]
-    public void Speech_and_generated_blocks_say_why_they_play_from_their_take()
+    public void Generated_blocks_say_why_they_play_from_their_take()
     {
         SpecData spec = SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
-        Assert.Contains("speech", FuseReasons.Of(spec, new BlockNode { Type = "speech", Name = "says" }, AmpleVersions.Current), StringComparison.Ordinal);
         Assert.Contains("generated", FuseReasons.Of(spec, new BlockNode { Type = "acestep", Name = "ai" }, AmpleVersions.Current), StringComparison.Ordinal);
         Assert.Equal(string.Empty, FuseReasons.Of(spec, new BlockNode { Type = "volume", Name = "v" }, AmpleVersions.Current));
         TemplateSpec? plugged = spec.Templates.Values.FirstOrDefault(t => t.Plugin is { Length: > 0 });
         if (plugged is not null) Assert.Contains("plugin", FuseReasons.Of(spec, new BlockNode { Type = plugged.Id, Name = "p" }, AmpleVersions.Current), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("speech")]
-    public void Speech_says_it_is_rendered_once_and_not_live(string type)
+    [Fact]
+    public void Speech_plays_live_and_says_how()
     {
         SpecData spec = SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
-        string reason = FuseReasons.Of(spec, new BlockNode { Type = type, Name = "b" }, AmpleVersions.Current);
-        Assert.Contains("rendered once", reason, StringComparison.Ordinal);
-        Assert.Contains("not computed frame by frame", reason, StringComparison.Ordinal);
-        (string kind, string note) = FuseCapabilities.Of(spec, type);
-        Assert.Equal("take", kind);
-        Assert.Contains("rendered once", note, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, FuseReasons.Of(spec, new BlockNode { Type = "speech", Name = "b" }, AmpleVersions.Current));
+        (string kind, string note) = FuseCapabilities.Of(spec, "speech");
+        Assert.Equal("live instrument", kind);
+        Assert.Contains("goes on as it was until the new one is ready", note, StringComparison.Ordinal);
     }
 
     [Fact]

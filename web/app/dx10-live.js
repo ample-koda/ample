@@ -17,7 +17,7 @@ export function dx10Settings(params, defaults = templateDefaults()) {
 export function dx10Live(ctx) {
   if (!loaded.has(ctx)) {
     loaded.set(ctx, (async () => {
-      await ctx.audioWorklet.addModule('/lib/mda-dx10-worklet.mjs');
+      await ctx.audioWorklet.addModule(new URL('../lib/mda-dx10-worklet.mjs', import.meta.url));
       const node = new AudioWorkletNode(ctx, 'mda-dx10', { numberOfInputs: 0, outputChannelCount: [2] });
       const send = (message) => node.port.postMessage(message);
       const wired = new Set();

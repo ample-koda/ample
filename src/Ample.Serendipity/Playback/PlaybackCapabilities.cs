@@ -104,7 +104,7 @@ public static class PlaybackCapabilities
             StrategyKind.StreamingWithLookahead, StrategyAccuracy.Exact, 3, true, "Exact twin with the engine's FFT blocks, one block of look-ahead; a long IR plays from its take."));
         Add(2, "synth bass piano guitar sampler drums", Stream(
             true,
-            "Voices from compiled notes, exact; a gain curve, a choke group or a missing kit plays from its take. "
+            "Voices from compiled notes, exact, with a curve on the gain and the cuts of a choke group; a missing kit plays from its take. "
             + "A knob while it plays (P2): the next notes; the synth also glides gain and cutoff into the sounding notes."));
         Add(2, "drum-voice", Stream(true, "Voices from compiled notes, exact."));
         Add(2, "sequencer", Stream(true, FuseCapabilities.SequencerNote));
@@ -136,7 +136,7 @@ public static class PlaybackCapabilities
         Add(4, "talkbox", Stream(false, "The voice level measured on the modulator's take, the modulator as a second input (plan/pulse-live P5)."));
         Add(4, "tape", Stream(true, "Exact twin: the engine's own ToTape9 and TapeDust cores with their state; a knob retunes them and keeps the flutter and the grain."));
         Add(4, "galactic", Stream(true, "Exact twin: the engine's own core (twelve delay lines, the pre-delay, the drift) with its state; a knob retunes it and keeps the tail."));
-        Add(2, "ringmod", Stream(false, "A recurrence with its state (plan/pulse-live P5); today the take plays."));
+        Add(2, "ringmod", Stream(true, "Exact twin: the phase of the tone is kept at places through the song, so a jump goes on as the build; with follow notes it follows them live."));
         Add(4, "basskit", Stream(true, "The engine's own BassKit core (22-stage low-pass, head bump, sub-octave) one frame at a time with its state, exact."));
         Add(4, "orbitkick", Stream(true, "The engine's own OrbitKick core (a kick that falls from each loud peak) one frame at a time with its state, exact."));
         Add(5, "denoise", Stream(true, "Exact with the noise floor measured on its input's take, 2047 frames of look-ahead."));

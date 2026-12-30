@@ -28,6 +28,11 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length, long lap
     /// <summary>Gets the frames of the song after which it begins again, or 0: a lap that would cut the sound off is none.</summary>
     public long Lap { get; } = lap > 0 && length <= lap - at ? lap : 0;
 
+    /// <summary>The same sound at the same place in a longer song.</summary>
+    /// <param name="longer">The frames after which it begins again.</param>
+    /// <returns>The input.</returns>
+    internal PlacedInput Until(long longer) => new(inner, at, length, longer);
+
     /// <inheritdoc/>
     public int Channels => inner.Channels;
 

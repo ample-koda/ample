@@ -273,8 +273,8 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         // a curve on pitch_range or pause_scale is read at the start of each phrase (the text split at . , ? ! ; : and line breaks), flite text mode
         bool perPhrase = mode == "text" && engine == "flite" && (CurveOf("pitch_range") is not null || CurveOf("pause_scale") is not null);
         SpeechResult speech = mode == "text" && ActiveBars(request).Count > 0
-            ? perPhrase ? RenderPhrases(speechRequest, inputText, originSample, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
-            : engine == "flite" ? FliteSpeechEngine.Render(speechRequest, cancellationToken) : HumanicoSpeechEngine.Render(speechRequest, cancellationToken)
+            ? perPhrase ? RenderPhrases(speechRequest, inputText, originSample, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), memo, cancellationToken)
+            : Utter(speechRequest, memo, cancellationToken)
             : new([], request.SampleRate, [], IdentityOf(engine, voice));
         // ample 3: the word mix is summed in double with no rounding and no clip (wide, 16-bit scale); the engines' PCM stays 16-bit source data
         bool floating = InstrumentOut.Floats("speech", request);
@@ -348,6 +348,17 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", wav) { MetadataJson = metadata }]);
     }
 
+    // one utterance of the engine, or the same one made before: the key is every value the engine gets (the progress left out), with the lengths of the texts so that no two can read the same
+    private static SpeechResult Utter(SpeechRequest request, SpeechUnitMemo? memo, CancellationToken token)
+    {
+        string key = memo is null ? string.Empty : string.Create(
+            CultureInfo.InvariantCulture, $"speech-utterance/1|{request.Text.Length}|{request.Phonemes?.Length}|{request.Lexicon?.Length}|{request with { Progress = null }}");
+        if (memo is not null && memo.TryGet(key, out SpeechUnit? made) && made.Utterance is { } known) return known;
+        SpeechResult result = request.Engine == "flite" ? FliteSpeechEngine.Render(request, token) : HumanicoSpeechEngine.Render(request, token);
+        memo?.Put(key, new SpeechUnit(result.Samples, [], 0) { Utterance = result });
+        return result;
+    }
+
     private static string IdentityOf(string engine, string voice) => engine switch
     {
         "humanico" => HumanicoSpeechEngine.HumanicoIdentity,
@@ -396,7 +407,8 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
 
     // renders the phrases one by one with the pitch_range the curve has where each phrase starts, and joins them. The gap between two phrases is the
     // silence Flite put around their words (the tail of one and the lead of the next), times the pause_scale the curve has where the gap starts.
-    private static SpeechResult RenderPhrases(SpeechRequest whole, string text, int originSample, Func<string, double, long, double> follow, CancellationToken token)
+    private static SpeechResult RenderPhrases(SpeechRequest whole, string text, int originSample, Func<string, double, long, double> follow, SpeechUnitMemo? memo,
+        CancellationToken token)
     {
         List<short> samples = [];
         List<SpeechWordTiming> words = [];
@@ -414,7 +426,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
                 PitchRangeHz = Math.Clamp(follow("pitch_range", whole.PitchRangeHz, originSample + samples.Count), 0, 200),
                 PauseScale = 1,
             };
-            SpeechResult part = FliteSpeechEngine.Render(one, token);
+            SpeechResult part = Utter(one, memo, token);
             identity = part.EngineIdentity;
             if (part.Words.Count == 0)
             {

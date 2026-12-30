@@ -1,27 +1,13 @@
-using Ample.Docs;
-using Ample.Language;
+using Ample.Audio.Engine;
+using static Ample.Testing.PasteSpecialSongs;
 
-namespace Ample.Serendipity.Tests;
+namespace Ample.Server.Tests;
 
 /// <summary>The choices of Paste special without the window: what it shows is the paste itself, and without a choice it is what Ctrl+V gives.</summary>
 [Collection("Paste special (remembered choices)")]
 public sealed class PasteSpecialTests
 {
-    private const string Song = "composition \"a\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes \"1:0:1:60:100\"\n}\n\n"
-        + "synth lead {\n  release 200 ms\n  from riff.notes -> notes\n}\n\nreverb space {\n  mix 25 %\n  from lead.audio -> audio\n}\n\n"
-        + "mixer mix {\n  gains \"-6 0 0 0\"\n  from space.audio -> audio1\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
-
-    private const string Other = "composition \"b\" { ample 4  tempo 120  master-seed 1 }\n\nsynth pad {\n  release 90 ms\n  attack 5 ms\n}\n\n"
-        + "mixer mix {\n  gains \"0 0 0 0\"\n  from pad.audio -> audio1\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
-
-    private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
-    private static readonly SongEditContext Context = new(Spec, Parse);
-
     public PasteSpecialTests() => PasteSpecialModel.Forget();
-
-    private static AmpleDocument Parse(string text) => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false });
-
-    internal static BlockPasteWork Work() => new(Other, Context, new(Parse(Song), ["lead"]), BlockPasteSort.OtherSong, null);
 
     [Fact]
     public void Without_a_choice_the_window_pastes_what_the_key_pastes()

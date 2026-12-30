@@ -135,6 +135,24 @@ public static partial class UnitValues
         return s.Parameters.Any(p => Normalize(p.Value, UnitOf(spec, p.Name)) != p.Value) || Changes(s.Sections, spec?.Sections ?? []);
     });
 
+    /// <summary>The sections with every option that has a prefixed unit written in its declared unit, or the same list when none has.</summary>
+    /// <param name="sections">The sections.</param>
+    /// <param name="specs">What the template says about them.</param>
+    /// <returns>The sections to read.</returns>
+    public static IReadOnlyList<SectionNode> Normalize(IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs)
+    {
+        ArgumentNullException.ThrowIfNull(sections);
+        ArgumentNullException.ThrowIfNull(specs);
+        return Changes(sections, specs) ? NormalizeSections(sections, specs) : sections;
+    }
+
+    /// <summary>A flat parameter in the unit its block type declares, or the value itself: what a renderer of the build gets.</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="name">The parameter.</param>
+    /// <param name="value">The value as written.</param>
+    /// <returns>The value to read.</returns>
+    public static string Of(string blockType, string name, string value) => BlockUnits.UnitOf(blockType, name) is { } unit ? Normalize(value, unit) : value;
+
     // a copy of the sections with every option in its declared unit (the parse tree itself is not changed)
     private static List<SectionNode> NormalizeSections(IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs)
     {

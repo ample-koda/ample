@@ -2,7 +2,7 @@
 
 export const PARTS = Object.freeze(['rack', 'playlist', 'mixer', 'browser']);
 export const PART_TITLES = Object.freeze({ rack: 'Channel rack', playlist: 'Playlist', mixer: 'Mixer', browser: 'Sounds' });
-export const FIRST_PARTS = Object.freeze({ rack: true, playlist: true, mixer: true, browser: true, rackShare: 0.5, mixerHeight: 300, browserWidth: 260, active: 'rack', one: 'rack' });
+export const FIRST_PARTS = Object.freeze({ rack: true, playlist: true, mixer: true, browser: true, rackShare: 0.5, mixerHeight: 272, browserWidth: 260, active: 'rack', one: 'rack' });
 
 const within = (value, low, high, first) => (Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : first);
 
@@ -29,6 +29,14 @@ export function toggledPart(state, part) {
   if (state.active === part) next.active = PARTS.find((p) => p !== 'browser' && next[p]) ?? 'browser';
   return next;
 }
+
+/**
+ * Whether the parts take turns: one has the room and the row above it changes the part. So on a phone, in a narrow window, where the rack stands above the playlist and
+ * three rows of parts do not fit, and on a tablet lying down that is too low for two rows with buttons for a finger.
+ */
+export const onePartIn = ({ width, height, touch = false }) => width > 0 && (width < 700 || (width < STACK_BELOW && height < 1000) || (touch && height < 620));
+/** Below this width the rack stands above the playlist. */
+export const STACK_BELOW = 1000;
 
 /** The least height of the rack and the playlist: the title and four rows. */
 export const LEAST_TOP = 28 + (4 * 34) + 30;

@@ -45,6 +45,12 @@ internal interface IPluginEffectBlocks : IPluginBlocks
     /// <returns>A task.</returns>
     Task ResetAsync(CancellationToken cancellationToken);
 
+    /// <summary>Gives a plugin that plays on other values, and asks the latency it has with them.</summary>
+    /// <param name="values">The values by wire key.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The latency in frames, or null when this plugin cannot say it; negative: it does not know it now.</returns>
+    Task<int?> SettleAsync(IReadOnlyDictionary<string, double> values, CancellationToken cancellationToken) => Task.FromResult<int?>(null);
+
     /// <summary>Raised for what the plugin says between its answers (an edit of its window, the size, the close), once each, in order. Not on the audio thread.</summary>
     event Action<JsonObject>? Notice
     {
@@ -119,6 +125,9 @@ internal sealed record ProcessBlocks(PluginProcess Running) : IPluginEffectBlock
 
     /// <inheritdoc/>
     public Task ResetAsync(CancellationToken cancellationToken) => Running.ResetAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<int?> SettleAsync(IReadOnlyDictionary<string, double> values, CancellationToken cancellationToken) => Running.SettleAsync(values, cancellationToken);
 
     /// <inheritdoc/>
     public event Action<JsonObject>? Notice

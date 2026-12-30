@@ -1,5 +1,6 @@
 using System.IO;
 using Ample.Storage.BlackBox;
+using Ample.Storage.History;
 
 namespace Ample.Serendipity.Tests;
 
@@ -324,11 +325,21 @@ public sealed class OpenProjectFilesTests
 
         public string? AskFork(string checkpoint, IReadOnlyList<string> taken) => null;
 
+        public void ShowWhereItIs(string? from)
+        {
+        }
+
         public void SayWithUndo(string text, Func<Task> undo) => Say(text);
 
         public (string Name, string Reason)? AskTag(string checkpoint, IReadOnlyList<string> taken) => null;
 
         public string? AskTagTarget(HistoryTag tag, HistorySnapshot history) => null;
+
+        public string? AskMergeBranch(IReadOnlyList<string> names, string into) => null;
+
+        public IReadOnlySet<MergeChoice>? AskMerge(ProjectMerge merge) => null;
+
+        public Ample.Language.AmpleDocument Parse(string text, IReadOnlyDictionary<string, string> files) => throw new NotSupportedException();
 
         public bool AskPromote(PromotePreview preview) => true;
 

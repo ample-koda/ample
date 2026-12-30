@@ -16,7 +16,7 @@ public sealed class SongRackUiTests
         string scratch = first.ScratchFolder;
         first.CloseApp();   // the settings are written on closing
         string file = System.IO.Path.Combine(scratch, "settings.json");
-        JsonObject settings = JsonNode.Parse(System.IO.File.ReadAllText(file))!.AsObject();
+        JsonObject settings = JsonNode.Parse(StudioApp.TextOf(file))!.AsObject();
         Section(settings, "Shortcuts")[Key(Section(settings, "Shortcuts"), "Profile")] = "fl-studio";
         System.IO.File.WriteAllText(file, settings.ToJsonString());
 

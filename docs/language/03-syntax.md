@@ -45,11 +45,12 @@ view-track  = "track" , integer , string , eol ;   (* the name of a free track o
 view-place  = "on" , integer , name , [ number ] , eol ;   (* the track of the clip of this block that starts at this bar; without a bar all its other clips *)
 view-colour = "color" , name , name , value-text , eol ;   (* the colour of a voice of a drums block: block, voice, a colour of tint *)
 
-use         = "use" , module-ref , "as" , name , "{" , eol , { use-line } , "}" , eol ;
+use         = "use" , module-ref , "as" , name , ( "{" , eol , { use-line } , "}" | one-line-body ) , eol ;
 module-ref  = ( identifier , { "/" , identifier } | string ) , [ "@" , version ] ;
 use-line    = blank | comment | parameter | from ;
 
-block       = block-header , "{" , eol , { block-line } , "}" , eol ;
+block       = block-header , ( "{" , eol , { block-line } , "}" | one-line-body ) , eol ;
+one-line-body = "{" , [ setting , { ( ";" | two-spaces ) , setting } , [ ";" ] ] , "}" ;   (* a setting is a parameter, a from or a section, without its eol *)
 block-header = block-type , name , [ pinned-version ] , [ placement ] , { flag } , [ freeze ] ;
 block-type  = identifier | component-ref ;   (* a component instance is a block whose type is a component name: alex.notes.up@1.2 name { ... } *)
 component-ref = identifier , { "." , identifier } , [ "@" , [ "^" ] , version ] ;
@@ -232,7 +233,22 @@ drums beats at 1 for 8 as intro, 9 for 8 as outro lock {
 - **Flags:** `bake` (the take is stored and used), `lock` (the value is kept), `refresh` (always fetch again), `disabled` (the block produces no take). A connected block that requires a disabled block is implicitly disabled with the warning AMP5253; an unconnected disabled block is simply omitted. `lock` with `refresh` is contradictory (L003).
 - **Freeze:** `freeze seeds` or `freeze plan` ([06](06-seeds-and-determinism.md)).
 - **Body lines:** a **parameter** is `name value` (the value is the rest of the line, free text, validated by the template); a **from** line is `from <block>.<output> -> <input>`. A parameter name appears once per block.
-- The closing `}` is alone on its line in `ample 1`; from `ample 2` on, text after it on the same line is the next statement.
+- The closing `}` of a block over several lines is alone on its line in `ample 1`; from `ample 2` on, text after it on the same line is the next statement.
+
+### A block on one line
+A block may stand on one line, in every version: `midi-clip a at 1 for 4 { notes "1:0:1:60:100" }`, `synth x { release 200 ms; attack 5 ms }`, `synth x { }`. It is the same block
+as over several lines, with the same sound, takes and messages. This also holds for `use`.
+
+- **Between two settings** stands a `;` or two spaces (or more), as in a section. A section between the braces ends at its own `}`: `synth x { osc 1 { wave saw } release 200 ms }`.
+- **In doubt it is an error.** One space before the name of another setting of the block (`synth x { release 200 ms attack 5 ms }`) is `AMP1100`: AMPLE does not guess where a
+  setting ends. The fix writes the block over several lines.
+- **A body with a text of its own** does not go on one line: `sequence { }`, `source { }`, `pattern { }`, `notes { }` and `scratch { }` (`AMP1100`, with a fix that puts the block over
+  several lines when that can be read).
+- **No comment between the braces**, as the rest of the line would be the comment. A comment after the closing brace is fine: `synth x { release 200 ms }  # the pad`.
+- **Nothing else follows the closing brace** on the line: the next block starts on the next line.
+
+The formatter keeps a block with one setting, or none, on its line and writes one with more over several lines; it never joins lines ([09](09-formatting.md)). An edit in AMPLE
+Studio (a knob, the piano roll, a new name) first writes the block it changes over several lines, in the same step of the undo history. The other blocks stay as they are.
 
 ### Several statements on a line
 A `;` ends a statement: `mix 30 %; size 0.5` is `mix 30 %` and `size 0.5` on two lines. This holds in a block body, a `use` body, a section (`osc 1 { wave saw; level -6 dB }`) and the composition line; a `;` at the end is allowed. A `;` only ends a statement when a space, a tab, `}`, another `;` or the end of the line follows it, and it is outside quotes, outside a `( )`, `[ ]` or `{ }` that opens on the same line, and not in a comment.

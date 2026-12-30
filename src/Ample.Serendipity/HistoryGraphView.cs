@@ -32,6 +32,7 @@ public sealed partial class HistoryGraphView : DockPanel
     private HistoryModel? model;
     private HistoryGraph graph = new([], []);
     private string? chosen;
+    private string? leaving;   // the project goes on from here: the next place it is at is chosen
     private string? lookAt;
     private string? filesOf;
     private int filesTicket;
@@ -150,18 +151,38 @@ public sealed partial class HistoryGraphView : DockPanel
     /// <summary>Gets the files that the details list ("song.amplet changed").</summary>
     public IReadOnlyList<string> Files => [.. files.Items.OfType<ListBoxItem>().Select(AutomationProperties.GetName)];
 
-    /// <summary>Shows a history: the first time the revision the project is at is chosen, afterwards the choice stays while the revision is there.</summary>
+    /// <summary>
+    /// Shows a history: the first time the revision the project is at is chosen, afterwards the choice stays while the revision is there. A choice of where the
+    /// project is goes along with the project.
+    /// </summary>
     /// <param name="shown">The history, or null when there is none to show.</param>
     /// <param name="why">What is said when there is none.</param>
     public void Show(HistoryModel? shown, string? why = null)
     {
+        bool along = chosen is not null && chosen == model?.HereId;
         model = shown;
-        if (shown?.Node(chosen) is null) chosen = shown?.HereId;
+        if (along || shown?.Node(chosen) is null) chosen = shown?.HereId;
+        MoveOn();
         filesOf = null;   // the files are read again: a clean-up may have removed them
         index = null;
         if (hits is null) Paint();
         else Search();
         if (shown is null || shown.History.Nodes.Count == 0) hint.Text = why ?? "This project has no history yet. Save all or make a checkpoint to begin.";
+    }
+
+    /// <summary>Chooses the revision the project is at, as soon as that is another one than it was: a restore made a new checkpoint.</summary>
+    /// <param name="from">The revision the project was at.</param>
+    public void ShowWhereItIs(string? from)
+    {
+        leaving = from;
+        if (MoveOn()) Paint();
+    }
+
+    private bool MoveOn()
+    {
+        if (leaving is null || model?.HereId is not { } here || here == leaving) return false;
+        (chosen, leaving) = (here, null);
+        return true;
     }
 
     /// <summary>Chooses a revision and brings it into view; the advanced view goes on when it is not among the recent ones.</summary>

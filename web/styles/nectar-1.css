@@ -128,9 +128,10 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
-#nectar-work.one .nectar-part {
-  grid-column: 1;
-  grid-row: 2;
+#nectar-work.one .nectar-part {   /* over the places that no-rack, no-playlist and no-top give */
+  grid-column: 1 !important;
+  grid-row: 2 !important;
+  margin-left: 3px !important;
 }
 #nectar-work.one .nectar-grip { display: none; }
 #nectar-work.one .nectar-hide { display: none; }
@@ -219,7 +220,7 @@
 .wf-row .note { grid-column: 1 / -1; margin: 0; }
 .wf-project { color: var(--honey); }
 @media (max-width: 620px) { .wf-row { grid-template-columns: 1fr; } }
-#packs-card {
+:is(#packs-card, #samples-card) {
   position: absolute;
   z-index: 12;
   top: 60px;
@@ -232,8 +233,10 @@
   border-radius: var(--r-l);
   box-shadow: var(--shadow-2);
 }
-#packs-card h3 { margin: 0 0 6px; font-size: 18px; }
+:is(#packs-card, #samples-card) h3 { margin: 0 0 6px; font-size: 18px; }
 #packs-card progress { width: 100%; }
+#samples-card { position: fixed; top: calc(var(--hh, 100px) + 8px); max-height: 60dvh; overflow: auto; z-index: 51; }   /* under the header, over its lip */
+#samples-card ul { margin: 0 0 10px; padding-left: 18px; overflow-wrap: anywhere; }
 .packs-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .recent-files-menu .file-kinds .recent-file-row { padding-left: 22px; }
 #packs-card [hidden] { display: none; }
@@ -246,3 +249,15 @@
   border-radius: var(--r-m);
 }
 #migrate-drop.over { border-color: var(--honey); }
+/* one part at a time beside the desktop's own bars (a tablet, a narrow window): the row of the parts reads as tabs, the part below it needs no title of its own */
+body:not([data-frame]) #nectar-work.one .nectar-title { display: none; }
+body:not([data-frame]) #canvaswrap>#nectar-work.one { padding-top: 2px; }
+body:not([data-frame]) #nectar-work.one .nectar-part { margin-block: 0; }
+body:not([data-frame]) #nectar-work.one .nectar-choose { padding: 0 3px 4px; }
+body:not([data-frame]) #nectar-work.one .nectar-choose button { flex: 1 1 0; min-width: 44px; }
+@media (min-width: 701px) and (max-width: 900px) {
+  /* the views stand at the right of the same line (extra.css): the parts take what is left of it */
+  body:not([data-frame]) #canvaswrap #nectar-work.one { padding-top: 8px; }
+  body:not([data-frame]) #nectar-work.one .nectar-choose { padding-right: calc(var(--vswitch-w, 384px) + 8px); min-height: 50px; align-items: center; }
+  body:not([data-frame]) #nectar-work.one .nectar-choose button { flex: 1 1 auto; padding-inline: 4px; white-space: nowrap; }
+}

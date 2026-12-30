@@ -52,7 +52,7 @@ public sealed class NectarUiTests
         studio.Need(studio.FindAnywhere("Start")).AsButton().Invoke();
         studio.FollowMain("Welcome to AMPLE");
         studio.WaitForTab("song.amplet");
-        string text = File.ReadAllText(Path.Combine(studio.ProjectFolder, "song.amplet"));
+        string text = StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "song.amplet"));
         Assert.Contains("kit ample-circuit", text, StringComparison.Ordinal);
         Assert.Equal("nectar", Choice(studio.ScratchFolder)["Chosen"]!.GetValue<string>());
     }
@@ -77,7 +77,7 @@ public sealed class NectarUiTests
         studio.Menu("File", "New song…");
         studio.WaitForTab("untitled-1.amplet");
         string old = Path.Combine(studio.ProjectFolder, "untitled-1.amplet"), named = Path.Combine(studio.ProjectFolder, "late-night.amplet");
-        string made = File.ReadAllText(old);
+        string made = StudioApp.TextOf(old);
         studio.FocusForKeys(studio.Main);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
         studio.WaitFor("Save song", TimeSpan.FromSeconds(10));
@@ -90,13 +90,13 @@ public sealed class NectarUiTests
         studio.Keys(VirtualKeyShort.RETURN);
         studio.WaitForTab("late-night.amplet");
         Assert.False(File.Exists(old));
-        string text = File.ReadAllText(named);
+        string text = StudioApp.TextOf(named);
         Assert.StartsWith("composition \"late night\"", text, StringComparison.Ordinal);
         Assert.Equal(made[made.IndexOf('{', StringComparison.Ordinal)..], text[text.IndexOf('{', StringComparison.Ordinal)..]);   // only the title is another
         studio.FocusForKeys(studio.Main);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_Z);   // the step from before the rename is still there: the title it was made with
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);   // it has its name now: this save asks nothing
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(named) == made, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100)).Result);
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(named) == made, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100)).Result);
         Assert.False(File.Exists(old));
     }
 
@@ -126,7 +126,7 @@ public sealed class NectarUiTests
     {
         using StudioApp studio = InNectar();
         string song = Path.Combine(studio.ProjectFolder, "song.amplet"), next = Path.Combine(studio.ProjectFolder, "song_2.amplet");
-        string text = File.ReadAllText(song);
+        string text = StudioApp.TextOf(song);
         studio.FocusForKeys(View(studio, "PlaylistView"));
         studio.Keys(VirtualKeyShort.KEY_R);
         // Rec is a switch for a take: R puts the button on (the take waits, nothing is played), and R again puts it off
@@ -138,8 +138,8 @@ public sealed class NectarUiTests
         UiAssert.True(Retry.WhileFalse(() => Rec() == ToggleState.Off, Wait, Often).Result, "R did not put Rec off: " + studio.StatusText());
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_N);
         studio.WaitForTab("song_2.amplet");
-        Assert.Equal(text, File.ReadAllText(next));
-        Assert.Equal(text, File.ReadAllText(song));
+        Assert.Equal(text, StudioApp.TextOf(next));
+        Assert.Equal(text, StudioApp.TextOf(song));
         Assert.Empty(Directory.GetFiles(studio.ProjectFolder, "untitled-*.amplet"));   // no new song
     }
 
@@ -153,7 +153,7 @@ public sealed class NectarUiTests
         studio.FollowMain("Welcome to AMPLE");
         studio.WaitForTab("song.amplet");
         string file = Path.Combine(studio.ProjectFolder, "song.amplet");
-        Assert.Contains("kick:................", File.ReadAllText(file), StringComparison.Ordinal);
+        Assert.Contains("kick:................", StudioApp.TextOf(file), StringComparison.Ordinal);
         AutomationElement rack = View(studio, "SongRackView");
         UiAssert.True(Retry.WhileFalse(() => Status(rack).Contains(" rows", StringComparison.Ordinal), Wait, Often).Result, Status(rack));
         studio.FocusForKeys(rack);
@@ -171,7 +171,7 @@ public sealed class NectarUiTests
         }
 
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(file).Contains("kick:x...x...x...x...", StringComparison.Ordinal), Wait, Often).Result);
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(file).Contains("kick:x...x...x...x...", StringComparison.Ordinal), Wait, Often).Result);
         // a click on the name leaves the steps, and a screen reader is told so
         studio.Click(new System.Drawing.Point(rack.BoundingRectangle.Left + (int)(180 * scale), rack.BoundingRectangle.Top + (int)(((row * 28) + 14) * scale)), MouseButton.Left);
         UiAssert.True(Retry.WhileFalse(() => Status(rack).Contains("kick", StringComparison.Ordinal) && !Status(rack).Contains(", step ", StringComparison.Ordinal), Wait, Often).Result, Status(rack));
@@ -199,7 +199,7 @@ public sealed class NectarUiTests
         UiAssert.True(Retry.WhileFalse(() => make.IsEnabled, Wait, Often).Result);
         make.Patterns.Invoke.Pattern.Invoke();
         studio.WaitForTab("brought-in.amplet");
-        string text = File.ReadAllText(Path.Combine(studio.ProjectFolder, "brought-in.amplet"));
+        string text = StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "brought-in.amplet"));
         Assert.Contains("import-audio", text, StringComparison.Ordinal);
         Assert.Contains("master master", text, StringComparison.Ordinal);
     }
@@ -306,7 +306,7 @@ public sealed class NectarUiTests
 
     private static JsonNode Choice(string scratch)
     {
-        JsonObject settings = JsonNode.Parse(File.ReadAllText(Path.Combine(scratch, "settings.json")))!.AsObject();
+        JsonObject settings = JsonNode.Parse(StudioApp.TextOf(Path.Combine(scratch, "settings.json")))!.AsObject();
         return settings.First(p => p.Key.Equals("WorkflowChoice", StringComparison.Ordinal)).Value!;
     }
 }

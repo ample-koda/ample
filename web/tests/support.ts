@@ -45,10 +45,10 @@ export function freshServer(options: ServerOptions = {}) {
   test.afterAll(async () => { override = null; current = null; if (stop) await stop(); });
 }
 
-export function freshServerPerTest() {
+export function freshServerPerTest(options: ServerOptions = {}) {
   let stop: (() => Promise<void>) | null = null;
   test.beforeEach(async () => {
-    const s = await startServer();
+    const s = await startServer(options);
     override = s.launch;
     current = { folder: s.folder, home: s.home };
     stop = s.stop;
@@ -175,3 +175,9 @@ export async function openSourceFile(page: Page, name: string) {
 }
 export const srcText = (page: Page) => page.locator('#se-ta').evaluate((e) => (e as HTMLTextAreaElement).value);
 export const setSrc = (page: Page, text: string) => page.locator('#se-ta').evaluate((e, t) => { const ta = e as HTMLTextAreaElement & { oninput?: () => void }; ta.value = t; ta.oninput?.(); }, text);
+
+/** Chooses another view on a narrow or low screen: there the view switch over the canvas is not shown and the views are in "more". */
+export async function phoneView(page: Page, name: 'Blocks' | 'Source' | 'Assets' | 'Branch manager') {
+  await page.locator('#btn-more').click();
+  await page.locator('#more-popup').getByRole('menuitem', { name, exact: true }).click();
+}

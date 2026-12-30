@@ -298,6 +298,10 @@ public static class AmpleServer
             if (Directory.Exists(web))
             {
                 Lite.LiteApi.UseStaticFiles(app, web);
+                WebVersion files = new(web);
+                session.WebVersion = files;
+                if (!options.LiteOnly) _ = Task.Run(() => files.Id, CancellationToken.None);   // read before the first page asks
+                app.Use(files.Serve);
                 app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = new PhysicalFileProvider(web) });
                 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(web) });
             }
@@ -413,7 +417,7 @@ public static class AmpleServer
           or "/lib/automation-shapes.mjs" or "/lib/block-header.mjs" or "/lib/deterministic-math.mjs" or "/lib/doc-comments.mjs" or "/lib/fixed-math.mjs" or "/lib/helper-bars.mjs"
           or "/lib/live-pan-auto.mjs" or "/lib/note-catalog.mjs" or "/lib/note-frames.mjs" or "/lib/note-lang.mjs" or "/lib/note-pipeline.mjs"
           or "/lib/note-random.mjs" or "/lib/note-typed.mjs" or "/lib/observation-config.mjs" or "/lib/sha256.mjs" or "/lib/swing.mjs"
-          or "/lib/unit-values.mjs"
+          or "/lib/unit-values.mjs" or "/lib/one-line-block.mjs" or "/lib/sections.mjs"
           or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs" or "/lib/zip.mjs"
           or "/lib/menu-shell.mjs" or "/lib/thing-menu.mjs" or "/lib/menu-plan.gen.mjs" or "/lib/plain-hints.mjs" or "/lib/touch-gestures.mjs" or "/styles/menu.css"
           or "/lib/stepseq-model.js" or "/lib/pattern-model.mjs" or "/lib/workflow.mjs" or "/app/workflow.js"

@@ -128,6 +128,13 @@ internal static class CompressorNectar
             return gain;
         }
 
+        /// <summary>Gets or sets what a frame leaves for the next one; the steps follow from the values given to <see cref="Next"/>.</summary>
+        public (double Power, double Gain) State
+        {
+            get => (power, gain);
+            set => (power, gain) = value;
+        }
+
         /// <summary>Starts again from silence (a seek).</summary>
         public void Reset()
         {

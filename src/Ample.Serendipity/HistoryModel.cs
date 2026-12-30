@@ -187,6 +187,8 @@ public sealed class HistoryModel
     /// <summary>The kind of a checkpoint that AMPLE made by itself before a switch of branch.</summary>
     public const string AutomaticKind = "auto";
 
+    private const string MergeKind = "merge";
+
     /// <summary>
     /// The revisions to draw: all of them in the advanced view, otherwise the recent ones and what matters (tips, studio, here, tags, the first). An automatic one is
     /// left out unless it matters.
@@ -217,6 +219,16 @@ public sealed class HistoryModel
     /// <param name="nodeId">The revision.</param>
     /// <returns>The names, in the order of <see cref="Lines"/>.</returns>
     public IReadOnlyList<string> StartingAt(string nodeId) => [.. Lines.Where(l => !l.Archived && l.Head == nodeId && LineOf(nodeId) != l.Name).Select(l => l.Name)];
+
+    /// <summary>The branch that the newest checkpoint of a branch was merged into, or null when it has something that no merge brought anywhere.</summary>
+    /// <param name="name">The branch.</param>
+    /// <returns>The name; of several, the branch of the newest merge.</returns>
+    public string? MergedInto(string name)
+    {
+        if (HeadOf(name) is not { } head) return null;
+        return History.Nodes.Where(n => n.Kind == MergeKind && n.OtherId == head && !IsArchived(n.NodeId)).Select(n => LineOf(n.NodeId))
+            .LastOrDefault(into => into is not null && into != name);
+    }
 
     /// <summary>The path from the root line down to a line.</summary>
     /// <param name="name">The line.</param>

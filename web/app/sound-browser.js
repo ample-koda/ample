@@ -61,6 +61,11 @@ export function mountSounds(host) {
 
   async function read(item) {
     if (item.children || item.path === 'block:') return;
+    // a folder that is not made yet is not asked for: the list of the project says whether it is there
+    if (item.optional) {
+      await read(project);
+      if (!project.children?.some((x) => x.isDir && x.path === item.path)) { item.children = []; return; }
+    }
     try {
       if (item.packs) item.children = packTree((await api.get('/api/packs/files')).files).children;
       else item.children = (await api.get(`/api/project/tree?path=${encodeURIComponent(item.path)}&depth=1`)).children.map((x) => ({ path: x.path, name: x.name, isDir: x.isDir }));
@@ -205,7 +210,7 @@ export function mountSounds(host) {
   search.onkeydown = (event) => { if (event.key === 'ArrowDown') { event.preventDefault(); list.focus(); } };
   wave.onclick = (event) => { const at = wave.getBoundingClientRect(); player.seek((event.clientX - at.left) / at.width).catch(say); };
   const off = player.onSound(paint);
-  Promise.all([read(project), read(recordings)]).then(draw);
+  read(project).then(() => read(recordings)).then(draw);
   draw();
   return {
     update() { for (const r of roots) if (r !== instruments) r.children = null; waveFor = null; Promise.all(roots.filter((r) => open.has(r.path)).map(read)).then(draw); },
@@ -216,10 +221,10 @@ export function mountSounds(host) {
 
 let tab = null;
 /** The tab Sounds of the left column, in the Nectar layout. It is made once; the browser in it when it is opened the first time. */
-export function addSoundsTab() {
+export function addSoundsTab(always = false) {
   const bar = document.querySelector('#ltabs'), left = document.querySelector('#left');
   if (!bar || !left || bar.querySelector('[data-l="sounds"]')) return;
-  if (behaviour('layout') !== 'nectar') { const end = onBehaviour(() => { if (behaviour('layout') === 'nectar') { end(); addSoundsTab(); } }); return; }
+  if (!always && behaviour('layout') !== 'nectar') { const end = onBehaviour(() => { if (behaviour('layout') === 'nectar') { end(); addSoundsTab(); } }); return; }
   const pane = el('div', { id: 'pane-sounds' });
   pane.style.display = 'none';
   left.insertBefore(pane, left.querySelector('#lgrip'));

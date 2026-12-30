@@ -28,7 +28,8 @@ public sealed class SectionTwinTests
     private static BlockNode Block(string type, string body)
     {
         using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);
-        return Parser.Parse(Song(type, body), EngineRig.Spec).Blocks.Single(b => b.Name == "e");
+        // in the declared units, as the build and the readers of the program hand a block on
+        return UnitValues.Normalize(Parser.Parse(Song(type, body), EngineRig.Spec).Blocks.Single(b => b.Name == "e"), EngineRig.Spec.Templates[type].Sections);
     }
 
     // a stereo sound with different sides and low parts (for the mono-below filter)
@@ -173,6 +174,16 @@ public sealed class SectionTwinTests
     [InlineData("peq", "  band1_type peak\n  band1_hz 400 Hz\n  band1_gain 4 dB\n  band 8 { type notch  hz 3000 Hz  q 4 }\n")]
     [InlineData("eq", "  low { gain 4 dB  hz 180 Hz  q 0.9 }\n  mid { gain -3 dB  q 1.5 }\n  high { gain 5 dB }\n  output { gain -1 dB }\n")]
     [InlineData("eq", "  low 3 dB\n  high_hz 5000 Hz\n  mid { hz 700 Hz  gain 2 dB }\n", 3)]
+    [InlineData("peq", "  band 2 { hz 800 Hz  gain auto(1:0 dB, 2:6 dB) }\n")]
+    [InlineData("eq", "  low { gain auto(1:0 dB, 2:6 dB) }\n")]
+    [InlineData("width", "  image { width auto(1:0, 2:300) }\n")]
+    [InlineData("chorus", "  depth auto(1:2 ms, 2:9 ms)\n  voices { count 2 }\n")]
+    [InlineData("chorus", "  mix auto(1:0 %, 2:100 %)\n  voices { count 2 }\n")]
+    [InlineData("delay", "  time auto(1:20 ms, 2:80 ms)\n  echo { mode pingpong }\n")]
+    [InlineData("delay", "  feedback auto(1:10 %, 2:70 %)\n  echo { mode pingpong }\n")]
+    [InlineData("delay", "  echo { mode pingpong }\n  loop { freeze auto(1:0, 2:100) }\n")]
+    [InlineData("reverb", "  mix auto(1:10 %, 2:60 %)\n  room { type hall }\n")]
+    [InlineData("reverb", "  room { type hall  freeze auto(1:0, 2:100) }\n")]
     public async Task A_2_0_effect_with_a_twin_gives_the_samples_of_the_build(string type, string body, int firstBar = 1)
     {
         BlockNode block = Block(type, body);
@@ -184,17 +195,11 @@ public sealed class SectionTwinTests
     }
 
     [Theory]
-    [InlineData("width", "  image { width auto(1:0, 2:300) }\n")]
-    [InlineData("chorus", "  depth auto(1:2 ms, 2:9 ms)\n  voices { count 2 }\n")]
-    [InlineData("chorus", "  mix auto(1:0 %, 2:100 %)\n  voices { count 2 }\n")]
-    [InlineData("delay", "  time auto(1:20 ms, 2:80 ms)\n  echo { mode pingpong }\n")]
-    [InlineData("delay", "  feedback auto(1:10 %, 2:70 %)\n  echo { mode pingpong }\n")]
-    [InlineData("delay", "  echo { mode pingpong }\n  loop { freeze auto(1:0, 2:100) }\n")]
-    [InlineData("reverb", "  mix auto(1:10 %, 2:60 %)\n  room { type hall }\n")]
-    [InlineData("reverb", "  room { type hall  freeze auto(1:0, 2:100) }\n")]
-    [InlineData("peq", "  band 2 { hz 800 Hz  gain auto(1:0 dB, 2:6 dB) }\n")]
-    [InlineData("peq", "  phase { mode linear }\n  band 1 { hz 500 Hz  gain 3 dB }\n")]
-    [InlineData("eq", "  low { gain auto(1:0 dB, 2:6 dB) }\n")]
+    [InlineData("width", "  image { width fadein(1) }\n")]
+    [InlineData("chorus", "  depth fadein(1)\n  voices { count 2 }\n")]
+    [InlineData("delay", "  time fadein(1)\n  echo { mode pingpong }\n")]
+    [InlineData("compressor", "  threshold fadein(1)\n  output { mix 50 }\n")]
+    [InlineData("peq", "  phase { mode linear  follow-curves on }\n  band 1 { hz 500 Hz  gain fadein(1) }\n")]
     [InlineData("eq", "  mid 2 dB\n  low_hz auto(1:100 Hz, 2:300 Hz)\n  output { gain 1 dB }\n")]
     public void A_2_0_effect_with_values_its_twin_cannot_play_has_no_twin_and_a_reason(string type, string body)
     {

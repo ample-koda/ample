@@ -92,20 +92,12 @@ public sealed partial class FuseChainHost
                 {
                     // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
                     if (mine != version || !pulse) return;
-                    if (PulseSession.MeasuredRefusal(parsed) is { } measured)
-                    {
-                        // normalize and denoise need their whole input: the live tree plays them from their take, as Build does
-                        Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {measured}; the live tree plays.", null);
-                    }
-                    else
-                    {
-                        long asked = version;
-                        if (SampleGate?.Invoke() == false || asked != version) return;
-                        // the planner works in bars of one length: a song whose tempo or meter changes later plays its takes in these modes (Jam plays it live)
-                        if (mapped) Log("info", PulseSession.MappedLine, null);
-                        await StartSegmentsAsync(studio, song, master, options);
-                        return;
-                    }
+                    long asked = version;
+                    if (SampleGate?.Invoke() == false || asked != version) return;
+                    // the planner works in bars of one length: a song whose tempo or meter changes later plays its takes in these modes (Jam plays it live)
+                    if (mapped) Log("info", PulseSession.MappedLine, null);
+                    await StartSegmentsAsync(studio, song, master, options);
+                    return;
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)

@@ -173,3 +173,9 @@ dialog.studio-dialog[data-window="max"] .mls-collapse{display:none}
 .drum-voice-axis{fill:currentColor;opacity:.9;font-size:12px}
 .studio-graph-line{fill:none;stroke:var(--acc);stroke-width:1.6}
 .studio-graph-curve{fill:none;stroke:var(--fx-eq);stroke-width:1.6}
+/* Play, what it plays and Live stand beside each other: a select is as wide as its row without this */
+.studio-preview-slot .studio-hear{width:auto;flex:0 1 auto}
+.studio-preview-slot .studio-live{display:inline-flex;flex-direction:column;align-items:center;font-weight:600}
+/* its longest label, unseen (the first space only ends the code): the buttons after it stay where they are when the label changes */
+.studio-preview-slot .studio-live::after{content:"\25a0  Cancel live";height:0;overflow:hidden;visibility:hidden}
+.studio-preview-slot .studio-live.on{background:var(--acc);color:var(--on-accent)}

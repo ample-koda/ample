@@ -60,8 +60,8 @@ public partial class MainWindow
                 if (answer == 0)
                 {
                     doc.RestoreText(disk, "Loaded the text of the file (it was changed by another program).");
-                    doc.MarkSaved(disk);
                     diskKnown.AddOrUpdate(doc, disk);
+                    doc.MarkSaved(disk);   // after what is known of the file: this is no save
                     diskIgnored.Remove(doc);
                 }
                 else

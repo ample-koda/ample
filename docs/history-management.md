@@ -6,7 +6,7 @@
 1. **Nothing is lost silently.** Every move is a pointer move recorded in the operation log; only `cleanup` and `purge` remove data, and both are dangerous acts with a dry run, a backup suggestion and typed acceptance.
 2. **Everything stays reachable** until it is deliberately removed: any revision, any line (also archived ones), any earlier arrangement of the lines.
 3. **Revisions are immutable** and tamper-evident (their id is a hash of content and parent).
-4. **No merges in v1.** Lines diverge; one is promoted. "Adopt this block" and structure-aware merge are tracked in Future ideas.
+4. **A merge goes block by block** (section 16) and never mixes two versions of one block. Lines diverge; one is promoted, or its changes are merged.
 5. **Natural navigation is by line, leaf, checkpoint and tag**; hashes are the exception.
 6. **Two audiences, one model:** a simple view that shows what matters, an advanced view that shows everything.
 
@@ -50,6 +50,7 @@ When an older song shows a problem it did not have then, look at the project set
 | `go --peek` | read-only checkout; rebuilds go to `scratch/` | leave | 0 |
 | `fork` | new line from a revision | undo | 0 |
 | `promote` | moves **studio**; old tip kept as `archive/studio-N`; no merge | undo | 1 |
+| `merge` | brings the changes of a branch into the open one, as a new revision | undo | 1 |
 | `drop` | marks a leaf archived | unarchive / undo | 1 |
 | `rename line` | renames, keeps `renamed_from` | undo | 1 |
 | `re-tag` / `unlock tag` | moves a locked tag; old target in `tag_history` | undo | 2 (typed name and reason) |
@@ -185,17 +186,18 @@ Studio and follow it: a checkpoint or a new branch is in every view at once, als
 | --- | --- | --- |
 | Source Control | Ctrl+Alt+G | The panel for the daily work: the branch, the changed files, a checkpoint with its message, and the newest checkpoints. |
 | Branches | Ctrl+Alt+B | Every branch as a box in a tree: what it was forked from, the message of its tip and its latest checkpoints as dots. |
-| History | Ctrl+Alt+H | Every checkpoint, with a lane per branch, or as a list with the newest first. |
+| History | Ctrl+Alt+H | Every checkpoint, with a lane per branch, or as a list with the newest first. A thin line runs from a merged branch to the checkpoint of the merge. |
 | Compare | Ctrl+Alt+D | Two states next to each other: the files that differ with how many lines do, and the lines of the chosen file. One side can be the project as it is now. |
 | Checkpoint | Ctrl+Alt+S | The act of section 16. |
 
 **Branches.** A click chooses a branch and marks its path to the root; a double click or Enter goes to its tip. The arrow keys walk through the tree: left folds
 a branch and then steps out, right unfolds and then steps in. The search looks at the names and at the message of the tip. *Show dropped* adds the branches that
-were put away; *Bring back* returns one. A click on a dot shows that checkpoint in History.
+were put away; *Bring back* returns one. A branch whose newest checkpoint was merged says into which branch, until it gets a new checkpoint. A click on a dot shows that checkpoint in History.
 
 **History.** The normal view shows the recent checkpoints and what matters (tips, studio, where you are, tags); a dashed line runs over checkpoints that are left out.
 *Advanced view* shows all of them, also of dropped branches, with their ids. Beside the graph is the chosen checkpoint: its branch, tags and time, its AMPLE Redux
-record, its files and what changed in each since the checkpoint before. A double click on a file, or *Changes* for all of them, opens Compare with the checkpoint before it
+record, its files and what changed in each since the checkpoint before. The choice stays when the history changes; when it is where the project is, it goes along,
+and after a restore it is the checkpoint that was made. A double click on a file, or *Changes* for all of them, opens Compare with the checkpoint before it
 on the left. A right click on a file has *Compare with now* too, where the file can be put back.
 
 **A checkpoint and AMPLE Redux.** It leads to the record that made it (*Show AR-12*). In AMPLE Redux a chosen step leads back to the checkpoint it made, or else
@@ -254,6 +256,21 @@ it in its bar, and `ample go` and `ample peek` write a line for each.
 - A sample that changed while no text changed makes no new checkpoint.
 - Not covered: sounds of a pack, files outside the project, and a sample that could not be read when the checkpoint was made.
 - A checkpoint from before AMPLE kept this says nothing about its samples.
+
+### Merging a branch
+*Merge into garage...* in the menu of a branch, or *Merge a branch into the open one* in the menu, brings the changes of that branch into the open one. AMPLE compares both with the
+checkpoint where they parted:
+- A block that only one of the two changed, added or removed is taken from that one. A block is taken as a whole, with the comment right above it. The composition line and helpers count as blocks.
+- A block that both changed in another way is a choice: *What differs* shows both, and no side is chosen beforehand. A block that got another name counts as removed and added.
+- In the Studio each side has a Play button. You hear the whole song with that side and with the other choices as you made them; a choice that is still open sounds as on the
+  open branch. Hearing a side does not choose it. *Play the result* plays the song after the merge, and next to it the open branch as it is now. Switching goes on at the
+  same bar, and a choice you make while the result plays is heard at once. A version is built the first time it is heard; no file of the project changes before *Merge*.
+- Where a block is on the board is never asked: the open branch keeps its places, new blocks bring theirs.
+- Another file than a song (`.amplec`, `.txt` and so on) is taken as a whole.
+- An error that a song has only after the merge, such as a link to a block that is gone or an import of a file that the other branch removed, is shown before anything is written.
+
+The result is a new checkpoint. Saved work without a checkpoint gets an automatic one first, and the other branch stays as it is. A later merge starts from this one, so a choice is not asked twice.
+The command line has `ample merge <branch>`: it shows the same, `--take` and `--keep` name the blocks, and `--yes` does it. The web Studio has no merge.
 
 ### Look only
 *Look only* opens an older checkpoint read-only in a tab of its own, with a bar that says what you are looking at. The bar has *Then* and *Now*, a list of the texts

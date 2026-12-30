@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="../Ample.Testing/Linked/TwinTimings.cs" Link="Linked/TwinTimings.cs" />
     <Compile Include="../Ample.Testing/Linked/InstalledPacks.cs" Link="Linked/InstalledPacks.cs" />
+    <Compile Include="../Ample.Testing/Linked/PasteSpecialSongs.cs" Link="Linked/PasteSpecialSongs.cs" />
     <Compile Include="../Ample.Testing/Linked/StaleBuild.cs" Link="Linked/StaleBuild.cs" />
     <Compile Include="../Ample.Testing/Linked/TrackerSongs.cs" Link="Linked/TrackerSongs.cs" />
     <Compile Include="../Ample.Testing/Linked/FakeTrackerPlugins.cs" Link="Linked/FakeTrackerPlugins.cs" />

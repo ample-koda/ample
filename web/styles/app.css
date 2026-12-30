@@ -65,7 +65,7 @@ details{border-top:1px solid var(--line)}details>summary{cursor:pointer;padding:
 #crumbs{position:absolute;left:10px;top:8px;display:flex;gap:4px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:3px 6px;z-index:5}
 #crumbs span.c{cursor:pointer;color:var(--acc)}#crumbs span.c:last-child{color:var(--text);cursor:default}
 #zoomctl{position:absolute;right:10px;bottom:10px;display:flex;gap:4px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:3px 6px;z-index:6;box-shadow:var(--shadow-2)}
-#hint{position:absolute;left:10px;bottom:10px;color:var(--dim);font-size:11px;z-index:5;pointer-events:none}
+#hint{position:absolute;left:10px;right:10px;bottom:52px;color:var(--dim);font-size:11px;z-index:5;pointer-events:none}
 #bottom{background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;height:var(--bh,280px);max-height:var(--bmax,none);min-height:34px;min-width:0;overflow:hidden}
 #bottom.min{height:34px}
 #bgrip{height:8px;flex:none;cursor:ns-resize;touch-action:none;background:var(--line)}
@@ -192,6 +192,7 @@ body.annot [data-ample]{outline:1px dashed var(--acc);outline-offset:-2px}
 .bmbox{position:absolute;width:220px;height:112px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px;overflow:hidden;cursor:pointer}
 .bmbox.focus{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}.bmbox.onpath{border-color:var(--acc)}.bmbox.studio{border-color:var(--studio)}.bmbox.arch{opacity:.5}.bmbox.dimmed{opacity:.25}.bmbox.hit{outline:2px solid var(--warn)}
 .bmbox .t{display:flex;gap:4px;align-items:center;white-space:nowrap;overflow:hidden}.bmbox .t b{overflow:hidden;text-overflow:ellipsis}
+.bmbox .t .tag.merged{flex:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;margin-left:auto;border-color:var(--ok);color:var(--ok)}
 .bmbox .dots{margin:3px 0}.bmbox .row{margin:2px 0}.bmbox button{padding:0 6px;line-height:18px;font-size:11px}
 #mini{position:absolute;right:10px;bottom:52px;width:180px;height:110px;background:var(--panel);border:1px solid var(--line);border-radius:8px;z-index:6;cursor:grab;opacity:.98;box-shadow:var(--shadow-2)}
 #band{position:absolute;border:1px dashed var(--acc);background:color-mix(in srgb,var(--acc) 13%,transparent);display:none;z-index:4;pointer-events:none}
@@ -416,7 +417,7 @@ body.no-select :is(input,textarea,select,[contenteditable="true"],[contenteditab
 #b-playlist :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #b-playlist .pl-pattern:focus-visible{outline-color:#fff}
 @media (prefers-reduced-motion:reduce){#b-playlist *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
-@media (forced-colors:active){.pl-clip,.pl-pattern,.pl-port,.pl-ms{border:1px solid CanvasText}.pl-clip.picked{outline:2px solid Highlight}}
+@media (forced-colors:active){.pl-clip,.pl-pattern,.pl-port,.pl-ms,.arr .bar{border:1px solid CanvasText}.pl-clip.picked{outline:2px solid Highlight}}
 
 .pl-lasso{position:absolute;z-index:8;border:1px dashed var(--acc);background:color-mix(in srgb,var(--acc) 15%,transparent);pointer-events:none}
 .pl-edits{flex:1 1 100%;font-size:11px}
@@ -438,7 +439,9 @@ body.no-select :is(input,textarea,select,[contenteditable="true"],[contenteditab
 .perf-mode{font-size:11px}
 .assistant-koda-filter{margin:4px 0;font-size:12px}
 /* fixed slots in the main row: a changing label or status never moves the buttons around it (issue 132) */
-#btn-build,#btn-stop{min-width:4.6em;text-align:center}
+#btn-build{min-width:4.6em;text-align:center}
+/* Stop is a small square in every state: only its colour says what a press does */
+body:not([data-frame]) #btn-stop{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;min-width:34px;padding:0;white-space:nowrap;overflow:hidden}
 #b-playing{display:inline-block;width:11em;box-sizing:border-box;text-align:center;white-space:nowrap}
 #btn-save .ico svg,#btn-undo .ico svg,#btn-redo .ico svg{display:inline-block;vertical-align:-3px}
 .ai-more{display:inline-block;margin:0 6px}
@@ -472,3 +475,18 @@ body.no-select :is(input,textarea,select,[contenteditable="true"],[contenteditab
 .tempo-glide{position:absolute;top:0;bottom:0;background:linear-gradient(to right,transparent,color-mix(in srgb,var(--acc) 35%,transparent));pointer-events:none}
 .tempo-lane-label button{margin-left:6px;width:20px;height:20px;padding:0;line-height:18px}.tempo-lane-field{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0}
 .tempo-box{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dim)}.tempo-box .numf input[type=number]{width:70px}
+#btn-preview .playname{margin-left:6px;vertical-align:middle}
+#btn-preview .glyph{vertical-align:middle}
+/* the help of the board gives way to the blocks and to the map in the corner */
+#hint.crowded{visibility:hidden}
+#canvaswrap:has(>#mini:not([hidden]):not([style*="none"]))>#hint{right:200px}
+/* the name of a clip stands on its own ground, not on the lines of its sound */
+.pl-clip:has(>.clip-wave)>.pl-clip-name{padding:0 3px;border-radius:3px;color:var(--text);background:color-mix(in srgb,var(--panel) 85%,transparent);text-shadow:none}
+/* far out a card is its name, at the size of the other words on the screen (the title has a size of its own on the element) */
+/* the name lies over the whole card, not over its 26 px strip, which is a few pixels here; at 10 % the card is too low for 11 px and the name shrinks */
+#world.far .node .node-nameplate{position:static}
+#world.far .node .nh .t{position:absolute;inset:0 6px;height:auto;z-index:2;display:block;align-content:center;text-align:center;overflow:hidden;
+  white-space:nowrap;text-overflow:ellipsis;line-height:1.15;letter-spacing:0;font-size:min(calc(11px / var(--k)),60px)!important;
+  border-radius:inherit;background:var(--panel2);pointer-events:auto}
+/* the pin and the lamp are a few pixels there and would close up to where a finger presses the card: they wait for a closer view */
+#world.far .node-nameplate>:not(.t){visibility:hidden}

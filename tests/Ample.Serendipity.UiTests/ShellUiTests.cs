@@ -74,7 +74,7 @@ public sealed class ShellUiTests
         first.CloseApp();   // the window remembers the project and its one tab
         string scratch = first.ScratchFolder;
         string settingsFile = Path.Combine(scratch, "settings.json");
-        JsonObject settings = JsonNode.Parse(File.ReadAllText(settingsFile))!.AsObject();
+        JsonObject settings = JsonNode.Parse(StudioApp.TextOf(settingsFile))!.AsObject();
         JsonObject documents = settings.First(p => p.Key.Equals("Documents", StringComparison.OrdinalIgnoreCase)).Value!.AsObject();
         JsonArray tabs = documents.First(p => p.Key.Equals("LastTabs", StringComparison.OrdinalIgnoreCase)).Value!.AsArray();
         Assert.Contains(tabs, t => t!["Path"]!.GetValue<string>() == "song.amplet");

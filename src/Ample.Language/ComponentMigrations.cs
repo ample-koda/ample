@@ -138,6 +138,12 @@ public static partial class ComponentMigrations
     /// <returns>The plan.</returns>
     public static MigrationPlan Plan(string songText, IReadOnlyList<ComponentDefinition> definitions, string block, string target, SpecData spec)
     {
+        if (SpreadText.Of(songText, spec) is { } spread)
+        {
+            MigrationPlan several = Plan(spread.Text, definitions, block, target, spec);   // it writes the lines of the block
+            return several with { Text = several.Text is { } made ? spread.Back(made) : several.Text! };
+        }
+
         ArgumentNullException.ThrowIfNull(songText);
         ArgumentNullException.ThrowIfNull(definitions);
         ArgumentNullException.ThrowIfNull(spec);

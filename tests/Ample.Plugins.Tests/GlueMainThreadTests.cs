@@ -195,6 +195,23 @@ public sealed class GlueMainThreadTests
         Assert.Equal(started, FakeVst3Plugin.Started);
     }
 
+    // Pins: a plugin that plays on with other values says the latency it has then, or that it does not know it when it asks to be switched off and on
+    [Theory]
+    [InlineData(false, 32)]
+    [InlineData(true, -1)]
+    public void A_VST3_plugin_that_gets_other_values_says_its_latency(bool asks, int said)
+    {
+        nint factory = FakeVst3Plugin.Fresh();
+        using GlueOnPipes glue = new("vst3", () => Vst3Backend.OpenFactory(factory));
+        glue.Block([]);
+        FakeVst3Plugin.Late = 32;
+        if (asks) FakeVst3Plugin.Restart(8);
+        glue.Send(new JsonObject { ["type"] = "settle", ["params"] = new JsonObject { ["7"] = 0.5 } });
+        Assert.Equal(said, (int?)glue.Wait("settled")["latency"]);
+        Assert.Equal(1, FakeVst3Plugin.Started);
+        glue.Block([]);
+    }
+
     [WindowsFact("the window of a VST3 plugin is one of Windows")]
     public void A_window_that_opens_again_tells_its_size_again()
     {

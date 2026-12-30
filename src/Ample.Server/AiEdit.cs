@@ -132,7 +132,13 @@ internal static class AiEdit
         return Edits.Apply(text, shaped.Edits);
     }
 
-    private static string RunOp(string op, string text, JsonObject e, SpecData spec, List<string> summary) => op switch
+    // the ops that change a block work with its lines: a block on one line is written over several lines when it changes
+    private static string RunOp(string op, string text, JsonObject e, SpecData spec, List<string> summary) =>
+        op is "replace" or "insert" or "delete_lines" or "add_block" or "remove_block" || SpreadText.Of(text, spec) is not { } spread
+            ? RunOnLines(op, text, e, spec, summary)
+            : spread.Back(RunOnLines(op, spread.Text, e, spec, summary));
+
+    private static string RunOnLines(string op, string text, JsonObject e, SpecData spec, List<string> summary) => op switch
     {
         "set_form" => Shape(text, Str(e, "block"), Str(e, "name"), Str(e, "form"), spec, summary),
         "replace" => Replace(text, e, summary),

@@ -1,6 +1,6 @@
 // The review of a long ("endless") take in the Jam: what was played, as notes on a strip of bars; drag over it to choose the bars to keep, listen to the choice, and keep it (the clip gets longer when
 // the choice is longer than the clip) or throw it away. The Jam gives the playing and the writing; this only shows the take and takes the choice. @ample:virtual-keyboard
-import { el } from './ui.js';
+import { el, redrawOnTheme } from './ui.js';
 import { barAt, selectRows, takeBars } from '../lib/virtual-keys.mjs';
 import { barBeats } from '../lib/meter.mjs';
 import { BarTicks } from '../lib/bar-ticks.mjs';
@@ -42,6 +42,7 @@ export function createTakeReview({
     extendLabel.classList.toggle('needed', longer);
     if (`${state.from}-${state.to}` !== told) { told = `${state.from}-${state.to}`; onChoose(); }
   }
+  redrawOnTheme(canvas, () => draw());
   function draw() {
     const dpr = window.devicePixelRatio || 1, w = Math.max(240, Math.floor(root.clientWidth || state.width)), h = state.height;
     if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; }

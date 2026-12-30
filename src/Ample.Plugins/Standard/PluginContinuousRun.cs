@@ -102,9 +102,8 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
         turned |= waiting.Count > 0;
         waiting.Clear();
         if (same && !turned) return true;
-        // the delay of an effect can change with its values, and it is only read at the start
         PluginSetup setup = PluginRecipe.Of(plugin, request, 0).Setup;
-        if (plugin.Kind != "instrument" || kind != KindOf(plugin, setup)) return false;
+        if (!Retunes(plugin) || kind != KindOf(plugin, setup)) return false;
         // another state only goes in at a start: a running plugin can load it after the values that go over it, for example while a menu of it is open
         if (!(state ?? []).AsSpan().SequenceEqual(setup.State ?? [])) return false;
         if (state is null)
@@ -118,8 +117,33 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
 
         foreach ((string key, double value) in setup.Values) waiting[key] = value;
         told.UnionWith(setup.Values.Keys);
+        if (plugin.Kind != "instrument" && !Settled()) return false;
         turned = false;
-        used = true;   // what rings of before is forgotten at the next place
+        used = plugin.Kind == "instrument";   // what rings of before is forgotten at the next place; an effect is clear already
+        return true;
+    }
+
+    /// <summary>Whether a running plugin can get other values: an instrument, or an effect of another maker, whose glue can say whether its delay stays the same.</summary>
+    /// <param name="plugin">The plugin.</param>
+    /// <returns>False when it starts again for them.</returns>
+    internal static bool Retunes(InstalledPlugin plugin) => plugin.Kind == "instrument" || (plugin.Foreign is not null && !plugin.OldHost);
+
+    // the delay of an effect can change with its values, and it is only read at the start: with another one it starts again, and so does one that gives no answer. What rings is
+    // forgotten before the values go in: a plugin can lose a value when it is cleared after it
+    private bool Settled()
+    {
+        int late = blocks.Latency;
+        try
+        {
+            if (used) Wait(token => Nothing(blocks.ResetAsync(token)));
+            if (Wait(token => blocks.SettleAsync(waiting, token)) != late) return false;
+        }
+        catch (AmpleException)
+        {
+            return false;
+        }
+
+        waiting.Clear();
         return true;
     }
 

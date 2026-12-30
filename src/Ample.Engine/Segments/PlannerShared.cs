@@ -415,6 +415,9 @@ internal sealed class PlannerShared
     /// <summary>Gets the volume, expression and pan of the clip each instrument plays, or null (#3152).</summary>
     public Memo<string, Ample.Audio.Engine.ClipLevelCurve?> Levels { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the hits of the drum blocks that cut a choke group, by block and output (null: they cannot be read).</summary>
+    public Memo<string, byte[]?> Cuts { get; } = new(StringComparer.Ordinal);
+
     public Memo<string, bool> StateFree { get; } = new(StringComparer.Ordinal);
 
     // the bars Build gives each block (SegmentPlanner.BuiltBars)

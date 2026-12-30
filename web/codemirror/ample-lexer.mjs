@@ -169,13 +169,17 @@ function startsTop(code) {
   return startsHeader(code, 0) && (GROUPS.blockTypes.has(type) || type.includes('.')) && !isDigit(code[skipSpace(code, type.length)] ?? '');
 }
 
-/** Whether the value of a parameter is an expression: a pipe, a call, a bracket, or a field of another block (lfo.level). In a section on one line it ends at the next option. */
-function isExpression(code, at, inline) {
+/** Whether a setting of a block on one line starts here: two spaces, and a letter (readOneLine of web/lib/one-line-block.mjs). */
+const isSetting = (text, at) => isLetter(text[at] ?? '') && isSpace(text[at - 1] ?? '') && isSpace(text[at - 2] ?? '');
+
+/** Whether the value of a parameter is an expression: a pipe, a call, a bracket, or a field of another block (lfo.level). In a section on one line it ends at the next option, in a block on
+ * one line at the next setting. */
+function isExpression(code, at, inline, body) {
   at = skipSpace(code, at);
   if (code[at] === '(' || code[at] === '[' || (code.startsWith('bake', at) && isSpace(code[at + 4] ?? ''))) return true;
   for (let line = at; line < code.length; line++) {
     const c = code[line];
-    if (c === '{' || c === '}' || isStop(code, line)) return false;
+    if (c === '{' || c === '}' || isStop(code, line) || (body && line > at && isSetting(code, line))) return false;
     if (c === '|' && code[line + 1] === '>') return true;
     if (!isNameStart(c) || (line > 0 && (isWord(code[line - 1]) || '-./:'.includes(code[line - 1])))) continue;
     const end = identifierEnd(code, line);
@@ -212,6 +216,7 @@ class LineLexer {
     this.first = true;          // nothing but space and comments yet on this line
     this.statement = true;      // the next word starts a statement
     this.inline = 0;            // braces opened on this line in a block
+    this.body = 0;              // what inline is right in a block that opened on this line; 0: there is none
     this.header = 0;            // 1: a block header before the name, 2: after it
     this.top = '';              // the top word of the line (composition, features ...)
     this.parameter = '';        // the parameter the values belong to
@@ -232,6 +237,9 @@ class LineLexer {
   /** The line without its strings and comments, made when something looks ahead: the data of a blob never does. */
   get code() { return (this.blankedText ??= blanked(this.text, this.inComment)); }
 
+  /** Right in a block on one line, not in a section of it: there two spaces end a setting. */
+  get inBody() { return this.body > 0 && this.inline === this.body; }
+
   put(end, kind) {
     if (kind) this.tokens.push([this.at, end - this.at, kind]);
     this.at = end;
@@ -245,6 +253,7 @@ class LineLexer {
     while (this.at < text.length) {
       const c = text[this.at];
       if (isSpace(c)) { this.at++; continue; }
+      if (this.inBody && !this.statement && state.depth === 0 && isSetting(text, this.at)) this.newStatement();
       if (startsBlockComment(text, this.at)) { this.comment(); continue; }
       if (this.first && c === '#' && text[this.at + 1] === '[') { this.attributes(); continue; }
       if (this.isCode) this.codePiece(c); else this.plainPiece(c);
@@ -360,14 +369,18 @@ class LineLexer {
 
   /** A ; in a line of a block: what follows is a new statement. */
   endStatement() {
+    this.newStatement();
+    this.put(this.at + 1, 'punctuation');
+  }
+
+  newStatement() {
     this.isCode = false;
     this.componentLine = false;
     this.statement = true;
     this.grid = this.gridOption = this.noteLine = false;
     this.parameter = '';
-    this.values = 0;
-    this.operand = false;
-    this.put(this.at + 1, 'punctuation');
+    this.values = this.from = 0;
+    this.operand = this.afterPipe = this.afterDot = this.afterType = false;
   }
 
   codeWord() {
@@ -381,7 +394,7 @@ class LineLexer {
     if (declares === 'component') { this.declares = ''; this.put(dottedEnd(text, start), 'blockType'); return; }
     if (piped && text[end] === '.') { end = dottedEnd(text, start); this.put(end, 'helper'); return; }
     const word = text.slice(start, end), after = skipSpace(code, end), next = code[after] ?? '';
-    if (this.inline > 0 && state.depth === 0 && wasOperand && !dotted && GROUPS.optionNames.has(word)) {
+    if (this.inline > 0 && !this.inBody && state.depth === 0 && wasOperand && !dotted && GROUPS.optionNames.has(word)) {
       // filter 1 { cutoff auto(1:400, 5:6000)  q 2 }: the next option of the section
       this.isCode = false;
       this.startParameter(start);
@@ -506,6 +519,7 @@ class LineLexer {
     const component = this.top === 'component' || this.top === 'embedded' || this.top === 'module';
     state.block++;
     this.inline++;
+    if (this.inline === 1 && (this.header > 0 ? this.top === '' : this.top === 'use')) this.body = 1;
     if (component && state.block === state.base + 1) state.base = state.block;
     if (state.mode === MODE_NONE) {
       const mode = this.top === 'settings' ? MODE_SETTINGS : this.top === 'view' ? MODE_VIEW : this.top === 'blob' ? MODE_BLOB : GROUPS.gridSections.has(this.parameter) ? MODE_GRID : MODE_NONE;
@@ -583,7 +597,7 @@ class LineLexer {
   /** Whether the rest of the statement has an arrow: from beats.audio -> audio, not the from of a modulation. */
   isConnection(at) {
     const { code } = this;
-    for (const end = code.length; at < end && !isStop(code, at); at++) if (code[at] === '-' && code[at + 1] === '>') return true;
+    for (const end = code.length; at < end && !isStop(code, at) && !(this.inBody && isSetting(code, at)); at++) if (code[at] === '-' && code[at + 1] === '>') return true;
     return false;
   }
 
@@ -609,7 +623,7 @@ class LineLexer {
     const next = code[skipSpace(code, end)] ?? '';
     this.grid = !this.gridOption && (state.mode === MODE_GRID || GROUPS.gridSections.has(word));
     this.put(end, 'parameter');
-    if (next !== '{' && isExpression(code, end, this.inline > 0)) this.isCode = true;
+    if (next !== '{' && isExpression(code, end, this.inline > 0 && !this.inBody, this.inBody)) this.isCode = true;
   }
 
   plainWord() {
@@ -671,7 +685,7 @@ class LineLexer {
     if (!isSpace(this.text[start - 1] ?? ' ') || !isSpace(this.text[end] ?? ' ')) return false;
     if (this.parameter === 'note') this.noteLine = true;
     if (this.noteLine) return true;
-    return this.inline > 0 && GROUPS.optionNames.has(word);
+    return this.inline > 0 && !this.inBody && GROUPS.optionNames.has(word);
   }
 
   topWord(word, start) {

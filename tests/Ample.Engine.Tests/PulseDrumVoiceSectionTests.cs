@@ -8,8 +8,8 @@ namespace Ample.Core.Tests;
 /// <summary>
 /// A drums block with voice sections (source, gain and pan of a lane) has a live twin: it adds the very hits Build makes, the sections included (KitHitsOf reads them).
 /// Every case builds a song fresh and compares the twin with the take bit for bit, in the planner (a range, a jump), in odd buffer sizes, after a retune (a knob of a
-/// section: a new twin from the new text takes over), with the allocation measured. A section that takes its sound from another block (synth:) or cuts a group (choke)
-/// still plays the take, and says why.
+/// section: a new twin from the new text takes over), with the allocation measured. A section that takes its sound from another block (synth:)
+/// still plays the take, and says why; the choke groups are in <see cref="LiveChokeGroupTests"/>.
 /// </summary>
 public sealed class PulseDrumVoiceSectionTests
 {
@@ -135,12 +135,10 @@ public sealed class PulseDrumVoiceSectionTests
     }
 
     [Fact]
-    public void A_section_that_takes_a_sound_from_another_block_or_cuts_a_group_plays_its_take()
+    public void A_section_that_takes_a_sound_from_another_block_plays_its_take()
     {
         BlockNode synth = Parse(Song("  voice kick { source synth:pad.kick }\n")).Blocks.Single(b => b.Name == "beat");
         Assert.Contains("synth:", StreamingInstruments.DrumsTakeReason(synth, null), StringComparison.Ordinal);
-        BlockNode choke = Parse(Song("  voice hat { choke { group hats  self on } }\n")).Blocks.Single(b => b.Name == "beat");
-        Assert.NotNull(StreamingInstruments.DrumsTakeReason(choke, null));
     }
 
     [Fact]

@@ -63,7 +63,7 @@ public sealed class AssistantUiTests
             using StudioApp studio = StudioApp.Start();
             studio.WaitForTab("song.amplet");
             string song = Path.Combine(studio.ScratchFolder, "project", "song.amplet");
-            string before = File.ReadAllText(song);
+            string before = StudioApp.TextOf(song);
             studio.Menu("Assistance", "Assistant");
             AutomationElement message = studio.WaitFor("Assistant message");
             // the status, asked when the tab is looked at: the button that says which assistant has it as its help text, and shows a line only when something is wrong
@@ -76,10 +76,10 @@ public sealed class AssistantUiTests
             AutomationElement accept = studio.WaitFor("Accept proposal", TimeSpan.FromSeconds(30));
             string[] changes = [.. studio.Main.FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? string.Empty).Where(n => n.StartsWith("Change ", StringComparison.Ordinal))];
             UiAssert.True(changes.Contains("Change song.amplet, +2 -0"), "the changes shown: " + string.Join(", ", changes));
-            Assert.Equal(before, File.ReadAllText(song));   // nothing changes before Accept
+            Assert.Equal(before, StudioApp.TextOf(song));   // nothing changes before Accept
             accept.Patterns.Invoke.Pattern.Invoke();
             UiAssert.True(Retry.WhileFalse(
-                () => File.ReadAllText(song).Contains("# a comment from the fake Codex", StringComparison.Ordinal),
+                () => StudioApp.TextOf(song).Contains("# a comment from the fake Codex", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(10),
                 TimeSpan.FromMilliseconds(200)).Result);
         }

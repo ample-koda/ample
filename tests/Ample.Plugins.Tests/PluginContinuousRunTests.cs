@@ -284,9 +284,50 @@ public sealed class PluginContinuousRunTests : IDisposable
         Assert.Equal([("7", 0.2)], Params(blocks.Events[0]));
     }
 
-    // Pins: the delay of an effect can change with its values, and it is read at the start only
+    // Pins: an effect goes on with other values while its delay stays the same; the delay is read at the start only, so with another one, or one it cannot tell, it starts again
+    [Theory]
+    [InlineData(64, 1)]
+    [InlineData(65, 2)]
+    [InlineData(-1, 2)]
+    [InlineData(null, 2)]
+    public async Task Other_values_of_an_effect_start_it_again_only_when_its_delay_changes(int? settled, int programs)
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Foreign("effect"), started) { Latency = 64, Settled = settled };
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5", "plugin-effect"), two = Knob("0.8", "plugin-effect");
+        runs.Return("p", renderer.RunKey(one), await runs.BorrowAsync(renderer, one, CancellationToken.None));
+        using IContinuousRun edited = await runs.BorrowAsync(renderer, two, CancellationToken.None);
+        Assert.Equal(programs, started.Count);
+        Assert.Equal(programs == 2, started[0].Disposed);
+        Assert.Equal(0.8, Assert.Single(started[0].Settled)["7"]);
+        edited.Begin(two, Bars * Bar, 0);
+        edited.Play(new float[4096], null);
+        Assert.Empty(Params(started[^1].Events[0]));   // it has them already
+        Assert.Equal(["settle"], started[0].Calls);   // nothing sounded yet
+    }
+
+    // Pins: what rings is forgotten before the other values go in, and not after: CHOW Tape Model lost its azimuth when it was cleared after it
     [Fact]
-    public async Task Other_values_of_an_effect_start_it_again()
+    public async Task An_effect_that_played_is_cleared_before_it_gets_other_values()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Foreign("effect"), started) { Settled = 0 };
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5", "plugin-effect"), two = Knob("0.8", "plugin-effect");
+        IContinuousRun first = await runs.BorrowAsync(renderer, one, CancellationToken.None);
+        first.Begin(one, Bars * Bar, 0);
+        first.Play(new float[4096], null);
+        runs.Return("p", renderer.RunKey(one), first);
+        using IContinuousRun edited = await runs.BorrowAsync(renderer, two, CancellationToken.None);
+        Assert.Same(first, edited);
+        edited.Begin(two, Bars * Bar, 0);
+        Assert.Equal(["reset", "settle"], started[0].Calls);
+    }
+
+    // Pins: an effect that answers no question about its delay is started again for other values, and is not asked
+    [Fact]
+    public async Task Other_values_of_an_effect_of_the_standard_start_it_again()
     {
         List<FakePluginEffectBlocks> started = [];
         Renderer renderer = new(Knobs("effect"), started);
@@ -295,6 +336,7 @@ public sealed class PluginContinuousRunTests : IDisposable
         runs.Return("p", renderer.RunKey(one), await runs.BorrowAsync(renderer, one, CancellationToken.None));
         (await runs.BorrowAsync(renderer, two, CancellationToken.None)).Dispose();
         Assert.Equal(2, started.Count);
+        Assert.Empty(started[0].Settled);
     }
 
     // Pins: the first edit finds a plugin that runs, while the one that plays is still lent
@@ -390,6 +432,11 @@ public sealed class PluginContinuousRunTests : IDisposable
         Params = [new PluginParam("cutoff", "Cutoff", 0, 1, 0.1) { Key = "7" }, new PluginParam("mix", "Mix", 0, 1, 0) { Key = "8" }],
     };
 
+    private InstalledPlugin Foreign(string kind) => Knobs(kind) with
+    {
+        Foreign = new ForeignPlugin("clap", "a.clap", "00", 0, "x.y", "1.0.0", "x", 64, false, true, []),
+    };
+
     private RenderRequest Knob(string cutoff, string type = "plugin-instrument")
     {
         RenderRequest request = Request(type, string.Empty);
@@ -404,12 +451,18 @@ public sealed class PluginContinuousRunTests : IDisposable
     {
         public Task Gate { get; init; } = Task.CompletedTask;
 
+        public int Latency { get; init; }
+
+        public int? Settled { get; init; }
+
+        public bool Retunes => PluginContinuousRun.Retunes(plugin);
+
         public string RunKey(RenderRequest request) => PluginContinuousRun.KeyOf(plugin, request);
 
         public Task<IContinuousRun> StartRunAsync(RenderRequest request, CancellationToken cancellationToken) => PluginContinuousRun.StartAsync(plugin, request, async _ =>
         {
             await Gate;
-            started.Add(new FakePluginEffectBlocks(0));
+            started.Add(new FakePluginEffectBlocks(Latency) { SettledLatency = Settled });
             return started[^1];
         });
     }

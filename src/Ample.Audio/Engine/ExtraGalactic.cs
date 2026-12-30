@@ -29,6 +29,9 @@ internal sealed class GalacticCore
     private double regen, attenuate, lowpass, drift, wet;
     private readonly int cycleEnd;
     private int cycle, countM = 1;
+    private const int Glide = 441;   // the frames in which the drift goes over to another place, and the delays it had there
+    private double leavingL, leavingR;
+    private int fade;
     private double vibM = 3.0, oldfpd = 429496.7295;
     private uint fpd = Seed;
 
@@ -97,6 +100,44 @@ internal sealed class GalacticCore
         vibM = 3.0;
         oldfpd = 429496.7295;
         fpd = Seed;
+        fade = 0;
+    }
+
+    /// <summary>
+    /// Puts the drift where it is after <paramref name="frame"/> frames of this detune (it depends on nothing else); what rings in the lines goes on.
+    /// </summary>
+    /// <param name="frame">The frame of the take that comes next.</param>
+    /// <param name="rang">True at a new lap: what sounds goes over to the new place of the drift in 10 ms, without a click.</param>
+    internal void PlaceAt(long frame, bool rang)
+    {
+        if (rang)
+        {
+            (leavingL, leavingR) = Offsets();
+            fade = Glide;
+        }
+
+        cycle = (int)(frame % cycleEnd);
+        (vibM, oldfpd, fpd) = (3.0, 429496.7295, Seed);
+        for (long at = 0; at < frame; at++)
+        {
+            vibM = ExactRun.Add(vibM, oldfpd * drift, frame - at, Math.PI * 2.0, out long run);
+            fpd = ExactRun.XorShift(fpd, run);
+            at += run;
+            if (at == frame) return;
+            Drift();
+            fpd = ToTape9Core.XorShift(fpd);
+        }
+    }
+
+    // one frame of the drift; at the end of a turn the noise picks how fast the next one goes
+    private void Drift()
+    {
+        vibM += oldfpd * drift;
+        if (vibM > Math.PI * 2.0)
+        {
+            vibM = 0.0;
+            oldfpd = 0.4294967295 + (fpd * 0.0000000000618);
+        }
     }
 
     /// <summary>The number of samples one reverb step of the 12 lines covers (1 up to 44.1 or 48 kHz, 2 at 96 kHz, 4 at 192 kHz).</summary>
@@ -109,21 +150,20 @@ internal sealed class GalacticCore
         x[1] = inRight;
         dry[0] = inLeft;
         dry[1] = inRight;
-
-        vibM += oldfpd * drift;
-        if (vibM > Math.PI * 2.0)
-        {
-            vibM = 0.0;
-            oldfpd = 0.4294967295 + (fpd * 0.0000000000618);
-        }
+        Drift();
 
         for (int c = 0; c < 2; c++) pre[c][countM] = x[c] * attenuate;
         countM++;
         if (countM > PreDelay) countM = 0;
-        double offsetL = (EngineMath.Sin(vibM) + 1.0) * 127;
-        double offsetR = (EngineMath.Sin(vibM + (Math.PI / 2.0)) + 1.0) * 127;
+        (double offsetL, double offsetR) = Offsets();
         x[0] = Tap(pre[0], offsetL);
         x[1] = Tap(pre[1], offsetR);
+        if (fade > 0)
+        {
+            x[0] += (Tap(pre[0], leavingL) - x[0]) * fade / Glide;
+            x[1] += (Tap(pre[1], leavingR) - x[1]) * fade / Glide;
+            fade--;
+        }
 
         for (int c = 0; c < 2; c++)
         {
@@ -157,6 +197,9 @@ internal sealed class GalacticCore
         fpd ^= fpd << 5;
         return (x[0], x[1]);
     }
+
+    private (double Left, double Right) Offsets() =>
+        ((EngineMath.Sin(vibM) + 1.0) * 127, (EngineMath.Sin(vibM + (Math.PI / 2.0)) + 1.0) * 127);
 
     private double Tap(double[] buffer, double offset)
     {

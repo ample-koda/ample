@@ -44,7 +44,7 @@ public static class FuseCapabilities
         if (type == "import-audio") return ("live source", "reads its file frame by frame as Build places it, exact; its body and loop region play from its take" + FadeKnob);
         if (type == "import-amplet") return ("live source", ImportAmpletNote);
         if (type == "variants") return ("deprecated", VariantsNote);
-        if (type == "speech") return ("take", FuseReasons.RenderedOnce);
+        if (type == "speech") return ("live instrument", FuseReasons.SpeechLive);
         if (type == "guitar") return ("live instrument", "strums its sample set live with Build's own hits, exact; live notes, 32 voices" + HitKnob);
         if (type == "drums") return ("live instrument", DrumsNote + HitKnob);
         if (type == "delay-llama") return ("live instrument", "plays its notes from the sequence, exact; no live notes" + FadeKnob);
@@ -85,7 +85,7 @@ public static class FuseCapabilities
         if (type == "cut") return ("live twin", "exact without a loop, a look-ahead of its start (W24); a loop or the last seconds play from its take");
         if (type == "region-merge") return ("live twin", "its body alone passes on, exact (W24); with a region it plays from its take");
         if (type == "scratch") return ("live twin", "exact, with a look-ahead of the depth (four times it for a spin back, Z63)");
-        if (type == "shift") return ("live twin", "later by up to 2 s: exact as a delay line (Z63); earlier or further plays from its take");
+        if (type == "shift") return ("live twin", "later by up to 2 s: exact as a delay line (Z63); earlier by up to 0.1 s: exact, read ahead; further plays from its take");
         const string Twin = "exact against Build at the song's rate; values over time where the engine has them";
         if (type == "bitcrusher") return ("live twin", Twin + "; the lo-fi models (bitglitter) have a twin of their own with state, knobs retune without cutting the tail");
         if (type == "distortion")

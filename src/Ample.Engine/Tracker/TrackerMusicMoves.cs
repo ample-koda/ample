@@ -95,8 +95,14 @@ public sealed class TrackerMusicMoves(BuildFiles files, Func<string, AmpleDocume
     private static TrackerSongAction NoBlock(string block) => Refused($"The song has no tracker {block}.");
 
     // the song with the music in the block instead of the file it named
-    private static string? WithSource(string text, BlockNode node, string music)
+    private string? WithSource(string text, BlockNode node, string music)
     {
+        if (node.CloseLine == node.Line)
+        {
+            // a block on one line: the source needs lines of its own
+            return SpreadText.Of(text) is { } spread && Of(spread.Text, node.Name) is { } several && WithSource(spread.Text, several, music) is { } made ? spread.Back(made) : null;
+        }
+
         List<TextEdit> edits = [];
         Parameter? file = node.Parameters.LastOrDefault(p => p.Name == "file");
         string body = TrackerImporter.Source(music).TrimEnd('\n');

@@ -13,6 +13,7 @@ import { foldChannels } from './clientside-note-preview.mjs';
 import { mathOf } from './sample-math.mjs';
 import { freePhaseBar, sfzKeyReading } from './sound-words.mjs';
 import { voiceVersion } from './drum-grid.mjs';
+import { asLines } from './one-line-block.mjs';
 
 export { splitAtBars };
 
@@ -21,6 +22,7 @@ const PARAMETERS = ['enabled', 'file', 'root', 'mode', 'gain', 'release', 'ties'
 
 /** The parameters written directly in a block (not in a section): { file, root, ... } as written, without quotes. `names` are the words of the block, or null for all. */
 export function blockParameters(lines, header, version = songVersionOf(lines), names = PARAMETERS) {
+  lines = asLines(lines, header).lines;
   const params = {};
   let depth = 0;
   for (let i = header + 1; i < lines.length; i++) {
