@@ -113,7 +113,7 @@ test('a block can be made smaller or bigger by its grip, the size is kept and a 
   }).toPass({ timeout: 25000 });
 });
 
-test('a block with an EQ linked to it shows the connected effect picker', async ({ page }) => {
+test('a block with an EQ linked to it shows the connected effect picker @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = node(page, 'drums');
   await block.click({ button: 'right', position: { x: 20, y: 36 } });

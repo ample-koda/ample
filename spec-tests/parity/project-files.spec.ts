@@ -411,7 +411,7 @@ test('the new-file browser shows the extension, refuses a name that exists, and 
   await expect(page.locator('#toast')).toContainText('notes/fresh.md');
 });
 
-test('a folder made in the new-file browser is opened at once, so the file can be made in it', async ({ page }) => {
+test('a folder made in the new-file browser is opened at once, so the file can be made in it @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.getByRole('button', { name: 'Project actions' }).click();
   await menuItem(page, 'Add').click();

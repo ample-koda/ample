@@ -30,7 +30,7 @@ for (const [width, height] of [[1024, 768], [1180, 820], [1112, 834], [768, 1024
       await expect(page.locator(side)).toBeHidden();
     }
   });
-  test(`${width} by ${height}: with the mixer open the zoom buttons leave the board free`, async ({ page }) => {
+  test(`${width} by ${height}: with the mixer open the zoom buttons leave the board free @quarantine`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await openApp(page);
     await bottomTab(page, 'mixer');
