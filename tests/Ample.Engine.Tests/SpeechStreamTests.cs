@@ -255,7 +255,7 @@ public sealed class SpeechStreamTests
         RenderRequest last = Request(Block("one two three"));
         for (int turn = 1; turn <= 20; turn++)
         {
-            last = Request(Block("one two three", $"gain -{turn} dB\nrate {1 + (turn * 0.02)}\n"));
+            last = Request(Block("one two three", FormattableString.Invariant($"gain -{turn} dB\nrate {1 + (turn * 0.02)}\n")));
             SpeechStream turned = SpeechStream.Of(last, memo)!;
             Assert.True(turned.TakeOver(playing));
             turned.Render(chunk, 64, 1);

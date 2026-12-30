@@ -635,11 +635,18 @@ internal sealed partial class TracksView : FrameworkElement
     {
         Focus();
         e.Handled = true;
-        if (Busy || hand.Held) return;   // another button while one is down
+        if (Busy || hand.Held || grab.Held) return;   // another button while one is down
         Point p = e.GetPosition(this);
         if (e.ChangedButton == MouseButton.Middle)
         {
             if (rulerPress is null && !flags.Held) TakeHand(p);
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && flags.At(p) < 0 && OnHead(p))
+        {
+            grab.Take(p.X, HeadX!.Value, playBar!.Value);
+            CaptureMouse();
             return;
         }
 
@@ -700,6 +707,13 @@ internal sealed partial class TracksView : FrameworkElement
             return;
         }
 
+        if (grab.Held)
+        {
+            grab.MoveTo(p.X, Names, ActualWidth, BarAt);
+            DrawHead();
+            return;
+        }
+
         if (rulerPress is { } press)
         {
             loopDraft = Math.Abs(p.X - press) > 4 ? LoopRange.Of(BarOf(press), BarOf(Math.Max(Names, p.X))) : null;
@@ -713,7 +727,7 @@ internal sealed partial class TracksView : FrameworkElement
             return;
         }
 
-        Cursor = flags.At(p) >= 0 ? Cursors.Hand : ClipAt(p) is not { } clip ? null
+        Cursor = flags.At(p) >= 0 ? Cursors.Hand : OnHead(p) ? Cursors.SizeWE : ClipAt(p) is not { } clip ? null
             : host.Tool is PlaylistTool.Cut or PlaylistTool.Erase or PlaylistTool.Mute ? Cursors.Cross
             : !clip.Whole && Box(clip.Track, clip.At, clip.Span) is var box && Math.Min(p.X - box.Left, box.Right - p.X) <= Math.Min(6, box.Width / 3) ? Cursors.SizeWE : null;
     }
@@ -733,6 +747,20 @@ internal sealed partial class TracksView : FrameworkElement
             flags.Cancel();
             ReleaseMouseCapture();
             InvalidateVisual();
+            return;
+        }
+
+        if (grab.Held)
+        {
+            double? place = grab.Drop();
+            ReleaseMouseCapture();
+            if (place is { } to)
+            {
+                playBar = to;   // the line stays there until the playback says where it is
+                host.Seek(to);
+            }
+
+            DrawHead();
             return;
         }
 
@@ -756,6 +784,7 @@ internal sealed partial class TracksView : FrameworkElement
     {
         base.OnLostMouseCapture(e);
         if (hand.Drop()) Cursor = null;
+        if (grab.Cancel()) DrawHead();   // Esc, or another window: the line goes on with the playback
         Cancel();   // Release took both already when the button came up
     }
 
@@ -796,7 +825,7 @@ internal sealed partial class TracksView : FrameworkElement
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Key == Key.Escape && (Busy || flags.Held || hand.Held))
+        if (e.Key == Key.Escape && (Busy || flags.Held || hand.Held || grab.Held))
         {
             ReleaseMouseCapture();
             e.Handled = true;
@@ -1061,12 +1090,20 @@ internal sealed partial class TracksView : FrameworkElement
         dc.DrawLine(BarPen, new Point(0, RulerHeight - 0.5), new Point(ActualWidth, RulerHeight - 0.5));
     }
 
+    private readonly HeadGrab grab = new();
+
+    private double? HeadX => playBar is { } now ? BarX(now - 1) : null;
+
+    private bool OnHead(Point at) => HeadGrab.Over(at, HeadX, Names, SectionHeight, RulerHeight);
+
     private void DrawHead()
     {
         using DrawingContext dc = head.RenderOpen();
-        if (playBar is not { } now || ActualHeight <= RulerHeight) return;
+        if ((grab.Bar ?? playBar) is not { } now || ActualHeight <= RulerHeight) return;
         double x = BarX(now - 1);
-        if (x >= Names && x <= ActualWidth) dc.DrawRectangle(StudioMaterials.PinkBrush, null, new Rect(x - 0.75, RulerHeight, 1.5, ActualHeight - RulerHeight));
+        if (x < Names || x > ActualWidth) return;
+        dc.DrawRectangle(StudioMaterials.PinkBrush, null, new Rect(x - 0.75, RulerHeight, 1.5, ActualHeight - RulerHeight));
+        HeadGrab.DrawMark(dc, StudioMaterials.PinkBrush, x, RulerHeight);
     }
 
     private static void DrawKey(DrawingContext dc, Rect box, string word, double dpi)

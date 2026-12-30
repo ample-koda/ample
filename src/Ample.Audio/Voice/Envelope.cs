@@ -63,6 +63,11 @@ public sealed record EnvelopeSpec(
     /// <returns>The gain, 0..1.</returns>
     public static double NectarVelocity(double v) => (EngineMath.Exp(3.072 * v) - 1) / (EngineMath.Exp(3.072) - 1);
 
+    // the same for every velocity of a key: the level of a voice asks for it at each sample
+    private static readonly double[] NectarVelocities = [.. Enumerable.Range(0, 128).Select(v => NectarVelocity(v / 127.0))];
+
+    internal static double NectarVelocity(int velocity) => NectarVelocities[velocity];
+
     /// <summary>the nectar volume curve: (11^v - 1) / 10, v 0..1.</summary>
     /// <param name="v">The volume, 0..1.</param>
     /// <returns>The gain, 0..1.</returns>
@@ -92,12 +97,30 @@ public static class Envelope
         double k = 1 + (9 * Math.Clamp(tension, 0, 1));   // 1 (gentle) to 10 (sharp)
         return curve switch
         {
-            "exponential" => (1 - EngineMath.Exp(-k * t)) / (1 - EngineMath.Exp(-k)),   // fast first, then slower
-            "logarithmic" => (EngineMath.Exp(k * t) - 1) / (EngineMath.Exp(k) - 1),     // slow first, then faster
+            "exponential" => (1 - EngineMath.Exp(-k * t)) / (1 - Ends(k).Down),   // fast first, then slower
+            "logarithmic" => (EngineMath.Exp(k * t) - 1) / (Ends(k).Up - 1),     // slow first, then faster
             "s-curve" => t * t * (3 - (2 * t)),
             _ => t,
         };
     }
+
+    // e^-k and e^k of the last tension on this thread: an envelope asks for them at every sample, and its tension does not change
+    [ThreadStatic]
+    private static (double K, double Down, double Up) ends;
+
+    private static (double K, double Down, double Up) Ends(double k)
+    {
+        if (ends.K != k) ends = (k, EngineMath.Exp(-k), EngineMath.Exp(k));   // k is at least 1, so the first one is always worked out
+        return ends;
+    }
+
+    /// <summary>The frames after the gate closes from which the level is exactly 0.</summary>
+    /// <param name="e">The envelope.</param>
+    /// <param name="note">The note (key scaling).</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <returns>The frames, or null for a note end with a tail that never is 0.</returns>
+    internal static long? SilentAfter(EnvelopeSpec e, int note, int sampleRate) =>
+        e.NoteEnd == "nectar" ? null : (long)Math.Ceiling(Frames(e.Release * KeyFactor(e, note), sampleRate));
 
     /// <summary>The time factor of a note: shorter above middle C and longer below, by <see cref="EnvelopeSpec.KeyScaling"/> per octave.</summary>
     private static double KeyFactor(EnvelopeSpec e, int note) => e.KeyScaling == 0 ? 1 : EngineMath.Exp2(-e.KeyScaling * (note - 60) / 12.0);
@@ -128,8 +151,8 @@ public static class Envelope
             return release <= 0 ? 0 : at * (1 - Shape(e.ReleaseCurve, (frame - gateOff) / release, e.Tension));
         }
 
-        double keys = KeyFactor(e, note), v = Math.Clamp(velocity, 1, 127) / 127.0;
-        if (e.VelocityCurve == "nectar") v = EnvelopeSpec.NectarVelocity(v);
+        int struck = Math.Clamp(velocity, 1, 127);
+        double keys = KeyFactor(e, note), v = e.VelocityCurve == "nectar" ? EnvelopeSpec.NectarVelocity(struck) : struck / 127.0;
         double peak = 1 - (Math.Clamp(e.VelocityAmount, 0, 1) * (1 - v));
         double delay = Frames(e.Delay * keys, sampleRate);
         double attack = Frames(e.Attack * keys * (1 - (Math.Clamp(e.VelocityAttack, 0, 1) * v * 0.9)), sampleRate);

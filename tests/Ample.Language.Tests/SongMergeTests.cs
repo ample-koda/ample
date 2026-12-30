@@ -52,6 +52,19 @@ public sealed class SongMergeTests
         Assert.Equal(["Stays", "Choice", "Stays", "Comes"], merge.Parts.Select(p => p.State.ToString()));
     }
 
+    // the order of the blocks is a part with the key "order", and a choice is taken by its key: no part of a song may have that key, whatever its name
+    [Fact]
+    public void A_block_that_is_called_order_does_not_take_the_key_of_the_order()
+    {
+        string Named(string name, int octave) => Synth("a", octave).Replace("synth a ", "synth " + name + " ", StringComparison.Ordinal);
+        string start = Head + Named("order", 1) + Synth("b", 1);
+        SongMerge merge = Of(start, Head + Named("order", 2) + Synth("b", 1), Head + Synth("b", 1) + Named("order", 3));
+        Assert.DoesNotContain(merge.Parts, p => p.Key == "order");
+        Assert.Contains(merge.Parts, p => p.Key == "block order" && p.State == SongMergeState.Choice);
+        Assert.All(merge.Parts, p => Assert.Contains(' ', p.Key));
+        Assert.Equal(Head + Synth("b", 1) + Named("order", 2), merge.Text(_ => false));   // the order of theirs, the block of mine: two answers, not one
+    }
+
     [Fact]
     public void The_order_of_the_side_that_moved_blocks_is_taken()
     {

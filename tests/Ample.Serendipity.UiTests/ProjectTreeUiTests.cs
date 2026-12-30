@@ -12,6 +12,7 @@ namespace Ample.Serendipity.UiTests;
 /// the references following, choosing several rows and moving them into a folder after the question, delete after the question, the Length of a sound
 /// file, and a Debug build that waits at a breakpoint with the call stack and the variables, then goes on.
 /// </summary>
+[StudioCloses]
 public sealed class ProjectTreeUiTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(15);

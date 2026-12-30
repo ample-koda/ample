@@ -4,6 +4,7 @@ namespace Ample.Serendipity.UiTests;
 /// A slow first start (a cold start after a build on the test VM): the UI thread is busy while the window is already shown. The test must still reach the window's
 /// own tree and its song tab, not a plain window element that UI Automation gave while the Studio did not answer.
 /// </summary>
+[StudioCloses]
 public sealed class FirstStartUiTests
 {
     [UiFact]

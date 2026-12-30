@@ -5,6 +5,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The Fuse controls of the transport (W38, W63, W65), through UI Automation only: Rec needs no Fuse playback, Loop and Live are kept, Fuse play logs its run.</summary>
+[StudioCloses]
 public sealed class FuseTransportUiTests
 {
     [UiFact]

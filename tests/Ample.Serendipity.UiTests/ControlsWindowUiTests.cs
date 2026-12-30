@@ -7,6 +7,7 @@ namespace Ample.Serendipity.UiTests;
 /// All the controls of a block in a window of their own (plan B12): the board's Shift+F4, here through View > Controls of the chosen block, opens it, a second
 /// request brings the same window forward, closing works. Only UI Automation patterns: the block is chosen through the board's card list (Z29), no real key.
 /// </summary>
+[StudioCloses]
 public sealed class ControlsWindowUiTests
 {
     [UiFact]

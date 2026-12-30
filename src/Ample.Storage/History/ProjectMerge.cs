@@ -56,8 +56,9 @@ public sealed class ProjectMerge
                 && SongMerge.Of(start is null ? null : parse(start, sides.Start ?? None), parse(mine, sides.Mine), parse(theirs, sides.Theirs)) is { } song)
             {
                 songs[path] = song;
-                choices.AddRange(song.Parts.Where(p => p.State == SongMergeState.Choice).Select(p => new MergeChoice(path, p.Key, p.What, p.Mine, p.Theirs)));
-                arrivals.AddRange(song.Parts.Where(p => p.State == SongMergeState.Comes && !p.IsPlace).Select(p => new MergeArrival(path, p.What, Change(p.Mine, p.Theirs))));
+                IEnumerable<SongMergePart> parts = song.OrderOfPlacesOnly ? song.Parts : song.Parts.Append(song.Order);
+                choices.AddRange(parts.Where(p => p.State == SongMergeState.Choice).Select(p => new MergeChoice(path, p.Key, p.What, p.Mine, p.Theirs)));
+                arrivals.AddRange(parts.Where(p => p.State == SongMergeState.Comes && !p.IsPlace).Select(p => new MergeArrival(path, p.What, Change(p.Mine, p.Theirs))));
             }
             else if ((sides.Start is not null && start == mine) || (start is null && mine is null))
             {
@@ -107,7 +108,7 @@ public sealed class ProjectMerge
         foreach ((string path, SongMerge song) in songs)
         {
             HashSet<string> taken = [.. theirs.Where(c => c.Path == path && c.Key is not null).Select(c => c.Key!)];
-            if (taken.Count > 0 || song.Parts.Any(p => p.State == SongMergeState.Comes)) files[path] = song.Text(taken.Contains);
+            if (taken.Count > 0 || song.Parts.Append(song.Order).Any(p => p.State == SongMergeState.Comes)) files[path] = song.Text(taken.Contains);
         }
 
         foreach (string path in Arrivals.Where(a => !songs.ContainsKey(a.Path)).Select(a => a.Path).Concat(theirs.Where(c => c.Key is null).Select(c => c.Path)))

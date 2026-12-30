@@ -167,7 +167,8 @@ public sealed partial class FuseChainHost
         SpecData spec, string projectRoot, AmpleDocument song, BlockNode node, InstrumentInput place, IStreamingInstrument playing, TwinMeasures? measures) =>
         FuseInstruments.Create(
             spec, projectRoot, song, node, place.Notes, place.SampleRate,
-            playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : measures, place.Key, place.Cuts, place.Output);
+            playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : measures, place.Key, place.Cuts, place.Output,
+            steered: place.Steered);
 
     // UI thread: makes the newest draft's twin off the UI thread and hands it to the places the instrument plays; then the next draft
     private void MakeInstrument()

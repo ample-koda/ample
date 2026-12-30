@@ -10,6 +10,15 @@ public sealed partial class HistoryService
     private const string MergeTable =
         "CREATE TABLE IF NOT EXISTS h_node_merges (node_id TEXT PRIMARY KEY REFERENCES h_nodes(node_id), other_id TEXT NOT NULL);";
 
+    // the checkpoint whose files a restore put back; made as the merges are
+    private const string RestoreTable =
+        "CREATE TABLE IF NOT EXISTS h_node_restores (node_id TEXT PRIMARY KEY REFERENCES h_nodes(node_id), of_id TEXT NOT NULL);";
+
+    private const string RestoredWord = "Restored: ";
+
+    // for a question about the past of a branch (what it ever held): the walk by parents and merges, through every restore
+    private static readonly Dictionary<string, string> NoRestores = new(StringComparer.Ordinal);
+
     /// <summary>Reads what a merge of a branch into the open one works with. Nothing is written.</summary>
     /// <param name="from">The branch.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
@@ -62,6 +71,7 @@ public sealed partial class HistoryService
                 cancellationToken).ConfigureAwait(false);
         }
 
+        using IDisposable held = bank.HoldPuts();   // until the merge names what is put here
         Dictionary<string, string> ids = new(StringComparer.Ordinal);
         foreach ((string path, string text) in files)
         {
@@ -72,8 +82,13 @@ public sealed partial class HistoryService
         await Bus.RunWithStartRecordAsync("history.merge", Json(new { from = sides.From, to = sides.To, head = sides.FromHead }), async start =>
         {
             string message = $"Merged {sides.From} into {sides.To}";
-            made = await AdvanceAsync(sides.To, "merge", message, ids, start.Seq, cancellationToken, other: sides.FromHead).ConfigureAwait(false);
-            await RestoreAsync(made.Files, cancellationToken).ConfigureAwait(false);
+            // the disk holds what the merge was worked out from: a file that is not in the result any more was taken out by it, a module too
+            HashSet<string> removed = [.. sides.Mine.Keys.Where(p => !files.ContainsKey(p))];
+            await RestoreAndAsync(
+                ids,
+                removed,
+                async () => made = await AdvanceAsync(sides.To, "merge", message, ids, start.Seq, cancellationToken, other: sides.FromHead).ConfigureAwait(false),
+                cancellationToken).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
         return made!;
     }
@@ -97,23 +112,56 @@ public sealed partial class HistoryService
     {
         IReadOnlyList<NodeInfo> all = AllNodes();
         Dictionary<string, string> others = all.Where(n => n.OtherId is not null).ToDictionary(n => n.NodeId, n => n.OtherId!, StringComparer.Ordinal);
+        Dictionary<string, string> restores = all.Where(n => n.RestoredId is not null).ToDictionary(n => n.NodeId, n => n.RestoredId!, StringComparer.Ordinal);
         Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
-        HashSet<string> first = Behind(byId, others, a), second = Behind(byId, others, b);
+        HashSet<string> first = Behind(byId, others, restores, a), second = Behind(byId, others, restores, b);
         return all.LastOrDefault(n => first.Contains(n.NodeId) && second.Contains(n.NodeId))?.NodeId;   // a checkpoint is always made after the ones behind it
     }
 
-    private static HashSet<string> Behind(Dictionary<string, NodeInfo> all, Dictionary<string, string> others, string head)
+    // What a branch has behind it is what its files were made from. A restore put the files of an older checkpoint back, so behind it is that checkpoint and not the ones
+    // between: a merge among those counts no more, and its branch can be merged again
+    private static HashSet<string> Behind(Dictionary<string, NodeInfo> all, Dictionary<string, string> others, Dictionary<string, string> restores, string head)
     {
         HashSet<string> seen = new(StringComparer.Ordinal);
         Stack<string> open = new([head]);
         while (open.TryPop(out string? id))
         {
             if (!all.TryGetValue(id, out NodeInfo? node) || !seen.Add(id)) continue;
+            if (restores.TryGetValue(id, out string? restored))
+            {
+                open.Push(restored);
+                continue;
+            }
+
             if (node.ParentId is { } parent) open.Push(parent);
             if (others.TryGetValue(id, out string? other)) open.Push(other);
         }
 
         return seen;
+    }
+
+    private Dictionary<string, string> Restores(IReadOnlyList<NodeInfo> all)
+    {
+        Dictionary<string, string> restores = new(StringComparer.Ordinal);
+        Run(c =>
+        {
+            if ((long)Scalar(c, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'h_node_restores'")! == 0) return;   // opened to read, and older
+            foreach ((string node, string of) in Query(c, "SELECT node_id, of_id FROM h_node_restores", r => (r.GetString(0), r.GetString(1)))) restores[node] = of;
+        });
+
+        // a restore from before they were remembered: its message says so, and the newest checkpoint behind it with the same files is the one it put back
+        NodeInfo[] old = [.. all.Where(n => n.Kind == "checkpoint" && n.Message.StartsWith(RestoredWord, StringComparison.Ordinal) && !restores.ContainsKey(n.NodeId))];
+        if (old.Length == 0) return restores;
+        Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        Dictionary<string, string> states = new(StringComparer.Ordinal);   // made once per checkpoint, whatever the number of old restores
+        string State(NodeInfo n) => states.TryGetValue(n.NodeId, out string? known) ? known : states[n.NodeId] = StateOf(n);
+        foreach (NodeInfo n in old)
+        {
+            string state = State(n);
+            if (Up(byId, n.NodeId).Skip(1).FirstOrDefault(before => State(before) == state) is { } same) restores[n.NodeId] = same.NodeId;
+        }
+
+        return restores;
     }
 
     private Dictionary<string, string> Others(IReadOnlyList<NodeInfo> all)

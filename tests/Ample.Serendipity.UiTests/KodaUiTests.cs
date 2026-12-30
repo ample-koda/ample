@@ -4,6 +4,7 @@ using FlaUI.Core.AutomationElements;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Koda (plan/pet/README.md): off until View > Koda, then a question about the song gets an answer in the bubble. Only UI Automation patterns, never real input.</summary>
+[StudioCloses]
 public sealed class KodaUiTests
 {
     // answers the calls of the Studio with one sentence and changes nothing

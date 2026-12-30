@@ -43,7 +43,7 @@ public static partial class StreamingEffects
     private static bool Swings(string text, StreamTiming? timing, double start, out RunningCount? turns)
     {
         turns = null;
-        if (!Automation.Is(text)) return true;
+        if (Still(text.Trim().Trim('"').Trim())) return true;
         if (timing is null) return false;
         int rate = timing.SongRate;
         turns = RunningCount.Of(start == 0 ? "swing" : "swing ahead", text, timing, 100, 10000, timing.FirstSample,
@@ -54,7 +54,7 @@ public static partial class StreamingEffects
     private static double TurnsAt(RunningCount turns, StreamTiming timing, long frame) =>
         turns.At(Math.Max(0, timing.SongSample(Math.Max(0, frame)) - timing.FirstSample));
 
-    /// <summary>Reads the values of a 2.0 effect that move. One that is not read live (a fade, a control) sets <see cref="Refused"/>: the block plays its take.</summary>
+    /// <summary>Reads the values of a 2.0 effect that move. One that is not read live (a text the build refuses) sets <see cref="Refused"/>: the block plays its take.</summary>
     private sealed class LaneCurves(StreamTiming? timing)
     {
         /// <summary>Gets a value indicating whether a value moves in a way that is not read live.</summary>
@@ -88,7 +88,7 @@ public static partial class StreamingEffects
     // the highest value of a parameter: its number, or the highest point of its curve; for the memory of a block, which must hold for its longest setting
     private static int HighestOf(string text, int fallback)
     {
-        if (!Automation.Is(text) || Fades.Is(text)) return AudioEffects.Read(text, fallback);
+        if (Still(text)) return AudioEffects.Read(text, fallback);
         try
         {
             return Automation.ParseSamples(text, 1, 1).Select(p => p.Value).DefaultIfEmpty(fallback).Max() + 1;   // the points are read as whole numbers here

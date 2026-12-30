@@ -8,6 +8,7 @@ namespace Ample.Serendipity.UiTests;
 /// The Assistant panel (plan/native-studio-gaps.md R1) with a stand-in Codex: View > Assistant, a request is sent, the proposal shows up, and accepting it puts the change
 /// into the song on disk. Only UI Automation patterns are used, never real mouse or key input.
 /// </summary>
+[StudioCloses]
 public sealed class AssistantUiTests
 {
     // answers the calls of the Studio and appends one comment line to project/song.amplet of its working folder

@@ -1355,7 +1355,12 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (!onFuse && !ReferenceEquals(doc, playingSong)) return;
+            if (!onFuse && !ReferenceEquals(doc, playingSong))
+            {
+                doc.SetPlayBar(null);   // another song plays: a line that was dragged here does not stay
+                return;
+            }
+
             SeekTo(SongPlaces.SecondsAt(soundingProject, bar));   // Build, Fuse and Pulse alike
         };
         doc.PauseRequested += () =>
@@ -1382,6 +1387,7 @@ public partial class MainWindow : Window
         doc.TrackerExportRequested += block => _ = ExportTrackerBlockAsync(doc, block);
         doc.TrackerNotesRequested += block => _ = SendNotesToTrackerAsync(doc, block);
         WireStepLoop(doc);   // F7: the Loop of a step editor
+        WireHear(doc);
         doc.PreviewPlayRequested += (block, text) => _ = PlayBlockAsync(doc, block, null, text);
         doc.LineMarksChanged += byHand => HearLineMarks(doc, byHand);
         doc.LiveLinesRequested = (lines, muted, solo) => TryLiveLines(doc, lines, muted, solo);   // L1.6: live from the last build   // the Playlist preview (L1): a text that is never saved
@@ -2022,6 +2028,7 @@ public partial class MainWindow : Window
     /// <param name="seconds">The place.</param>
     internal void SeekTo(double seconds)
     {
+        hearJumped = true;   // the bars of a block that is heard alone do not pull this jump back
         CurveTurns.Release();   // a jump: a knob that was turned on a curve follows the curve again
         switch (SeekPolicy.RouteOf(FuseChainHost.Shared is { Playing: true } or { Making: true }, audio.Playing, built is not null))
         {
@@ -2601,6 +2608,8 @@ public partial class MainWindow : Window
         if (LookOnly) return PlayLookAsync(LookHears);
         CurveTurns.Release();
         modeSettled = true;
+        ForgetHearAsked();   // Play counts, not a press of Hear that still waits
+        EndHearing(stop: hearing is { Started: true } mine && HearOwnsPlayback(mine));
         if (PlayPattern()) return Task.CompletedTask;   // PAT: the pattern of the chosen block, in a loop
         // Pulse: the song plays at once, live where it can, the missing takes come in on a bar line when they are built in the background
         PlayMode mode = playModeNow;
@@ -2876,6 +2885,7 @@ public partial class MainWindow : Window
     private async Task PlayBlockAsync(SongDocument doc, string block, double? part, string? previewText = null)
     {
         if (RefusedInLook("Play a block")) return;
+        ForgetHearAsked();
         if (session is { } templates)
         {
             string asked = block;
@@ -2953,6 +2963,7 @@ public partial class MainWindow : Window
                 cancel.Dispose();
             }
 
+            if (cancel.IsCancellationRequested) return;   // it was ready at the moment something else was asked for
             if (built.Sound is null)
             {
                 doc.ShowSoloPlay(null, 0);
@@ -3475,7 +3486,7 @@ public partial class MainWindow : Window
 
     private void ShowFusePosition(FuseChainHost fuse)
     {
-        if (fuse.EndsOnce(LoopToggle.IsChecked == true || fuse.Recording))
+        if (fuse.EndsOnce(LoopToggle.IsChecked == true || fuse.Recording || HearGoesRound))
         {
             SongDocument? song = fuse.PlayingSong;
             StopAudio();
@@ -3510,13 +3521,15 @@ public partial class MainWindow : Window
 
     private void StopPlaying(object sender, ExecutedRoutedEventArgs e) => StopAll();
 
-    private void StopAll()
+    internal void StopAll()
     {
         bool played = TransportLoaded || builds.ManualBusy || solo is not null || waiting != Wait.None;
         FuseChainHost.Shared?.CancelPendingPlay();
         builds.CancelAll();
         StopAudio();
         lookPlace = null;
+        ForgetHearAsked();
+        EndHearing(stop: false);
         StoppedAt(ActiveSong ?? lastSong, played);   // back to the start place; a second Stop to bar 1
         stoppedByPerson = true;
         LiveMidi.Router.AllNotesOff();

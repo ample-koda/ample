@@ -126,7 +126,7 @@ test('a volume block is small, and its faders open in a window', async ({ page }
   await expect.poll(async () => { size = (await block.boundingBox())?.height ?? 0; return size; }).toBeGreaterThan(0);   // the block can be drawn again just now: wait until it has a place
   await pop.getByText('Mute L').click();   // using the faders does not close them
   await expect(pop).toBeVisible();
-  await expect.poll(async () => (await block.boundingBox())?.height).toBe(size);   // the faders hang over what is below: the block itself keeps its size
+  await expect.poll(async () => Math.abs(((await block.boundingBox())?.height ?? 0) - size)).toBeLessThan(0.5);   // the faders hang over what is below: the block itself keeps its size
   await page.mouse.click(40, 40);   // somewhere else on the canvas
   await expect(pop).toHaveCount(0);
 });

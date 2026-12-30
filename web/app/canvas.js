@@ -263,6 +263,7 @@ export function renderGraph() {
     return;
   }
   const focused = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('node') ? document.activeElement.dataset.id : null;
+  const typed = keptName();
   world.querySelectorAll('.node').forEach((n) => { n.querySelector('.volume-controls')?.dispose?.(); n.remove(); });
   v.nodes.forEach((n) => world.append(nodeEl(n)));
   if (focused) {
@@ -277,6 +278,7 @@ export function renderGraph() {
   $('#canvaswrap').classList.toggle('romode', readOnly());
   $('#canvaswrap').classList.toggle('broken', graphBroken());
   if (linkMark) linkMark();   // a link is being dragged: the new ports get their marks again
+  if (typed) typeOn(typed);
 }
 
 /** The sound lines of a group (the audio ones), each with the block behind it. */
@@ -417,9 +419,36 @@ function fitBlockTitle(element, text, width) {
   element.style.fontSize = `${size}px`;
 }
 
-function inlineRename(n, title, event) {
-  if (n.proxy || n.isGroup || n.isModule || readOnly() || n.flags.includes('lock')) return;
-  event.preventDefault(); event.stopPropagation();
+let renaming = null;   // { id, input, place }: the block whose name is being typed on the board, and the place it is in
+
+/** What the board shows: the project, the song and the module with the way into it. An id says which block only together with this. */
+const shownPlace = () => JSON.stringify([S.project?.id, S.path, S.modulePath, S.moduleStack.map((m) => m.instance)]);
+
+/**
+ * The name that is being typed, taken from its field before the board is drawn again: a field that goes would end the renaming with half
+ * a name. The board of another project, song or module does not get it, also not when it has a block of the same name.
+ */
+function keptName() {
+  if (!renaming) return null;
+  const { id, input, place } = renaming, { value, selectionStart, selectionEnd } = input, focused = document.activeElement === input;
+  input.onblur = null;
+  renaming = null;
+  return focused && place === shownPlace() ? { id, value, selectionStart, selectionEnd } : null;
+}
+
+/** Goes on with that name in the new card of the block; a block that is gone or locked now has no name to type. */
+function typeOn({ id, value, selectionStart, selectionEnd }) {
+  const n = nodeById(id), title = world.querySelector(`.node[data-id="${CSS.escape(id)}"] .nh .t`);
+  const input = n && title ? inlineRename(n, title) : null;
+  if (!input) return;
+  input.value = value;
+  input.oninput();
+  input.setSelectionRange(selectionStart, selectionEnd);
+}
+
+function inlineRename(n, title) {
+  if (n.proxy || n.isGroup || n.isModule || readOnly() || n.flags.includes('lock')) return null;
+  const place = shownPlace();
   const input = el('input', { type: 'text', value: n.id, className: 'node-title-editor', 'aria-label': 'Rename block' });
   title.replaceWith(input);
   const fitTitle = () => fitBlockTitle(input, input.value, baseWidth(n) - 40);
@@ -427,17 +456,20 @@ function inlineRename(n, title, event) {
   input.onpointerdown = (pointer) => pointer.stopPropagation();
   input.onkeydown = (key) => {
     key.stopPropagation();
-    if (key.key === 'Escape') { key.preventDefault(); renderGraph(); }
+    if (key.key === 'Escape') { key.preventDefault(); input.onblur = null; renaming = null; renderGraph(); }
     if (key.key === 'Enter') { key.preventDefault(); input.blur(); }
   };
   input.onblur = async () => {
+    renaming = null;
     const requested = input.value.trim();
-    if (!requested || requested === n.id) { renderGraph(); return; }
+    if (!requested || requested === n.id || place !== shownPlace()) { renderGraph(); return; }
     const unique = freeName(requested);
     if (unique !== requested) toast(`That name is already used; renamed this block to ${unique}.`);
     if (!await edit([{ type: 'rename', block: n.id, newName: unique }])) renderGraph();
   };
-  input.focus(); input.select();
+  renaming = { id: n.id, input, place };
+  input.focus({ preventScroll: true }); input.select();
+  return input;
 }
 
 /** A mixer grows lanes when its grip is dragged down and loses empty lanes when it is dragged up; lanes that are in use stay (never fewer than 4). */
@@ -641,7 +673,7 @@ function nodeEl(n) {
   const head = el('div', { className: 'nh' });
   const title = el('span', { className: 't', textContent: n.title, title: n.title });
   fitBlockTitle(title, n.title, baseWidth(n) - 50);
-  title.ondblclick = (event) => { event.preventDefault(); event.stopPropagation(); inlineRename(n, title, event); };
+  title.ondblclick = (event) => { event.preventDefault(); event.stopPropagation(); inlineRename(n, title); };
   const status = statOf(n);
   const statusButton = el('button', { type: 'button', className: `node-status ${status.bad ? status.cls === 'blocked' ? 'blocked' : 'invalid' : status.cls}`,
       textContent: status.bad ? '!' : n.disabledBy || n.flags.includes('disabled') ? '-' : '',

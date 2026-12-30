@@ -219,15 +219,16 @@ public sealed class PluginProcess : IDisposable
 
     /// <summary>Gives the plugin other values and asks the latency it has with them.</summary>
     /// <param name="given">The values by wire key.</param>
+    /// <param name="unplayed">Whether it made no block yet: these are then all its values, instead of the ones it was started with.</param>
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>The latency in frames, negative when it does not know it now, null when the glue does not know the question.</returns>
-    public async Task<int?> SettleAsync(IReadOnlyDictionary<string, double> given, CancellationToken cancellationToken)
+    public async Task<int?> SettleAsync(IReadOnlyDictionary<string, double> given, bool unplayed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(given);
         if (!settles) return null;
         JsonObject values = [];
         foreach ((string key, double value) in given) values[key] = value;
-        await session.SendAsync(new JsonObject { ["type"] = "settle", ["params"] = values }, cancellationToken).ConfigureAwait(false);
+        await session.SendAsync(new JsonObject { ["type"] = "settle", ["params"] = values, ["unplayed"] = unplayed }, cancellationToken).ConfigureAwait(false);
         return Int(await session.ExpectAsync("settled", cancellationToken).ConfigureAwait(false), "latency");
     }
 

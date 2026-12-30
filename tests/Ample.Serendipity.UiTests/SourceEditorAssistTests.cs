@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The language help of the source editor through the real window: IntelliSense while typing, find all references and rename.</summary>
+[StudioCloses]
 public sealed class SourceEditorAssistTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);

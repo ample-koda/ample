@@ -10,6 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// in a block without notes it opens nothing and the status bar says so. The keys are real key presses, each sent only after a check that the window in front
 /// belongs to the Studio (StudioApp.Keys).
 /// </summary>
+[StudioCloses]
 public sealed class RollFromCodeUiTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);

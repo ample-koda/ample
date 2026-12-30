@@ -9,6 +9,7 @@ namespace Ample.Serendipity.UiTests;
 /// A layout saved before a panel existed (PanelLayout.LaterPanels) gets that panel as a tab next to its neighbour after an update, without a reset of the layout:
 /// the Build Log is taken out of a saved layout, and the next start shows it as a tab next to the Error List, which stays the selected tab.
 /// </summary>
+[StudioCloses]
 public sealed class LaterPanelsUiTests
 {
     [UiFact]

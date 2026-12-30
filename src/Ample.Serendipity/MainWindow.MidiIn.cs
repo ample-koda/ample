@@ -128,6 +128,7 @@ public partial class MainWindow
         LiveInstruments sounds = LiveInstruments.Shared;
         (Func<LiveTarget, SongDocument?, string?, int, Task<ILiveInstrument?>> ask, Action stop) = LiveMidi.Sounds ?? (sounds.ForAsync, sounds.Stop);
         liveSounds = new LiveSoundFollower(router, ask, stop) { AskSet = sounds.ForSetAsync };
+        LiveMidi.WantedChanged += RefreshLiveSounds;   // an editor window plays its block
         sounds.Playhead = SongSeconds;   // the curves of the effects on the keys are read where the song is
         sounds.Struck += router.Restruck;
         sounds.Changed += _ => Dispatcher.BeginInvoke(() => keyboardPanel?.ShowTarget());
@@ -266,6 +267,7 @@ public partial class MainWindow
     private void CloseLiveMidi()
     {
         songClockTimer.Stop();
+        LiveMidi.WantedChanged -= RefreshLiveSounds;
         LiveMidi.Router.AllNotesOff();
         deviceProfile?.Dispose();
         deviceProfile = null;
@@ -458,7 +460,7 @@ public partial class MainWindow
         liveSong = song?.Path;
         if (soundSets is { IsOn: true } set) set.Seen(song?.Path, song?.ChosenBlock);   // another block, or another song, ends the set
         if (liveSounds is not { } sounds || windowClosed) return;
-        bool canPlay = settings.Midi.On || keyboardPanel is not null;   // no sound is loaded before somebody can play
+        bool canPlay = settings.Midi.On || keyboardPanel is not null || LiveMidi.Wanted;   // no sound is loaded before somebody can play
         if (canPlay) LiveInstruments.Shared.UseTempo(SongTime.Here(song?.Parsed, song?.ChosenBlock)?.Tempo ?? 120);
         string? block = song?.ChosenBlock;
         // the song is half typed and the block is not readable for a moment: the keys keep the sound they have

@@ -6,6 +6,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The rack of the whole song with a real key: F6 of the Nectar keys opens it, its peer says the rows, and a second F6 inside it is a key of the main window (issues 9 and 38).</summary>
+[StudioCloses]
 public sealed class SongRackUiTests
 {
     [RealInputUiFact]

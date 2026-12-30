@@ -5,9 +5,11 @@ import { addProjectPreview } from './filelist.js';
 let active = null;
 const tiles = new Set();
 const rows = new Set();
+/** Whether this file plays, or is still on its way to the player: leaving its tile ends both. */
+const isOurs = (path) => { const state = playerState(); return state.source === path || state.loading === path; };
 
 export function clearTilePreviews() {
-  if (active && playerState().source === active.path) stop();
+  if (active && isOurs(active.path)) stop();
   active = null;
   tiles.clear();
   rows.clear();
@@ -66,7 +68,7 @@ export function addTileControls(host, item) {
   const leave = () => {
     if (active !== tile) return;
     active = null;
-    if (playerState().source === tile.path) stop();
+    if (isOurs(tile.path)) stop();
   };
   host.addEventListener('pointerleave', () => { if (!tile.scrubbing) leave(); });
   host.addEventListener('focusout', (event) => { if (!host.contains(event.relatedTarget) && !host.matches(':hover')) leave(); });
@@ -88,7 +90,7 @@ export function addDetailPreview(row, cell, item) {
   cell.append(host);
 }
 
-const stopActive = () => { if (active && playerState().source === active.path) stop(); active = null; };
+const stopActive = () => { if (active && isOurs(active.path)) stop(); active = null; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopActive(); });
 document.addEventListener('click', (event) => { if (event.target.closest('#btabs button:not([data-t="project"])')) stopActive(); });
-window.addEventListener('blur', () => { if (active && playerState().source === active.path) stop(); active = null; });
+window.addEventListener('blur', () => { if (active && isOurs(active.path)) stop(); active = null; });

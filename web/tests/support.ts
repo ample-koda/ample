@@ -121,6 +121,11 @@ export async function atRest(part: Locator) {
   }, { intervals: [100] }).toBeGreaterThan(3);
 }
 
+/** The card about sounds that are not there comes a moment after the song and lies over the board: it is closed when it is in the way. A machine without the packs has it too. */
+export async function closeMissingSounds(page: Page) {
+  await page.addLocatorHandler(page.locator('#samples-card'), async (card) => { await card.getByRole('button', { name: 'Not now' }).click(); });
+}
+
 /** Shows a block of the board at a zoom at which its buttons can be pressed: far out its name lies over them. */
 export async function showBlock(page: Page, id: string) {
   await page.evaluate(async (name) => {

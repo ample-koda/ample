@@ -188,7 +188,7 @@ internal static class Program
                         applied[Text(message, "id")] = Num(message, "value", 0);
                         break;
                     case "settle":
-                        wire.Send(new JsonObject { ["type"] = "settled", ["latency"] = Settled(message["params"] as JsonObject ?? [], maxFrames) });
+                        wire.Send(new JsonObject { ["type"] = "settled", ["latency"] = Settled(message, maxFrames) });
                         break;
                     case "reset":
                         // a seek or a stop. No answer: the host does not wait for one. The plugin is cleared where it stands; one that does not get silent is started again
@@ -303,8 +303,10 @@ internal static class Program
             if (initialState is not null) backend.SetState(initialState);
         });
         backend!.StartRendering();
+        played = false;
     }
 
+    private static bool played;   // it made a block, heard or not: it is not as it was at its start any more
     private static bool playsLive, rendersBuild, getsKey;
     private static int toldLatency;
 
@@ -335,11 +337,21 @@ internal static class Program
         wire!.Send(new JsonObject { ["type"] = "latency", ["latency"] = latency });
     }
 
-    // other values for an effect that plays on: it gets them with a block of silence, as at a start, and says the latency it has then. Not switched off and on: CHOW Tape Model
-    // forgets its azimuth there. -1: it wants to be switched off and on, or a menu is open, so the latency is not known and the host starts it again.
-    // One that fails here ends this process, as in any block: the host starts it again too
-    private static int Settled(JsonObject values, int maxFrames)
+    // other values for an effect that waits or plays on.
+    // One that made no block yet gets them as at its start: they go in with its first block, and nothing is played before it. A block of silence would move its swing, its clock and
+    // its glides on, a block further for every edit, and its first sound would not be that of the build.
+    // One that played gets them with a block of silence and says the latency it has then. Its song stands still for that block. Not switched off and on: CHOW Tape Model forgets
+    // its azimuth there. -1: it wants to be switched off and on, or a menu is open, so the latency is not known and the host starts it again
+    private static int Settled(JsonObject message, int maxFrames)
     {
+        JsonObject values = message["params"] as JsonObject ?? [];
+        bool atItsStart = message["unplayed"] is JsonValue uv && uv.TryGetValue(out bool unplayed) && unplayed;
+        if (atItsStart)
+        {
+            if (played || !backend!.ForgetParams()) return -1;
+            applied.Clear();
+        }
+
         foreach ((string key, JsonNode? node) in values)
         {
             if (node is not JsonValue v || !v.TryGetValue(out double value)) continue;
@@ -347,7 +359,11 @@ internal static class Program
             applied[key] = value;
         }
 
+        if (atItsStart) return toldLatency;   // the latency of a start is asked before its first block too
+        played = true;
+        if (told is { } last) backend!.SetTransport(last with { Playing = false });
         backend!.Process(maxFrames, [], backend.Info.Kind == "effect" ? new float[maxFrames * 2] : null, null, new float[maxFrames * 2]);
+        if (told is { } place) backend.SetTransport(place);
         int latency = -1;
         // a plugin can tell its main thread with a message that it has another latency: that thread takes its messages between two jobs, so it is asked in the second one
         if (TryOnMain(() => { }, later: false)) TryOnMain(() => latency = backend.Latency, later: false);
@@ -376,28 +392,34 @@ internal static class Program
     private static bool Cleared(int sampleRate, int maxFrames)
     {
         if (soundsOn && !windowOpen) return false;
+        played = true;
         float[] output = new float[maxFrames * 2];
         float[]? nothing = backend!.Info.Kind == "effect" ? new float[maxFrames * 2] : null;
         if (told is { } last) backend.SetTransport(last with { Playing = false });   // a sequencer or an arpeggio of the plugin stands still
         List<Ev> letGo = [.. pedals.Select(p => new Ev(0, "cc", p.Number, 0, string.Empty, 0) { Channel = p.Channel }),
             .. held.Select(h => new Ev(0, "off", h.Note, 0, string.Empty, 0) { Channel = h.Channel })];
         if (letGo.Count > 0) backend.Process(maxFrames, letGo, nothing, null, output);
-        bool silent = false, harder = true;
+        bool silent = false, leftOut = false;
         if (!soundsOn || !backend.ResetsHarder)
         {
             bool? cleared = ResetInPlace(backend.Reset);
             if (cleared == false) return false;
-            harder = cleared is not null;
+            leftOut = cleared is null;
             silent = RunsOut(sampleRate, maxFrames, nothing, output);
         }
 
-        if (!silent && harder && backend.ResetsHarder)
+        if (!silent && !leftOut && backend.ResetsHarder)
         {
-            if (ResetInPlace(backend.ResetHarder) == false) return false;
+            bool? cleared = ResetInPlace(backend.ResetHarder);
+            if (cleared == false) return false;
+            leftOut = cleared is null;
             silent = RunsOut(sampleRate, maxFrames, nothing, output);
         }
 
         if (told is { } place) backend.SetTransport(place);
+        // left out: the main thread was busy, which says nothing of how the plugin has to be cleared at the next place. With a window that is a menu, which can stay open, so
+        // it rings on; without one the work ends by itself, and the plugin is made again
+        if (leftOut && !silent) return windowOpen;
         soundsOn = !silent;
         return silent;
     }
@@ -622,20 +644,20 @@ internal static class Program
                 {
                     Channel = (int)Math.Clamp(Num(e, "channel", 0), 0, 15),
                 });
-                if (type == "param") applied[Text(e, "id")] = Num(e, "value", 0);
             }
         }
 
         // what the person moved in the window since the last block goes into this one, as the host's own changes do
         while (pendingEdits.TryDequeue(out (string Id, double Value) edit))
         {
-            if (!backend.HasOwnEdits) events.Add(new Ev(0, "param", 0, 100, edit.Id, edit.Value));
-            applied[edit.Id] = edit.Value;
+            if (backend.HasOwnEdits) applied[edit.Id] = edit.Value;
+            else events.Add(new Ev(0, "param", 0, 100, edit.Id, edit.Value));
         }
 
         RestartWhenAsked();
         if (stateCameLate)
         {
+            // only what was in force before this block: what is scheduled in it comes at its own frame
             stateCameLate = false;
             foreach ((string id, double value) in applied) backend.SetParam(id, value);
         }
@@ -643,7 +665,9 @@ internal static class Program
         events = [.. events.OrderBy(e => e.At)];   // stable: at one frame a note off the host sent first stays before a note on
         events.ForEach(Remember);
         float[] output = new float[frames * 2];
+        played = true;
         backend.Process(frames, events, input, key, output);
+        foreach (Ev e in events) if (e.Type == "param") applied[e.Param] = e.Value;   // in force from here on
         wire!.SendAudio(output, frames);
         // exactly the number of extra frames the host asked for (zeros for a bus the plugin does not have)
         int aux = (int)Math.Clamp(Num(message, "aux", 0), 0, 8);

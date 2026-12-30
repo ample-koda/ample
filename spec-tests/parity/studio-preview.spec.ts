@@ -1,11 +1,11 @@
-import { test, expect } from '@playwright/test';
-import { addTemplateBlock, chooseMenu, freshServer, openApp, showBlock } from '../../web/tests/support';
+import { test, expect, type Page } from '@playwright/test';
+import { addTemplateBlock, chooseMenu, freshServerPerTest, openApp, showBlock } from '../../web/tests/support';
 
 // a box that is there: the canvas and the panels are drawn again now and then, and a measurement taken in between finds nothing
 const boxOf = async (target: import('@playwright/test').Locator) => { let found: { x: number; y: number; width: number; height: number } | null = null; await expect.poll(async () => { found = await target.boundingBox(); return found !== null; }).toBe(true); return found!; };
 
-
-freshServer();
+// a song of its own for each test: the blocks of the tests before it made the board zoom out until a card is only a name, without its buttons
+freshServerPerTest();
 
 test('unbuilt effects do not request a preview without a source take', async ({ page }) => {
   await openApp(page, { reset: false });
@@ -99,20 +99,56 @@ test('the right-click menu adds EQ after an audio block', async ({ page }) => {
   await expect(page.locator('.node[data-id="managed-source"]').getByRole('button', { name: 'Go to effects of managed-source' })).toBeVisible();
 });
 
-test('double-clicking a node title renames inline and picks a unique name @quarantine', async ({ page }) => {
+const target = (page: Page) => page.locator('.node[data-id="target"]');
+const nameEditor = (page: Page) => target(page).getByRole('textbox', { name: 'Rename block' });
+const zoom = (page: Page) => page.evaluate(() => (window as any).AMPLE_STATE.view.k as number);
+const drawAgain = (page: Page) => page.evaluate(() => import('/app/canvas.js').then((c) => c.renderGraph()));
+
+test('double-clicking a node title renames inline and picks a unique name', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'target');
   await addTemplateBlock(page, 'reverb', 'reserved');
-  const node = page.locator('.node[data-id="target"]');
-  await page.getByRole('button', { name: 'Fit', exact: true }).click();   // earlier tests of this file left blocks on the canvas
-  const editor = node.getByRole('textbox', { name: 'Rename block' });
-  await expect(async () => {   // the canvas can still be drawn again after Fit and swallow the double click: click again until the name editor is there
-    await node.locator('.nh .t').dblclick();
-    await expect(editor).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 20000 });
-  await editor.fill('reserved');
-  await editor.press('Enter');
+  await target(page).locator('.nh .t').dblclick();
+  await expect(nameEditor(page)).toBeFocused();
+  await nameEditor(page).fill('reserved');
+  await nameEditor(page).press('Enter');
   await expect(page.locator('.node[data-id="reserved-2"]')).toBeVisible();
+});
+
+test('a name can be typed far out too, where a card shows its name alone', async ({ page }) => {
+  await openApp(page, { reset: false });
+  await addTemplateBlock(page, 'compressor', 'target');
+  for (let i = 0; i < 20 && await zoom(page) >= 0.3; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  expect(await zoom(page)).toBeLessThan(0.4);
+  const name = await boxOf(target(page).locator('.nh .t'));
+  await target(page).locator('.nh .t').dblclick();
+  await expect(nameEditor(page)).toBeFocused();
+  const field = await boxOf(nameEditor(page));
+  expect(Math.abs(field.width - name.width), 'the field is as wide as the name was').toBeLessThan(3);
+  expect(Math.abs(field.height - name.height), 'and as high').toBeLessThan(3);
+  await nameEditor(page).fill('near');
+  await nameEditor(page).press('Enter');
+  await expect(page.locator('.node[data-id="near"]')).toBeVisible();
+});
+
+test('a board that is drawn again keeps the name that is being typed', async ({ page }) => {
+  await openApp(page, { reset: false });
+  await addTemplateBlock(page, 'compressor', 'target');
+  await target(page).locator('.nh .t').dblclick();
+  await page.keyboard.type('half');
+  await drawAgain(page);   // as every change of the state does, the progress of a build too
+  await expect(nameEditor(page)).toBeFocused();
+  await expect(nameEditor(page)).toHaveValue('half');
+  await page.keyboard.type('way');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.node[data-id="halfway"]')).toBeVisible();
+  // Escape leaves the name as it was, also after the board was drawn again
+  await page.locator('.node[data-id="halfway"] .nh .t').dblclick();
+  await page.keyboard.type('other');
+  await drawAgain(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.node-title-editor')).toHaveCount(0);
+  await expect(page.locator('.node[data-id="halfway"]')).toBeVisible();
 });
 
 test('built-in advanced controls expose accessible editable controls', async ({ page }) => {

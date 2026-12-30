@@ -184,6 +184,8 @@ volume v {
 - **Units:** **bars** (`5 bars` is the start of bar 5, `5.5 bars` is half way through it; the start counts from bar 1; the length `0.5 bars` is half a bar; `1 bar` and `5bars` too). A number without a unit is read as bars, with the warning AMP2116 and a fix that writes `bars`. A number with an `s` is **seconds** (`12s`, `1.5s`); a start in seconds counts from the beginning of the song. Start and length may use different units. Up to six decimals.
 - **Shapes:** `lin` (a straight line in volume, the default), `equal` (equal power: a fade in and a fade out of the same length add up to constant power for unrelated sounds, so use it for a crossfade) and `exp` (starts slowly, ends fast).
 - All arithmetic is integer, so every machine gets the same bytes. A fade on a pan, a cutoff or a threshold is refused with AMP5371.
+- **Where a fade works:** the `gain` of a `volume` or `bus`, and the `mix` of `bitcrusher`, `chorus`, `delay`, `distortion`, `flanger`, `phaser` and `reverb`. On every other
+  value, and inside a section, no fade is played: the check says it with the warning AMP2265. That such a block plays live in the Studio does not change it.
 
 The **`fade`** block does the same with one audio input and one output (`direction` out or in, `start`, `length`, `shape`). The **`crossfade`** block has two inputs, `a` and `b`: `a` fades out and `b` fades in over the same stretch (`start`, `length`, `shape`, equal power by default). Both build the same fade text and use the same engine as the formula, so a block and a formula with the same settings give the same bytes. The curve editor (the ∿ button) has a **Fade…** button for a gain and a mix.
 

@@ -276,6 +276,12 @@ public static partial class ForeignPlugins
         return hash;
     }
 
+    /// <summary>Forgets the remembered hashes, as <see cref="StandardPlugins.ForgetHashes"/>.</summary>
+    internal static void ForgetHashes()
+    {
+        lock (Hashes) Hashes.Clear();
+    }
+
     /// <summary>
     /// Reads a file that is about to run and keeps it open. On Windows nobody can write, replace or delete it until the handle is closed: what runs is what was read.
     /// </summary>

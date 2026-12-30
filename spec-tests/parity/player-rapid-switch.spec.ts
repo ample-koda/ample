@@ -50,7 +50,7 @@ test('a Stop while a Play is loading leaves nothing playing and nothing pending'
   expect(final.loading).toBeNull();
 });
 
-test('rapid switching between two takes ends on the last one with a single player @quarantine', async ({ page }) => {
+test('rapid switching between two takes ends on the last one with a single player', async ({ page }) => {
   const takes = await builtTakes(page);
   await page.evaluate(async ([a, b]) => {
     const player = await import('/app/player.js');
@@ -60,5 +60,40 @@ test('rapid switching between two takes ends on the last one with a single playe
   const final = await state(page);
   expect(final.take).toBe(takes.drums);
   expect(await page.evaluate(() => document.querySelectorAll('audio').length)).toBeLessThanOrEqual(1);
+  await page.evaluate(async () => (await import('/app/player.js')).stop());
+});
+
+// The take that plays is chosen again while the number of the other one is still being asked for: the other one may not take its place a moment later.
+test('A, B and A again: the player stays on A', async ({ page }) => {
+  const takes = await builtTakes(page);
+  await page.route(`**/api/takes/${encodeURIComponent(takes.bass)}`, async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
+  await page.evaluate(async ([a, b]) => {
+    const player = await import('/app/player.js');
+    await player.play(a);
+    void player.play(b);
+    await new Promise((r) => setTimeout(r, 50));
+    await player.play(a);
+  }, [takes.drums, takes.bass]);
+  await page.waitForTimeout(1200);   // the answer for B is in
+  const final = await state(page);
+  expect(final.take).toBe(takes.drums);
+  expect(final.playing).toBe(true);
+  await page.evaluate(async () => (await import('/app/player.js')).stop());
+});
+
+test('A, B, A and B again: B plays', async ({ page }) => {
+  const takes = await builtTakes(page);
+  await page.route(`**/api/takes/${encodeURIComponent(takes.bass)}`, async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
+  await page.evaluate(async ([a, b]) => {
+    const player = await import('/app/player.js');
+    await player.play(a);
+    void player.play(b);
+    await new Promise((r) => setTimeout(r, 50));
+    await player.play(a);
+    await player.play(b);
+  }, [takes.drums, takes.bass]);
+  const final = await state(page);
+  expect(final.take).toBe(takes.bass);
+  expect(final.playing).toBe(true);
   await page.evaluate(async () => (await import('/app/player.js')).stop());
 });

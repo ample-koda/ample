@@ -96,7 +96,7 @@ public sealed class SynthSoundRowTests
         System.Windows.Threading.DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
         clock.Tick += (_, _) => waited++;
         clock.Start();
-        WpfThread.PumpUntil(() => waited >= 14, leastMs: 0);   // longer than the wait for a sound
+        WpfThread.PumpUntil(() => waited >= 32, leastMs: 0);   // longer than the wait for a sound
         clock.Stop();
         Assert.Empty(heard);
     });

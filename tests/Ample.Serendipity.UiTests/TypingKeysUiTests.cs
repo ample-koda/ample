@@ -9,6 +9,7 @@ namespace Ample.Serendipity.UiTests;
 /// The letters of the computer keyboard play notes in the whole window (issue 57), with real keys: over the Playlist they play, in the code and in a search box they
 /// are text, and a note ends when the window loses the keyboard. What is held is read from the item status of the window; no sound is listened to.
 /// </summary>
+[StudioCloses]
 public sealed class TypingKeysUiTests
 {
     private const string Song = "composition \"typing\" { ample 4  tempo 120  master-seed 3 }\n\n"

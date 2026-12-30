@@ -2,6 +2,7 @@
 // built song, and preview of a bar range. @ample:arrangement @ample:preview-playback
 
 import { movedClip, resizedClip, rulerStep } from '../lib/arrangement-keys.mjs';
+import { primaryDrag } from '../lib/pointer-drag.mjs';
 import { createPendingSteps } from '../lib/pending-steps.mjs';
 import { $, activatable, ask, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
@@ -39,6 +40,8 @@ const openTracks = new Set();
 let labelsObserver = null;
 
 const songBars = (nodes) => Math.max(16, ...nodes.flatMap((n) => n.parts.map((p) => p.at + p.length - 1)));
+/** Whether a take is in the player and stays there: with another one on its way it is played again, which ends that one. */
+const inPlayer = (take) => { const state = playerState(); return state.take === take && (!state.loading || state.loading === take); };
 const masterTake = () => masterTakeOf(S.build.takes || {}, flat().nodes.map((n) => n.id), flat().nodes);
 
 export const writeParts = (node, parts, trimBars) => edit([
@@ -106,6 +109,23 @@ function playlistEntry() {
       document.querySelector('#btabs button[data-t="playlist"]')?.click();
     },
   });
+}
+
+// The places a person asks for in a take, counted per take: only the newest one of a take may still be sought in it.
+const placesAsked = new Map();
+const newPlace = (take) => { const place = (placesAsked.get(take) ?? 0) + 1; placesAsked.set(take, place); return place; };
+
+/** Seeks at once: this is the newest place that was asked for in this take. */
+const seekNow = (take, seek) => { newPlace(take); seek(); };
+
+/**
+ * Plays a take and then seeks in it, only when that play is the one that went through, the take is the one in the player and no newer place was
+ * asked for meanwhile. A play that was overtaken or stopped resolves too: its seek would move whatever plays by then. And a play that starts late
+ * would take the take back to where the press was, after the drag went on.
+ */
+function playThen(take, seek) {
+  const mine = newPlace(take);
+  return play(take).then((went) => { if (went && mine === placesAsked.get(take) && inPlayer(take)) seek(); }).catch((x) => { if (!x.toasted) toast(x.message); });
 }
 
 /** What has the keyboard focus inside the arrangement, as a key that still finds it after the arrangement is drawn again. */
@@ -209,9 +229,9 @@ export function renderArrangement() {
     if (!take) return;
     const seconds = axis.secondsAtX(e.clientX - wave.getBoundingClientRect().left) - places.secondsAt(Number(wave.dataset.firstBar));
     const seek = () => { const duration = playerState().duration; if (duration) seekFraction(seconds / duration); };
-    if (playerState().take === take) seek(); else play(take).then(seek).catch((x) => { if (!x.toasted) toast(x.message); });
+    if (inPlayer(take)) seekNow(take, seek); else playThen(take, seek);
   };
-  wave.onpointerdown = (e) => { wave.setPointerCapture(e.pointerId); scrub(e); wave.onpointermove = scrub; wave.onpointerup = () => { wave.onpointermove = null; wave.onpointerup = null; }; };
+  primaryDrag(wave, { start: scrub, move: scrub });
   wave.onkeydown = (event) => {
     if (!take) return;
     const step = event.shiftKey ? 10 : 2, state = playerState(), now = state.take === take ? state.time : 0;
@@ -219,7 +239,7 @@ export function renderArrangement() {
     if (target === undefined) return;
     event.preventDefault();
     const seek = () => { const duration = playerState().duration; if (duration) seekFraction(Math.max(0, Math.min(1, target / duration))); };
-    if (state.take === take) seek(); else play(take).then(seek).catch((x) => { if (!x.toasted) toast(x.message); });
+    if (inPlayer(take)) seekNow(take, seek); else playThen(take, seek);
   };
   const more = el('button', { textContent: '▾', title: take ? 'Stop or download this built audio' : 'Build first', disabled: !take });
   more.setAttribute('aria-label', 'Stop or download the built song');
@@ -344,19 +364,24 @@ export function renderArrangement() {
     renderArrangement();
     notify();
   };
-  ruler.onpointerdown = (e) => {
-    const r = ruler.getBoundingClientRect();
-    const at = (ev) => Math.max(0, Math.min(bars - 1, axis.barIn(ev.clientX - r.left) - 1));
-    const first = at(e);
-    ruler.setPointerCapture(e.pointerId);
-    ruler.onpointermove = (ev) => {
+  // the right button asks for the menu: it chooses no bars, and the ruler stays under the pointer until the menu is there (primaryDrag)
+  let rulerLeft = 0, first = 0;
+  const at = (ev) => Math.max(0, Math.min(bars - 1, axis.barIn(ev.clientX - rulerLeft) - 1));
+  primaryDrag(ruler, {
+    start: (e) => { rulerLeft = ruler.getBoundingClientRect().left; first = at(e); },
+    move: (ev) => {
       const a = Math.min(first, at(ev)), b = Math.max(first, at(ev));
       sel.style.display = 'block'; sel.style.left = `${axis.x(a + 1)}px`; sel.style.width = `${axis.width(a + 1, b - a + 1)}px`;
-    };
-    // a click is also where the next Play starts
-    ruler.onpointerup = (ev) => { ruler.onpointermove = null; ruler.onpointerup = null; const a = Math.min(first, at(ev)), b = Math.max(first, at(ev));
-      S.range = { firstBar: a + 1, bars: b - a + 1 }; if (a === b && !playerState().playing) placeClicked(a + 1); renderArrangement(); notify(); };
-  };
+    },
+    end: (ev, cancelled) => {
+      if (cancelled) { renderArrangement(); return; }   // the bars that were chosen before it stay
+      const a = Math.min(first, at(ev)), b = Math.max(first, at(ev));
+      S.range = { firstBar: a + 1, bars: b - a + 1 };
+      if (a === b && !playerState().playing) placeClicked(a + 1);   // a click is also where the next Play starts
+      renderArrangement();
+      notify();
+    },
+  });
   const lane = tempoLane(axis, bars);
   arr.append(lane.track, ruler);
   labelContent.append(lane.label);
@@ -535,15 +560,12 @@ function attachExpand(bar, track, node) {
   }, true);
   if (openTracks.has(node.id)) { track.classList.add('open'); ensure(); }
   btn.onclick = () => { const take = takeId(); if (take) toggle(take).catch((e) => toast(e.message)); else toast('Build this block first.'); };
-  wv.onpointerdown = (event) => {
-    const take = takeId();
-    if (!take) return;
-    wv.setPointerCapture(event.pointerId);
-    const scrub = (e) => { const r = wv.getBoundingClientRect(), f = (e.clientX - r.left) / r.width; if (playerState().take === take) seekFraction(f); else play(take).then(() => seekFraction(f)).catch((x) => { if (!x.toasted) toast(x.message); }); };
-    scrub(event);
-    wv.onpointermove = scrub;
-    wv.onpointerup = () => { wv.onpointermove = null; wv.onpointerup = null; };
+  let take = null;   // the take of the drag that goes on
+  const scrub = (e) => {
+    const r = wv.getBoundingClientRect(), f = (e.clientX - r.left) / r.width;
+    if (inPlayer(take)) seekNow(take, () => seekFraction(f)); else playThen(take, () => seekFraction(f));
   };
+  primaryDrag(wv, { start: (event) => { take = takeId(); if (!take) return false; return scrub(event); }, move: scrub });
   wv.onkeydown = (event) => {
     const take = takeId();
     if (!take) return;
@@ -552,7 +574,7 @@ function attachExpand(bar, track, node) {
     if (target === undefined) return;
     event.preventDefault();
     const seek = () => { const duration = playerState().duration; if (duration) seekFraction(Math.max(0, Math.min(1, target / duration))); };
-    if (state.take === take) seek(); else play(take).then(seek).catch((x) => { if (!x.toasted) toast(x.message); });
+    if (inPlayer(take)) seekNow(take, seek); else playThen(take, seek);
   };
   ex.dataset.block = node.id;
   bar.append(ex);

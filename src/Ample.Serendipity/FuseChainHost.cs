@@ -116,7 +116,11 @@ public sealed partial class FuseChainHost
     /// <summary>Starts the live chain of a block without a caller that awaits it: a failure is said on the status line and logged (E4).</summary>
     /// <param name="song">The song.</param>
     /// <param name="block">The block.</param>
-    public void Listen(SongDocument song, string block) => Launch(() => ListenAsync(song, block), $"The live chain of {block} cannot start: ");
+    public void Listen(SongDocument song, string block)
+    {
+        Asked++;
+        Launch(() => ListenAsync(song, block), $"The live chain of {block} cannot start: ");
+    }
 
     /// <summary>Hears a value of a live block before it is written (static entry for panels; Z6).</summary>
     /// <param name="block">The block.</param>
@@ -268,7 +272,7 @@ public sealed partial class FuseChainHost
         {
             if (now.Blocks.FirstOrDefault(b => b.Name == part) is not { } node || was.Blocks.FirstOrDefault(b => b.Name == part) is not { } old) return any;
             if (Fingerprint(node) == Fingerprint(old)) continue;
-            IStreamingEffect? effect = MakeEffect(node, FuseParameters.Of(node, current.Spec, songVersion: AmpleVersions.Of(now)), v.Input.SampleRate, v.Channels,
+            IStreamingEffect? effect = MakeEffect(current.Spec, node, FuseParameters.Of(node, current.Spec, songVersion: AmpleVersions.Of(now)), v.Input.SampleRate, v.Channels,
                 monoIn.GetValueOrDefault(part), FusePlan.From(timing, node, now, current.Spec, current.ProjectRoot),
                 p.Keys?.ContainsKey(part) == true, p, analyses, Modes.Of(node, now), current.ProjectRoot);
             any |= effect is not null && v.Retune(part, effect);   // P1b: a twin that can take the values keeps what rings, else it fades in
@@ -411,6 +415,7 @@ public sealed partial class FuseChainHost
             pulse,
             FuseWorkers.ForStudio is not null)   // Z84: the tree renders its heavy branches on the workers
         {
+            Song = true,
             Imports = pulse ? ImportsOf(current) : null,   // P8: Pulse plays an imported song live through its own plan
             ProjectRoot = WatchPlugins(current.ProjectRoot),
         };
@@ -451,11 +456,7 @@ public sealed partial class FuseChainHost
         (IFuseInput? bottom, bool mono, string message) = await BottomAsync(current, song.Path, now, parsed, made, rate, channels, opened, toTake);
         Trace?.Invoke("core: bottom made");
         if (bottom is not null) bottom = await WithTailAsync(current, song.Path, now, parsed, made, rate, bottom);
-        // a tracker right under the chain of the target is played ahead by a worker, as every branch is
-        if (bottom is not null && (bottom is PlacedInput tailed ? tailed.Inner : bottom) is InstrumentInput { Instrument.BlockType: "tracker" } && FuseWorkers.ForStudio is { } ahead)
-        {
-            bottom = new AheadInput(new FuseChainVoice(bottom, [], workers: ahead) { MonoOut = mono, SourceBlock = made.Source }, ahead);
-        }
+        if (bottom is not null) bottom = PlayedAhead(bottom, mono, made.Source);
 
         Dictionary<string, FuseChainVoice> keyVoices = new(StringComparer.Ordinal);
         foreach ((string keyed, FusePlan keyPlan) in bottom is null ? new Dictionary<string, FusePlan>() : made.Keys ?? new Dictionary<string, FusePlan>())
@@ -516,7 +517,7 @@ public sealed partial class FuseChainHost
             monoIn[live] = mono;
             StreamTiming own = FusePlan.From(timing, node, parsed, current.Spec, current.ProjectRoot);
             Func<string, string> blockValues = FuseParameters.Of(node, current.Spec, songVersion: AmpleVersions.Of(parsed));   // a distortion's oversample by its block's version
-            if (MakeEffect(node, blockValues, rate, channels, mono, own, keyVoices.ContainsKey(live), made, measured!, Modes.Of(node, parsed), current.ProjectRoot) is not { } effect)
+            if (MakeEffect(current.Spec, node, blockValues, rate, channels, mono, own, keyVoices.ContainsKey(live), made, measured!, Modes.Of(node, parsed), current.ProjectRoot) is not { } effect)
             {
                 // Z70: no twin for a block the plan wanted live: it and the blocks before it play from their take, never a stage without an effect
                 bottom.RetireAll();
@@ -528,7 +529,7 @@ public sealed partial class FuseChainHost
                 return;
             }
 
-            makers[live] = MakerOf(rate, channels, mono, own, keyVoices.ContainsKey(live), made, measured!, current.ProjectRoot);
+            makers[live] = MakerOf(current.Spec, rate, channels, mono, own, keyVoices.ContainsKey(live), made, measured!, current.ProjectRoot);
             // Z87: a splitter narrows; Z94: the channel mode; a delay 2.0 widens
             mono = StreamingEffects.MonoAfter(node.Type, blockValues, made.OutputOf(live), mono, Modes.Of(node, parsed), made.SectionsOf(live));
             BlockMeter meter = new();
@@ -560,7 +561,11 @@ public sealed partial class FuseChainHost
             return;
         }
 
-        FuseChainVoice made2 = new(bottom, stages, keys: keyVoices, workers: FuseWorkers.ForStudio) { WarmUpFrames = WarmUpOf(current, parsed, made, rate) };
+        FuseChainVoice made2 = new(bottom, stages, keys: keyVoices, workers: FuseWorkers.ForStudio)
+        {
+            WarmUpFrames = WarmUpOf(current, parsed, made, rate),
+            Echoes = TimeLength.Echoes(current.Spec, current.ProjectRoot, parsed, made, rate),
+        };
         foreach ((string name, FuseChainVoice.Maker make) in makers) made2.Makers[name] = make;
         foreach (string below in made.AllLive())
         {
@@ -606,11 +611,11 @@ public sealed partial class FuseChainHost
         {
             // before it plays (the audio thread has not seen it yet): to the place, warmed up there off the audio thread (W66)
             // Z106: also at the start of the song when the tree has rings: the seek drops what they rendered while the tree was made (a hot ring is short
-            // from here on) and they are full before the first buffer
+            // from here on) and they are full before the first buffer. And when it reads ahead, else the first buffer makes all of that
             Trace?.Invoke("core: prime");
-            if ((startFrame > 0 || madeRings.Count > 0) && !await Task.Run(() => made2.Prime(startFrame)))
+            if ((startFrame > 0 || madeRings.Count > 0 || made2.TreeLatencyFrames > made2.OutputLatencyFrames) && !await Task.Run(() => made2.Prime(startFrame)))
             {
-                Log("warning", "Fuse: the warm-up did not get its frames in time; the chain starts cold.", null);
+                Log("warning", "Fuse: the warm-up did not get its frames in time; the rest is made while it starts.", null);
             }
             if (mine != version || !ReferenceEquals(Project(), current))
             {
@@ -699,7 +704,7 @@ public sealed partial class FuseChainHost
         rings = madeRings;
         PublishStates(made, parsed);
         double deviceMs = StudioAudioOutput.Shared.OutputLatency.TotalMilliseconds;
-        string lookAhead = FuseDiagnostics.LookAheadLine(made2.TreeLatencyFrames * 1000.0 / rate, FuseSettings.Current.MaxLatencyMs, deviceMs);
+        string lookAhead = FuseDiagnostics.LookAheadLine(made2.TreeLatencyFrames * 1000.0 / rate, FuseSettings.Current.LimitMs(asked.Song), deviceMs);
         Log("info", $"Fuse: {block} - {made2.TreeLatencyFrames} frames of look-ahead over the whole tree. {lookAhead}", null);
         if (fit.DeviceOver is { } alone) Log("warning", $"Fuse: {alone}; every block with a look-ahead plays from its take.", null, "device", alone);
         foreach (string stepped in fit.Reasons) Log("warning", stepped, null);   // W8: what the budget changed, once per change
@@ -730,6 +735,7 @@ public sealed partial class FuseChainHost
         if (song.Text != now) TextChanged();   // changed while the tree was made: it is read again
         string liveText = made.Live.Count == 0 ? "nothing runs live" : string.Join(", ", made.Live) + " live";
         string from = made.Cut is not null ? $"its own bars of {made.Source}"
+            : made.Timed is not null ? $"{made.Source}, which plays the sound under it in another order"
             : made.Inputs is { Count: > 0 } mixed ? $"a live mix of {made.Source} ({mixed.Count} inputs)" : "the take of " + made.Source;
         string withKey = made.Keys is { Count: > 0 } keyPlans ? $" ({string.Join(", ", keyPlans.Keys)} with a live key)" : string.Empty;
         string fell = string.Join(' ', toTake.Values);
@@ -792,7 +798,7 @@ public sealed partial class FuseChainHost
         if (how.Pulse) policy = policy with { Pulse = true, Imports = how.Imports };   // Pulse: the windowed approximations too, and imported songs live (P8)
         if (how.ProjectRoot is { } root) policy = policy with { ProjectRoot = root };   // a plugin effect is a program of the project's machine: its twin needs the folder
         if (FusePlan.For(parsed, spec, block, rate: how.Rate, policy: policy) is not { } made) return null;
-        (long limit, string? deviceOver) = FuseBudget.Limit(settings.MaxLatencyMs, how.DeviceMs, how.Rate);
+        (long limit, string? deviceOver) = FuseBudget.Limit(settings.LimitMs(how.Song), how.DeviceMs, how.Rate);
         limit = Math.Max(0, limit - how.OutFrames);   // W62: the resampler before the output reads ahead too
         // Z84: branches rendered ahead on the workers do not count against the limit
         FuseFit fit = FuseBudget.Fit(made, (p, b) => FuseBudget.Strategies(parsed, spec, p, b, how.Rate, policy), limit, how.Rate, deviceOver, how.Workers);
@@ -842,6 +848,9 @@ public sealed partial class FuseChainHost
         /// <summary>Gets how an import-amplet block finds the song it plays live (P8, Pulse); null: its take plays.</summary>
         public FusePolicy.ImportResolver? Imports { get; init; }
 
+        /// <summary>Gets a value indicating whether the tree plays a written song: its look-ahead has a wider limit than what is played live (<see cref="FuseSettings.LimitMs"/>).</summary>
+        public bool Song { get; init; }
+
         /// <summary>Gets the project folder; null makes the plan without one (a plugin effect then plays its take).</summary>
         public string? ProjectRoot { get; init; }
     }
@@ -870,13 +879,14 @@ public sealed partial class FuseChainHost
     // Z99: the bottom of a chain whose target rings on past its input (a reverb or a delay, the master with its tail) gets silence after it up to the length of the target's take
     private static async Task<IFuseInput> WithTailAsync(IFuseProject current, string path, string text, AmpleDocument parsed, FusePlan plan, int rate, IFuseInput bottom)
     {
-        if (bottom is not (TakeInput or InstrumentInput or MixSource) || (plan.Live.Count == 0 && !(bottom is MixSource && plan.Source == plan.Target))) return bottom;
+        if (bottom is not (TakeInput or InstrumentInput or MixSource or TimeSource) || (plan.Live.Count == 0 && !(bottom is MixSource && plan.Source == plan.Target))) return bottom;
         // Pulse goes round with the song: an echo rings on into the next lap
         int version = AmpleVersions.Of(parsed);
         if (current is PulseProject && parsed.Blocks.Any(b => plan.Live.Contains(b.Name) && EchoRing.Rings(b, parsed.Blocks, version))) return bottom;
         if (await TargetFramesAsync(current, path, text, parsed, plan.Target, rate) is not { } frames) return bottom;
         if (bottom is TakeInput take) return Tailed(take, frames);
-        if (bottom is InstrumentInput played) return played.Instrument.LengthFrames is var own and > 0 && frames > own ? new PlacedInput(played, 0, own, frames) : played;
+        if (bottom is InstrumentInput played) return played.Instrument.LengthFrames is var own and > 0 && frames > own ? new PlacedInput(played, 0, own, frames) { RingsTo = frames } : played;
+        if (bottom is TimeSource turned) return frames > turned.TotalFrames ? new PlacedInput(turned, 0, turned.TotalFrames, frames) { RingsTo = frames } : turned;
         ((MixSource)bottom).RingOn(frames);
         return bottom;
     }
@@ -977,7 +987,7 @@ public sealed partial class FuseChainHost
     internal static int ChainRate(AmpleDocument parsed) => FusePlan.TimingOf(parsed, 1).SongRate;
 
     // the Fuse limit less the look-ahead of the resampler before the output (W62), for the guard after building
-    private static double MaxMsLeft(Played how) => FuseSettings.Current.MaxLatencyMs - (how.Rate > 0 ? how.OutFrames * 1000.0 / how.Rate : 0);
+    private static double MaxMsLeft(Played how) => FuseSettings.Current.LimitMs(how.Song) - (how.Rate > 0 ? how.OutFrames * 1000.0 / how.Rate : 0);
 
     /// <summary>The look-ahead of the resampler a tree at a rate needs for a device (W62): none at the same rate.</summary>
     /// <param name="chainRate">The rate of the tree.</param>
@@ -1018,11 +1028,17 @@ public sealed partial class FuseChainHost
     /// <summary>Gets the Fuse state of every block of the chain that plays (W64).</summary>
     public IReadOnlyDictionary<string, FuseKind> States { get; private set; } = new Dictionary<string, FuseKind>();
 
+    /// <summary>Gets how many times a playback was asked for (Play, Listen, Hear); a jump and a tree made again after an edit are the same one.</summary>
+    public int Asked { get; private set; }
+
     /// <summary>Plays the whole song through Fuse (W63): the master's chain live, its sources from their takes (built when they changed).</summary>
     /// <param name="song">The song.</param>
     /// <returns>False when the song has no master block.</returns>
     public bool PlaySong(SongDocument song)
-        => PlaySongAt(song, 0);
+    {
+        Asked++;
+        return PlaySongAt(song, 0);
+    }
 
     /// <summary>Pauses or plays on the Fuse playback (W13).</summary>
     /// <returns>True when it is paused now.</returns>
@@ -1815,6 +1831,7 @@ public sealed partial class FuseChainHost
 
         TurnInstruments(current, v, parsed);   // plan/pulse-live P2: the values of a live instrument are taken while it plays
 
+        SayMeasuredBefore(next, was, parsed, current.Spec);
         bool changedBelow = false;
         foreach (string live in next.AllLive().Distinct(StringComparer.Ordinal).ToList())
         {
@@ -1896,7 +1913,26 @@ public sealed partial class FuseChainHost
             toTake?.TryAdd(plan.Source, $"The song {plan.Source} imports could not be played live: it plays from its take.");
         }
 
-        if (plan.Inputs is { Count: > 0 } sendInputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Type: "send" } sendBlock)
+        // a block that plays its input in another order (FuseChainHost.Time.cs); when that cannot be, its take plays, with the reason
+        if (plan.Timed is not null)
+        {
+            (TimeSource? turned, string noTurn) = await TimeBottomAsync(current, path, text, parsed, plan, rate, channels, opened, toTake);
+            if (turned is not null) return (turned, ExpectedMono(parsed, current.Spec, plan with { Live = [] }), string.Empty);
+            toTake?.TryAdd(plan.Source, $"{plan.Source} plays from its take: {noTurn}");
+            plan = plan with { Timed = null, Inputs = null };
+        }
+
+        // the controls that steer a mixer, a bus, a send or an instrument; when one of them has no content the take of the block plays, with the reason
+        (SteeredValues? steered, bool worked) = (null, true);
+        if (plan.Cut is null && (plan.Inputs is { Count: > 0 } || plan.PlaysOwn || plan.NotesFrom is not null) && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } source
+            && ControlLines.Of(source, current.Spec).Count > 0)
+        {
+            steered = await SteeredAsync(current, path, text, parsed, source);
+            worked = steered is not null;
+            if (!worked) toTake?.TryAdd(plan.Source, $"A control of {plan.Source} could not be worked out: it plays from its take.");
+        }
+
+        if (worked && plan.Inputs is { Count: > 0 } sendInputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Type: "send" } sendBlock)
         {
             // the inputs are made side by side (a song of 300 blocks waited for each in turn)
             if (await SubVoicesAsync(current, path, text, parsed, sendInputs, rate, channels, opened, toTake) is not { } sent)
@@ -1905,10 +1941,13 @@ public sealed partial class FuseChainHost
             }
 
             bool sentMono = sent.Values.All(v => v.MonoOut);
-            // the send is as long as its longest input: a shorter one is silent after its end, as in the build, and does not begin again under it
+            // the send is as long as the build makes it (a control that is connected counts too), or as its longest input: a shorter one is silent after its end and does not
+            // begin again under it
             if (current is not PulseProject)
             {
-                long longest = FuseChainVoice.LongestLap([.. sent.Values]);
+                int bars = Ample.Engine.Engine.BuildEngine.RenderedBars(
+                    sendBlock, parsed, Ample.Audio.Engine.BuildFiles.Of(current.ProjectRoot, StudioSession.FindAmpleRoot()), current.Spec);
+                long longest = Math.Max(FuseChainVoice.LongestLap([.. sent.Values]), FramesOf(FusePlan.TimingOf(parsed, rate), 1, bars));
                 foreach (FuseChainVoice v in sent.Values) v.LastUntil(longest);
             }
 
@@ -1916,7 +1955,7 @@ public sealed partial class FuseChainHost
             bool sentFloat = Ample.Audio.Engine.TakePrecision.MakesFloat(sendBlock, mode);   // ample 3: Build sums a send in float, from 16-bit inputs too
             // W10: heavy inputs on workers
             SendSource sum = new(sendBlock, sent, plan.SourceOutput == "send", workers: FuseWorkers.ForStudio, floats: sentFloat, timing: FusePlan.TimingOf(parsed, rate),
-                silent: SilentLines.Shared.At(path, plan.Source));
+                silent: SilentLines.Shared.At(path, plan.Source), steered: steered);
             return (sum, sentMono, string.Empty);
         }
 
@@ -1937,7 +1976,7 @@ public sealed partial class FuseChainHost
             foreach (FuseChainVoice part in parts.Values) part.RetireAll();
             toTake?.TryAdd(plan.Source, $"{plan.Source} {reason}");
         }
-        else if (plan.Inputs is { Count: > 0 } inputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } mixer)
+        else if (worked && plan.Inputs is { Count: > 0 } inputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } mixer)
         {
             if (await SubVoicesAsync(current, path, text, parsed, inputs, rate, channels, opened, toTake) is not { } voices)
             {
@@ -1953,27 +1992,26 @@ public sealed partial class FuseChainHost
                 foreach (FuseChainVoice v in voices.Values) v.LastUntil(longest);
             }
 
-            string? Value(string name) => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
-            bool placed = Enumerable.Range(1, MixChannels.Top(mixer)).Any(k => MixChannels.Text(Value, "pan", k) is not ("c" or "centre" or "center" or "0"))   // a curve places it too
-                || Value("channels") == "stereo";
-            bool oneSide = Value("channels") == "mono" || (allMono && !placed);
+            string? sides = mixer.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"');
+            bool oneSide = sides == "mono" || (allMono && sides != "stereo" && !LiveTwins.Places(mixer));
             MixSource sum = new(
                 // takes float: a float sum
                 mixer, voices, workers: FuseWorkers.ForStudio, floatTakes: parsed.Project?.FloatTakes == true, timing: FusePlan.TimingOf(parsed, rate), turnsPans: !oneSide,
-                silent: SilentLines.Shared.At(path, plan.Source));
+                silent: SilentLines.Shared.At(path, plan.Source), steered: steered);
             return (sum, oneSide, string.Empty);
         }
 
         // W19: a SoundFont twin learns the level of its take when it is made (a pass over its voices), so it is made off this thread
-        if (plan.PlaysOwn && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } own)
+        if (worked && plan.PlaysOwn && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } own)
         {
             // W20: drums play live from their own text, nothing is built; Z50: without a twin the take plays, and the board says TAKE with the reason
             (IReadOnlyDictionary<string, byte[]>? ownCuts, string ownWhy) = await ChokeNotesAsync(current, path, text, parsed, own, rate);   // a drum block in a choke group
             if (ownWhy.Length == 0 && await Task.Run(() => FuseInstruments.Create(
-                current.Spec, current.ProjectRoot, parsed, own, null, rate, current.Measures, chokeInputs: ownCuts, output: plan.SourceOutput, trackers: TreeTrackers.Value)) is { } self
+                current.Spec, current.ProjectRoot, parsed, own, null, rate, current.Measures, chokeInputs: ownCuts, output: plan.SourceOutput, trackers: TreeTrackers.Value,
+                steered: steered)) is { } self
                 && await StreamingInstruments.WhenReady(self))
             {
-                InstrumentInput input = new(self, rate, channels) { Output = plan.SourceOutput, Cuts = ownCuts };
+                InstrumentInput input = new(self, rate, channels) { Output = plan.SourceOutput, Cuts = ownCuts, Steered = steered };
                 return (input, input.Mono, string.Empty);
             }
 
@@ -1983,7 +2021,7 @@ public sealed partial class FuseChainHost
                 : $"{plan.Source} has no live twin here: it plays from its take.");
         }
 
-        if (plan.NotesFrom is { } notes && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } instrument)
+        if (worked && plan.NotesFrom is { } notes && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } instrument)
         {
             // W18: the instrument plays live from the notes of the block that makes them (a small build); when that fails its take plays (Z50: with the reason)
             (byte[]? data, _, string why) = await Task.Run(() => current.BuildBlockDataAsync(path, text, notes.Block, notes.Output));
@@ -1999,7 +2037,7 @@ public sealed partial class FuseChainHost
             (IReadOnlyDictionary<string, byte[]>? cuts, string cutWhy) = data is null ? (null, string.Empty) : await ChokeNotesAsync(current, path, text, parsed, instrument, rate);
             if (data is not null && cutWhy.Length == 0
                 && await Task.Run(() => FuseInstruments.Create(
-                    current.Spec, current.ProjectRoot, parsed, instrument, data, rate, current.Measures, key, cuts, plan.SourceOutput, TreeTrackers.Value)) is { } live
+                    current.Spec, current.ProjectRoot, parsed, instrument, data, rate, current.Measures, key, cuts, plan.SourceOutput, TreeTrackers.Value, steered)) is { } live
                 && await StreamingInstruments.WhenReady(live))
             {
                 // P2: a knob makes its twin again from these notes and key; a live block the key is made from does not change on its own (KeyReads)
@@ -2007,6 +2045,7 @@ public sealed partial class FuseChainHost
                 {
                     Output = plan.SourceOutput,
                     Cuts = cuts,
+                    Steered = steered,
                     Key = key,
                     KeyReads = key is null ? null : KeyReadsOf(parsed, plan.KeyFrom!.Value.Block),
                 };
@@ -2194,7 +2233,7 @@ public sealed partial class FuseChainHost
         {
             BlockNode node = parsed.Blocks.First(b => b.Name == live);
             Func<string, string> blockValues = FuseParameters.Of(node, current.Spec, songVersion: AmpleVersions.Of(parsed));   // a distortion's oversample by its block's version
-            if (MakeEffect(node, blockValues, rate, channels, mono, FusePlan.From(timing, node, parsed, current.Spec, current.ProjectRoot), keys.ContainsKey(live), keyPlan, measured,
+            if (MakeEffect(current.Spec, node, blockValues, rate, channels, mono, FusePlan.From(timing, node, parsed, current.Spec, current.ProjectRoot), keys.ContainsKey(live), keyPlan, measured,
                 Modes.Of(node, parsed), current.ProjectRoot) is not { } effect)
             {
                 bottom.RetireAll();   // Z70: a branch without a twin is not built (the caller says so) rather than a stage without an effect
@@ -2204,11 +2243,18 @@ public sealed partial class FuseChainHost
             BlockMeter meter = new();   // made with the branch, not per buffer: the audio thread only writes its peaks
             mine.Add((live, meter));
             stages.Add((live, effect, meter));
-            makers[live] = MakerOf(rate, channels, mono, FusePlan.From(timing, node, parsed, current.Spec, current.ProjectRoot), keys.ContainsKey(live), keyPlan, measured, current.ProjectRoot);
+            makers[live] = MakerOf(
+                current.Spec, rate, channels, mono, FusePlan.From(timing, node, parsed, current.Spec, current.ProjectRoot), keys.ContainsKey(live), keyPlan, measured, current.ProjectRoot);
             mono = StreamingEffects.MonoAfter(node.Type, blockValues, keyPlan.OutputOf(live), mono, Modes.Of(node, parsed), keyPlan.SectionsOf(live));
         }
 
-        FuseChainVoice branch = new(bottom, stages, keys: keys, workers: FuseWorkers.ForStudio) { MonoOut = mono, PlacedAt = placedAt, SourceBlock = keyPlan.Source };
+        FuseChainVoice branch = new(bottom, stages, keys: keys, workers: FuseWorkers.ForStudio)
+        {
+            MonoOut = mono,
+            PlacedAt = placedAt,
+            SourceBlock = keyPlan.Source,
+            Echoes = TimeLength.Echoes(current.Spec, current.ProjectRoot, parsed, keyPlan, rate),
+        };
         foreach ((string name, FuseChainVoice.Maker make) in makers) branch.Makers[name] = make;
         // only a branch that was made puts its meters in: in the set of its tree, or held until the branch made again is heard
         if (held is not null)
@@ -2263,24 +2309,23 @@ public sealed partial class FuseChainHost
     }
 
     private static FuseChainVoice.Maker MakerOf(
-        int rate, int channels, bool mono, StreamTiming timing, bool keyed, FusePlan plan, IReadOnlyDictionary<string, NormalizeAnalysis> measured,
+        SpecData spec, int rate, int channels, bool mono, StreamTiming timing, bool keyed, FusePlan plan, IReadOnlyDictionary<string, NormalizeAnalysis> measured,
         string? projectRoot) =>
-        (node, values, mode) => MakeEffect(node, values, rate, channels, mono, timing, keyed, plan, measured, mode, projectRoot);
+        (node, values, mode) => MakeEffect(spec, node, values, rate, channels, mono, timing, keyed, plan, measured, mode, projectRoot);
 
     // the twin of a live block: a normalize from its measured input (W30), an approximation where the plan chose one (W11), else the exact twin
     // (projectRoot: the folder of the project; null makes no twin for a block that runs a program of the machine, its take plays)
     internal static IStreamingEffect? MakeEffect(
-        BlockNode node, Func<string, string> values, int rate, int channels, bool mono, StreamTiming timing, bool keyed, FusePlan plan,
+        SpecData spec, BlockNode node, Func<string, string> values, int rate, int channels, bool mono, StreamTiming timing, bool keyed, FusePlan plan,
         IReadOnlyDictionary<string, NormalizeAnalysis> measured, string channelMode = "auto", string? projectRoot = null) =>
-        MakeTwin(node, values, rate, channels, mono, timing, keyed, plan, measured, projectRoot) is { } twin
+        MakeTwin(spec, node, values, rate, channels, mono, timing, keyed, plan, measured, projectRoot) is { } twin
             ? ChannelFold.Wrap(twin, channelMode, channels) : null;   // Z94: the channel mode of the block
 
     private static IStreamingEffect? MakeTwin(
-        BlockNode node, Func<string, string> values, int rate, int channels, bool mono, StreamTiming timing, bool keyed, FusePlan plan,
+        SpecData spec, BlockNode node, Func<string, string> values, int rate, int channels, bool mono, StreamTiming timing, bool keyed, FusePlan plan,
         IReadOnlyDictionary<string, NormalizeAnalysis> measured, string? projectRoot)
     {
-        // a block's own takes 16 or takes float replaces the song's mode for its twin, as Build and the segment planner read it (TakePrecision.BlockMode)
-        timing = BlockTiming(node, timing);
+        timing = LiveTwins.TimingOf(node, timing);
         if (node.Type == "normalize")
         {
             return measured.TryGetValue(node.Name, out NormalizeAnalysis? analysis) ? StreamingEffects.Normalize(values, analysis, channels, timing) : null;
@@ -2302,58 +2347,13 @@ public sealed partial class FuseChainHost
                 : read.Impulse is { } impulse ? StreamingEffects.Convolution(Pieces(FuseBudget.ReaderOf(plan, node.Name, values), impulse), impulse, channels, timing) : null;   // Z98
         }
 
-        // takes float / ample 3: a block that keeps a float take plays live only through a twin that reads and gives floats (the one the segment planner uses); the volume,
-        // mixer and bus carry floats themselves. A float block whose twin has no float path plays its take, as Build wrote it.
-        bool floatBlock = Ample.Audio.Engine.TakePrecision.MakesFloat(node, timing.FloatMode) && node.Type is not ("volume" or "mixer" or "bus" or "master");
-
-        // a block that reads controls follows their points (worked out by ControlsOfAsync) as its automation; an edit of such a parameter since then
-        // (another expression) has no points yet: no twin, its take plays until the tree is made again
-        IDisposable? controls = null;
-        if (node.ControlRefs.Count > 0)
-        {
-            if (!measured.TryGetValue(node.Name, out NormalizeAnalysis? found) || found.ControlPoints is not { } points || found.ControlValues is not { } bound) return null;
-            foreach ((string name, (string _, string from)) in bound)
-            {
-                if (values(name) != from) return null;
-            }
-
-            Func<string, string> written = values;
-            values = name => bound.TryGetValue(name, out (string Bound, string From) b) ? b.Bound : written(name);
-            controls = Ample.Audio.Engine.ControlBinding.Use(points);   // the twin copies the points when it is made
-        }
-
-        if (node.Type == "ringmod")
-        {
-            // without its notes a tone that follows them would play a fixed pitch: no twin then
-            string held = measured.TryGetValue(node.Name, out NormalizeAnalysis? ring) ? ring.RingNotes ?? string.Empty : string.Empty;
-            Func<string, string> others = values;
-            values = name => name == StreamingEffects.RingNotes ? held : others(name);
-        }
-
-        using IDisposable? scope = controls;
-        bool near = plan.Approximate?.Contains(node.Name) == true;
-        // W4: a block the budget stepped down is made with the value of its cheaper strategy (a limiter's shorter look-ahead)
-        IStreamingEffect? made = StreamingEffects.Create(
-            node.Type, FuseBudget.ReaderOf(plan, node.Name, values), rate, channels, mono, timing, keyed, approximate: near, output: plan.OutputOf(node.Name),
-            sections: SectionsFor(plan, node), host: projectRoot is null ? null : new EffectHost(projectRoot, node))
-            ?? (near ? StreamingEffects.PulseApproximation(node.Type, FuseBudget.ReaderOf(plan, node.Name, values), rate, channels, timing) : null);   // Pulse only
-        return floatBlock && !ReadsFloat(made, keyed) ? null : made;
+        // the controls and the notes were worked out by AnalysesAsync; W4: a block the budget stepped down gets the value of its cheaper strategy (a limiter's shorter look-ahead).
+        // Whether it reads a control is asked of the block itself, in both forms a song writes one: a caller that has no analysis of this block gets no twin for it
+        NormalizeAnalysis? found = measured.GetValueOrDefault(node.Name);
+        return LiveTwins.Effect(
+            node, values, rate, channels, mono, timing, keyed, plan, SectionsFor(plan, node), ControlLines.Of(node, spec).Count > 0 || found?.ControlLost == true, found?.Steered,
+            found?.RingNotes, projectRoot is null ? null : new EffectHost(projectRoot, node), now => FuseBudget.ReaderOf(plan, node.Name, now));
     }
-
-    /// <summary>The timing a block's twin is made with: the song's, with the take mode of the block (its own <c>takes</c> word, else the song's).</summary>
-    /// <param name="node">The block.</param>
-    /// <param name="timing">The timing of the song.</param>
-    /// <returns>The timing of the block.</returns>
-    internal static StreamTiming BlockTiming(BlockNode node, StreamTiming timing)
-    {
-        Ample.Audio.Engine.FloatMode mode = Ample.Audio.Engine.TakePrecision.BlockMode(timing.FloatMode, node.Parameters.FirstOrDefault(p => p.Name == "takes")?.Value);
-        if (mode == timing.FloatMode) return timing;
-        return timing with { FloatTakes = mode != Ample.Audio.Engine.FloatMode.None, FloatAll = mode == Ample.Audio.Engine.FloatMode.All };
-    }
-
-    // whether a twin reads floats from its input and gives floats on, as the float segments of the planner need it (SegmentPlanner.UsesFloat)
-    private static bool ReadsFloat(IStreamingEffect? twin, bool keyed) =>
-        keyed ? twin is IFloatKeyedStreamingEffect k && k.TakesFloat(true) : twin is IFloatStreamingEffect f && f.TakesFloat(true);
 
     // a response longer than the engine's block has no exact twin; the planner lets it through in Pulse alone, where it plays cut in pieces (an approximation)
     private static Func<string, string> Pieces(Func<string, string> values, Ample.Audio.Engine.ConvolutionImpulse impulse) =>
@@ -2409,15 +2409,12 @@ public sealed partial class FuseChainHost
         }
 
         // the controls the live blocks read, worked out from their takes at once (a block whose controls cannot be had gets no twin: it plays from its take)
-        BlockNode[] controlled = [.. plan.Live.Select(n => parsed.Blocks.FirstOrDefault(b => b.Name == n)).OfType<BlockNode>().Where(b => b.ControlRefs.Count > 0)];
-        NormalizeAnalysis?[] bound = await Task.WhenAll(controlled.Select(b => ControlsOfAsync(current, path, text, parsed, b)));
+        BlockNode[] controlled = [.. plan.Live.Select(n => parsed.Blocks.FirstOrDefault(b => b.Name == n)).OfType<BlockNode>().Where(b => ControlLines.Of(b, current.Spec).Count > 0)];
+        SteeredValues?[] bound = await Task.WhenAll(controlled.Select(b => SteeredAsync(current, path, text, parsed, b)));
         for (int i = 0; i < controlled.Length; i++)
         {
-            if (bound[i] is not { } controls) continue;
             string name = controlled[i].Name;
-            found[name] = found.TryGetValue(name, out NormalizeAnalysis? had)
-                ? had with { ControlPoints = controls.ControlPoints, ControlValues = controls.ControlValues }
-                : controls;
+            found[name] = (found.GetValueOrDefault(name) ?? new NormalizeAnalysis(0, null)) with { Steered = bound[i], ControlLost = bound[i] is null };
         }
 
         // the notes a ring mod follows; one whose notes cannot be made gets no twin: it plays from its take
@@ -2440,33 +2437,16 @@ public sealed partial class FuseChainHost
     /// <param name="parsed">The parsed song.</param>
     /// <param name="block">The block.</param>
     /// <returns>The points and the bound parameters, or null when a control has no data.</returns>
-    internal static async Task<NormalizeAnalysis?> ControlsOfAsync(IFuseProject current, string path, string text, AmpleDocument parsed, BlockNode block)
+    internal static async Task<SteeredValues?> SteeredAsync(IFuseProject current, string path, string text, AmpleDocument parsed, BlockNode block)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(parsed);
         ArgumentNullException.ThrowIfNull(block);
-        if (!current.Spec.Templates.TryGetValue(block.Type, out TemplateSpec? template)) return null;
-        (string Block, string Output)[] refs = [.. block.ControlRefs.Select(r => (r.Block, r.Output)).Distinct()];
+        (string Block, string Output)[] refs = [.. ControlLines.Of(block, current.Spec).Select(r => (r.Block, r.Output)).Distinct()];
         byte[]?[] data = await Task.WhenAll(refs.Select(r => ControlDataAsync(current, path, text, r.Block, r.Output)));
-        Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal);
-        for (int i = 0; i < refs.Length; i++)
-        {
-            if (data[i] is not { } bytes || !Ample.Audio.Engine.ControlCurve.IsControl(bytes)) return null;
-            inputs["~" + refs[i].Block + "." + refs[i].Output] = bytes;
-        }
-
-        return await Task.Run(() =>
-        {
-            (int rate, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(parsed);
-            int bars = Ample.Engine.Engine.ControlSpan.Bars(block, parsed, SongBars(parsed));
-            BlockNode normalized = UnitValues.Normalize(block, template.Sections);   // as the build, before the controls are worked out
-            (BlockNode resolved, IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>> points) =
-                Ample.Audio.Engine.ControlBinding.Resolve(normalized, template, inputs, rate, samplesPerBar, 1, bars);
-            Func<string, string> written = FuseParameters.Of(block, current.Spec, songVersion: AmpleVersions.Of(parsed));
-            Dictionary<string, (string Bound, string From)> values = new(StringComparer.Ordinal);
-            foreach (Parameter p in resolved.Parameters.Where(p => Ample.Audio.Engine.ControlBinding.Is(p.Value))) values[p.Name] = (p.Value.Trim(), written(p.Name));
-            return values.Count == 0 ? null : new NormalizeAnalysis(0, null) { ControlPoints = points, ControlValues = values };
-        });
+        if (data.Any(d => d is null)) return null;
+        Dictionary<(string Block, string Output), byte[]?> content = Enumerable.Range(0, refs.Length).ToDictionary(i => refs[i], i => data[i]);
+        return await Task.Run(() => LiveTwins.Steered(current.Spec, parsed, block, content));
     }
 
     // the data of a control's output: Pulse builds it beside its pass (a control is not a note block of the pass), another project as any block
@@ -2566,7 +2546,8 @@ public sealed partial class FuseChainHost
     {
         int ch = take.Length;
         StreamTiming timing = FusePlan.TimingOf(parsed, rate);
-        if (MakeEffect(volume, FuseParameters.Of(volume, current.Spec, AmpleVersions.Of(parsed)), rate, ch, ch == 1, timing, false, plan, new Dictionary<string, NormalizeAnalysis>()) is not { } twin)
+        Dictionary<string, NormalizeAnalysis> none = [];
+        if (MakeEffect(current.Spec, volume, FuseParameters.Of(volume, current.Spec, AmpleVersions.Of(parsed)), rate, ch, ch == 1, timing, false, plan, none) is not { } twin)
         {
             return ch == 1 ? [take[0], take[0]] : take;   // no live form: the chain plays it from its take, which is not asked for here (the gain of the take under it is close)
         }
@@ -2796,6 +2777,9 @@ public sealed partial class FuseChainHost
         void Walk(string name)
         {
             if (!seen.Add(name) || parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) return;
+            // what a control steers in a block that plays live: other words for it need other points
+            foreach (ControlRef r in node.ControlRefs) parts.Add($"{name}~{r.Parameter}={node.Parameters.LastOrDefault(p => p.Name == r.Parameter)?.Value}");
+
             string links = string.Join(';', node.Froms.Select(f => f.Block + "." + f.Output + ">" + f.Input + (f.Disabled ? "-" : string.Empty)));
             if (liveInstruments?.Contains(name) == true) parts.Add(name + "{live|" + links + "}");
             else if (!live.Contains(name)) parts.Add(name + "{" + string.Join(';', node.Parameters.Where(p => !IsLevel(node.Type, p.Name)

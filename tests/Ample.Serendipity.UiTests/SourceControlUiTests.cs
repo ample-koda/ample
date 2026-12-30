@@ -7,6 +7,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Source control with the real mouse in the real Studio.</summary>
+[StudioCloses]
 public sealed class SourceControlUiTests
 {
     // so long that the Undo of the bar stands above the cross of the tab

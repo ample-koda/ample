@@ -155,6 +155,7 @@ public sealed partial class PropertiesPanel : UserControl
 
     private readonly Style itemStyle = ItemStyle();
     private readonly TextBlock objectText;
+    private readonly HearSwitch hear = new(words: false);   // the chosen block live on its own, so a knob is heard while it turns
     private readonly Button editorButton = new() { Margin = new Thickness(2), Padding = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed };
     private readonly Border nameHead;
     private readonly Border categorizedButton;
@@ -214,6 +215,10 @@ public sealed partial class PropertiesPanel : UserControl
         DockPanel headerLine = new();
         headerLine.Children.Add(chevron);
         headerLine.Children.Add(editorButton);
+        hear.Button.Margin = editorButton.Margin;
+        hear.Button.Padding = editorButton.Padding;
+        DockPanel.SetDock(hear.Button, Dock.Right);
+        headerLine.Children.Add(hear.Button);
         editorButton.Click += (_, _) =>
         {
             if (editorButton.Tag is ValueTuple<SongDocument, string, Action<SongDocument, string>> open) open.Item3(open.Item1, open.Item2);
@@ -381,6 +386,7 @@ public sealed partial class PropertiesPanel : UserControl
         written = node.Parameters.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
         ShowHead(node, document);
         ShowEditorButton(document, node.Name, found.Id);
+        hear.Show(document, node.Name);
         Render();
         kept = KeepKey.Of(this, node, found, document);
         Builds++;
@@ -510,6 +516,7 @@ public sealed partial class PropertiesPanel : UserControl
     private void Clear(string hint)
     {
         editorButton.Visibility = Visibility.Collapsed;
+        hear.Show(null, string.Empty);
         block = null;
         owner = null;
         template = null;

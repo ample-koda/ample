@@ -180,12 +180,16 @@ function broken(lines, section, name, value) {
   return [...lines.slice(0, section.line), ...block, ...lines.slice(section.line + 1)];
 }
 
-/** The braces a line opens (positive) or closes (negative); text in quotes and a comment do not count. */
+/**
+ * The braces a line opens (positive) or closes (negative); text in quotes and a comment do not count, and \" does not end a text. The twin of Inside.Balance in
+ * src/Ample.Language/SpreadText.cs; both are held to the songs in spec-tests/one-line-block/cases.json.
+ */
 export function braceBalance(line) {
   let n = 0, quoted = false;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if (c === '"') quoted = !quoted;
+    if (quoted && c === '\\') i++;
+    else if (c === '"') quoted = !quoted;
     else if (!quoted && c === '#' && (i === 0 || isSpace(line[i - 1]))) break;
     else if (!quoted && c === '{') n++;
     else if (!quoted && c === '}') n--;

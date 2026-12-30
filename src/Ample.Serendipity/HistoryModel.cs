@@ -226,7 +226,7 @@ public sealed class HistoryModel
     public string? MergedInto(string name)
     {
         if (HeadOf(name) is not { } head) return null;
-        return History.Nodes.Where(n => n.Kind == MergeKind && n.OtherId == head && !IsArchived(n.NodeId)).Select(n => LineOf(n.NodeId))
+        return History.Nodes.Where(n => n.Kind == MergeKind && n.OtherId == head && !n.Undone && !IsArchived(n.NodeId)).Select(n => LineOf(n.NodeId))
             .LastOrDefault(into => into is not null && into != name);
     }
 

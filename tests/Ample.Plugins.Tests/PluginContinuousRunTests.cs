@@ -304,7 +304,57 @@ public sealed class PluginContinuousRunTests : IDisposable
         edited.Begin(two, Bars * Bar, 0);
         edited.Play(new float[4096], null);
         Assert.Empty(Params(started[^1].Events[0]));   // it has them already
-        Assert.Equal(["settle"], started[0].Calls);   // nothing sounded yet
+        Assert.Equal(["settle at its start"], started[0].Calls);   // nothing sounded yet
+    }
+
+    // Pins: a spare one that never played gets just the values it would be started with, however often the knob turns before it is heard, and goes on without a reset; one that
+    // played gets the standard value of what the song says no more
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_spare_effect_that_never_played_is_given_the_values_of_a_fresh_start(bool playedBefore)
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Foreign("effect"), started) { Settled = 0 };
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5", "plugin-effect"), two = Request("plugin-effect", string.Empty), three = Knob("0.9", "plugin-effect");
+        IContinuousRun run = await runs.BorrowAsync(renderer, one, CancellationToken.None);
+        if (playedBefore)
+        {
+            run.Begin(one, Bars * Bar, 0);
+            run.Play(new float[4096], null);
+        }
+
+        runs.Return("p", renderer.RunKey(one), run);
+        runs.Return("p", renderer.RunKey(two), await runs.BorrowAsync(renderer, two, CancellationToken.None));
+        using IContinuousRun last = await runs.BorrowAsync(renderer, three, CancellationToken.None);
+        last.Begin(three, Bars * Bar, 0);
+        Assert.Same(run, last);
+        Assert.Equal(playedBefore ? ["reset", "settle", "settle"] : ["settle at its start", "settle at its start"], started[0].Calls);
+        Assert.Equal(playedBefore ? [0.1] : [], started[0].Settled[0].Values);
+        Assert.Equal(0.9, Assert.Single(started[0].Settled[1]).Value);
+    }
+
+    // Pins: a spare instrument was cleared before its first sound; its glue then plays silent blocks, so what runs free in it stood somewhere else than in the build
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_spare_instrument_that_never_played_is_not_cleared_before_its_first_sound(bool playedBefore)
+    {
+        FakePluginEffectBlocks blocks = new(0);
+        RenderRequest one = Knob("0.5"), two = Knob("0.8");
+        using IContinuousRun run = await PluginContinuousRun.StartAsync(Knobs("instrument"), one, _ => Task.FromResult<IPluginEffectBlocks>(blocks));
+        if (playedBefore)
+        {
+            run.Begin(one, Bars * Bar, 0);
+            run.Play(new float[4096], null);
+        }
+
+        Assert.True(run.Retune(two, same: false));
+        run.Begin(two, Bars * Bar, 0);
+        run.Play(new float[4096], null);
+        Assert.Equal(playedBefore ? ["reset"] : [], blocks.Calls);
+        Assert.Equal([("7", 0.8)], Params(blocks.Events[^1]));
     }
 
     // Pins: what rings is forgotten before the other values go in, and not after: CHOW Tape Model lost its azimuth when it was cleared after it

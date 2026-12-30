@@ -9,6 +9,7 @@ namespace Ample.Serendipity.UiTests;
 /// see the sections, the matrix and the options the song does not write yet, change one value and take it back with one Undo, then apply a preset and take that
 /// back with one Undo too. Behind the experimental switch (AMPLE_EXPERIMENTAL=sections). Pictures: AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; (PrintWindow of the editor).
 /// </summary>
+[StudioCloses]
 public sealed class SynthEditorUiTests
 {
     private const string Song = "composition \"synth\" { ample 1  tempo 110  master-seed 3 }\n\nsynth lead at 1 for 2 {\n  osc 1 { wave saw }\n"

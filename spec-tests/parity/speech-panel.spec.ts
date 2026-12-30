@@ -115,14 +115,19 @@ test('a knob that the block does not write shows what the block does, and the vo
   // the selected label is not cut off at a wide or at a narrow window
   for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
-    const cut = await voice.evaluate((select: HTMLSelectElement) => {
+    // the panel is drawn again after a change of the song or of its take, and a select that left the page has no sizes (NaN): measure the one that is in
+    // the page, and give the number of that moment
+    let cut: number | null = null;
+    await expect.poll(async () => (cut = await voice.evaluate((select: HTMLSelectElement) => {
+      if (!select.isConnected) return null;
       const style = getComputedStyle(select);
       const canvas = document.createElement('canvas').getContext('2d')!;
       canvas.font = `${style.fontSize} ${style.fontFamily}`;
       const text = select.selectedOptions[0].textContent || '';
       const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24;   // the arrow
-      return canvas.measureText(text).width - room;
-    });
+      const over = canvas.measureText(text).width - room;
+      return Number.isFinite(over) ? over : null;
+    })), { message: `the voice choice is in the page at ${size.width}px` }).not.toBeNull();
     expect(cut, `the voice label is cut off at ${size.width}px`).toBeLessThanOrEqual(0);
   }
 });

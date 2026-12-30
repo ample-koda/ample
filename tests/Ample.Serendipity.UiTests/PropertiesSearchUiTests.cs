@@ -10,6 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// written opens while the search finds one of its options, the search stays when another block is chosen and shows that block's options, and clearing it leaves
 /// the closed band closed. Behind the experimental switch (AMPLE_EXPERIMENTAL=sections).
 /// </summary>
+[StudioCloses]
 public sealed class PropertiesSearchUiTests
 {
     private const string Song = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\npeq eq2 {\n  band3_hz 900 Hz\n  band3_gain 3 dB\n"

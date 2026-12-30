@@ -56,8 +56,11 @@ public sealed partial class Takebank
         {
             FlushSegmentTouches();   // a use noted before this put is older than it
             string id = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data.Span));
+            // until the segment row is in: a clean-up of takes does not know this gate. A segment is a cache: it does not wait long for a removal
+            using DataHolds.Commit commit = new(pendingKey, locks, Math.Min(LockWaitMs, 500));
+            commit.Hold(id);   // before the look: a removal between the look and the hold made the put write a file that was counted as there
             bool existed = DataExists(id);
-            ValueTask<string> put = PutBufferAsync(data, TakeStore.AsConfigured, CancellationToken.None, into: into);
+            ValueTask<string> put = PutBufferAsync(data, TakeStore.AsConfigured, commit, CancellationToken.None, into: into);
             string dataId = put.AsTask().GetAwaiter().GetResult();   // under the gate: a put is not a long-running async wait
             Run(c =>
             {
@@ -165,7 +168,7 @@ public sealed partial class Takebank
             string? id = Run(c => Scalar(c, "SELECT data_id FROM segment_blobs WHERE segment_key = $k AND start_frame = $s AND end_frame = $e", ("$k", key), ("$s", start), ("$e", end)) as string);
             if (id is null) return 0;
             Run(c => Exec(c, null, "DELETE FROM segment_blobs WHERE segment_key = $k AND start_frame = $s AND end_frame = $e", ("$k", key), ("$s", start), ("$e", end)));
-            return FreeIfUnowned(id, damaged);
+            return FreeIfUnowned(id, damaged).Freed;
         }
     }
 
@@ -209,12 +212,12 @@ public sealed partial class Takebank
                 Run(c => Exec(c, null, "DELETE FROM segment_blobs WHERE segment_key = $k AND start_frame = $s AND end_frame = $e",
                     ("$k", victim.Value.key), ("$s", victim.Value.start), ("$e", victim.Value.end)));
                 rows++;
-                long freed = FreeIfUnowned(victim.Value.id, false);
+                (long left, long freed) = FreeIfUnowned(victim.Value.id, false);
+                total -= left;
                 if (freed > 0)
                 {
                     blobs++;
                     bytes += freed;
-                    total -= freed;
                 }
             }
 
@@ -252,7 +255,7 @@ public sealed partial class Takebank
         long bytes = 0;
         foreach (string id in ids.Distinct(StringComparer.Ordinal))
         {
-            long freed = FreeIfUnowned(id, false);
+            long freed = FreeIfUnowned(id, false).Freed;
             if (freed > 0)
             {
                 blobs++;
@@ -263,24 +266,18 @@ public sealed partial class Takebank
         return new SegmentTrim(ids.Count(), blobs, bytes);
     }
 
-    // called under the gate after the owner row is gone: the file is deleted only when no other segment and no take uses it (a damaged one also when a take names it)
-    private long FreeIfUnowned(string dataId, bool damaged)
+    // called under the gate after the owner row is gone: the file is deleted only when no other segment and no take uses it (a damaged one also when a take names it).
+    // Left: the bytes the segments no longer own; Freed: those of a file that went. One that a commit counts on now is that take's, or an orphan for a later clean-up.
+    private (long Left, long Freed) FreeIfUnowned(string dataId, bool damaged)
     {
-        if (IsOwnedBySegment(dataId) || PendingTakes.HasData(pendingKey, dataId)) return 0;   // a pending take names it too (plan D step 6)
+        if (IsOwnedBySegment(dataId)) return (0, 0);
         bool counted = !IsUsedByTake(dataId);
-        if (!counted && !damaged) return 0;
+        if (!counted && !damaged) return (0, 0);
         long size = DiskSizeOfData(dataId);
-        if (size == 0 && !DataExists(dataId)) return 0;
+        if (size == 0 && !DataExists(dataId)) return (0, 0);
         if (counted && segmentBytes >= 0) segmentBytes = Math.Max(0, segmentBytes - size);
-        lock (commitGate)
-        {
-            // a commit that starts now waits here, and then writes the file again if it is gone
-            if (commitsRunning > 0) return size;
-            fs.DeleteFile(DataPath(dataId));
-        }
-
-        Run(c => Exec(c, null, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId)));
-        return size;
+        Removal done = Run(c => Remove(c, dataId, damaged ? DataUse.None : DataUse.AnyTake, null));
+        return (counted ? size : 0, done == Removal.Removed ? size : 0);
     }
 
     private List<string> OwnedBlobs(bool withoutTakes) => Run(c => Strings(c, withoutTakes

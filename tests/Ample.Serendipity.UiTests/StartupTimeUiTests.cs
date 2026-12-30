@@ -10,6 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// development PC settled in about 3 s with its longest step near 0.3 s), so a slow test machine does not fail them; a start that waits on a thread below normal
 /// priority (5 to 6 s in one step on a busy CPU) does.
 /// </summary>
+[StudioCloses]
 public sealed partial class StartupTimeUiTests
 {
     // milliseconds since the process started; about five times the measured Debug start

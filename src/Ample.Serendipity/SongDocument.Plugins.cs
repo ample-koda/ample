@@ -53,9 +53,12 @@ public sealed partial class SongDocument
     }
 
     /// <summary>The installed plugin a block asks for, the description of the built-in cat for a miauw block, or null.</summary>
-    internal InstalledPlugin? InstalledFor(BlockNode block) => block.Type == MiauwPlugin.BlockType
+    internal InstalledPlugin? InstalledFor(BlockNode block) => FindsPlugin is { } finds ? finds(block) : block.Type == MiauwPlugin.BlockType
         ? MiauwPlugin.Description
         : PluginCatalog.Find(block, AmpleVersions.Of(Parsed?.Project), ProjectRoot);
+
+    /// <summary>For a test: finds the plugin of a block, in place of the ones on this computer.</summary>
+    internal Func<BlockNode, InstalledPlugin?>? FindsPlugin { get; set; }
 
     private readonly Dictionary<string, CatWindow> catWindows = new(StringComparer.Ordinal);
 

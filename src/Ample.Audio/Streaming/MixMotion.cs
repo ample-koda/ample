@@ -27,16 +27,16 @@ public sealed class MixMotion
     /// <summary>Gets a value indicating whether the fader follows a curve.</summary>
     public bool FaderMoves => fader is not null;
 
-    /// <summary>Whether a value reads a control: an expression, or the points of one that were worked out.</summary>
+    /// <summary>Whether a value reads a control of which there are no points here (<see cref="SteeredValues"/>): its expression, or the name of points that nobody gave.</summary>
     /// <param name="text">The value without quotes.</param>
     /// <returns>True when it does.</returns>
-    internal static bool IsControl(string text) => ControlBinding.Is(text) || ControlExpression.LooksLike(text);
+    internal static bool IsUnread(string text) => ControlBinding.Is(text) ? ControlBinding.Points(text).Count == 0 : ControlExpression.LooksLike(text);
 
     /// <summary>Reads what moves in a block.</summary>
     /// <param name="type">mixer or bus.</param>
     /// <param name="value">Gives a parameter of the block, or null or an empty text when it is not written.</param>
     /// <param name="timing">Where the take of the block sits in the song.</param>
-    /// <param name="why">Why a live sum cannot follow it (a control, a fade on a fader, a text the build refuses), or null.</param>
+    /// <param name="why">Why a live sum cannot follow it (a control without its points, a fade on a fader, a text the build refuses), or null.</param>
     /// <param name="inputs">The highest input to look at (<see cref="MixChannels.Top(BlockNode)"/> of the block); every input a mixer can have by default.</param>
     /// <returns>What moves, or null when nothing does or it cannot be followed.</returns>
     public static MixMotion? Of(string type, Func<string, string?> value, StreamTiming timing, out string? why, int inputs = MixChannels.Most)
@@ -46,7 +46,7 @@ public sealed class MixMotion
         why = null;
         string Text(string name) => value(name)?.Trim().Trim('"').Trim() ?? string.Empty;
         string faderText = Text("fader"), gainText = type == "bus" ? Text("gain") : string.Empty;
-        if (new[] { ("fader", faderText), ("gain", gainText) }.Concat(MixChannels.Names(type, inputs).Select(n => (n, Text(n)))).FirstOrDefault(p => IsControl(p.Item2)) is { Item1: { } steered })
+        if (new[] { ("fader", faderText), ("gain", gainText) }.Concat(MixChannels.Names(type, inputs).Select(n => (n, Text(n)))).FirstOrDefault(p => IsUnread(p.Item2)) is { Item1: { } steered })
         {
             why = $"a control moves its {steered}";
             return null;
@@ -126,7 +126,7 @@ public sealed class SendMotion
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(timing);
         why = null;
-        if (MixChannels.Names("send").FirstOrDefault(n => MixMotion.IsControl(value(n)?.Trim().Trim('"').Trim() ?? string.Empty)) is { } steered)
+        if (MixChannels.Names("send").FirstOrDefault(n => MixMotion.IsUnread(value(n)?.Trim().Trim('"').Trim() ?? string.Empty)) is { } steered)
         {
             why = $"a control moves its {steered}";
             return null;

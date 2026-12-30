@@ -190,8 +190,7 @@ public sealed class EveryKindOfBlockLiveTests : IAsyncLifetime
         int from = Song.IndexOf("  band2_type", StringComparison.Ordinal), to = Song.IndexOf("  from lead.audio", StringComparison.Ordinal);
         return Song[..from] + $"  phase {{ mode linear  quality low  {phase} }}\n  band 2 {{ type peak  hz 900 Hz  gain 8 dB }}\n"
             + (phase.Length > 0 ? "  band 3 { type peak  hz auto(1:300, 7:3000)  gain -6 dB }\n" : string.Empty)
-            + Song[to..].Replace("from tone.audio -> audio1", "from plaits.audio -> audio1", StringComparison.Ordinal)
-                .Replace("from plaits.audio -> audio4", "from tone.audio -> audio4", StringComparison.Ordinal);
+            + Song[to..];
     }
 
     [Theory]

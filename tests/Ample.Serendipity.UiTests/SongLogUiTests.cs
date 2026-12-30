@@ -8,6 +8,7 @@ namespace Ample.Serendipity.UiTests;
 /// The Song Log (O2, Z10): its tab is in the default layout, View > Song Log shows it with its session switches and the CLI output button, and a switch says
 /// in the status bar that it is for this session only. UI Automation patterns only (no real key or click).
 /// </summary>
+[StudioCloses]
 public sealed class SongLogUiTests
 {
     [UiFact]

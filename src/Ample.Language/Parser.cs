@@ -3267,6 +3267,27 @@ public static partial class Parser
             foreach (SectionNode inner in section.Sections) SectionNumbers(strict, inner, spec.Sections);
         }
 
+        // no option inside a section follows a fade or a control: it is read, and the sound does not move
+        private void IgnoredInSection(BlockNode block, SectionNode section, IReadOnlyList<SectionSpec> specs)
+        {
+            if (specs.FirstOrDefault(x => x.Kind == section.Kind) is not { } spec) return;
+            foreach (Parameter p in section.Parameters.Where(p => CurveParameters.IsOption(block.Type, section.Kind, p.Name)))
+            {
+                string option = $"{section.Kind} {p.Name} of {block.Type} {block.Name}";
+                if (FadeTargets.IsFade(p.Value))
+                {
+                    Add(p.Line, "AMP2265", Severity.Warning, $"{option} does not follow a fade: the build plays none.", new Opts { Needle = p.Name, Hint = FadeTargets.Places });
+                }
+                else if (ReadsControl(p.Value, blocks) is { } control)
+                {
+                    Add(p.Line, "AMP2295", Severity.Warning, $"{option} does not follow {control}: an option inside a section follows no control.",
+                        new Opts { Needle = p.Name, Hint = "Write a plain number, or steer a parameter that stands outside a section." });
+                }
+            }
+
+            foreach (SectionNode inner in section.Sections) IgnoredInSection(block, inner, spec.Sections);
+        }
+
         // one number of a section option; after: the text on the line it stands after (the start of a range), so the fix finds the end and not the start
         private void SectionNumber(bool strict, Parameter p, SectionOption o, string? after = null)
         {
@@ -3285,7 +3306,7 @@ public static partial class Parser
                 Parameter? p = b.Parameters.LastOrDefault(x => x.Name == name);
                 if (p is null) continue;
                 string value = p.Value.Trim().Trim('"');
-                if (OldRanges.Cut(value, min, max) is null) continue;   // a plain value outside; a curve or a control is not refused
+                if (OldRanges.Cut(UnitValues.Of(b.Type, name, value), min, max) is null) continue;   // in the declared unit, as the build: 0.3 s is 300 ms. A curve is not refused
                 string range = $"{Fmt(min)} to {Fmt(max)}";
                 Add(p.Line, "AMP2291", Severity.Error,
                     $"{name} {value} is outside {range} for a {b.Type} without sections: the build refuses it (AMP5351).",
@@ -3655,6 +3676,7 @@ public static partial class Parser
                 }
 
                 if (b.Type == "eq") CheckEqFlatAndSection(b);
+                foreach (SectionNode section in b.Sections) IgnoredInSection(b, section, t.Sections);
                 foreach (Parameter p in b.Parameters)
                 {
                     if (t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? automatable) && automatable.Automatable && ControlExpression.LooksLike(p.Value)
@@ -3677,6 +3699,12 @@ public static partial class Parser
                     {
                         string advice = p.Name == "cutoff" ? "Put a filter block after this one and write the curve there." : "Write a plain value, or use a block whose parameter follows curves.";
                         Add(p.Line, "AMP2265", Severity.Warning, $"{p.Name} of {b.Type} {b.Name} does not follow a curve: the build ignores it.", new Opts { Needle = p.Name, Hint = advice });
+                    }
+
+                    if (CurveParameters.IsParameter(b.Type, p.Name) && !FadeTargets.Follows(b.Type, p.Name) && FadeTargets.IsFade(Curve(b, p.Name, p.Value)))
+                    {
+                        Add(p.Line, "AMP2265", Severity.Warning, $"{p.Name} of {b.Type} {b.Name} does not follow a fade: the build plays none.",
+                            new Opts { Needle = p.Name, Hint = FadeTargets.Places });
                     }
 
                     if (p.Name == "tint")

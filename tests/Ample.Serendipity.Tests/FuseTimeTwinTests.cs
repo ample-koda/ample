@@ -51,6 +51,28 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
           from lead.audio -> audio
         }
 
+        shift long {
+          seconds -4.5
+          from lead.audio -> audio
+        }
+
+        scratch swept {
+          pattern x.b.f.c.-...r.b.
+          depth auto(1:20, 3:90, 4:35.5)
+          mix auto(1:100, 2:30, 4:85)
+          from lead.audio -> audio
+        }
+
+        volume afterswept {
+          gain -1
+          from swept.audio -> audio
+        }
+
+        volume aftersooner {
+          gain -1
+          from sooner.audio -> audio
+        }
+
         shift far {
           seconds 3
           from lead.audio -> audio
@@ -150,6 +172,8 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
     [InlineData("pull")]   // every move, two groups, some bars only, a mix
     [InlineData("later")]   // the shift later by seconds: a delay line
     [InlineData("beat")]   // and by beats
+    [InlineData("sooner")]   // earlier: read ahead
+    [InlineData("swept")]   // a scratch whose depth and mix move
     [InlineData("clean")]   // the denoise from the quietest frames of the whole input
     [InlineData("learnt")]   // and from a marked stretch
     public async Task A_time_twin_gives_the_engines_samples(string block)
@@ -167,7 +191,7 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("sooner", "earlier")]   // an earlier shift needs a look-ahead of any length
+    [InlineData("long", "more than four seconds earlier")]
     [InlineData("far", "more than two seconds")]
     public void A_shift_earlier_or_far_later_plays_from_its_take_and_says_why(string block, string reason)
     {
@@ -178,6 +202,8 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
 
     [Theory]
     [InlineData("afterscrub")]   // the scratch's look-ahead under a live volume
+    [InlineData("afterswept")]
+    [InlineData("aftersooner")]
     [InlineData("aftershift")]   // the delay line under an eq
     [InlineData("afterclean")]   // the host measures the denoise's input take and plays it live
     public async Task A_branch_with_a_time_twin_gives_the_builds_samples(string target)
@@ -213,6 +239,8 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
     [Theory]
     [InlineData("scrub", 0.0, 2.28)]   // the whole state is the input of the last second: exact again after the warm-up
     [InlineData("pull", 0.0, 2.28)]
+    [InlineData("swept", 0.0, 2.28)]
+    [InlineData("sooner", 0.0, 2.28)]
     [InlineData("later", 0.0, 2.28)]
     [InlineData("clean", 0.0, 2.28)]   // the gains of a frame fall slowly and forget where they came from within 32 hops
     [InlineData("hushed", 0.0, 3.6)]   // and in the hiss after a note, where they are low and a cold start (all 1) would be heard
@@ -233,6 +261,8 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
         FuseChainVoice voice = new(take, stages) { WarmUpFrames = Math.Min(2 * rate, memory) };
         int at = (int)(seconds * rate) + 7;   // not on a hop or a step
         Assert.True(voice.Prime(at), "the take gave its frames for the warm-up");
+        Assert.Equal(at, voice.Position);
+        Assert.Equal(at + voice.LatencyFrames, voice.Input.NextFrame());   // the look-ahead is read before anything is heard: the audio thread does not have to
         int window = rate;
         int[] heard = new int[window * 2];
         for (int done = 0; done < window;)
@@ -244,6 +274,7 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
         }
 
         Assert.Equal(at, voice.Position - window);
+        Assert.Equal(at + window, voice.NextFrame());   // where what comes out is, not how far the input has been read
         Assert.Equal(0, ((TakeInput)voice.Input).Padded);   // no frame of the window was silence for a take that was late (Z110)
         int diffs = Enumerable.Range(0, window).Count(i => heard[2 * i] != expected[0][at + i] || heard[(2 * i) + 1] != expected[^1][at + i]);
         double residual = Db(Rms([.. Enumerable.Range(0, window).Select(i => (short)Math.Clamp(heard[2 * i] - expected[0][at + i], -32768, 32767))])
@@ -294,6 +325,24 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
             voice.RetireAll();
             foreach (Stream s in opened) s.Dispose();
         }
+    }
+
+    [Fact]
+    public void A_song_that_plays_may_look_further_ahead_than_what_is_played_live()
+    {
+        // the scratch reads 481 ms ahead: a song keeps it live, a clip that is started by hand plays its take; neither limit changes the other
+        AmpleDocument parsed = Parse();
+        FusePlan Plan(bool song, FuseSettings settings) =>
+            FuseChainHost.PlayedPlan(parsed, session!.Spec, "afterscrub", new FuseChainHost.Played(44100, 10) { Song = song }, settings)!.Plan;
+        Assert.Contains("scrub", Plan(true, new FuseSettings()).Live);
+        Assert.DoesNotContain("scrub", Plan(false, new FuseSettings()).Live);
+        Assert.DoesNotContain("scrub", Plan(true, new FuseSettings { SongLatencyMs = 200 }).Live);
+        FuseSettings apart = new() { SongLatencyMs = 200, MaxLatencyMs = 1000 };
+        Assert.DoesNotContain("scrub", Plan(true, apart).Live);
+        Assert.Contains("scrub", Plan(false, apart).Live);
+        FuseSettings odd = new() { SongLatencyMs = double.NaN };
+        odd.Normalize();
+        Assert.Equal(2000, odd.SongLatencyMs);
     }
 
     [Fact]

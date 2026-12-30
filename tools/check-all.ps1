@@ -130,7 +130,7 @@ try {
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\issue-sync\sync.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   if (Test-Path (Join-Path $repositoryRoot 'tools\code-stats')) { # internal, not in a public tree
-    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\code-stats\rules.test.mjs')
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\code-stats\rules.test.mjs') (Join-Path $repositoryRoot 'tools\code-stats\figures.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
   # finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)

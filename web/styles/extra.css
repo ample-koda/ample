@@ -1437,9 +1437,9 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 .mixview .mixsrc{max-width:60px;font-size:11px;font-weight:600;color:var(--fg,inherit);text-align:center}
 .mixpan.studio-knob .studio-knob-label{display:none}
 .mixpan.studio-knob{gap:0}.mixpan .studio-knob-value{font-size:10px}
-.mixview .mixfw{flex:1 1 62px;min-height:62px;position:relative;align-items:stretch;gap:1px}
+.mixview .mixfw{flex:1 1 56px;min-height:56px;position:relative;align-items:stretch;gap:1px}
 /* the scale, the fader and the meter together are as wide as the inside of a strip (62 px): spec-tests/parity/nectar-mixer-fit.spec.ts */
-.mixview .mixfader{height:auto;align-self:stretch;min-height:56px;width:20px;accent-color:var(--mc,var(--acc))}
+.mixview .mixfader{height:auto;align-self:stretch;min-height:50px;width:20px;accent-color:var(--mc,var(--acc))}
 .mixview .mixsingle .mixfw{min-height:120px}
 .mixticks{position:relative;width:17px;flex:none;margin:8px 0}
 .mixticks span{position:absolute;right:0;transform:translateY(50%);font:9px ui-monospace,Consolas,monospace;color:var(--dim);line-height:1}

@@ -58,6 +58,21 @@ test('when the second file fails, the first is put back', async ({ page }) => {
   expect(await workingOf('a.txt')).toBe('a as it was\n');
 });
 
+test('what is put back is only what this window put in: another window can have the very same text', async ({ page }) => {
+  await openApp(page);
+  await page.route('**/api/wc', async (route) => {
+    if (route.request().method() !== 'PUT' || !route.request().postData()?.includes('b.txt from Koda')) return route.continue();
+    for (const text of ['typed elsewhere\n', 'a.txt from Koda\n']) {   // another window, after the first file went in
+      const { version } = await api('/api/wc?path=a.txt');
+      await api('/api/wc', { method: 'PUT', body: { path: 'a.txt', text, baseVersion: version } });
+    }
+    return route.fulfill({ status: 500, json: { detail: 'the disk is full' } });
+  });
+  const { said } = await keep(page);
+  expect(said).toContain('b.txt could not come into the editor');
+  expect(await workingOf('a.txt')).toBe('a.txt from Koda\n');
+});
+
 test('a proposal of other files only goes in next to what was typed in the song', async ({ page }) => {
   await openApp(page);
   const { said, drafts } = await keep(page, { meanwhile: type });

@@ -7,6 +7,7 @@ namespace Ample.Serendipity.UiTests;
 /// The Playlist of a song through UI Automation only (plan/native-studio-gaps.md L1): the tab is chosen with its selection pattern, the drawn view is found by its peer,
 /// and what it shows is read from its item status. No key or mouse input is sent.
 /// </summary>
+[StudioCloses]
 public sealed class PlaylistUiTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);

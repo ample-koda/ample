@@ -8,6 +8,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The piano roll of a channel of the sequencer with a real mouse: it is the roll of a clip, over a row of the sequence, so a note crosses the bar line and one sweep wipes.</summary>
+[StudioCloses]
 public sealed class ChannelRollUiTests
 {
     private const double KeysWidth = 68, RulerHeight = 22, LaneHeight = 80, RowHeight = 16, PixelsPerBeat = 40;

@@ -11,17 +11,19 @@ public static partial class StreamingEffects
     /// <param name="timing">Where the take sits, or null.</param>
     /// <param name="min">The lowest value.</param>
     /// <param name="max">The highest value.</param>
-    /// <param name="curve">The curve, or null for a fixed value.</param>
-    /// <returns>False when the value moves in a way that is not read live (a fade, a control, a text the build refuses, no place in the song).</returns>
+    /// <param name="curve">The curve, or null for a fixed value: also for a fade or a control, which the build does not follow here.</param>
+    /// <returns>False when the value moves in a way that is not read live (a text the build refuses, no place in the song).</returns>
     internal static bool Following(string text, StreamTiming? timing, double min, double max, out LiveCurve? curve)
     {
         curve = null;
         string t = text.Trim().Trim('"').Trim();
-        if (!Automation.Is(t)) return true;
-        if (Fades.Is(t) || ControlBinding.Is(t)) return false;
+        if (Still(t)) return true;
         curve = LiveCurve.Of(t, timing, v => (int)Math.Round(Math.Clamp(v, min * 100, max * 100)), fades: false, scale: 100);
         return curve is not null;
     }
+
+    // whether the build's CurveReader reads one fixed value: a number, and also a fade or a control, for which the block takes its number reader (its standard value)
+    internal static bool Still(string text) => !Automation.Is(text) || Fades.Is(text) || ControlBinding.Is(text);
 
     /// <summary>
     /// The curves of the bands of a peq or an eq. The readers of the build ask for a value per sample; live they get a stand-in for each curve, and
@@ -75,7 +77,10 @@ public static partial class StreamingEffects
         return new PeqTwoStream("peq", () => new PeqRenderer.Live(bands, true, 0, sampleRate), true) { Floats = FloatsOf("peq", timing) };
     }
 
-    /// <summary>A shift to an earlier place: the sound as it is, read that far ahead, so its frames come out at the place they are moved to.</summary>
+    /// <summary>
+    /// A shift to an earlier place: the sound as it is, read that far ahead, so its frames come out at the place they are moved to. The first frames of the take
+    /// have no place in it any more: silence, or they were heard at the end of the lap before.
+    /// </summary>
     private sealed class EarlierStream(int frames) : IFloatStreamingEffect, IStatefulEffect
     {
         public bool Floats { get; init; }
@@ -90,13 +95,17 @@ public static partial class StreamingEffects
 
         public bool TakesFloat(bool inputFloat) => Floats;
 
-        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        public void ProcessFloat(Span<float> interleaved, int count, long takeFrame) => interleaved[..Gone(interleaved.Length, count, takeFrame)].Clear();
+
+        public void Process(Span<int> interleaved, int count, long takeFrame) => interleaved[..Gone(interleaved.Length, count, takeFrame)].Clear();
+
+        public void Process(Span<int> interleaved, int count)
         {
         }
 
-        public void Process(Span<int> interleaved, int frames)
-        {
-        }
+        // how many samples of a run come before the start of the take once they are moved
+        private int Gone(int samples, int count, long takeFrame) =>
+            takeFrame < 0 || takeFrame >= frames || count <= 0 ? 0 : (int)Math.Min(count, frames - takeFrame) * (samples / count);
 
         public long[] SaveState() => [];
 

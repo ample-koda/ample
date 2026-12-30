@@ -351,6 +351,12 @@ internal sealed unsafe class Vst3Backend : IBackend
         if (windowShown && !old && keys.TryGetValue(key, out uint id)) lock (shown) shown.Set(id.ToString(CultureInfo.InvariantCulture), value);
     }
 
+    public bool ForgetParams()
+    {
+        pending.Take();
+        return true;
+    }
+
     public void SetTransport(Transport value)
     {
         transport = value;

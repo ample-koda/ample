@@ -29,7 +29,8 @@ public sealed partial class FuseChainHost
             // a SoundFont keeps the level it has: learning it again takes seconds on a long song and makes the whole instrument jump in volume
             bool done = await Task.Run(() => voice.Renote(instrument, place => FuseInstruments.Create(
                 current.Spec, current.ProjectRoot, parsed, node, data, rate,
-                place.Instrument is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures, place.Key, place.Cuts), data));
+                place.Instrument is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures, place.Key, place.Cuts,
+                steered: place.Steered), data));
             if (!done) return (false, instrument + " cannot take new notes while it plays");
             RenderTrace.Line("notes taken by " + instrument + ": " + data.Length + " bytes");
         }
@@ -106,19 +107,10 @@ public sealed partial class FuseChainHost
     /// <returns>The notes, or null.</returns>
     internal static async Task<string?> RingNotesOfAsync(IFuseProject current, string path, string text, AmpleDocument parsed, BlockNode ring)
     {
-        if (!current.Spec.Templates.TryGetValue("ringmod", out TemplateSpec? template)) return null;
-        FromLine[] from = [.. ring.Froms.Where(f => !f.Disabled && f.Input == "notes")];
-        if (from.Length == 0) return StreamingEffects.NoHeldNotes;
-        StreamTiming timing = FusePlan.TimingOf(parsed, Ample.Engine.Engine.BuildEngine.Clock(parsed).Rate);
-        if (from.Length > 1 || timing.Song is not null) return null;
-        (byte[]? data, _, _) = await Task.Run(() => current.BuildBlockDataAsync(path, text, from[0].Block, from[0].Output)).ConfigureAwait(false);
-        if (data is null) return null;
-        int bars = ring.Parts.Count > 0 ? ring.Parts.Max(p => p.At + p.Length - 1) : Ample.Engine.Engine.ControlSpan.Bars(ring, parsed, SongBars(parsed));
-        HashSet<int> active = [.. ring.Parts.Count == 0 ? Enumerable.Range(1, bars) : ring.Parts.SelectMany(p => Enumerable.Range(p.At, p.Length))];
-        Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal) { ["notes"] = data };
-        return StreamingEffects.HeldNotes(new Ample.Audio.Engine.RenderRequest(
-            ring, template, timing.SongRate, timing.SamplesPerBar, 1, bars, active, inputs, 0, current.ProjectRoot)
-        { BeatsPerBar = timing.BeatsPerBar });
+        if (LiveTwins.NotesOf(ring, out bool many) is not { } from) return StreamingEffects.NoHeldNotes;
+        if (many) return null;
+        (byte[]? data, _, _) = await Task.Run(() => current.BuildBlockDataAsync(path, text, from.Block, from.Output)).ConfigureAwait(false);
+        return data is null ? null : LiveTwins.HeldNotes(current.Spec, current.ProjectRoot, parsed, ring, data);
     }
 
     /// <summary>Whether new values of a drum block move the hits that cut a live instrument of the tree: that instrument then has to be made again too.</summary>

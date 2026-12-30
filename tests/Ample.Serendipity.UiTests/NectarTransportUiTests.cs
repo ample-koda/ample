@@ -5,6 +5,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The transport bar and the mixer menu with a real mouse and keyboard (issues 1, 71, 72, 77). They need a desktop session.</summary>
+[StudioCloses]
 public sealed class NectarTransportUiTests
 {
     [RealInputUiFact]

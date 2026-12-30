@@ -5832,6 +5832,10 @@ export const MENU_HINTS = [
   "Moves it one place down"
  ],
  [
+  "Bars",
+  "Types how many bars this section plays"
+ ],
+ [
   "Mixer strip",
   "Chooses the strip in the mixer"
  ],
@@ -6005,19 +6009,19 @@ export const MENU_HINTS = [
  ],
  [
   "Earlier",
-  "Moves the effect one place earlier"
+  "Moves it one place earlier"
  ],
  [
   "Later",
-  "Moves the effect one place later"
+  "Moves it one place later"
  ],
  [
   "Move earlier",
-  "Moves the effect one place earlier"
+  "Moves it one place earlier"
  ],
  [
   "Move later",
-  "Moves the effect one place later"
+  "Moves it one place later"
  ],
  [
   "EQ",

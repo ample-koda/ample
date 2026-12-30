@@ -36,18 +36,27 @@ public sealed class SongMerge
 {
     private readonly SongParts mine;
     private readonly SongParts theirs;
-    private readonly bool orderOfTheirs;
+    private const string OrderKey = "order";
 
     private SongMerge(SongParts? start, SongParts mine, SongParts theirs)
     {
         this.mine = mine;
         this.theirs = theirs;
-        orderOfTheirs = start is not null && SameOrder(start, mine) && !SameOrder(start, theirs);
+        Order = OrderOf(start);
         Parts = [.. mine.Keys.Concat(theirs.Keys.Where(k => !mine.Has(k))).Select(k => PartOf(k, start))];
     }
 
     /// <summary>Gets the parts that are on one of the two sides, in the order of this side.</summary>
     public IReadOnlyList<SongMergePart> Parts { get; }
+
+    /// <summary>
+    /// Gets the order of the parts as a part of its own: moving a block changes no text of it. The texts name the blocks and other lines in their order. When both sides moved
+    /// parts, each in another way, it is a choice.
+    /// </summary>
+    public SongMergePart Order { get; }
+
+    /// <summary>Gets whether the other side only gave the places on the board another order: that comes along and is not worth a word.</summary>
+    public bool OrderOfPlacesOnly { get; private set; }
 
     /// <summary>Compares two versions of a song with the one they came from.</summary>
     /// <param name="start">The song where the branches parted, or null when it was not there: whatever differs is a choice then.</param>
@@ -64,7 +73,7 @@ public sealed class SongMerge
     }
 
     /// <summary>Makes the merged song.</summary>
-    /// <param name="takesTheirs">For the key of a part that is a choice: whether the other side is taken.</param>
+    /// <param name="takesTheirs">For the key of a part that is a choice, or of <see cref="Order"/>: whether the other side is taken.</param>
     /// <returns>The text, with the line ends of this side.</returns>
     public string Text(Func<string, bool> takesTheirs)
     {
@@ -73,6 +82,7 @@ public sealed class SongMerge
             p => p.Key,
             p => p.State == SongMergeState.Comes || (p.State == SongMergeState.Choice && takesTheirs(p.Key)) ? p.Theirs : p.Mine,
             StringComparer.Ordinal);
+        bool orderOfTheirs = Order.State == SongMergeState.Comes || (Order.State == SongMergeState.Choice && takesTheirs(OrderKey));
         (SongParts first, SongParts second) = orderOfTheirs ? (theirs, mine) : (mine, theirs);
         List<string> order = [.. first.Keys];
         string? before = null;
@@ -108,12 +118,32 @@ public sealed class SongMerge
         return new SongMergePart(key, (mine.Has(key) ? mine : theirs).What(key), b, m, t, state);
     }
 
+    private SongMergePart OrderOf(SongParts? start)
+    {
+        SongMergeState all = StateOf(start, places: true), music = StateOf(start, places: false);
+        OrderOfPlacesOnly = all == SongMergeState.Comes && music != SongMergeState.Comes;
+        SongMergeState state = all == SongMergeState.Choice ? music : all;   // a place on the board is not worth a question
+        return new SongMergePart(OrderKey, "order of the blocks", start is null ? null : Names(start), Names(mine), Names(theirs), state);
+    }
+
+    private SongMergeState StateOf(SongParts? start, bool places) =>
+        SameOrder(mine, theirs, places) ? SongMergeState.Stays
+        : start is null ? SongMergeState.Choice
+        : SameOrder(start, theirs, places) ? SongMergeState.Stays
+        : SameOrder(start, mine, places) ? SongMergeState.Comes
+        : SongMergeState.Choice;
+
+    private static string Names(SongParts song) => string.Join('\n', song.Keys.Where(k => !IsPlaceKey(k)).Select(song.What));
+
+    private static bool IsPlaceKey(string key) => key.StartsWith(SongParts.Layout, StringComparison.Ordinal);
+
     private static bool Same(string? a, string? b) => a is null || b is null ? a is null && b is null : Plain(a) == Plain(b);
 
     // spaces at the end of a line are no change
     private static string Plain(string text) => string.Join('\n', text.Split('\n').Select(l => l.TrimEnd()));
 
-    private static bool SameOrder(SongParts a, SongParts b) => a.Keys.Where(b.Has).SequenceEqual(b.Keys.Where(a.Has));
+    private static bool SameOrder(SongParts a, SongParts b, bool places) =>
+        a.Keys.Where(k => b.Has(k) && (places || !IsPlaceKey(k))).SequenceEqual(b.Keys.Where(k => a.Has(k) && (places || !IsPlaceKey(k))));
 }
 
 /// <summary>A song cut in its parts, without a gap: the parts with the empty lines before them give the text back.</summary>

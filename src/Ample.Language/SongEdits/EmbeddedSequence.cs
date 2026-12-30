@@ -120,6 +120,13 @@ public static partial class EmbeddedSequence
     private static SongEditResult OfBlock(string text, Func<string, AmpleDocument> parse, string block, Func<Part, string?> edit)
     {
         ArgumentNullException.ThrowIfNull(text);
+        // the part is written under the header and before the closing line: a block on one line is written over several lines for that
+        return SongLineEnds.Keep(text, plain => SpreadText.Around(plain, null, song => OfBlockLines(song, parse, block, edit)));
+    }
+
+    private static SongEditResult OfBlockLines(string text, Func<string, AmpleDocument> parse, string block, Func<Part, string?> edit)
+    {
+        ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(parse);
         if (parse(text).Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return SongEditResult.Refuse($"{block} is not in the song any more.");
         return SongLineEnds.Keep(text, plain => edit(Find(plain, node.Line)) is { } next

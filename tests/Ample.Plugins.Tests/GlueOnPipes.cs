@@ -64,6 +64,22 @@ internal sealed class GlueOnPipes : IDisposable
         return Wire.Floats(Next(a => a.Kind == 2).Payload);
     }
 
+    /// <summary>Gives an effect a block of sound and waits for its answer.</summary>
+    /// <param name="input">The sound, interleaved.</param>
+    /// <param name="events">The events.</param>
+    /// <returns>The sound, interleaved.</returns>
+    public float[] Effect(float[] input, params JsonObject[] events)
+    {
+        Send(new JsonObject { ["type"] = "process", ["frames"] = input.Length / 2, ["input"] = true, ["events"] = new JsonArray(events) });
+        byte[] frame = new byte[5 + (input.Length * 4)];
+        BinaryPrimitives.WriteUInt32LittleEndian(frame, (uint)(input.Length * 4));
+        frame[4] = 2;
+        Buffer.BlockCopy(input, 0, frame, 5, input.Length * 4);
+        toGlue.Write(frame);
+        toGlue.Flush();
+        return Wire.Floats(Next(a => a.Kind == 2).Payload);
+    }
+
     /// <summary>Waits for a message; what comes before it is left out.</summary>
     /// <param name="type">Its type.</param>
     /// <returns>The message.</returns>

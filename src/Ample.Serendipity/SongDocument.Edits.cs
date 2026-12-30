@@ -18,7 +18,10 @@ public sealed partial class SongDocument
         ApplyEdit(
             (doc, text) =>
             {
-                made = edit(text, new SongEditContext(session.Spec, t => string.Equals(t, text, StringComparison.Ordinal) ? doc : session.Parse(t)));
+                // the rules work with the lines of a block, as SongEdits.Run gives them to the web: a block on one line is written over several lines for them, and
+                // goes back to its line when the edit left it as it was
+                SongEditContext context = new(session.Spec, t => string.Equals(t, text, StringComparison.Ordinal) ? doc : session.Parse(t));
+                made = SpreadText.Around(text, session.Spec, song => edit(song, context));
                 return (made.Text, made.Error);
             },
             done);

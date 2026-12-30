@@ -52,6 +52,38 @@ public static class LiveMidi
     /// <summary>Gets or sets the ports (a test gives ports of a fake).</summary>
     public static MidiPorts Ports { get; set; } = new(new WindowsMidiBackend());
 
+    private static int wanted;
+
+    /// <summary>Raised on the window's thread when a window begins or ends to play notes of its own.</summary>
+    public static event Action? WantedChanged;
+
+    /// <summary>Gets a value indicating whether a window plays notes of its own, also with MIDI in off and the keyboard closed.</summary>
+    public static bool Wanted => Volatile.Read(ref wanted) > 0;
+
+    /// <summary>Asks for the sound of the chosen block until the answer is disposed. On the window's thread.</summary>
+    /// <returns>What ends it.</returns>
+    public static IDisposable Want()
+    {
+        Interlocked.Increment(ref wanted);
+        WantedChanged?.Invoke();
+        return new Lease();
+    }
+
+    /// <summary>Gets a value indicating whether somebody makes the sound that <see cref="Want"/> asks for (not in a test of one window).</summary>
+    internal static bool Answers => WantedChanged is not null;
+
+    private sealed class Lease : IDisposable
+    {
+        private int ended;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref ended, 1) != 0) return;
+            Interlocked.Decrement(ref wanted);
+            WantedChanged?.Invoke();
+        }
+    }
+
     /// <summary>Gets or sets the router: the keys on the screen and the computer keys play through it too.</summary>
     public static InputRouter Router { get; set; } = new(new StudioChain());
 }

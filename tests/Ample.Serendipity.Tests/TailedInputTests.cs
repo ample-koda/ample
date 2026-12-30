@@ -89,6 +89,22 @@ public sealed class TailedInputTests
         Assert.Equal(input0, heard[2 * (Total + 500)], 3);   // the next lap starts at frame 0 of the input
     }
 
+    // the build renders the last block over the length of its own take, which is longer here, and a block between is as long as what it reads. No list of types says which of them rings
+    [Fact]
+    public void A_block_between_ends_with_its_input_and_the_last_one_rings_on_whatever_its_type_is()
+    {
+        using TakeStream take = Take();
+        FuseChainVoice voice = new(FuseChainHost.Tailed(new TakeInput(take), Total), [("between", new Echo(), new BlockMeter()), ("last", new Echo(), new BlockMeter())])
+        {
+            Echoes = new Dictionary<string, long>(),
+        };
+        float[] heard = Play(voice, take, Total);
+        float input0 = 8000 / 32768f;
+        Assert.Equal(input0 * 2.25f, heard[2 * 3500], 3);   // the input, twice through the echo
+        Assert.Equal(input0 * 0.75f, heard[2 * 4500], 3);   // only the echo of the last one: with that of the one between it would be 1.25
+        Assert.Equal(0f, heard[2 * 5500], 3);
+    }
+
     [Fact]
     public void Without_a_longer_target_the_take_plays_as_it_is()
     {

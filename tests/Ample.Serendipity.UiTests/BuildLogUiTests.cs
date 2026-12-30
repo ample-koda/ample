@@ -4,6 +4,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The Build Log (plan/native-studio-build-log.md BL1): View > Build Log shows it, and a build writes its header, its blocks and a summary line into it.</summary>
+[StudioCloses]
 public sealed class BuildLogUiTests
 {
     [UiFact]

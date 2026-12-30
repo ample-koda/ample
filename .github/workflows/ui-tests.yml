@@ -153,10 +153,11 @@ jobs:
         with:
           path: audio-packs/licensed/musescore-general
           key: musescore-general-${{ hashFiles('tools/fetch-gm-soundfont.mjs') }}
-      - name: Install unzip
+      - name: Install unzip and ffmpeg
         # the script unpacks the audio packs of the Lite demos with unzip, which the Playwright image does not have (#2522: every shard ended here);
-        # tools/fetch-gm-soundfont.test.mjs checks that a container job installs every program the script starts
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends unzip
+        # tools/fetch-gm-soundfont.test.mjs checks that a container job installs every program the script starts. ffmpeg makes the MP3 that the page of
+        # Remix plays: without it the server answers 503 (AMPL935), the page takes the WAV, and lite-only-graph.spec.ts fails on the 503
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends unzip ffmpeg && ffmpeg -hide_banner -loglevel error -version > /dev/null
       - name: List the audio packs of the Lite demos
         # their folders and digest markers under audio-packs/, for the cache below (#2522)
         id: demo-packs

@@ -134,7 +134,7 @@ public partial class MainWindow
         [.. read.Tags.Select(t => new OutlineTag(t.Name, t.NodeId, t.Reason))],
         [.. read.Nodes.Select(n => new OutlineNode(
             n.NodeId, n.ParentId, n.Message, n.At.ToString("o", System.Globalization.CultureInfo.InvariantCulture), n.Kind, n.Files.Count, n.ReduxSequence, n.Reclaimed)
-            { OtherId = n.OtherId })]);
+            { OtherId = n.OtherId, Undone = n.Undone })]);
 
     private Task<IReadOnlyDictionary<string, string>> FilesOfRevisionAsync(string nodeId) =>
         Task.FromResult(historyNow?.Nodes.FirstOrDefault(n => n.NodeId == nodeId)?.Files ?? new Dictionary<string, string>());

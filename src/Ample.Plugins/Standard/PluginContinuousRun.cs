@@ -31,7 +31,8 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
     private double gain = 1;
     private long at;
     private int note, controller;
-    private bool used;
+    private bool used;   // it sounded since it was cleared last
+    private bool played;   // it made a block at some time, heard or not
 
     /// <inheritdoc/>
     public int BlockFrames => PluginRender.Block;
@@ -106,6 +107,16 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
         if (!Retunes(plugin) || kind != KindOf(plugin, setup)) return false;
         // another state only goes in at a start: a running plugin can load it after the values that go over it, for example while a menu of it is open
         if (!(state ?? []).AsSpan().SequenceEqual(setup.State ?? [])) return false;
+        if (plugin.Kind != "instrument" && !played)
+        {
+            // it still stands at its start: it gets the values it would have been started with, and its first block is that of a fresh one
+            if (!Settled(setup.Values)) return false;
+            told.Clear();
+            told.UnionWith(setup.Values.Keys);
+            turned = false;
+            return true;
+        }
+
         if (state is null)
         {
             foreach (PluginParam p in plugin.Params.Where(p => told.Contains(p.WireKey))) waiting[p.WireKey] = p.Default;   // the song says it no more
@@ -117,9 +128,14 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
 
         foreach ((string key, double value) in setup.Values) waiting[key] = value;
         told.UnionWith(setup.Values.Keys);
-        if (plugin.Kind != "instrument" && !Settled()) return false;
+        if (plugin.Kind != "instrument")
+        {
+            if (!Settled(waiting)) return false;
+            waiting.Clear();
+        }
+
         turned = false;
-        used = plugin.Kind == "instrument";   // what rings of before is forgotten at the next place; an effect is clear already
+        used = plugin.Kind == "instrument" && played;   // what rings of before is forgotten at the next place; an effect is clear already, and one that never played has nothing
         return true;
     }
 
@@ -130,20 +146,19 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
 
     // the delay of an effect can change with its values, and it is only read at the start: with another one it starts again, and so does one that gives no answer. What rings is
     // forgotten before the values go in: a plugin can lose a value when it is cleared after it
-    private bool Settled()
+    private bool Settled(IReadOnlyDictionary<string, double> values)
     {
         int late = blocks.Latency;
         try
         {
             if (used) Wait(token => Nothing(blocks.ResetAsync(token)));
-            if (Wait(token => blocks.SettleAsync(waiting, token)) != late) return false;
+            if (Wait(token => blocks.SettleAsync(values, !played, token)) != late) return false;
         }
         catch (AmpleException)
         {
             return false;
         }
 
-        waiting.Clear();
         return true;
     }
 
@@ -179,7 +194,7 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
     public float[] Play(float[]? input, float[]? key)
     {
         PluginRecipe plays = recipe ?? throw new InvalidOperationException("Begin comes first");
-        used = true;
+        used = played = true;
         foreach ((string id, double value) in turns?.Take() ?? [])
         {
             waiting[id] = value;

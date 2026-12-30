@@ -110,7 +110,7 @@ if [[ -f "$repository_root/tools/slow-tests.test.mjs" ]]; then
 fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/issue-sync/sync.test.mjs"
 if [[ -d "$repository_root/tools/code-stats" ]]; then   # internal, not in a public tree
-  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/code-stats/rules.test.mjs"
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/code-stats/rules.test.mjs" "$repository_root/tools/code-stats/figures.test.mjs"
 fi
 # finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)
 if [[ -f "$repository_root/tools/remote/nginx-routes.test.mjs" ]]; then

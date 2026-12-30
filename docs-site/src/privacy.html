@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy · AMPLE</title>
+<meta name="description" content="What AMPLE and its websites do with your data: nothing is collected.">
+<meta name="color-scheme" content="dark light">
+<style>
+body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:2rem 1.2rem;background:#14121b;color:#e9e6f2}
+a{color:#ff9bd2}code{background:#262233;padding:0 .3em;border-radius:4px}h1{font-size:2rem}h2{font-size:1.2rem;margin-top:2rem}.lead{font-size:1.1rem}.small{font-size:.9rem;opacity:.8}
+@media (prefers-color-scheme:light){body{background:#fff;color:#1c1a24}a{color:#a3186b}code{background:#eee}}
+</style>
+</head>
+<body>
+<p><a href="/">&larr; AMPLE</a></p>
+<h1>Privacy</h1>
+<p class="lead">AMPLE runs on your own computer. It has no account, no telemetry, no analytics and no crash reports: your songs, sounds and settings stay with you.</p>
+
+<h2 id="program">The program</h2>
+<p>AMPLE reports nothing back to us. It goes to the internet as part of something you start or set up:</p>
+<ul>
+<li><strong>Installing and updating</strong> fetches the release files from <a href="https://get.ample-koda.dev">get.ample-koda.dev</a> or from
+GitHub. Extras that you choose are fetched too: the .NET runtime (from the release or from Microsoft, on Windows also
+through winget), the browser for Koda (its driver from the release, Chromium from the maker of the driver) and Audiveris from GitHub.</li>
+<li><strong>Sound packs and the soundfont</strong> (AMPLE Tune-up, or <code>ample pack</code>) are downloaded from GitHub, from get.ample-koda.dev or from the host of the soundfont.</li>
+<li><strong>Koda, the assistant,</strong> works through the assistant tool that you installed and signed in to yourself; what you ask goes to that provider under its terms.
+Koda asks before a web search (DuckDuckGo or Brave) or a download, except for CC0 samples from freesound.org, archive.org and opengameart.org, for a link you gave it yourself,
+and when you switched asking off in its settings.</li>
+<li><strong>Servers and plugins that you set up yourself</strong> (a server for music or voice models, a project you sync to another computer, a plugin of someone else) get
+what you send them, under their own terms.</li>
+<li><strong>Optional packs and plugins</strong> fetch what they need from their own hosts after asking: the voice plugin, for one, installs with pip from PyPI,
+download.pytorch.org, huggingface.co and GitHub.</li>
+<li><strong>A problem report</strong> opens a new issue on GitHub in your browser. You read it and decide whether to send it.</li>
+</ul>
+<p>A site that a file comes from sees what any site sees at a download: your IP address and the file that is asked for. AMPLE sends nothing about you or your work with it.</p>
+
+<h2 id="sites">These websites</h2>
+<p><code>ample-koda.dev</code> and <code>get.ample-koda.dev</code> set no cookies and load nothing from other sites. Your choices for the look of a
+page (dark or light, for one) are kept in your browser. The web server may keep the usual access log (IP address, time, the file asked for) to keep
+the site running and
+safe.</p>
+
+<h2 id="changes">Changes</h2>
+<p>Last changed: <strong>30 December 2026</strong> (what Koda fetches without asking, the extras of the installers and the hosts of
+optional plugins are named).
+Every change to this page gets its own date here.</p>
+<p class="small">Questions: <a href="https://github.com/ample-koda/ample/issues">open an issue on GitHub</a>.</p>
+</body>
+</html>

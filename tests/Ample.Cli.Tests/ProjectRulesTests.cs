@@ -151,6 +151,26 @@ public sealed class ProjectRulesTests : IDisposable
         if (what == "build") Assert.True(File.Exists(wav));
     }
 
+    // a clip on one line: the command wrote the notes over the rest of the line, and the song no longer loaded
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Notes_of_a_clip_on_one_line_are_written_and_the_song_still_loads(bool detach)
+    {
+        RuledProject.WriteSettings(folder, string.Empty);
+        string line = Path.Combine(folder, "line.amplet");
+        File.WriteAllText(line, "composition \"x\" { ample 4  tempo 120  master-seed 1 }\nmidi-clip a at 1 for 1 { notes 1:0:1:60:100 1:1:1:62:100 }\n"
+            + "midi-clip b { notes a.notes |> transpose(+3); bars 1; sustain 64 }\n");
+        (int code, string output) = detach ? Run("bake-notes", line, "b", "--detach") : Run("bake-notes", line, "b");
+        Assert.True(code == 0, output);
+        string text = File.ReadAllText(line);
+        Assert.Contains("1:0:1:63:100", text, StringComparison.Ordinal);
+        Assert.Contains("sustain 64", text, StringComparison.Ordinal);
+        (code, output) = Run("check", line);
+        Assert.True(code == 0, output);
+        Assert.Contains("0 error(s)", output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Baking_notes_does_not_run_what_the_project_does_not_allow()
     {

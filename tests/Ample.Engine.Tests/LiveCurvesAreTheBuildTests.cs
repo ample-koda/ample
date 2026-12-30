@@ -14,17 +14,13 @@ namespace Ample.Core.Tests;
 /// </summary>
 public sealed class LiveCurvesAreTheBuildTests(ITestOutputHelper output)
 {
-    private const int Rate = LiveTwinRig.Rate, Frames = 2 * Rate;
+    internal const int Rate = LiveTwinRig.Rate, Frames = 2 * Rate;
 
     /// <summary>
     /// The parameters whose curve still plays the take, each with its reason. The list is fixed: a parameter that starts to play its take fails the test, and so
     /// does one that is named here and plays live now.
     /// </summary>
-    private static readonly Dictionary<string, string> PlaysTake = new(StringComparer.Ordinal)
-    {
-        ["scratch.depth"] = "the live scratch reads one depth for the whole song",
-        ["scratch.mix"] = "the live scratch reads one mix for the whole song",
-    };
+    private static readonly Dictionary<string, string> PlaysTake = new(StringComparer.Ordinal);
 
     private static float Sample(double hz, double phase, int i)
     {
@@ -38,14 +34,14 @@ public sealed class LiveCurvesAreTheBuildTests(ITestOutputHelper output)
         [.. Enumerable.Range(0, Frames).Select(i => floats ? Sample(hz, phase, i) : (float)(Math.Round(Sample(hz, phase, i) * 32768.0) / 32768.0))];
 
     // the main sound, and a voice for the block that cannot be built without one
-    private static LiveTwinRig.Sound SoundOf(string type, bool floats)
+    internal static LiveTwinRig.Sound SoundOf(string type, bool floats)
     {
         LiveTwinRig.Sound sound = new(Input(220.3, 0, floats), Input(220.3, 1, floats));
         return type == "vocoder" ? sound with { KeyLeft = Input(140.7, 2, floats), KeyRight = Input(140.7, 3, floats) } : sound;
     }
 
     // the template's example with one line for the parameter (any line it had is taken out), as CurvesAreFollowedTests writes it
-    private static BlockNode Block(string type, string parameter, string value)
+    internal static BlockNode Block(string type, string parameter, string value)
     {
         BlockNode example = FloatEveryEffectTests.ExampleBlock(type);
         string[] lines = FloatEveryEffectTests.ExampleText(type).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
@@ -65,9 +61,9 @@ public sealed class LiveCurvesAreTheBuildTests(ITestOutputHelper output)
 
     public static TheoryData<string> Cases() => CurvesAreFollowedTests.Cases();
 
-    private sealed record Heard(bool Live, bool Exact, float[] Left, string? Differs, double Worst = 0);
+    internal sealed record Heard(bool Live, bool Exact, float[] Left, string? Differs, double Worst = 0);
 
-    private static async Task<Heard> HearAsync(BlockNode block, int version, bool floats)
+    internal static async Task<Heard> HearAsync(BlockNode block, int version, bool floats)
     {
         if (block.Type == "macro") return await HearMacroAsync(block, version, floats);
         LiveTwinRig.Sound sound = SoundOf(block.Type, floats);

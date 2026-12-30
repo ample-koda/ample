@@ -231,12 +231,12 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument, IF
     {
         ArgumentNullException.ThrowIfNull(request);
         BlockNode block = request.Block;
-        // a control or a second input is worked out by Build before the block renders (ControlBinding): not played here, the take plays
+        // a control is worked out before the twin is made (SteeredValues.Apply), as Build does before the block renders; what is still a control or a second input here plays the take
         if (block.ControlRefs.Count > 0 || block.Froms.Any(f => !f.Disabled && f.Input != "notes")) return null;
         string Text(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
             ? v
             : request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
-        if (ParameterNames.Any(n => Text(n).TrimStart().StartsWith(ControlBinding.Prefix, StringComparison.Ordinal))) return null;
+        if (ParameterNames.Any(n => ControlBinding.Is(Text(n)) && ControlBinding.Points(Text(n)).Count == 0)) return null;
         try
         {
             int total = checked((int)length);

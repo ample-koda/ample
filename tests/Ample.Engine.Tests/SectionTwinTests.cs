@@ -196,10 +196,6 @@ public sealed class SectionTwinTests
 
     [Theory]
     [InlineData("width", "  image { width fadein(1) }\n")]
-    [InlineData("chorus", "  depth fadein(1)\n  voices { count 2 }\n")]
-    [InlineData("delay", "  time fadein(1)\n  echo { mode pingpong }\n")]
-    [InlineData("compressor", "  threshold fadein(1)\n  output { mix 50 }\n")]
-    [InlineData("peq", "  phase { mode linear  follow-curves on }\n  band 1 { hz 500 Hz  gain fadein(1) }\n")]
     [InlineData("eq", "  mid 2 dB\n  low_hz auto(1:100 Hz, 2:300 Hz)\n  output { gain 1 dB }\n")]
     public void A_2_0_effect_with_values_its_twin_cannot_play_has_no_twin_and_a_reason(string type, string body)
     {

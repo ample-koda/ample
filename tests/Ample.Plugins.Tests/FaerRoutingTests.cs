@@ -9,7 +9,7 @@ public sealed class FaerRoutingTests : IDisposable
 {
     private static readonly Dictionary<string, string> None = [];
     private readonly string folder = Directory.CreateTempSubdirectory("ample-faerrouting-").FullName;
-    private readonly PluginHost host = new();
+    private readonly PluginHost host = new() { DescribeWithin = TimeSpan.FromMinutes(1) };   // the time is not what is tested here, and a busy computer is slow
 
     public void Dispose()
     {

@@ -5351,7 +5351,7 @@
       "code": "AMP2265",
       "severity": "warning",
       "title": "A curve on a parameter that does not follow curves",
-      "explanation": "A parameter that is not automatable (its template does not say automatable) was given a curve: auto(...), lfo(...), env(...) or a control. The build reads such a parameter as one fixed value and ignores the curve without a word, so the sound never moves. Write a fixed value, or put the curve on a parameter that follows curves (the cutoff and the gain of a synth do).",
+      "explanation": "A parameter that is not automatable (its template does not say automatable) was given a curve: auto(...), lfo(...), env(...) or a control. The build reads such a parameter as one fixed value and ignores the curve without a word, so the sound never moves. Write a fixed value, or put the curve on a parameter that follows curves (the cutoff and the gain of a synth do). A fade, fadein(...) or fadeout(...), works on fewer values: the gain of a volume or bus, and the mix of a bitcrusher, chorus, delay, distortion, flanger, phaser or reverb. On another value, or inside a section, the build plays no fade.",
       "wrongExample": "limiter top { lookahead auto(1:2, 3:10) }",
       "rightExample": "limiter top { lookahead 5 ms  release auto(1:100, 5:400) }",
       "since": "1.0",

@@ -43,6 +43,7 @@ public sealed class CutSource : IFuseInput, IBranched
         voice = [input];
         // an instrument plays up to a place it is moved to: never on the audio thread
         ring = [FuseBranch.For(input, workers, input.Input is InstrumentInput ? FuseBranch.CrowdInputs : 1)];
+        ring[0]?.KeepWhole();   // its frames are counted
         SeekTo(0);
     }
 
@@ -83,11 +84,13 @@ public sealed class CutSource : IFuseInput, IBranched
     }
 
     // an empty ring would count its whole size: what reads it here waits, so no frame of the window is lost
-    private int Available() => ring[0] is { } ahead ? ahead.Ready() ? ahead.Contiguous() : 0 : voice[0].Input.Contiguous();
+    private int Available() => ring[0] is { } ahead ? ahead.Ready() ? ahead.Contiguous() : 0 : voice[0].Contiguous();
 
     // drops what the warm-up gives, as far as it is there; true when the next frame of the input is the one that is heard
     private bool Warmed()
     {
+        // a ring that is still on its way gives silence, and that is neither the warm-up nor the window: counted as such the whole window came late
+        if (FuseWorkers.MayWait && ring[0] is { Seeking: true } behind && !behind.Settle()) return false;
         for (int left = DropAtOnce; drop > 0 && left > 0;)
         {
             if (!(ring[0]?.Ready() ?? voice[0].Ready())) return false;

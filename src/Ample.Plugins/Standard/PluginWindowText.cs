@@ -39,6 +39,7 @@ internal sealed class PluginWindowText
     private bool loaded;
     private Song known;
     private Song? earlier;
+    private (Dictionary<string, double> Moved, bool StateDue, byte[]? Before, bool Touched)? taken;   // what the last lines took
     private byte[]? first;
     private byte[]? before;
     private bool steady;
@@ -137,6 +138,7 @@ internal sealed class PluginWindowText
     public IReadOnlyList<(string Name, string Value)> Write(Func<string, string> line, PluginAnswer? answer)
     {
         ArgumentNullException.ThrowIfNull(line);
+        (earlier, taken) = (null, null);   // those of the write before this one are done with
         Dictionary<string, double> next = new(StringComparer.Ordinal);
         if (answer is { State: not null })
         {
@@ -149,6 +151,7 @@ internal sealed class PluginWindowText
             }
         }
 
+        taken = (new(moved, StringComparer.Ordinal), StateDue, before, touched);
         foreach ((string key, double value) in moved) next[key] = value;
         moved.Clear();
         List<(string Name, string Value)> lines = [];
@@ -184,6 +187,16 @@ internal sealed class PluginWindowText
 
     /// <summary>The last lines did not go into the song (a knob that is being recorded): the song still says what it said.</summary>
     public void NotWritten() => known = earlier ?? known;
+
+    /// <summary>Writing the last lines into the song went wrong: they are still to be written, with the next ones or when the window closes.</summary>
+    public void Failed()
+    {
+        NotWritten();
+        if (taken is not { } back) return;
+        taken = null;
+        foreach ((string key, double value) in back.Moved) moved.TryAdd(key, value);
+        (StateDue, before, touched) = (StateDue || back.StateDue, back.Before, touched || back.Touched);
+    }
 
     /// <summary>What the window must take because the text of the block is not what the window has: an Undo, a line that was typed, a knob of the Studio.</summary>
     /// <param name="line">What a line of the block says now.</param>

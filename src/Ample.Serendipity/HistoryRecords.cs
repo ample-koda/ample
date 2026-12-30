@@ -28,6 +28,9 @@ public sealed record OutlineNode(string NodeId, string? ParentId, string Message
     /// <summary>Gets the checkpoint of the other branch that a merge brought in, or null.</summary>
     public string? OtherId { get; init; }
 
+    /// <summary>Gets a value indicating whether this merge counts no more: the files of its branch went back to a checkpoint from before it.</summary>
+    public bool Undone { get; init; }
+
     /// <summary>Gets the name of its AMPLE Redux record ("AR-12"), or null.</summary>
     public string? ReduxRef => Redux is long sequence ? ReduxRecordReference.Compact(sequence) : null;
 }

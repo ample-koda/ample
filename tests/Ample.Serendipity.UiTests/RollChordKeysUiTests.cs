@@ -11,6 +11,7 @@ namespace Ample.Serendipity.UiTests;
 /// RollChordCommandTests and RollKeysTests. The roll is a drawn control, so the keys are real key presses; each one is sent only after a check that the
 /// window in front belongs to the Studio (StudioApp.BringToFront). The text is read from the saved file.
 /// </summary>
+[StudioCloses]
 public sealed class RollChordKeysUiTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);

@@ -57,7 +57,7 @@ export function lineParent(m, name) {
 export function mergedInto(m, name) {
   const head = m.headOf(name);
   if (!head) return null;
-  const into = m.h.nodes.filter((n) => n.kind === 'merge' && n.otherId === head).map((n) => m.lineOf.get(n.nodeId));
+  const into = m.h.nodes.filter((n) => n.kind === 'merge' && n.otherId === head && !n.undone).map((n) => m.lineOf.get(n.nodeId));
   return into.filter((line) => line && line !== name && !m.archived.has(line)).at(-1) ?? null;
 }
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getRecoveryDraft, isOvertaken, listRecoveryDrafts, listTrackerCopies, removeRecoveryDraft, removeTrackerCopy, saveRecoveryDraft, trackerCopy,
+  copiedVersion, getRecoveryDraft, isOvertaken, listRecoveryDrafts, listTrackerCopies, rememberCopied, removeRecoveryDraft, removeTrackerCopy, saveRecoveryDraft, trackerCopy,
 } from '../recovery-drafts.mjs';
 
 class MemoryStorage {
@@ -39,6 +39,23 @@ test('a draft that the server has had is old when the server has another text in
   assert.equal(isOvertaken(null, 'one', 'saved'), false);
   saveRecoveryDraft(storage, 'p', 'song.amplet', 'typed more', 'saved', 12);
   assert.equal(isOvertaken(getRecoveryDraft(storage, 'p', 'song.amplet'), 'one', 'typed'), false);   // typed on
+});
+
+test('a draft remembers the working copy that it made, also when more is typed, and only for this opening of the project', () => {
+  const storage = new MemoryStorage(), read = () => getRecoveryDraft(storage, 'p', 'a.txt');
+  rememberCopied(storage, 'p', 'a.txt', 'one', 4);
+  assert.equal(read(), null);   // no draft: nothing to remember it with
+  saveRecoveryDraft(storage, 'p', 'a.txt', 'typed', 'saved', 10);
+  assert.equal(copiedVersion(read(), 'one'), null);
+  rememberCopied(storage, 'p', 'a.txt', 'one', 4);
+  saveRecoveryDraft(storage, 'p', 'a.txt', 'typed more', 'other', 11);
+  assert.equal(copiedVersion(read(), 'one'), 4);
+  assert.equal(read().baseText, 'saved');
+  assert.equal(copiedVersion(read(), 'two'), null);
+  assert.equal(copiedVersion(read(), undefined), null);
+  removeRecoveryDraft(storage, 'p', 'a.txt');
+  saveRecoveryDraft(storage, 'p', 'a.txt', 'again', 'saved', 12);
+  assert.equal(copiedVersion(read(), 'one'), null);
 });
 
 test('recovery reader rejects malformed or mismatched drafts', () => {

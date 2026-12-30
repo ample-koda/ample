@@ -1148,11 +1148,13 @@ public static class Routes
             + "A value that is not valid for its option is refused.";
         add("PUT", "/api/diagnostics/session", "documents", sessionPut, true, s is null ? null : async (HttpContext c) => await DocumentsApi.PutDiagnosticsSession(s, c));
         add("PUT", "/api/wc", "documents", "Sets the working copy of a text file that is not a song (path, text, baseVersion): it is not saved, but builds of songs "
-            + "that use the file read it. The baseVersion is the version of the working copy that the text was made for (GET /api/wc); a write for an older one is refused with AMP5280.", true,
+            + "that use the file read it. The baseVersion is the version of the working copy that the text was made for (GET /api/wc); a write for an older one is refused with AMP5280. "
+            + "With a fileText (the text of the file that the new text was made from) it is refused the same way when the file holds another text by now.", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.SetWorkingCopy(s, c));
         add("POST", "/api/wc/save", "documents", "Writes the working copy of a text file to the file through the command bus (path).", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.SaveWorkingCopy(s, c));
-        add("POST", "/api/wc/revert", "documents", "Throws the unsaved changes of a text file away (path): the working copy is the file again.", true,
+        add("POST", "/api/wc/revert", "documents", "Throws the unsaved changes of a text file away (path): the working copy is the file again. "
+            + "With a baseVersion (GET /api/wc) only that version goes; a newer one stays and is refused with AMP5280.", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.RevertWorkingCopy(s, c));
         add("GET", "/api/tabs/state", "documents", "The state of open files for the tab row (repeated paths parameters): whether each exists, has unsaved changes, "
             + "and for a song its errors, warnings and whether the text can be read into blocks.", false,

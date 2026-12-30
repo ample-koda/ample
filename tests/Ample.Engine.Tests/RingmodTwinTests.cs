@@ -115,8 +115,7 @@ public sealed class RingmodTwinTests
 
     [Theory]
     [InlineData("none", "follow", "notes")]   // the reader gives no notes
-    [InlineData("none", "mix", "fadein(2)")]
-    public void Notes_or_a_fade_play_the_take_with_a_reason(string preset, string name = "", string value = "")
+    public void Notes_that_are_not_there_play_the_take_with_a_reason(string preset, string name = "", string value = "")
     {
         BlockNode block = name.Length > 0 ? Block(("preset", preset), (name, value)) : Block(("preset", preset));
         StreamTiming timing = new(1, Frames, Rate, Rate, 4, 4, true, true);

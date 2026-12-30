@@ -174,8 +174,8 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
         Dictionary<string, NormalizeAnalysis> found = (await FuseChainHost.AnalysesAsync(session, songPath, Song, doc, plan))!;
         Assert.NotEqual(StreamingEffects.NoHeldNotes, found["sung"].RingNotes);
         StreamTiming timing = FusePlan.TimingOf(doc, rate);
-        await AssertTwin("sung", "lead", text => FuseChainHost.MakeEffect(sung, text, rate, 2, false, timing, false, plan, found)!);
-        Assert.Null(FuseChainHost.MakeEffect(sung, Reader("sung"), rate, 2, false, timing, false, plan, new Dictionary<string, NormalizeAnalysis>()));   // without its notes
+        await AssertTwin("sung", "lead", text => FuseChainHost.MakeEffect(session.Spec, sung, text, rate, 2, false, timing, false, plan, found)!);
+        Assert.Null(FuseChainHost.MakeEffect(session.Spec, sung, Reader("sung"), rate, 2, false, timing, false, plan, new Dictionary<string, NormalizeAnalysis>()));   // without its notes
 
         // the clip feeds the synth and the ring mod: the synth alone taking the new notes would leave the tone on the old ones
         (bool done, string why) = await FuseChainHost.RenoteAsync(session, songPath, Song, doc, plan, null!, ["melody"], rate);
@@ -193,8 +193,8 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
         Func<string, string> plain = FuseParameters.Of(loud, session.Spec, Ample.Language.AmpleVersions.Of(doc));
         Func<string, string> limited = name => name == "limit" ? "on" : plain(name);
         Dictionary<string, NormalizeAnalysis> measured = new() { ["loud"] = StreamingEffects.Analyse(input, rate, Ample.Audio.Engine.SampleMath.Legacy, limited) };
-        Assert.Equal(0, FuseChainHost.MakeEffect(loud, plain, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured)!.LatencyFrames);
-        IStreamingEffect twin = FuseChainHost.MakeEffect(loud, limited, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured)!;
+        Assert.Equal(0, FuseChainHost.MakeEffect(session.Spec, loud, plain, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured)!.LatencyFrames);
+        IStreamingEffect twin = FuseChainHost.MakeEffect(session.Spec, loud, limited, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured)!;
         Assert.True(twin.Exact);
         Assert.True(twin.LatencyFrames > 0);   // the look-ahead of the limiter
     }
@@ -239,21 +239,25 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
     [Theory]
     [InlineData("pitch", "semitones auto(1:0, 2:30)", "bends its pitch")]   // W34: further than two octaves: the approximation cannot follow it
     [InlineData("stretch", "speed 80", "another speed")]
-    [InlineData("reverse", "", "starts with the end")]
     [InlineData("granular", "", "anywhere in the whole input")]
-    [InlineData("chop", "", "level of the whole input")]
     public void A_block_that_needs_the_whole_input_says_why_it_plays_from_its_take(string type, string line, string reason)
     {
         string song = $$"""
-            composition "why" { ample 1  tempo 120 }
-            midi-clip melody at 1 for 1 { notes 1:0:1:60:110 }
-            synth lead { from melody.notes -> notes }
+            composition "why" { ample 1  tempo 120  master-seed 7 }
+            midi-clip melody at 1 for 1 {
+              notes 1:0:1:60:110
+            }
+            synth lead {
+              from melody.notes -> notes
+            }
             {{type}} odd {
               {{line}}
               from lead.audio -> audio
             }
             """;
-        FusePlan plan = FusePlan.For(session!.Parse(song), session.Spec, "odd")!;
+        AmpleDocument doc = session!.Parse(song);
+        Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);   // a song that is not read says nothing about a block
+        FusePlan plan = FusePlan.For(doc, session.Spec, "odd")!;
         Assert.Equal("odd", plan.Source);
         Assert.Contains(reason, plan.Why, StringComparison.Ordinal);
     }

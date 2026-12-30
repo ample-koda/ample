@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>"Arrange…" in the menu of the chosen blocks opens the chooser of kinds; the chosen kind writes the layout lines as one change.</summary>
+[StudioCloses]
 public sealed class AutoFormatUiTests(ITestOutputHelper output)
 {
     private const string Song = "composition \"format\" { ample 1  tempo 120  master-seed 5 }\n\n"

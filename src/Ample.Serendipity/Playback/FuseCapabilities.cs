@@ -82,10 +82,13 @@ public static class FuseCapabilities
         if (type == "convolution") return ("live twin", "exact with the engine's FFT blocks (W28), a block of look-ahead; a length over 0.74 s plays from its take");
         if (type == "vocoder") return ("live twin", "exact with its voice as a second input and the scales measured on its inputs' takes (W29)");
         if (type == "crossfade") return ("live twin", "exact, its b as a second input at the same take frames (W24)");
-        if (type == "cut") return ("live twin", "exact without a loop, a look-ahead of its start (W24); a loop or the last seconds play from its take");
+        if (type == "cut") return ("live twin", "exact; with a start, a loop or the last seconds its sound is played ahead in pieces");
+        if (type is "reverse" or "rewind") return ("live twin", "exact; its sound is played ahead in pieces, so a block before it can be turned while it plays");
+        if (type == "chop") return ("live twin", "exact; its sound is played ahead in pieces; slices auto are found in its input's take and stay where they are when that sound changes");
+        if (type == "trim") return ("live twin", "exact; what it keeps is found in its input's take and stays when that sound changes, until Listen again");
         if (type == "region-merge") return ("live twin", "its body alone passes on, exact (W24); with a region it plays from its take");
         if (type == "scratch") return ("live twin", "exact, with a look-ahead of the depth (four times it for a spin back, Z63)");
-        if (type == "shift") return ("live twin", "later by up to 2 s: exact as a delay line (Z63); earlier by up to 0.1 s: exact, read ahead; further plays from its take");
+        if (type == "shift") return ("live twin", "later by up to 2 s: exact as a delay line (Z63); earlier by up to 4 s: exact, read ahead; further plays from its take");
         const string Twin = "exact against Build at the song's rate; values over time where the engine has them";
         if (type == "bitcrusher") return ("live twin", Twin + "; the lo-fi models (bitglitter) have a twin of their own with state, knobs retune without cutting the tail");
         if (type == "distortion")
@@ -150,6 +153,8 @@ public static class FuseCapabilities
         text.Append("# What every block does in Fuse (W3)\n\n");
         text.Append("Generated from the code by `FuseCapabilities.Matrix` (the test `The_capability_matrix_is_current` fails when it is old; ");
         text.Append("set AMPLE_WRITE_MATRIX=1 and run it to write it again). The values a block uses still decide: an automated value without a twin plays from its take.\n\n");
+        text.Append("Live says how a block sounds: as in the build. It does not say that the build follows a value: a fade or a control that the build ignores ");
+        text.Append("is ignored live too, and the check warns for it (AMP2265, AMP2295; the list is `FadeTargets`).\n\n");
         text.Append("| Block type | In Fuse | Note |\n|---|---|---|\n");
         foreach (string type in spec.Templates.Keys.Order(StringComparer.Ordinal))
         {

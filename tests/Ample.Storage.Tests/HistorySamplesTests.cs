@@ -119,6 +119,24 @@ public sealed class HistorySamplesTests
         Assert.Equal("table", command.ExecuteScalar());
     }
 
+    [Fact]
+    public async Task A_sample_that_only_the_other_branch_knew_and_that_is_gone_is_named_after_a_merge()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"));
+        await r.History.ForkAsync("idea");
+        await r.History.GoAsync("idea");
+        Sample(r, "samples/kick.wav", 10);
+        r.Write("song.amplet", Song);
+        await r.History.CheckpointAsync("with a kick");
+        await r.History.GoAsync("garage");
+        File.Delete(Path.Combine(r.Root, "samples", "kick.wav"));
+        MergeSides sides = await r.History.ReadMergeAsync("idea");
+
+        await r.History.MergeAsync(sides, sides.Theirs);
+
+        Assert.Equal([new FileChange("samples/kick.wav", "removed")], r.History.SampleChanges("line:garage"));
+    }
+
     private static string Database(HistoryRig r) => Path.Combine(r.Root, ".ample", "history.db");
 
     private static void Change(HistoryRig r, string sql)

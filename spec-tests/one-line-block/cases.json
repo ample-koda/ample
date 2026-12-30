@@ -1,5 +1,5 @@
 {
-  "about": "Blocks on one line (docs/language/03-syntax.md): read by Ample.Language.OneLineBlock and web/lib/one-line-block.mjs. lines: the block over several lines; cursor: places in the line, [column, line in lines, column there], which hold both ways; problem: the column (0-based) of what cannot be read; neither: no block on one line.",
+  "about": "Blocks on one line (docs/language/03-syntax.md): read by Ample.Language.OneLineBlock and web/lib/one-line-block.mjs. lines: the block over several lines; cursor: places in the line, [column, line in lines, column there], which hold both ways; problem: the column (0-based) of what cannot be read; neither: no block on one line. prefixes: every start of every line here (cases and songs) is read by both readers, nothing throws, and the SHA-256 of what they give is this (form per start: - for no block, !column for a problem, else open|column:text of each item joined by U+0001|close|comment; joined by line feeds). To renew it: take the new hash from one language, and the other has to be green with it unchanged; a hash that has to differ per language is the finding (on a mismatch each test writes its forms to one-line-starts-cs.txt or one-line-starts-js.txt in the temp folder, to compare). A new case that is a block carries its lines: equal in both is not the same as right. songs: whole texts (lines) with their spread text; places: [line, column, line there, column there]; edit: [text in the spread text, its new text], and after: the lines written back.",
   "cases": [
     { "line": "midi-clip a at 1 for 4 { notes \"1:0:1:60:100 1:1:1:62:100\" }", "lines": ["midi-clip a at 1 for 4 {", "  notes \"1:0:1:60:100 1:1:1:62:100\"", "}"] },
     { "line": "synth x { release 200 ms; attack 5 ms }", "lines": ["synth x {", "  release 200 ms", "  attack 5 ms", "}"] },
@@ -19,6 +19,7 @@
     { "line": "alex.notes.up@~1.2.0-beta.1 lead { gain 2 }", "lines": ["alex.notes.up@~1.2.0-beta.1 lead {", "  gain 2", "}"] },
     { "line": "  synth x { release 200 ms; attack 5 ms }  # the pad", "lines": ["  synth x {", "    # the pad", "    release 200 ms", "    attack 5 ms", "  }"],
       "cursor": [[0, 0, 0], [10, 0, 10], [12, 2, 4], [20, 2, 12], [28, 3, 4], [40, 4, 2], [43, 1, 4], [49, 1, 10]] },
+    {"line": "mixer mix { from  a.audio  ->  audio1  from\tb.audio -> audio2 }", "lines": ["mixer mix {", "  from  a.audio  ->  audio1", "  from\tb.audio -> audio2", "}"]},
     { "line": "use drum-groove@1.0 as intro { swing 20  from a.notes -> notes }", "lines": ["use drum-groove@1.0 as intro {", "  swing 20", "  from a.notes -> notes", "}"] },
     { "line": "synth \"my { lead\" { release 200 ms }", "lines": ["synth \"my { lead\" {", "  release 200 ms", "}"] },
     { "line": "speech s { text \"one;  two } # three\"  voice a }", "lines": ["speech s {", "  text \"one;  two } # three\"", "  voice a", "}"] },
@@ -46,6 +47,45 @@
     { "line": "layout x 10 20" },
     { "line": "# synth x { release 200 ms }" },
     { "line": "}" },
-    { "line": "" }
+    { "line": "" },
+    {"line":"x: gain {ga}"},
+    {"line":"x: reverb { mix 0.3; dry}"},
+    {"line":"x: gain { gain 2; a 1}"},
+    {"line":"x: gain { gain 2; on }"},
+    {"line":"x: synth { filter { cutoff 2 } ab"},
+    {"line":"synth x {ga}","lines":["synth x {","  ga","}"]},
+    {"line":"synth x { mix 0.3; dry}","lines":["synth x {","  mix 0.3","  dry","}"]},
+    {"line":"synth x { gain 2; a 1}","lines":["synth x {","  gain 2","  a 1","}"]},
+    {"line":"synth x { gain 2; on }","lines":["synth x {","  gain 2","  on","}"]},
+    {"line":"synth x { filter { cutoff 2 } ab"},
+    {"line":"mixer m { from a.audio ->  gain 2 }","lines":["mixer m {","  from a.audio ->  gain 2","}"]},
+    {"line":"mixer m { from a ->  gain 2 }","lines":["mixer m {","  from a ->","  gain 2","}"]}
+  ],
+  "prefixes": "7bfe2851d5518e032ef36aa85aaa820ad9502c66d70d8918f6988e1579b84cd1",
+  "songs": [
+    {
+      "about": "a text with an escaped quote: the blocks after it are read (an odd number of quotes on the line)",
+      "lines": ["speech voice { text \"He said \\\"hello\"; gain 2 }", "synth lead { gain 2 }", "synth last { gain 4 }"],
+      "spread": ["speech voice {", "  text \"He said \\\"hello\"", "  gain 2", "}", "synth lead {", "  gain 2", "}", "synth last {", "  gain 4", "}"],
+      "places": [[0, 15, 1, 2], [0, 39, 2, 2], [1, 13, 5, 2], [1, 20, 6, 0], [2, 13, 8, 2]],
+      "edit": ["gain 4", "gain 5"],
+      "after": ["speech voice { text \"He said \\\"hello\"; gain 2 }", "synth lead { gain 2 }", "synth last {", "  gain 5", "}"]
+    },
+    {
+      "about": "the same text and a brace in it, in a block over several lines: the block ends at its own brace",
+      "lines": ["speech voice {", "  text \"He said \\\"hello }\"", "  text \"a \\\" { b\"  # \"", "  gain 2", "}", "synth lead { gain 2; attack 5 ms }"],
+      "spread": ["speech voice {", "  text \"He said \\\"hello }\"", "  text \"a \\\" { b\"  # \"", "  gain 2", "}", "synth lead {", "  gain 2", "  attack 5 ms", "}"],
+      "places": [[1, 2, 1, 2], [5, 13, 6, 2], [5, 21, 7, 2]],
+      "edit": ["attack 5 ms", "attack 6 ms"],
+      "after": ["speech voice {", "  text \"He said \\\"hello }\"", "  text \"a \\\" { b\"  # \"", "  gain 2", "}", "synth lead {", "  gain 2", "  attack 6 ms", "}"]
+    },
+    {
+      "about": "a text that ends with an escaped backslash: its closing quote is not escaped",
+      "lines": ["speech voice { text \"a \\\\\"; gain 2 }", "synth lead { gain 2 }"],
+      "spread": ["speech voice {", "  text \"a \\\\\"", "  gain 2", "}", "synth lead {", "  gain 2", "}"],
+      "places": [[1, 13, 5, 2]],
+      "edit": ["synth lead", "synth bass"],
+      "after": ["speech voice { text \"a \\\\\"; gain 2 }", "synth bass {", "  gain 2", "}"]
+    }
   ]
 }

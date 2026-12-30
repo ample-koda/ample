@@ -142,6 +142,9 @@ public static partial class SynthEngine
         /// <summary>The most live notes at once; one more takes the place of the oldest.</summary>
         public const int MaxLive = 32;
 
+        /// <summary>Gets how many live notes are worked out now, let-go ones included (for a test; not from the audio thread).</summary>
+        internal int LiveSounding => live.Count(v => v is not null);
+
         /// <inheritdoc/>
         public bool NoteOn(int pitch, int velocity)
         {
@@ -172,7 +175,9 @@ public static partial class SynthEngine
             Prepared one = new(p.Patch, p.Settings, [segment], [(0, long.MaxValue, 0)], [note], [0], p.Rate, seed, p.Bpm, p.BeatsPerBar, p.SongStart + Position, NoFollow,
                 p.Tables, p.Samples, p.OperatorSamples, null, null);
             EnvelopeSpec amp = p.Patch.Amp;
-            long release = (long)Math.Ceiling(((Math.Max(0, amp.Release) * 4) + (amp.NoteEnd == "nectar" ? EnvelopeSpec.NectarTailLengthMs : 0)) * p.Rate / 1000.0);
+            // a note that is let go ends where its level is 0: keys that follow each other fast do not pile up voices nobody hears
+            long release = Envelope.SilentAfter(amp, key, p.Rate)
+                ?? (long)Math.Ceiling(((Math.Max(0, amp.Release) * 4) + (amp.NoteEnd == "nectar" ? EnvelopeSpec.NectarTailLengthMs : 0)) * p.Rate / 1000.0);
             return new LiveChain(new ChainVoice(one, [0], amp, 0, long.MaxValue, long.MaxValue, 0, MaxPiece), key, release);
         }
 

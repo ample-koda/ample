@@ -114,10 +114,21 @@ internal static class EngineMath
     }
 
     /// <summary>The sine of <paramref name="x"/> (radians).</summary>
-    internal static double Sin(double x) => SinCos(x).Sin;
+    internal static double Sin(double x)
+    {
+        // only the polynomial this quadrant reads: the same number as SinCos gives
+        if (!Turn(x, out double r, out int quadrant)) return double.NaN;
+        double v = (quadrant & 1) == 0 ? SinPoly(r) : CosPoly(r);
+        return quadrant < 2 ? v : -v;
+    }
 
     /// <summary>The cosine of <paramref name="x"/> (radians).</summary>
-    internal static double Cos(double x) => SinCos(x).Cos;
+    internal static double Cos(double x)
+    {
+        if (!Turn(x, out double r, out int quadrant)) return double.NaN;
+        double v = (quadrant & 1) == 0 ? CosPoly(r) : SinPoly(r);
+        return quadrant is 0 or 3 ? v : -v;
+    }
 
     /// <summary>The tangent of <paramref name="x"/> (radians): the sine over the cosine.</summary>
     internal static double Tan(double x)
@@ -129,11 +140,8 @@ internal static class EngineMath
     /// <summary>The sine and the cosine of <paramref name="x"/> (radians) together.</summary>
     internal static (double Sin, double Cos) SinCos(double x)
     {
-        if (double.IsNaN(x) || double.IsInfinity(x)) return (double.NaN, double.NaN);
-        double k = Math.Round(x * TwoOverPi);
-        double r = ((x - (k * PiOver2High)) - (k * PiOver2Mid)) - (k * PiOver2Low);   // |r| <= pi / 4
+        if (!Turn(x, out double r, out int quadrant)) return (double.NaN, double.NaN);
         double s = SinPoly(r), c = CosPoly(r);
-        int quadrant = (int)(((long)k % 4 + 4) % 4);
         return quadrant switch
         {
             0 => (s, c),
@@ -141,6 +149,17 @@ internal static class EngineMath
             2 => (-s, -c),
             _ => (-c, s),
         };
+    }
+
+    // the quarter turn an angle is in, and what is left of it: |r| <= pi / 4
+    private static bool Turn(double x, out double r, out int quadrant)
+    {
+        (r, quadrant) = (0, 0);
+        if (double.IsNaN(x) || double.IsInfinity(x)) return false;
+        double k = Math.Round(x * TwoOverPi);
+        r = ((x - (k * PiOver2High)) - (k * PiOver2Mid)) - (k * PiOver2Low);
+        quadrant = (int)((long)k & 3);
+        return true;
     }
 
     // Taylor series of sin to degree 17 and of cos to degree 18, in Horner form: on |r| <= pi / 4 the first left-out term is below 1e-18

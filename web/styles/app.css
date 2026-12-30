@@ -485,8 +485,10 @@ body:not([data-frame]) #btn-stop{display:inline-flex;align-items:center;justify-
 /* far out a card is its name, at the size of the other words on the screen (the title has a size of its own on the element) */
 /* the name lies over the whole card, not over its 26 px strip, which is a few pixels here; at 10 % the card is too low for 11 px and the name shrinks */
 #world.far .node .node-nameplate{position:static}
-#world.far .node .nh .t{position:absolute;inset:0 6px;height:auto;z-index:2;display:block;align-content:center;text-align:center;overflow:hidden;
+#world.far .node .nh :is(.t,.node-title-editor){position:absolute;inset:0 6px;height:auto;z-index:2;display:block;align-content:center;text-align:center;overflow:hidden;
   white-space:nowrap;text-overflow:ellipsis;line-height:1.15;letter-spacing:0;font-size:min(calc(11px / var(--k)),60px)!important;
   border-radius:inherit;background:var(--panel2);pointer-events:auto}
+/* the field to type the name in lies where the name was, with a line of one pixel on the screen */
+#world.far .node .nh .node-title-editor{width:auto;border-width:calc(1px / var(--k))}
 /* the pin and the lamp are a few pixels there and would close up to where a finger presses the card: they wait for a closer view */
-#world.far .node-nameplate>:not(.t){visibility:hidden}
+#world.far .node-nameplate>:not(.t,.node-title-editor){visibility:hidden}

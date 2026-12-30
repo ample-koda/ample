@@ -15,7 +15,7 @@ import { locateLines } from '../inline-midi-notes.mjs';
 import { findClips } from '../../remix/lite-roll-source.mjs';
 
 // The table that Ample.Language.OneLineBlock is held to as well (tests/Ample.Language.Tests/OneLineBlockTests.cs).
-const { cases } = JSON.parse(readFileSync(new URL('../../../spec-tests/one-line-block/cases.json', import.meta.url), 'utf8'));
+const { cases, songs: whole, prefixes } = JSON.parse(readFileSync(new URL('../../../spec-tests/one-line-block/cases.json', import.meta.url), 'utf8'));
 
 test('the shared table: what is a block on one line, and the same block over several lines', () => {
   for (const c of cases) {
@@ -26,6 +26,42 @@ test('the shared table: what is a block on one line, and the same block over sev
       assert.deepEqual(asLines([c.line], 0).there(0, column), { line, column: there }, `${c.line} ${column}`);
       assert.deepEqual(asLines([c.line], 0).here(line, there), { line: 0, column }, `${c.line} ${line}:${there}`);
     }
+  }
+});
+
+// the reader runs on every key press: every start of every line of the table is read, nothing throws, and both languages give the same (the digest is in the table)
+test('every start of every shared line is read the same in both languages', async () => {
+  const { createHash } = await import('node:crypto');
+  const formOf = (f) => f === null ? '-' : f.problem !== null ? '!' + f.problem : `${f.open}|${f.items.map((i) => i.column + ':' + i.text).join('\u0001')}|${f.close}|${f.comment}`;
+  const out = [];
+  for (const line of [...cases.map((c) => c.line), ...whole.flatMap((s) => [...s.lines, ...(s.spread ?? [])])]) {
+    for (let n = 0; n <= line.length; n++) out.push(formOf(readOneLine(line.slice(0, n))));
+  }
+  assert.ok(out.length > 2000, String(out.length));
+  const digest = createHash('sha256').update(out.join('\n'), 'utf8').digest('hex');
+  if (digest !== prefixes) {
+    const { writeFileSync } = await import('node:fs'), { tmpdir } = await import('node:os');
+    writeFileSync(join(tmpdir(), 'one-line-starts-js.txt'), out.join('\n'));
+  }
+  assert.equal(digest, prefixes, 'the forms are in one-line-starts-js.txt in the temp folder: compare with one-line-starts-cs.txt');
+});
+
+// one line with \" hid every block after it: the braces of a line were counted with the quotes the other way round (#3619)
+test('the shared songs: the blocks after a text with an escaped quote, the places there and back, and an edit', () => {
+  for (const c of whole) {
+    const song = c.lines.join('\n'), spread = spreadSong(song), at = (lines, line, column) => lines.slice(0, line).join('\n').length + (line ? 1 : 0) + column;
+    assert.equal(spread?.text, c.spread.join('\n'), c.about);
+    for (const [line, column, there, to] of c.places) {
+      assert.equal(spread.line(there), line, `${c.about} ${line}:${column}`);
+      assert.equal(spread.offset(at(c.spread, there, to)), at(c.lines, line, column), `${c.about} ${line}:${column}`);
+      const own = asLines(c.lines, line);
+      if (!own.spread) continue;
+      const near = own.there(line, column);
+      assert.equal(own.lines[near.line].slice(near.column), c.spread[there].slice(to), `${c.about} ${line}:${column}`);
+      assert.deepEqual(own.here(near.line, near.column), { line, column }, `${c.about} ${line}:${column}`);
+    }
+    assert.equal(spread.back(spread.text), song, c.about);
+    assert.equal(spread.back(spread.text.replace(c.edit[0], c.edit[1])), c.after.join('\n'), c.about);
   }
 });
 

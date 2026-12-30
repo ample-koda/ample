@@ -19,7 +19,7 @@ import { valueAudition } from './value-audition.js';
 import { placePopup } from './value-details.js';
 import { evaluate, seedSites, stableNameOf } from '../lib/note-pipeline.mjs';
 import { api } from './api.js';
-import { putWorkingCopy as putWorkingCopyOf } from '../lib/working-copy.mjs';
+import { bringBackWorkingCopy } from '../lib/working-copy.mjs';
 import { FORMAT_STALE_MESSAGE, formatStillApplies } from '../lib/source-guards.mjs';
 import { $, ask, el, openThingMenu, toast, wireThingMenu } from './ui.js';
 import { clipboardText, registerEditor, runEdit, toClipboard, withoutCopyId } from './edit-acts.js';
@@ -43,7 +43,9 @@ import { resolveTypedConflict } from './typed-conflict.js';
 import { readText, writeText } from './text-write.js';
 import { seqDiagnostics } from '../lib/seq-diagnostics.mjs';
 import { missingFileDiagnostics, toLspDiagnostic } from '../lib/file-refs.mjs';
-import { getRecoveryDraft, isOvertaken, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../lib/recovery-drafts.mjs';
+import {
+  copiedVersion, getRecoveryDraft, isOvertaken, listRecoveryDrafts, rememberCopied, removeRecoveryDraft, saveRecoveryDraft,
+} from '../lib/recovery-drafts.mjs';
 import { wordRangeBefore } from '../lib/word-range.mjs';
 import { consumeRecoveryAcceptance } from '../lib/work-state.mjs';
 import { recentFilePaths, rememberRecentFile } from './recent-files.js';
@@ -65,7 +67,9 @@ const lines = (t) => t.split('\n');
 const escH = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const isSong = () => SE.file === S.path;
 /** The text of a plain file as it is in the project now, and its version: the next write is made for it. */
-const holdFile = (text, version) => { SE.orig = SE.base = text; SE.version = version; };
+const holdFile = (text, version) => { holdText(text); SE.version = version; };
+/** The text that counts as not changed from here, and that later changes are made from. */
+const holdText = (text) => { SE.orig = SE.base = text; };
 /** Whether the editor shows the song itself (Koda's suggestion is drawn only then). */
 export const editorShowsSong = () => isSong();
 const isEditableSourceFile = (path) => path === 'ample.lock' || /\.(?:module|amplec|lyr|amplelrc|lrc|chords|txt|md|csv|json|seq|ampleseq|ampletracker)$/i.test(path);
@@ -378,7 +382,7 @@ function saveSourceDraft() {
   clearTimeout(draftTimer);
   const text = $('#se-ta')?.value ?? SE.text;
   if (!SE.file || SE.textFile !== SE.file || SE.shownFor !== SE.file || !SE.edit || text === SE.orig || S.peek || isThrownAway(SE.file)) return;
-  try { saveRecoveryDraft(localStorage, S.project?.id || '', SE.file, text, SE.orig, Date.now(), isSong() && text === S.doc?.text ? S.project?.opening : ''); } catch { /* storage can be full */ }
+  try { saveRecoveryDraft(localStorage, S.project?.id || '', SE.file, text, SE.base, Date.now(), isSong() && text === S.doc?.text ? S.project?.opening : ''); } catch { /* storage can be full */ }
 }
 /** The working copy of the song has the typed text now. Its draft says so: when the song is another one later (an undo), the draft is old and not unsaved work. */
 function draftApplied(text) {
@@ -400,7 +404,7 @@ function stopTyped() {
 function dropTyped(path) {
   if (SE.file === path) {
     stopTyped();
-    SE.text = SE.orig;
+    SE.text = SE.base = SE.orig;
     const ta = $('#se-ta');
     if (ta) ta.value = SE.orig;
   }
@@ -452,10 +456,22 @@ export async function saveRecoveryDraftsForCheckpoint() {
       if (draft.path === SE.file) holdFile(draft.text, version);
     }
     clearSourceDraft(draft.path);
-    if (draft.path === SE.file) { SE.text = SE.orig = draft.text; if ($('#se-ta')) $('#se-ta').value = draft.text; }
+    if (draft.path === SE.file) { SE.text = draft.text; holdText(draft.text); if ($('#se-ta')) $('#se-ta').value = draft.text; }
   }
   if (drafts.some((draft) => draft.path === S.path)) await (await import('./store.js')).reloadDoc();
   if (drafts.some((draft) => draft.path === S.modulePath)) await refreshActiveModule();
+}
+/** Makes a draft that came back the working copy of its file; gives the version it made, or null when the working copy is not of this draft. */
+async function copyDraft(file, text, base) {
+  const project = S.project?.id || '', opening = S.project?.opening;
+  try {
+    const { made, holds, newer } = await bringBackWorkingCopy(api, file, text, base, copiedVersion(getRecoveryDraft(localStorage, project, file), opening));
+    if (made !== null) rememberCopied(localStorage, project, file, opening, made);
+    if (holds) return made;
+    toast(`Your unsaved changes in ${file.split('/').pop()} are back. ${newer ? 'The file was changed since you made them: a build uses the file until this text is written.'
+      : 'Another window has other unsaved changes to this file: a build uses those until this text is written.'}`);
+  } catch { /* the text is in the editor; without a working copy a build reads the file */ }
+  return null;
 }
 /** What opens in the editor: the unsaved text of this browser when there is one, and the text it was made from (base). */
 async function recoverSourceDraft(path, savedText) {
@@ -589,7 +605,7 @@ async function loadFileNow(file, stillWanted) {
     const errorCount = (S.doc.diagnostics || []).filter((diagnostic) => diagnostic.severity === 'error').length;
     if (errorCount) S.sourceEditMessage = `Properties are hidden while the source has ${errorCount} error${errorCount === 1 ? '' : 's'}. Fix the code to sync the block view.`;
   } else if (!module && drafted !== saved && base === saved) {   // a draft that was made from an older text is not the working copy: a build and Save all would lose what came into the file since
-    SE.copied = putWorkingCopyOf(api, file, drafted).then(() => drafted, () => null);   // the version it read goes with the text (#2729)
+    SE.copied = copyDraft(file, drafted, base);
   }
   SE.textFile = file;
   if (!song) openedAgain(file);
@@ -1706,7 +1722,13 @@ export async function apply() {
   SE.text = ta.value;
   if (!SE.edit) return false;
   if (isModuleSource()) {
-    try { S.moduleDoc = await api.put('/api/module/source', { path: SE.file, text: SE.text, baseVersion: S.moduleDoc.version }); await refreshActiveModule(); SE.orig = SE.text; clearSourceDraft(SE.file); toast(`Applied ${SE.file} to the working copy.`); }
+    try {
+      S.moduleDoc = await api.put('/api/module/source', { path: SE.file, text: SE.text, baseVersion: S.moduleDoc.version });
+      await refreshActiveModule();
+      holdText(SE.text);
+      clearSourceDraft(SE.file);
+      toast(`Applied ${SE.file} to the working copy.`);
+    }
     catch (e) { toast(e.message); return false; }
   } else if (isSong()) {
     // the song changed somewhere else (the blocks, an undo, the assistant) while this text was typed: applying it as it is would drop those changes
@@ -1714,7 +1736,8 @@ export async function apply() {
       const { choice, text } = await resolveTypedConflict(SE.orig, SE.text, S.doc.text);
       if (choice === 'cancel') return false;
       if (choice === 'song') {
-        SE.text = SE.orig = SE.syncedText = ta.value = S.doc.text;
+        SE.text = SE.syncedText = ta.value = S.doc.text;
+        holdText(SE.text);
         if (SE.lsp) SE.lsp.change(SE.text).catch(() => {});
         gutter(); overlay(); status(); refreshSaveControls();
         toast('Kept the song as it is. The typed text is still in the recovery drafts.');
@@ -1726,7 +1749,7 @@ export async function apply() {
     const doc = await applyText(SE.text);
     if (!doc) return false;
     draftApplied(SE.text);
-    SE.orig = SE.text;
+    holdText(SE.text);
     SE.syncedText = SE.text;
     toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a checkpoint).');
   } else {
@@ -1757,10 +1780,8 @@ async function applyFile(ta) {
 
 /** A draft that came back was the working copy of its file until now. The file is written: a build reads the file again, not that older text. */
 async function dropCopy(file, copied) {
-  const text = await copied;
-  if (typeof text !== 'string') return;
-  const copy = await api.get(`/api/wc?path=${encodeURIComponent(file)}`);
-  if (copy.dirty && copy.text === text) await api.post('/api/wc/revert', { path: file });
+  const version = await copied;
+  if (typeof version === 'number') await api.post('/api/wc/revert', { path: file, baseVersion: version });   // only what this draft made: a later one stays, also when it reads the same
 }
 
 /** Puts a text in the editor that was not typed here; the caret stays where it was as far as it can. */
@@ -1821,7 +1842,7 @@ async function revert() {
   // the working copy on the server holds what was applied (the song stays changed and dirty): it goes back to the saved file there first
   try { await throwAway(SE.file, { song: isSong() }); } catch (e) { toast(e.message || String(e)); return; }
   SE.text = isSong() ? S.doc?.text || SE.orig : SE.orig;
-  SE.orig = SE.text;
+  holdText(SE.text);
   SE.syncedText = SE.text;
   S.sourceEditMessage = null;
   $('#se-ta').value = SE.text;
@@ -2312,7 +2333,7 @@ async function syncSong({ quiet = true } = {}) {
   const doc = await applyText(SE.text);
   if (!doc) return false;
   draftApplied(SE.text);
-  SE.orig = SE.text;
+  holdText(SE.text);
   SE.syncedText = SE.text;
   return true;
 }
@@ -2358,7 +2379,8 @@ export function initSource() {
     if (V.mode !== 'src' || !ta || !isSong() || !S.doc || SE.text !== SE.orig || ta.value !== SE.orig || S.doc.text === SE.orig) return;
     // text that was typed and then taken back to the loaded text (a Format, an undo) is not "nothing typed" while the document still holds the typed version: that version is what the next sync replaces
     if (SE.syncedText && SE.text !== SE.syncedText) return;
-    SE.text = SE.orig = SE.syncedText = ta.value = S.doc.text;
+    SE.text = SE.syncedText = ta.value = S.doc.text;
+    holdText(SE.text);
     if (SE.lsp) SE.lsp.change(SE.text).catch(() => {});
     gutter(); overlay(); status();   });
   document.addEventListener('ample:open-module-source', () => openModuleSource());

@@ -5,6 +5,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Revert of a document (A7) and a song that cannot be read into blocks opening in the Source view (A8), through UI Automation patterns only.</summary>
+[StudioCloses]
 public sealed class RevertAndOpenUiTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);

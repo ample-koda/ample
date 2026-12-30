@@ -68,14 +68,13 @@ internal sealed class MainWindowRig : IDisposable
         WpfThread.Step("make the main window");
         Window = new MainWindow(stage) { ShowInTaskbar = false, ShowActivated = false };
         stage?.Hide(Window);
-        WpfThread.Step("show the main window");
-        Window.Show();
-        // a question nobody expects would keep the check waiting: it is closed, and the check fails with its name
+        // a question nobody expects would keep the check waiting: it is closed, and the check fails with its name. It is looked for before the window shows
+        // (one can come while it opens) and also when it is not the active window: a test machine does not always give a new window the focus
         questions = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         questions.Tick += (_, _) =>
         {
             if (!System.Windows.Interop.ComponentDispatcher.IsThreadModal) return;
-            foreach (Window dialog in Application.Current.Windows.OfType<Window>().Where(w => w.IsVisible && !ReferenceEquals(w, Window) && w.IsActive).ToList())
+            foreach (Window dialog in Application.Current.Windows.OfType<Window>().Where(w => w.IsVisible && !ReferenceEquals(w, Window) && TakesInput(w)).ToList())
             {
                 if (answered.Contains(dialog)) continue;
                 if (expected.TryPeek(out (string Title, Action<Window> Act) next) && dialog.Title.StartsWith(next.Title, StringComparison.Ordinal))
@@ -100,12 +99,21 @@ internal sealed class MainWindowRig : IDisposable
             }
         };
         questions.Start();
+        WpfThread.Step("show the main window");
+        Window.Show();
         if (start is not null) return;
         WpfThread.Step("wait for the song");
         WpfThread.PumpUntil(() => Window.OpenDocuments().OfType<SongDocument>().Any(), 0);
     }
 
     public MainWindow Window { get; }
+
+    // while a dialog waits, Windows turns off every other window of the thread: the one that still takes input is that dialog
+    private static bool TakesInput(Window window) => IsWindowEnabled(new System.Windows.Interop.WindowInteropHelper(window).Handle);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(IntPtr window);
 
     /// <summary>Gets the folder of the test, with the project and the settings in it.</summary>
     public string Folder => folder;

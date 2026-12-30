@@ -576,6 +576,35 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public async Task A_module_that_a_branch_removed_does_not_come_back_when_you_switch_to_it()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"), ("part.module", "module"));
+        await r.History.ForkAsync("sketch");
+        await r.History.GoAsync("sketch");
+        File.Delete(Path.Combine(r.Root, "part.module"));
+        await r.History.CheckpointAsync("without the module");
+        await r.History.GoAsync("garage");
+        Assert.Equal("module", r.Read("part.module"));
+
+        await r.History.GoAsync("sketch");
+
+        Assert.Null(r.Read("part.module"));
+    }
+
+    [Fact]
+    public async Task A_module_that_a_branch_never_knew_stays_when_you_switch_to_it()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"));
+        await r.History.ForkAsync("sketch");
+        r.Write("part.module", "module");
+        await r.History.CheckpointAsync("a module after the fork");
+
+        await r.History.GoAsync("sketch");
+
+        Assert.Equal("module", r.Read("part.module"));
+    }
+
+    [Fact]
     public async Task An_older_revision_comes_back_as_a_new_checkpoint_and_nothing_is_lost()
     {
         using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"), ("old.amplet", "old"));

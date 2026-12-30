@@ -109,7 +109,7 @@ internal sealed class VocoderValues
     {
         this.texts = texts;
         Settings = Vocoder.Settings.Of(Text);
-        string[] moving = [.. Vocoder.VocoderCurves.Ranges.Select(p => p.Name).Where(n => Automation.Is(Text(n).Trim().Trim('"').Trim()))];
+        string[] moving = [.. Vocoder.VocoderCurves.Ranges.Select(p => p.Name).Where(n => !StreamingEffects.Still(Text(n).Trim().Trim('"').Trim()))];
         Moves = moving.Length > 0;
         // the mix and the gain are put on the measured scale: they do not change it
         Key = string.Create(CultureInfo.InvariantCulture, $"{Settings with { Mix = 1, GainDb = 0 }}")

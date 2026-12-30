@@ -303,18 +303,26 @@ internal sealed class PluginLiveSession : IDisposable
         {
             EditorSize = null;
             Volatile.Write(ref window, new PluginWindowAnswer());   // before the question: the answer can come at once
-            if (!await blocks.OpenEditorAsync(title, owner, embedded, cancellationToken).ConfigureAwait(false)) return false;
-            Volatile.Write(ref editorOpen, 1);
+            Volatile.Write(ref editorOpen, 1);   // before the question too: a window that closes at once is not open afterwards
             Notes.Window = true;
-            return true;
+            if (await blocks.OpenEditorAsync(title, owner, embedded, cancellationToken).ConfigureAwait(false)) return true;
+            NoEditor();
+            return false;
         }
         catch (Exception ex) when (ex is AmpleException or IOException or ObjectDisposedException)
         {
+            NoEditor();
             return false;
         }
         finally
         {
             turn.Release();
+        }
+
+        void NoEditor()
+        {
+            Volatile.Write(ref editorOpen, 0);
+            Notes.Window = false;
         }
     }
 

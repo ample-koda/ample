@@ -24,6 +24,7 @@ public sealed partial class SongDocument
     /// <returns>Per bus the silent inputs, one bit each.</returns>
     public IReadOnlyDictionary<string, SilentSet> SilentInputs()
     {
+        if (HeardAlone is { } alone) return SilentBeside(alone);
         IReadOnlySet<string> tracks = MutedByTracks().Lines;
         if (Parsed is not { } doc || (!playlist.PreviewOn && tracks.Count == 0)) return new Dictionary<string, SilentSet>();
         IReadOnlySet<string> muted = tracks.Count == 0 ? playlist.MutedLines : new HashSet<string>([.. playlist.MutedLines, .. tracks], StringComparer.Ordinal);

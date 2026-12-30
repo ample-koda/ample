@@ -98,6 +98,8 @@ public sealed partial class FuseChainHost
             if (Stopped(under, source) is { } found) return found;
         }
 
+        // it plays its sound in another order: a note that is played now has no future to play first
+        if (plan.Timed is not null) return (plan.Source, $"{plan.Source} plays its sound in another order.");
         return plan.Inputs is { Count: > 0 } || source(plan.Source, plan.SourceOutput) is not null ? null : (plan.Source, plan.Why);
     }
 }

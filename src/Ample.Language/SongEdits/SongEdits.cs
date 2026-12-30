@@ -77,6 +77,20 @@ public static class SongEdits
         }
     }
 
+    /// <summary>The rule of an edit on the text as it is written, without the spread of <see cref="Run"/>: what a caller gets that asks a family by name (the tests).</summary>
+    internal static SongEditResult RunAsWritten(string text, JsonElement op, SongEditContext context)
+    {
+        SongEditOp edit = new(op);
+        try
+        {
+            return Rules.TryGetValue(edit.Type, out SongEditRule? rule) ? rule(text, edit, context) : SongEditResult.Refuse("Unknown edit type.");
+        }
+        catch (SongEditFieldException ex)
+        {
+            return SongEditResult.Refuse(ex.Message);
+        }
+    }
+
     /// <summary>Makes a list of edits, each on the text the one before left: all of them or none.</summary>
     /// <param name="text">The text.</param>
     /// <param name="ops">The edits.</param>

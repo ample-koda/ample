@@ -213,6 +213,9 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
     /// <summary>Gets the output of the block this place plays (a sequencer's lane), or null for its main sound; a retuned twin is made for the same output.</summary>
     public string? Output { get; init; }
 
+    /// <summary>Gets what the controls of the block steer, or null: a retuned twin follows the same points.</summary>
+    public SteeredValues? Steered { get; init; }
+
     /// <summary>
     /// Gets the blocks the <see cref="Key"/> take is made from (the key's block and every block before it), or null: a live block among them that changes while
     /// it plays would leave this twin following the old key, so the tree is made again instead (<see cref="FuseChainVoice.RetuneInstrument"/>, Renote).
@@ -475,10 +478,10 @@ public sealed class AheadInput : IFuseInput, IBranched
     public bool Ready() => ring[0]?.Ready() ?? voice[0].Ready();
 
     /// <inheritdoc/>
-    public int Contiguous() => ring[0]?.Contiguous() ?? voice[0].Input.Contiguous();
+    public int Contiguous() => ring[0]?.Contiguous() ?? voice[0].Contiguous();
 
     /// <inheritdoc/>
-    public long NextFrame() => ring[0]?.NextFrame() ?? voice[0].Input.NextFrame();
+    public long NextFrame() => ring[0]?.NextFrame() ?? voice[0].NextFrame();
 
     /// <inheritdoc/>
     public bool GiveFloat() => givesFloat = floats;
@@ -523,6 +526,7 @@ public sealed class SendSource : IFuseInput, IBranched
     private readonly int[] ports;
     private readonly bool sends;   // the send output; false: through, the plain sum
     private readonly SendMotion? motion;   // the level curves (level1 to level4)
+    private readonly SteeredValues? steered;
     private readonly StreamTiming? timing;
     private Levels levels;   // the audio thread's
     private Levels? turned;   // a turn that waits for it
@@ -555,11 +559,13 @@ public sealed class SendSource : IFuseInput, IBranched
         FuseWorkers? workers = null,
         bool floats = false,
         StreamTiming? timing = null,
-        SilentPorts? silent = null)
+        SilentPorts? silent = null,
+        SteeredValues? steered = null)
     {
         ArgumentNullException.ThrowIfNull(send);
         ArgumentNullException.ThrowIfNull(inputs);
-        string? Value(string name) => send.Parameters.FirstOrDefault(p => p.Name == name)?.Value;
+        this.steered = steered;
+        Func<string, string?> value = Read(name => send.Parameters.FirstOrDefault(p => p.Name == name)?.Value);
         List<(FuseChainVoice, int)> list = [];
         for (int i = 1; i <= 4; i++)
         {
@@ -571,19 +577,22 @@ public sealed class SendSource : IFuseInput, IBranched
         this.timing = timing;
         this.silent = silent;
         off = silent?.Now ?? SilentSet.None;
-        motion = timing is null || !sendOutput ? null : SendMotion.Of(Value, timing, out _);
+        using (steered?.Use()) motion = timing is null || !sendOutput ? null : SendMotion.Of(value, timing, out _);
         this.inputs = [.. list.Select(l => l.Item1)];
         this.floats = floats;
         if (floats) inputFloats = [.. this.inputs.Select(v => v.GiveFloat())];   // before the rings fill: a ring carries what its chain gives
 
         rings = [.. this.inputs.Select(v => FuseBranch.For(v, workers))];
         ports = [.. list.Select(l => l.Item2)];
-        levels = LevelsOf(Value);
+        levels = LevelsOf(value);
         Channels = this.inputs.Length > 0 ? this.inputs[0].Channels : 2;
         scratch = new int[maxFrames * Channels];
         sum = new int[maxFrames * Channels];
         if (floats) floatSum = new float[maxFrames * Channels];
     }
+
+    // the values with the points of what a control steers
+    private Func<string, string?> Read(Func<string, string?> written) => steered?.Read(written) ?? written;
 
     // the Q15 level of each input, or that it follows its curve
     private sealed record Levels(int[] Inputs, bool[] Moves);
@@ -605,7 +614,7 @@ public sealed class SendSource : IFuseInput, IBranched
     public void Turn(BlockNode send, Func<string, string?>? values = null)
     {
         ArgumentNullException.ThrowIfNull(send);
-        Interlocked.Exchange(ref turned, LevelsOf(values ?? (name => send.Parameters.FirstOrDefault(p => p.Name == name)?.Value)));
+        Interlocked.Exchange(ref turned, LevelsOf(Read(values ?? (name => send.Parameters.FirstOrDefault(p => p.Name == name)?.Value))));
     }
 
     // the level of an input at a take frame, on the way from what held before a turn
@@ -644,12 +653,12 @@ public sealed class SendSource : IFuseInput, IBranched
     public int Contiguous()
     {
         int least = int.MaxValue;
-        for (int k = 0; k < inputs.Length; k++) least = Math.Min(least, rings[k]?.Contiguous() ?? inputs[k].Input.Contiguous());   // a loop: the audio thread asks this (no LINQ, Z39)
+        for (int k = 0; k < inputs.Length; k++) least = Math.Min(least, rings[k]?.Contiguous() ?? inputs[k].Contiguous());   // a loop: the audio thread asks this (no LINQ, Z39)
         return least == int.MaxValue ? 0 : least;
     }
 
     /// <inheritdoc/>
-    public long NextFrame() => inputs.Length == 0 ? -1 : rings[0] is { } ring ? ring.NextFrame() : inputs[0].Input.NextFrame();
+    public long NextFrame() => inputs.Length == 0 ? -1 : rings[0] is { } ring ? ring.NextFrame() : inputs[0].NextFrame();
 
     /// <summary>Gets whether every input chain has frames ready.</summary>
     /// <returns>True when all are ready.</returns>
@@ -679,7 +688,7 @@ public sealed class SendSource : IFuseInput, IBranched
         {
             Span<int> s = scratch.AsSpan(0, n * c);
             s.Clear();
-            if (rings[k] is { } ring) ring.Read(s, n);
+            if (rings[k] is { } ring) ring.ReadInTime(s, n);   // the sum goes on by n frames whatever the ring has
             else inputs[k].Pull(s, n);
             Span<float> asFloat = FloatBits.As(s);
             bool isFloat = inputFloats[k];
@@ -722,7 +731,7 @@ public sealed class SendSource : IFuseInput, IBranched
         {
             Span<int> s = scratch.AsSpan(0, n * Channels);
             s.Clear();
-            if (rings[k] is { } ring) ring.Read(s, n);   // W10: rendered ahead on a worker; only copied here
+            if (rings[k] is { } ring) ring.ReadInTime(s, n);   // W10: rendered ahead on a worker; only copied here
             else inputs[k].Pull(s, n);
             bool still = ReferenceEquals(was, now) && !now.Moves[k];
             bool wasOn = !wasOff.Has(ports[k]), nowOn = !nowOff.Has(ports[k]);
@@ -793,6 +802,7 @@ public sealed class MixSource : IFuseInput, IBranched
     private Levels? turned;   // a turn that waits for it
     private readonly Levels first;   // as the tree was made
     private readonly MixMotion? motion;   // the curves of the block: the level and the pan of an input, the gain of a bus, the fader
+    private readonly SteeredValues? steered;
     private readonly StreamTiming? timing;
     private readonly bool turnsPans;
     private long expected;   // the take frame after the last pull, for an input that does not say where it is
@@ -818,6 +828,9 @@ public sealed class MixSource : IFuseInput, IBranched
     {
         public bool WholeMoves => !Muted && (StillGain is null || StillFader is null);
     }
+
+    // the values with the points of what a control steers
+    private Func<string, string?> Read(Func<string, string?> written) => steered?.Read(written) ?? written;
 
     // the levels, pans, mutes and solos of the ports that play, and a bus's gain, mute and fader
     private Levels LevelsOf(string type, Func<string, string?> Value)
@@ -926,7 +939,7 @@ public sealed class MixSource : IFuseInput, IBranched
     public void Turn(BlockNode mixer, Func<string, string?>? values = null)
     {
         ArgumentNullException.ThrowIfNull(mixer);
-        Interlocked.Exchange(ref turned, Placed(LevelsOf(mixer.Type, values ?? (name => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value))));
+        Interlocked.Exchange(ref turned, Placed(LevelsOf(mixer.Type, Read(values ?? (name => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value)))));
     }
 
     /// <summary>Initializes a new instance of the <see cref="MixSource"/> class.</summary>
@@ -946,11 +959,13 @@ public sealed class MixSource : IFuseInput, IBranched
         bool floatTakes = false,
         StreamTiming? timing = null,
         bool turnsPans = true,
-        SilentPorts? silent = null)
+        SilentPorts? silent = null,
+        SteeredValues? steered = null)
     {
         ArgumentNullException.ThrowIfNull(mixer);
         ArgumentNullException.ThrowIfNull(inputs);
-        string? Value(string name) => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value;
+        this.steered = steered;
+        Func<string, string?> value = Read(name => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value);
         List<(FuseChainVoice, int)> list = [];
         int top = MixChannels.Top(mixer);   // the inputs that exist: 16, or more when the block has more
         for (int k = 1; k <= top; k++)
@@ -962,7 +977,7 @@ public sealed class MixSource : IFuseInput, IBranched
         this.turnsPans = turnsPans;
         this.silent = silent;
         off = silent?.Now ?? SilentSet.None;
-        motion = timing is null ? null : MixMotion.Of(mixer.Type, Value, timing, out _, top);   // what it cannot follow never comes here (FuseChain.MixInputs plays the take)
+        using (steered?.Use()) motion = timing is null ? null : MixMotion.Of(mixer.Type, value, timing, out _, top);   // what it cannot follow never comes here (FuseChain.MixInputs plays the take)
         this.inputs = [.. list.Select(l => l.Item1)];
         floats = FloatTake.Makes(mixer.Type, false, floatTakes);
         if (floats)
@@ -975,9 +990,9 @@ public sealed class MixSource : IFuseInput, IBranched
         Name = mixer.Name;
         ports = [.. list.Select(l => l.Item2)];
         meters = [.. ports.Select(_ => new BlockMeter())];   // made with the sum: the audio thread only writes its peaks
-        levels = LevelsOf(mixer.Type, Value);
+        levels = LevelsOf(mixer.Type, value);
         first = levels;
-        mono = Value("channels")?.Trim().Trim('"') == "mono";
+        mono = value("channels")?.Trim().Trim('"') == "mono";
         Channels = this.inputs.Length > 0 ? this.inputs[0].Channels : 2;
         scratch = new int[maxFrames * Channels];
         sum = new long[maxFrames * Channels];
@@ -997,12 +1012,12 @@ public sealed class MixSource : IFuseInput, IBranched
     {
         int least = int.MaxValue;
         if (ringTo > 0 && at >= lap) return (int)Math.Max(1, Math.Min(4096, ringTo - at));   // the tail: silence, no input is asked
-        for (int k = 0; k < inputs.Length; k++) least = Math.Min(least, rings[k]?.Contiguous() ?? inputs[k].Input.Contiguous());
+        for (int k = 0; k < inputs.Length; k++) least = Math.Min(least, rings[k]?.Contiguous() ?? inputs[k].Contiguous());
         return least == int.MaxValue ? 0 : ringTo > 0 ? (int)Math.Max(1, Math.Min(least, lap - at)) : least;
     }
 
     /// <inheritdoc/>
-    public long NextFrame() => inputs.Length == 0 ? -1 : ringTo > 0 && at >= lap ? at : rings[0] is { } ring ? ring.NextFrame() : inputs[0].Input.NextFrame();
+    public long NextFrame() => inputs.Length == 0 ? -1 : ringTo > 0 && at >= lap ? at : rings[0] is { } ring ? ring.NextFrame() : inputs[0].NextFrame();
 
     /// <summary>Gets whether every input chain has frames ready.</summary>
     /// <returns>True when all are ready.</returns>

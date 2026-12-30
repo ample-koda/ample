@@ -6,6 +6,7 @@
 import { api } from './api.js';
 import { $, ask, el, openThingMenu, toast, wireThingMenu } from './ui.js';
 import { markThing, wireOnce } from '../lib/view-menu.mjs';
+import { primaryDrag } from '../lib/pointer-drag.mjs';
 import { withJamIcon } from './window-chrome.js';
 import { songBarNow } from './play-fx.js';
 import { openSoundBox } from './sound-box.js';
@@ -1642,31 +1643,29 @@ function paintPlaylist(host, locked) {
     ruler.append(tick);
   }
   ruler.title = 'Drag over some bars to repeat them; click a bar to start from there';
-  ruler.onpointerdown = (event) => {
-    event.preventDefault();
-    const rect = ruler.getBoundingClientRect(), x0 = event.clientX - rect.left;
-    ruler.setPointerCapture(event.pointerId);
-    const prior = Q.range;
-    let dragged = null;
-    ruler.onpointermove = (move) => {
-      const now = rangeWhileDragging(x0, move.clientX - rect.left, axis, prior);
+  let rulerLeft = 0, x0 = 0, prior = null, dragged = null;
+  primaryDrag(ruler, {
+    start: (event) => {
+      event.preventDefault();
+      rulerLeft = ruler.getBoundingClientRect().left;
+      x0 = event.clientX - rulerLeft;
+      prior = Q.range;
+      dragged = null;
+    },
+    move: (move) => {
+      const now = rangeWhileDragging(x0, move.clientX - rulerLeft, axis, prior);
       dragged = now.dragging ? now.range : null;
       Q.range = now.range;
       paintRangeBand(scroll);
-    };
-    ruler.onpointercancel = () => {
-      ruler.onpointermove = null; ruler.onpointerup = null; ruler.onpointercancel = null;
-      Q.range = prior;
-      paintRangeBand(scroll);
-    };
-    ruler.onpointerup = (up) => {
-      ruler.onpointermove = null; ruler.onpointerup = null; ruler.onpointercancel = null;
+    },
+    end: (up, cancelled) => {
+      if (cancelled) { Q.range = prior; paintRangeBand(scroll); return; }
       if (dragged) { chooseRange(dragged).catch(() => {}); return; }
       Q.cursor = barOfClick(x0, axis);
       if (loopState().playing) seekLoopPlayer(secondsOfBar(Q.cursor, places()));
       render();
-    };
-  };
+    },
+  });
   // the wheel scrolls the playlist sideways, Ctrl + wheel zooms (around the left edge)
   scroll.addEventListener('wheel', (event) => {
     if (event.ctrlKey) { event.preventDefault(); Q.barPx = Math.round(Math.min(80, Math.max(4, Q.barPx * (event.deltaY < 0 ? 1.15 : 0.87)))); render(); }

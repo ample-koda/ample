@@ -9,6 +9,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The Patterns panel of a guitar with a real mouse: where it opens, painting, the sections and the loop.</summary>
+[StudioCloses]
 public sealed class StrumPanelUiTests
 {
     private const string First = "D.DD.DD.D.DD.DD.";

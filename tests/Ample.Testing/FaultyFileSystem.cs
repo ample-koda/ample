@@ -10,6 +10,12 @@ public sealed class FaultyFileSystem(IFileSystem inner, int failAt) : IFileSyste
     /// <summary>Gets the number of mutating operations seen so far.</summary>
     public int Operations => count;
 
+    /// <summary>Gets or sets which operation fails, counted from the first one; a test that starts later sets it from <see cref="Operations"/>.</summary>
+    public int FailAt { get; set; } = failAt;
+
+    /// <summary>Gets or sets what happens right before an operation, for a test that stops the work there in another way.</summary>
+    public Action<int>? Before { get; set; }
+
     /// <summary>Gets a value indicating whether the planned failure happened.</summary>
     public bool Failed { get; private set; }
 
@@ -113,7 +119,8 @@ public sealed class FaultyFileSystem(IFileSystem inner, int failAt) : IFileSyste
     private void Step()
     {
         count++;
-        if (count == failAt)
+        Before?.Invoke(count);
+        if (count == FailAt)
         {
             Failed = true;
             throw new IOException($"Injected failure at operation {count}.");

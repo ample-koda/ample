@@ -23,7 +23,7 @@ public sealed class RemoteFuseTests : IAsyncLifetime, IDisposable
         + "synth lead {\n  from theme.notes -> notes\n}\n\n"
         + "eq tone {\n  low 4\n  from lead.audio -> audio\n}\n\n"
         + "volume level {\n  gain -2\n  from tone.audio -> audio\n}\n\n"
-        + "reverse back {\n  from lead.audio -> audio\n}\n\n"
+        + "pitch back {\n  semitones auto(1:0, 2:30)\n  from lead.audio -> audio\n}\n\n"
         + "volume backlevel {\n  gain -3\n  from back.audio -> audio\n}\n\n";
 
     private readonly string folder = Path.Combine(Path.GetTempPath(), "ample-remote-fuse-" + Guid.NewGuid().ToString("N"));
@@ -72,7 +72,7 @@ public sealed class RemoteFuseTests : IAsyncLifetime, IDisposable
             Assert.Equal(fromLocal, fromRemote);
         }
 
-        // level: the synth plays live from the notes the server made (the notes data); backlevel: a reverse has no twin, so its take was downloaded
+        // level: the synth plays live from the notes the server made (the notes data); backlevel: a pitch this far has no live form, so its take was downloaded
         Assert.Equal("lead", FusePlan.For(remote.Parse(Song), remote.Spec, "level")!.Source);
         Assert.Equal("back", FusePlan.For(remote.Parse(Song), remote.Spec, "backlevel")!.Source);
         Assert.True(remote.Reachable);

@@ -44,17 +44,6 @@ public static partial class StreamingEffects
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (T("enabled") == "off") return null;
         if (blockType == "vocoder" && !keyed) return "has no voice on its modulator: it plays from its take.";
-        IEnumerable<string> moving = blockType switch
-        {
-            "vocoder" => Engine.Vocoder.VocoderCurves.Ranges.Select(p => p.Name),
-            "convolution" => ["mix", "level"],
-            _ => [],
-        };
-        if (moving.Any(name => Fades.Is(T(name)) || ControlBinding.Is(T(name))))
-        {
-            return "has a fade or a control on a value that follows curves only: it plays from its take.";
-        }
-
         if (blockType == "convolution" && !partitioned && ConvolutionBlockBound(text, songRate) > MaxConvolutionBlock)
         {
             double most = (double)MaxConvolutionBlock / songRate;
@@ -116,7 +105,7 @@ public static partial class StreamingEffects
         if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off" || impulse.Passes) return Pass("convolution", timing);
         int partition = (int)Math.Clamp(ExtraEffect.NumberOf((text(ConvolutionPartition) ?? string.Empty).Trim(), 0), 0, MaxConvolutionBlock);
         ConvolutionBlend? blend = null;
-        if (Automation.Is((text("mix") ?? string.Empty).Trim().Trim('"')) || Automation.Is((text("level") ?? string.Empty).Trim().Trim('"')))
+        if (!Still((text("mix") ?? string.Empty).Trim().Trim('"')) || !Still((text("level") ?? string.Empty).Trim().Trim('"')))
         {
             blend = ConvolutionBlend.Of(text, impulse, timing);
             if (blend is null) return null;

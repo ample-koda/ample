@@ -153,7 +153,8 @@ public static partial class TemplateEdits
     public static SongEditResult Extract(string text, SongEditContext context, IReadOnlyList<string> blocks)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return SongLineEnds.Keep(text, song => Taken(song, context, blocks));
+        // the cables that lead out are left out by their lines: a block on one line is written over several lines for that, and one that keeps all it has stays on its line
+        return SongLineEnds.Keep(text, song => SpreadText.Around(song, context.Spec, lines => Taken(lines, context, blocks)));
     }
 
     private static SongEditResult Taken(string song, SongEditContext context, IReadOnlyList<string> blocks)

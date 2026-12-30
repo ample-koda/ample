@@ -193,6 +193,19 @@ public sealed class SpreadText
         return (next is null ? null : spread.Back(next), error);
     }
 
+    /// <summary>The same for an edit of the song edits, which gives what is chosen too.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="spec">The block types, or null for every type.</param>
+    /// <param name="edit">The edit.</param>
+    /// <returns>What the edit made.</returns>
+    public static SongEditResult Around(string text, SpecData? spec, Func<string, SongEditResult> edit)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        if (Of(text, spec) is not { } spread) return edit(text);
+        SongEditResult made = edit(spread.Text);
+        return made.Text is { } next ? made with { Text = spread.Back(next) } : made;
+    }
+
     /// <summary>The text after an edit, with every block that is still as it was spread back on its one line.</summary>
     /// <param name="next">The edited text.</param>
     /// <returns>The text.</returns>
@@ -218,6 +231,27 @@ public sealed class SpreadText
         }
 
         return string.Join('\n', output);
+    }
+
+    /// <summary>
+    /// The same for an edit of another text than the one that was spread (a paste: the blocks come from here, the song is another): only the lines that the edit
+    /// wrote are looked at, so a block of that song that stands over several lines stays as its writer left it.
+    /// </summary>
+    /// <param name="next">The edited text.</param>
+    /// <param name="before">The text as it was before the edit.</param>
+    /// <returns>The text.</returns>
+    public string Back(string next, string before)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(before);
+        string[] was = before.Split('\n'), now = next.Split('\n');
+        static bool Alike(string a, string b) => a.AsSpan().TrimEnd('\r').SequenceEqual(b.AsSpan().TrimEnd('\r'));
+        int first = 0, last = 0, shortest = Math.Min(was.Length, now.Length);
+        while (first < shortest && Alike(was[first], now[first])) first++;
+        while (last < shortest - first && Alike(was[^(last + 1)], now[^(last + 1)])) last++;
+        if (first + last >= now.Length) return next;
+        string written = Back(string.Join('\n', now[first..(now.Length - last)]));
+        return string.Join('\n', [.. now[..first], written, .. now[(now.Length - last)..]]);
     }
 
     private static bool Same(string[] lines, int at, IReadOnlyList<string> block)

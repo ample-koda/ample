@@ -26,6 +26,7 @@ internal static class BrokenBlocks
     {
         List<SkippedBlock> found = [];
         skipped = found;
+        // what is left out leaves its lines empty, so that every line of what is built, and of what a skipped block names, is a line of the song as it is written
         string current = text;
         for (int round = 0; round < 12; round++)
         {
@@ -42,27 +43,85 @@ internal static class BrokenBlocks
             }
 
             foreach ((string block, Diagnostic error) in broken) found.Add(new SkippedBlock(block, error.Code, error.Message, error.Line));
-            current = Remove(current, document, [.. broken.Keys]);
+            current = Remove(current, document, [.. broken.Keys], found);
         }
 
         return null;
     }
 
-    private static string Remove(string text, AmpleDocument document, HashSet<string> names)
+    // Leaves the named blocks out, and in every other block the cables that read from them. A block of which such a cable cannot be taken out on its own goes as a whole, and is
+    // named as skipped: nothing leaves a build without being said.
+    internal static string Remove(string text, AmpleDocument document, HashSet<string> names, List<SkippedBlock> found)
     {
         string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        HashSet<int> drop = [];
+        int version = AmpleVersions.Of(document.Project);
+        for (bool more = true; more;)
+        {
+            more = false;
+            foreach (BlockNode block in document.Blocks.Where(b => !names.Contains(b.Name)))
+            {
+                if (Cuts(lines, block, names, version) is not null || block.Froms.FirstOrDefault(f => names.Contains(f.Block)) is not { } cable) continue;
+                SkippedBlock cause = found.First(s => s.Block == cable.Block);
+                string message = $"It reads from \"{cable.Block}\", which is left out, and that cable cannot be taken out on its own.";
+                found.Add(new SkippedBlock(block.Name, cause.Code, message, block.Line + 1));
+                names.Add(block.Name);
+                more = true;   // what reads from this one loses that cable too
+            }
+        }
+
         foreach (BlockNode block in document.Blocks)
         {
             if (names.Contains(block.Name))
             {
-                for (int line = block.Line; line <= block.CloseLine && line < lines.Length; line++) drop.Add(line);
+                for (int line = block.Line; line <= block.CloseLine && line < lines.Length; line++) lines[line] = string.Empty;
                 continue;
             }
 
-            foreach (FromLine from in block.Froms.Where(f => names.Contains(f.Block))) drop.Add(from.Line);   // a line that reads from a skipped block goes too
+            foreach ((int line, string without) in Cuts(lines, block, names, version)!) lines[line] = without;
         }
 
-        return string.Join('\n', lines.Where((_, index) => !drop.Contains(index)));
+        return string.Join('\n', lines);
+    }
+
+    // The lines of a block without its cables from the named blocks, or null when one of them cannot be told apart from the rest of its line. The statements of a line come from
+    // the readers of the language (a block on one line, or the statements of a line), and its cables are, in order, the cables the parser read there: no reading of a name here.
+    private static List<(int Line, string Without)>? Cuts(string[] lines, BlockNode block, HashSet<string> names, int version)
+    {
+        static bool Cable(Statement item) => item.Text.StartsWith("from", StringComparison.Ordinal) && (item.Text.Length == 4 || char.IsWhiteSpace(item.Text[4]));
+        List<(int, string)> result = [];
+        foreach (IGrouping<int, FromLine> onLine in block.Froms.GroupBy(f => f.Line))
+        {
+            if (!onLine.Any(f => names.Contains(f.Block))) continue;
+            if (onLine.Key < 0 || onLine.Key >= lines.Length) return null;
+            string line = lines[onLine.Key];
+            IReadOnlyList<Statement> items;
+            if (block.CloseLine == block.Line)
+            {
+                if (OneLineBlock.Read(line) is not { Problem: null } form) return null;
+                items = form.Items;
+            }
+            else
+            {
+                if (onLine.Key <= block.Line || onLine.Key >= block.CloseLine) return null;
+                items = Statements.Split(line, version);
+            }
+
+            List<FromLine> read = [.. onLine];
+            if (items.Count(Cable) != read.Count || items.Any(i => i.Column < 0 || i.Column + i.Text.Length > line.Length)) return null;
+            bool[] gone = new bool[line.Length];
+            for (int i = 0, cable = 0; i < items.Count; i++)
+            {
+                if (!Cable(items[i]) || !names.Contains(read[cable++].Block)) continue;
+                // up to the next statement; the last one of the line goes with what parts it from the one before
+                int from = i + 1 < items.Count || i == 0 ? items[i].Column : items[i - 1].Column + items[i - 1].Text.Length;
+                int to = i + 1 < items.Count ? items[i + 1].Column : items[i].Column + items[i].Text.Length;
+                for (int at = from; at < to; at++) gone[at] = true;
+            }
+
+            string without = string.Concat(line.Where((_, at) => !gone[at]));
+            result.Add((onLine.Key, string.IsNullOrWhiteSpace(without) ? string.Empty : without));
+        }
+
+        return result;
     }
 }

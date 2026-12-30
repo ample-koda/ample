@@ -76,6 +76,7 @@ public static partial class SettingsCatalog
             ["When the PC is too slow"] = new("audio.too-slow", Audio, "cpu overload stutter crackle"),
             ["Live rebuild"] = new("audio.live-rebuild", Audio),
             ["Maximum look-ahead (ms)"] = new("fuse.look-ahead", Audio, "latency delay"),
+            ["Maximum look-ahead of a song (ms)"] = new("fuse.song-look-ahead", Audio, "latency delay"),
             ["LIVE and TAKE badges"] = new("fuse.badges", Audio),
             ["Write the Fuse log"] = new("fuse.log", Advanced, "diagnostics"),
             ["Approximations"] = new("fuse.approximations", Audio),

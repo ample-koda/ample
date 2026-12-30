@@ -95,8 +95,12 @@ public static partial class OneLineBlock
                 continue;
             }
 
-            // two spaces end an item where the next one can start: with a letter (not before a |> or a number, which go on with it)
-            if (depth == 0 && spaces >= 2 && char.IsAsciiLetter(c)) Take();
+            // two spaces end an item where the next one can start: with a letter (not before a |> or a number, which go on with it), and not inside a cable that still
+            // waits for its block or its input (from  a.audio  ->  audio1 is one cable, as it is over several lines)
+            ReadOnlySpan<char> soFar = start >= 0 ? line.AsSpan(start, last - start) : default;   // the length is asked before a place in it is read
+            bool cable = soFar.Length >= 4 && soFar.StartsWith("from", StringComparison.Ordinal) && (soFar.Length == 4 || soFar[4] is ' ' or '\t');
+            bool waits = cable && (soFar.Length == 4 || soFar.EndsWith("->", StringComparison.Ordinal));
+            if (depth == 0 && spaces >= 2 && char.IsAsciiLetter(c) && !waits) Take();
             if (start < 0)
             {
                 start = i;

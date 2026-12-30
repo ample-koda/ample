@@ -295,7 +295,11 @@ public sealed record StorageCleanPlan(
 /// <param name="Total">Items to do.</param>
 /// <param name="Bytes">Bytes freed so far.</param>
 /// <param name="TotalBytes">Bytes to free.</param>
-public sealed record StorageProgress(int Done, int Total, long Bytes, long TotalBytes);
+public sealed record StorageProgress(int Done, int Total, long Bytes, long TotalBytes)
+{
+    /// <summary>Gets the files a clean-up left for the next one: in use while it ran, by a build or by another AMPLE.</summary>
+    public int Left { get; init; }
+}
 
 /// <summary>
 /// The storage overview, the protection rules and the clean-up of a project's takebank. One function decides what is protected
@@ -329,7 +333,10 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         /// <summary>Whether a take is live (not tombstoned), read from the takes table itself, not from the classification.</summary>
         public bool IsLive(string takeId) => live.Contains(takeId);
 
-        /// <summary>Whether a Pulse segment owns the blob too (the segment cache frees it).</summary>
+        /// <summary>
+        /// Whether a Pulse segment (the segment cache frees it) or a checkpoint of the history (the history clean-up frees it) owns the blob too: content is
+        /// stored once, so a file of the project with the bytes of a take's data is the same blob.
+        /// </summary>
         public bool OwnedBySegment(string dataId) => segments.Contains(dataId);
 
         public Dictionary<string, long>.KeyCollection AllIds() => sizes.Keys;
@@ -394,6 +401,9 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         {
             // no segment was ever kept
         }
+
+        // for the plan and its count; the removal asks the takebank again for every file (Takebank.Remove)
+        segments.UnionWith(bank.HistoryData());
 
         // what a blob takes on disk (a compressed take is smaller than the size of its content)
         HashSet<string> present = [];
@@ -891,6 +901,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         long total = sizes.Values.Sum();
         int done = 0;
         long freed = 0;
+        List<string> left = [];
         int steps = takeIds.Count + blobs.Count;
         // in batches on one connection each: one connection and one commit per take made a big song's clean-up take minutes (2026-12-17)
         foreach (string[] batch in takeIds.Chunk(CleanBatch))
@@ -909,20 +920,20 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             List<string> removed = [];
             try
             {
-                bank.RemoveDataOfDroppedTakesMany(batch, archive, removed);
+                bank.RemoveDataOfDroppedTakesMany(batch, archive, removed, left);
             }
             finally
             {
                 freed += removed.Sum(d => sizes[d]);
                 done += removed.Count;
-                progress?.Report(new StorageProgress(done, steps, freed, total));
+                progress?.Report(new StorageProgress(done, steps, freed, total) { Left = left.Count });
             }
 
             done += batch.Length - removed.Count;
             await Task.Yield();
         }
 
-        return new StorageProgress(done, steps, freed, total);
+        return new StorageProgress(done, steps, freed, total) { Left = left.Count };
     }
 
     /// <summary>

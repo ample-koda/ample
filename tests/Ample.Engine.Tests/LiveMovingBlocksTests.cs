@@ -99,8 +99,7 @@ public sealed class LiveMovingBlocksTests
 
     [Theory]
     [InlineData("eq", "  low_hz auto(1:80, 3:600)\n  mid { gain 3 dB }\n")]
-    [InlineData("shift", "  seconds -0.5\n")]
-    [InlineData("volume", "  left_gain fadein(4)\n")]
+    [InlineData("shift", "  seconds -4.5\n")]
     public void What_is_not_read_live_still_plays_its_take(string type, string lines)
     {
         using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);

@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>A group of the board is one card at the song level (as on the web); its menu hides its contents and opens it.</summary>
+[StudioCloses]
 public sealed class GroupCardUiTests(ITestOutputHelper output)
 {
     // groups two blocks of the starter song through the board and its menu; gives the first block and the card

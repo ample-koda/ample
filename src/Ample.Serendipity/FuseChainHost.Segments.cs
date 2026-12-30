@@ -62,7 +62,7 @@ public sealed partial class FuseChainHost
     internal static bool LongConvolutionFor(PulseOptions? options) => (options ?? PulseOptions.Default).ReverbDirect;
 
     // the Pulse start: by the settings, the segment engine or the live tree
-    private async Task StartPulseAsync(SongDocument song, string master)
+    private async Task StartPulseAsync(SongDocument song, string master, bool everyLine)
     {
         long mine = ++version;
         pendingSong = song;
@@ -88,7 +88,7 @@ public sealed partial class FuseChainHost
                 if (mine != version || !pulse) return;
                 FusePlan.LongConvolution = LongConvolutionFor(options);
                 bool mapped = PulseSession.IsMapped(parsed);
-                if (options.Mode != Ample.Language.PulseMode.Jam)
+                if (options.Mode != Ample.Language.PulseMode.Jam && !everyLine)
                 {
                     // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
                     if (mine != version || !pulse) return;

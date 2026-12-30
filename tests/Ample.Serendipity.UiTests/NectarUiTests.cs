@@ -9,6 +9,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The first start of the Studio and the Nectar workflow in the real window (issues 3, 12, 33, 45, 64, 65 and 66), with the real keyboard where a key is what is tested.</summary>
+[StudioCloses]
 public sealed class NectarUiTests
 {
     private static readonly Dictionary<string, string> AskFirst = new() { ["AMPLE_STUDIO_FIRST_START"] = "1" };

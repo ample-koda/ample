@@ -8,6 +8,7 @@ namespace Ample.Serendipity.UiTests;
 /// The delay 2.0 card through the real window with UI Automation patterns only: a value is typed in the value box of a knob and taken back with one Undo; the
 /// Live switch of the meter strip toggles on and off. Behind the experimental switch (AMPLE_EXPERIMENTAL=sections).
 /// </summary>
+[StudioCloses]
 public sealed class EffectPanelUiTests
 {
     private const string Song = "composition \"effect\" { ample 1  tempo 110  master-seed 3 }\n\nsynth lead at 1 for 2 {\n  osc 1 { wave saw }\n}\n\ndelay d at 1 for 2 {\n  from lead.audio -> audio\n  time 250 ms\n  feedback 40 %\n  mix 30 %\n"

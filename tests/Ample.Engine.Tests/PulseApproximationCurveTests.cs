@@ -120,6 +120,11 @@ public class PulseApproximationCurveTests
         int[] before = Play(twin, input);
         IStreamingEffect other = Twin(type, false, c, d, e);
         int[] chunk = [.. input.Take(480)];
+
+        // the first call of all makes the runtime ready and takes memory once; a second turn of the knob shows what the block itself takes
+        IRetunableEffect first = (IRetunableEffect)Twin(type, false, a, b);
+        first.TryRetune(other);
+        for (int i = 0; i < 40; i++) first.Process(chunk, 480, Bar + (i * 480L));
         long allocated = GC.GetAllocatedBytesForCurrentThread();
         bool taken = twin.TryRetune(other);
         for (int i = 0; i < 40; i++) twin.Process(chunk, 480, Bar + (i * 480L));

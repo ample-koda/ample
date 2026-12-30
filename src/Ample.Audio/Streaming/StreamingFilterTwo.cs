@@ -12,7 +12,8 @@ public static partial class StreamingEffects
         if (FilterTwoReason(t) is not null) return null;
         static double Number(string text) =>
             double.TryParse(text.Replace("%", string.Empty, StringComparison.Ordinal).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : 0;
-        bool Moves(string name) => Automation.Is(t(name));
+        // the build reads a fade or a control on the drive, the gain and the vowel as no curve at all: as their number, which such a text has not
+        bool Moves(string name) => FilterTwoRest.Contains(name) ? !Still(t(name)) : Automation.Is(t(name));
         double lfoCycles = AudioEffects.FilterLfoCycles(t("lfo_rate"));
         LiveCurve? lfoDepths = null;   // octaves, in hundredths
         if (lfoCycles > 0 && !Following(t("lfo_depth"), timing, 0, 8, out lfoDepths)) return null;
@@ -62,9 +63,7 @@ public static partial class StreamingEffects
             return $"has a model ({model}) that has no {type} filter: it plays from its take.";
         }
 
-        // the build reads a fade or a control on these three as no curve at all
-        string? odd = FilterTwoRest.FirstOrDefault(n => Automation.Is(t(n)) && (Fades.Is(t(n)) || ControlBinding.Is(t(n).Trim())));
-        return odd is null ? null : $"has a fade or a control on its {odd}, which a filter with a model does not follow: it plays from its take.";
+        return null;
     }
 
     /// <summary>

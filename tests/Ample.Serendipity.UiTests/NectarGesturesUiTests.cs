@@ -11,6 +11,7 @@ namespace Ample.Serendipity.UiTests;
 /// right button takes a clip away in the Playlist (issue 35), a double click opens a sequence that is kept in the song (issue 36), Space plays from the drum window (issue 38) and a sound is
 /// dragged onto the Playlist (issue 2).
 /// </summary>
+[StudioCloses]
 public sealed class NectarGesturesUiTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(15), Poll = TimeSpan.FromMilliseconds(150);

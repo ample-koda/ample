@@ -1,3 +1,4 @@
+using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Storage.History;
 using Ample.Storage.Takes;
@@ -71,6 +72,178 @@ public sealed class StorageSafetyTests
         finally
         {
             TakeFixtures.Cleanup(root);
+        }
+    }
+
+    // content is stored once: a file of a checkpoint with the bytes of a dropped take's data is the same blob, and the history owns it too
+    [Fact]
+    public async Task Data_that_a_checkpoint_of_the_history_also_uses_is_not_cleaned_up()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            string victim = await VictimAsync(root, bank);
+            string shared = bank.GetTake(victim).Data[0].DataId;
+            CreateHistoryTable(bank, ("n1", "{\"samples/old.wav\":\"" + shared + "\"}"));
+            StorageService service = Service(root, bank);
+            StorageCleanPlan plan = service.Plan();
+            Assert.Contains(victim, plan.TakeIds);
+            await service.RunAsync(plan, null, CancellationToken.None);
+            Assert.True(bank.GetTake(victim).Tombstoned);
+            Assert.True(bank.DataExists(shared));
+            using Stream read = bank.OpenData(shared);
+            Assert.True(read.Length > 0);
+            Assert.DoesNotContain(shared, Service(root, bank).Plan().DataIds);   // nor as data that dropped takes left
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    private sealed class Told<T>(Action<T> action) : IProgress<T>
+    {
+        public void Report(T value) => action(value);
+    }
+
+    // what the history owns is asked when a file is about to go, not once before the clean-up: a checkpoint can land while it runs (the web server)
+    [Fact]
+    public async Task A_checkpoint_that_lands_while_a_clean_up_runs_keeps_the_data_it_uses()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            string victim = await VictimAsync(root, bank);
+            string shared = bank.GetTake(victim).Data[0].DataId;
+            CreateHistoryTable(bank);
+            StorageService service = Service(root, bank);
+            StorageCleanPlan plan = service.Plan();
+            Assert.Contains(shared, plan.DataIds);
+            bool landed = false;
+            // the takes are dropped first, with a report; the files go after it
+            StorageProgress end = await service.RunAsync(plan, new Told<StorageProgress>(_ =>
+            {
+                if (landed) return;
+                landed = true;
+                CreateHistoryTable(bank, ("late", "{\"notes/old.txt\":\"" + shared + "\"}"));
+            }), CancellationToken.None);
+            Assert.True(landed);
+            Assert.True(bank.GetTake(victim).Tombstoned);
+            Assert.True(bank.DataExists(shared));
+            Assert.Equal(0, end.Bytes);
+            Assert.Equal(1, end.Left);
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    // A checkpoint puts its files first and writes the row that names them after. Between the two nothing says yet that the history uses the data, so the
+    // checkpoint holds what it put: a clean-up that comes then leaves it. The checkpoint is stopped before it reads its second file, with the first one put.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_clean_up_between_the_put_of_a_checkpoint_and_its_row_leaves_the_data(bool chosenFiles)
+    {
+        const string Text = "the text of a song that a take also holds";
+        using SemaphoreSlim reached = new(0), go = new(0);
+        bool stop = false;
+        using HistoryRig r = await HistoryRig.CreateAsync(
+            disk => new HookedFileSystem(disk)
+            {
+                BeforeRead = path =>
+                {
+                    if (!Volatile.Read(ref stop) || Path.GetFileName(path) != "b.amplet") return;
+                    reached.Release();
+                    go.Wait(TimeSpan.FromMinutes(1));
+                },
+            },
+            ("a.amplet", "first"), ("b.amplet", "first"));
+        TakeTicket ticket = await r.Bank.BeginAsync(TakeFixtures.Plan("block:lead", "{\"v\":1}"));
+        TakeRecord take = await ticket.CommitAsync([("audio", TakeFixtures.Bytes(Text))]);
+        string shared = take.Data[0].DataId;
+        r.Bank.Tombstone(take.TakeId, "test");
+        r.Write("a.amplet", Text);
+        r.Write("b.amplet", "second");
+        Volatile.Write(ref stop, true);
+        Task<NodeInfo?> checkpoint = Task.Run(async () => chosenFiles
+            ? await r.History.CheckpointAsync("both", ["a.amplet", "b.amplet"])
+            : await r.History.CheckpointAsync("both"));
+
+        Takebank cleaner = Takebank.Open(new PhysicalFileSystem(), new SystemClock(), r.Root);
+        bool held = false;
+        List<string> removed = [], left = [];
+        while (!checkpoint.IsCompleted)
+        {
+            if (!await reached.WaitAsync(50)) continue;
+            // stopped before the second file: is the first one put by now? Then its lock file is taken
+            if (!held && !CanHaveAlone(r.Root, shared))
+            {
+                held = true;
+                cleaner.RemoveDataOfDroppedTakesMany([shared], null, removed, left);
+            }
+
+            go.Release();
+        }
+
+        Assert.NotNull(await checkpoint);
+        Assert.True(held, "the checkpoint never held the data it had put");
+        Assert.Empty(removed);
+        Assert.Equal([shared], left);
+        Assert.Equal(Text, await r.History.ReadFileAsync(r.History.CurrentLine, "a.amplet"));
+        // and with its row in, the history owns it: the clean-up still leaves it
+        cleaner.RemoveDataOfDroppedTakesMany([shared], null, removed);
+        Assert.Empty(removed);
+    }
+
+    // a hold for a flow that puts and writes its rows itself: the puts may come together, and one that comes after the hold ended holds for itself
+    [Fact]
+    public async Task Puts_under_one_hold_may_come_together_and_a_late_one_does_not_add_to_a_hold_that_ended()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            byte[][] texts = [.. Enumerable.Range(0, 40).Select(i => System.Text.Encoding.UTF8.GetBytes("text " + i))];
+            string[] ids;
+            Task<string> late;
+            using SemaphoreSlim go = new(0);
+            using (bank.HoldPuts())
+            {
+                ids = await Task.WhenAll(texts.Select(t => Task.Run(async () => await bank.PutDataAsync(new MemoryStream(t)))));
+                Assert.All(ids, id => Assert.False(CanHaveAlone(root, id)));   // held until the hold is let go of
+                late = Task.Run(async () =>
+                {
+                    await go.WaitAsync();
+                    return await bank.PutDataAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("a late text")));
+                });
+            }
+
+            Assert.All(ids, id => Assert.True(CanHaveAlone(root, id)));
+            go.Release();
+            string lateId = await late.WaitAsync(TimeSpan.FromMinutes(1));
+            Assert.True(bank.DataExists(lateId));
+            Assert.True(CanHaveAlone(root, lateId));   // it held for its put only: nothing is held for good
+            List<string> removed = [];
+            bank.RemoveDataOfDroppedTakesMany([.. ids, lateId], null, removed);
+            Assert.Equal(41, removed.Count);   // no name is left held either
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    private static bool CanHaveAlone(string root, string dataId)
+    {
+        try
+        {
+            using FileStream alone = new(DataHolds.FileOf(Path.Combine(root, ".ample", "locks", "data"), dataId), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
         }
     }
 

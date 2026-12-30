@@ -12,6 +12,7 @@ namespace Ample.Serendipity.UiTests;
 /// with a real mouse and real keys, without the source and without a cable by hand. The web has the same walk in spec-tests/parity/nectar-first-use.spec.ts. What is heard is judged by ear
 /// (row W27 of WINDOWS-TESTS.md); here the transport has to say that it plays, and the file has to hold sound.
 /// </summary>
+[StudioCloses]
 public sealed class NectarFirstUseUiTests
 {
     /// <summary>The most clicks and keys the whole walk may cost: what it costs now, counted by hand (31, with the path of the file as one), and a little room.</summary>

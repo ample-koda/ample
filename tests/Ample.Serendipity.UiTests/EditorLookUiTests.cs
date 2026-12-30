@@ -5,6 +5,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The project's look (settings.look) on the sampler's card and editor and on an effect's card: pictures of both looks.</summary>
+[StudioCloses]
 public sealed class EditorLookUiTests
 {
     private const string Song = "composition \"looks\" { ample 1  tempo 110  master-seed 3 }\n\nsampler s at 1 for 2 {\n"

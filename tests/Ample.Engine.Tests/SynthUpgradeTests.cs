@@ -32,6 +32,38 @@ public sealed class SynthUpgradeTests
         Assert.Contains(r.Notes, n => n.Contains("not the same", StringComparison.Ordinal));
     }
 
+    // the old settings were taken away by their lines: a synth on one line lost its whole line, cable and all, and nothing said so
+    [Theory]
+    [InlineData("synth lead at 1 for 2 { from m.notes -> notes; wave square; attack 5 ms; release 80 ms; gain -9 dB }")]
+    [InlineData("synth lead at 1 for 2 {\n  from m.notes -> notes; wave square\n  attack 5 ms; gain -9 dB; release 80 ms  # short\n}")]
+    public void A_synth_with_more_settings_on_a_line_keeps_its_cable_and_the_settings_that_stay(string lead)
+    {
+        string song = "composition \"x\" { ample 4  tempo 120  master-seed 7 }\nmidi-clip m at 1 for 2 { chords Am F }\n" + lead + "\nmaster out { from lead.audio -> audio }\n";
+        SynthUpgrade.Result r = SynthUpgrade.Upgrade(song, Parse(song).Blocks.Single(b => b.Name == "lead"));
+        Assert.NotNull(r.Text);
+        AmpleDocument after = Parse(r.Text!);
+        Assert.Empty(after.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => $"{d.Code} {d.Message}"));
+        BlockNode block = after.Blocks.Single(b => b.Name == "lead");
+        Assert.Equal(["m"], block.Froms.Select(f => f.Block));
+        Assert.Equal(["gain"], block.Parameters.Select(p => p.Name));
+        Assert.Equal(["osc", "amp"], block.Sections.Select(s => s.Kind));
+        Assert.Contains("osc 1 { wave square }", r.Text, StringComparison.Ordinal);
+        Assert.Contains("attack 5 ms  decay 200 ms  sustain 70 %  release 80 ms", r.Text, StringComparison.Ordinal);
+        Assert.Contains("midi-clip m at 1 for 2 { chords Am F }\n", r.Text, StringComparison.Ordinal);
+        Assert.Contains("master out { from lead.audio -> audio }\n", r.Text, StringComparison.Ordinal);
+    }
+
+    // a ; inside a text is no end of a setting
+    [Fact]
+    public void A_text_with_a_semicolon_beside_an_old_setting_stays_whole()
+    {
+        string song = Old.Replace("  attack 5 ms\n", "  attack 5 ms; note \"soft; wave slow\"\n", StringComparison.Ordinal);
+        Assert.Contains("note \"soft; wave slow\"", song, StringComparison.Ordinal);
+        SynthUpgrade.Result r = SynthUpgrade.Upgrade(song, Parse(song).Blocks.Single(b => b.Name == "lead"));
+        Assert.Contains("\n  note \"soft; wave slow\"\n", r.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("attack 5 ms;", r.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Only_a_1x_synth_is_upgraded()
     {

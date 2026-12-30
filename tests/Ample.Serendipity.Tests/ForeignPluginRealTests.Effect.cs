@@ -129,6 +129,40 @@ public sealed partial class ForeignPluginRealTests
         Assert.NotEqual(0, heard);
     });
 
+    // a jump is no edit: the plugin says the same state and the same latency after it. That does not prove the same sound
+    [RealPluginFact]
+    public Task A_jump_keeps_the_state_and_the_latency_of_a_plugin() => WithPluginsAsync(async (plugins, _) =>
+    {
+        List<string> wrong = [];
+        int same = 0;
+        foreach (InstalledPlugin plugin in plugins.Where(p => p.Foreign is not null && !p.OldHost))
+        {
+            Dictionary<string, double> values = plugin.Params.Take(8).ToDictionary(p => p.WireKey, p => p.Default > (p.Min + p.Max) / 2 ? p.Min : p.Max);
+            using PluginProcess running = await PluginProcess.StartAsync(plugin, new PluginSetup(Rate, 2048, 120, 7, values, null), TimeSpan.FromSeconds(60), CancellationToken.None);
+            float[]? input = plugin.Kind == "effect" ? new float[4096] : null;
+            async Task<byte[]> StateAsync()
+            {
+                for (int i = 0; i < 20; i++) await running.ProcessAsync(2048, [], input, null, CancellationToken.None);
+                return await running.GetStateAsync(CancellationToken.None) ?? [];
+            }
+
+            int latency = running.Latency;
+            await StateAsync();
+            byte[] first = await StateAsync(), before = await StateAsync();
+            await running.ResetAsync(CancellationToken.None);
+            byte[] after = await StateAsync();
+            bool still = first.AsSpan().SequenceEqual(before), kept = before.AsSpan().SequenceEqual(after);
+            Say($"{plugin.Id}: a state of {before.Length} bytes, the same without a jump: {still}, after a jump: {kept}, latency {latency} and {running.Latency}");
+            if (before.Length == 0) wrong.Add(plugin.Id + " gives no state");
+            if (still && !kept) wrong.Add(plugin.Id + " has another state after a jump");
+            if (running.Latency != latency) wrong.Add(plugin.Id + " has another latency after a jump");
+            if (still) same++;
+        }
+
+        Assert.True(wrong.Count == 0, string.Join(" | ", wrong));
+        Assert.NotEqual(0, same);   // a plugin that writes its state in another way each time says nothing here
+    });
+
     // CHOW Tape Model writes a value into its state by a clock that runs only with its window, so the test writes it: the text of the state is behind "VC2!" and its length
     private static byte[] WithAzimuth(byte[] state)
     {

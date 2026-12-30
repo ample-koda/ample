@@ -28,8 +28,12 @@ public sealed partial class Takebank
     private readonly string root;
     private readonly string databasePath;
     private readonly string pendingKey;   // the key of this takebank in PendingTakes: every object of one project sees the same pending takes
+    private readonly string? locks;   // the lock files that say to another process which data a commit counts on (DataHolds); a scratch bank has one process
     private readonly bool readOnly;
     private readonly bool scratch;   // thrown away with its folder: no durable writes (OpenScratch)
+
+    /// <summary>Gets or sets how long a commit waits for a removal of another process that is at its data, before it fails (AMP5601).</summary>
+    internal int LockWaitMs { get; set; } = DataHolds.DefaultWaitMs;
 
     /// <summary>Gets or sets the writers per disk this takebank writes through (the process's own; a test gives one with lanes of its own).</summary>
     internal global::Ample.Storage.Disks.TakeWriterPool Writers { get; set; } = global::Ample.Storage.Disks.TakeWriterPool.Shared;
@@ -43,6 +47,7 @@ public sealed partial class Takebank
         this.readOnly = readOnly;
         databasePath = Path.Combine(root, ProjectLayout.AmpleFolder, "history.db");
         pendingKey = Path.GetFullPath(databasePath);
+        locks = scratch ? null : Path.GetFullPath(Path.Combine(root, ProjectLayout.AmpleFolder, "locks", "data"));
     }
 
     /// <summary>Opens (and creates when needed) the takebank of a project folder.</summary>
@@ -125,9 +130,10 @@ public sealed partial class Takebank
     }
 
     /// <summary>Stores a blob by content (streamed, hashed on the way, deduplicated) and returns its id <c>sha256:...</c>.</summary>
-    public ValueTask<string> PutDataAsync(Stream data, CancellationToken cancellationToken = default) => PutDataAsync(data, TakeStore.AsConfigured, cancellationToken);
+    public ValueTask<string> PutDataAsync(Stream data, CancellationToken cancellationToken = default) =>
+        PutDataAsync(data, TakeStore.AsConfigured, null, cancellationToken);
 
-    private async ValueTask<string> PutDataAsync(Stream data, TakeStore store, CancellationToken cancellationToken)
+    private async ValueTask<string> PutDataAsync(Stream data, TakeStore store, DataHolds.Commit? commit, CancellationToken cancellationToken)
     {
         EnsureWritable();
         ArgumentNullException.ThrowIfNull(data);
@@ -151,6 +157,8 @@ public sealed partial class Takebank
 
             string hex = Convert.ToHexStringLower(hash.GetHashAndReset());
             string dataId = "sha256:" + hex;
+            using DataHolds.Commit own = new(pendingKey, locks, LockWaitMs);
+            (commit ?? Kept() ?? own).Hold(dataId);
             bool exists = fs.FileExists(DataPath(dataId));
             if (!exists && store == TakeStore.AsConfigured && size >= TakeCodec.MinimumLength && StorageSettings.Load(root).Intermediates == "compressed")
             {
@@ -204,13 +212,16 @@ public sealed partial class Takebank
     /// straight into its one durable temp file: no plain copy is written and read back first (issue 297).
     /// </summary>
     public ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) =>
-        PutBufferAsync(data, TakeStore.AsConfigured, cancellationToken, into: ChooseRoot());
+        PutBufferAsync(data, TakeStore.AsConfigured, null, cancellationToken, into: ChooseRoot());
 
-    private async ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, TakeStore store, CancellationToken cancellationToken, string? knownId = null, string? into = null)
+    private async ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, TakeStore store, DataHolds.Commit? commit, CancellationToken cancellationToken,
+        string? knownId = null, string? into = null)
     {
         EnsureWritable();
         cancellationToken.ThrowIfCancellationRequested();
         string dataId = knownId ?? IdOf(data.Span);
+        using DataHolds.Commit own = new(pendingKey, locks, LockWaitMs);
+        (commit ?? Kept() ?? own).Hold(dataId);
         bool exists = fs.FileExists(DataPath(dataId));
         string temp = TempFor(into);
         try
@@ -245,7 +256,7 @@ public sealed partial class Takebank
     /// Stores a blob of another takebank as the file it is there: packed data stays packed. Packing costs more than rendering many blocks, so a take that was found
     /// in the cache of Remix cost half a second (2026-12-27). The content is compared with its id first. False when it does not fit or is gone: nothing is stored then.
     /// </summary>
-    private async ValueTask<bool> PutStoredAsync(Takebank source, string dataId, TakeStore store, CancellationToken cancellationToken)
+    private async ValueTask<bool> PutStoredAsync(Takebank source, string dataId, TakeStore store, DataHolds.Commit commit, CancellationToken cancellationToken)
     {
         byte[] file;
         try
@@ -279,6 +290,7 @@ public sealed partial class Takebank
             return false;
         }
 
+        commit.Hold(dataId);
         bool exists = fs.FileExists(DataPath(dataId));
         string? into = ChooseRoot();
         string temp = TempFor(into);
@@ -304,22 +316,15 @@ public sealed partial class Takebank
     internal async ValueTask<TakeRecord?> CommitCopyAsync(Guid attempt, string planId, Takebank source, TakeRecord take, TakeStore store, CancellationToken cancellationToken)
     {
         EnsureWritable();
-        lock (commitGate) commitsRunning++;
-        try
+        using DataHolds.Commit commit = new(pendingKey, locks, LockWaitMs);
+        foreach (string dataId in take.Data.Select(d => d.DataId).Distinct(StringComparer.Ordinal))
         {
-            foreach (string dataId in take.Data.Select(d => d.DataId).Distinct(StringComparer.Ordinal))
-            {
-                if (!await PutStoredAsync(source, dataId, store, cancellationToken).ConfigureAwait(false)) return null;
-            }
+            if (!await PutStoredAsync(source, dataId, store, commit, cancellationToken).ConfigureAwait(false)) return null;
+        }
 
-            string takeId = TakeIdOf(planId, take.Data);
-            await WriteTakeAsync(attempt, planId, takeId, take.Data, CanonicalMeta(take.MetaJson), Now(), cancellationToken).ConfigureAwait(false);
-            return GetTake(takeId);
-        }
-        finally
-        {
-            lock (commitGate) commitsRunning--;
-        }
+        string takeId = TakeIdOf(planId, take.Data);
+        await WriteTakeAsync(attempt, planId, takeId, take.Data, CanonicalMeta(take.MetaJson), Now(), cancellationToken).ConfigureAwait(false);
+        return GetTake(takeId);
     }
 
     /// <summary>Determines whether the data is a packed take container (only WAV sound is packed), by its first four bytes and without decoding it.</summary>
@@ -834,23 +839,10 @@ public sealed partial class Takebank
     public void RemoveData(string dataId)
     {
         EnsureWritable();
-        if (PendingTakes.HasData(pendingKey, dataId))
-        {
-            return;   // a take on its way to the writer names this content (plan D step 6): its write may find the file there and not write it again
-        }
-
-        if (IsOwnedBySegment(dataId))
-        {
-            return;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
-        }
-
-        if (IsUsedByTake(dataId))
+        if (Run(c => Remove(c, dataId, DataUse.AnyTake, null, ofHistory: true)) == Removal.Used)
         {
             throw new AmpleException("AMP5226", $"The data {dataId} belongs to a take and is not removed here.");
         }
-
-        fs.DeleteFile(DataPath(dataId));
-        Run(c => Exec(c, null, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId)));
     }
 
     /// <summary>
@@ -860,71 +852,151 @@ public sealed partial class Takebank
     public void RemoveDataOfDroppedTakes(string dataId, string? archiveFolder)
     {
         EnsureWritable();
-        if (PendingTakes.HasData(pendingKey, dataId))
-        {
-            return;   // a take on its way to the writer names this content (plan D step 6): its write may find the file there and not write it again
-        }
-
-        if (IsOwnedBySegment(dataId))
-        {
-            return;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
-        }
-
-        bool live = Run(c => Scalar(c, "SELECT 1 FROM take_data td JOIN takes t ON t.take_id = td.take_id WHERE td.data_id = $id AND t.tombstoned = 0", ("$id", dataId)) is not null);
-        if (live)
+        if (Run(c => Remove(c, dataId, DataUse.LiveTake, archiveFolder)) == Removal.Used)
         {
             throw new AmpleException("AMP5226", $"The data {dataId} belongs to a live take and is not removed.");
         }
-
-        MoveOrDelete(dataId, archiveFolder);
-        Run(c => Exec(c, null, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId)));
     }
 
     /// <summary>
-    /// Removes the data of dropped takes, many at once on one connection, with the same rules as <see cref="RemoveDataOfDroppedTakes(string, string?)"/>:
-    /// a blob a segment owns stays, a blob of a live take is refused. The files removed are marked in one transaction, also when a later one is refused.
+    /// Removes the data of dropped takes, many on one connection. Data that may not go now stays for the next clean-up and the rest goes on: what a segment owns,
+    /// what a commit or a pending take counts on, and what a live take uses (a build can make a dropped take again while the clean-up runs).
     /// </summary>
     /// <param name="dataIds">The data.</param>
     /// <param name="archiveFolder">Where the files go, or null to delete them.</param>
     /// <param name="removed">Gets the data whose files left, in order, also when a later one fails.</param>
-    public void RemoveDataOfDroppedTakesMany(IReadOnlyList<string> dataIds, string? archiveFolder, ICollection<string> removed)
+    /// <param name="left">Gets the data that stays for the next clean-up, or null.</param>
+    public void RemoveDataOfDroppedTakesMany(IReadOnlyList<string> dataIds, string? archiveFolder, ICollection<string> removed, ICollection<string>? left = null)
     {
+        ArgumentNullException.ThrowIfNull(dataIds);
         ArgumentNullException.ThrowIfNull(removed);
         EnsureWritable();
         Run(c =>
         {
-            List<string> gone = [];
-            try
+            // every file is marked in its own transaction, under the gate; without a flush each, a power cut can lose a mark, as a stop between the file and the mark
+            // always could: the file is gone then and no clean-up counts it
+            if (!scratch) Exec(c, null, "PRAGMA synchronous = NORMAL");
+            foreach (string dataId in dataIds)
             {
-                foreach (string dataId in dataIds)
-                {
-                    if (Scalar(c, "SELECT 1 FROM segment_blobs WHERE data_id = $id LIMIT 1", ("$id", dataId)) is not null)
-                    {
-                        continue;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
-                    }
-
-                    const string Live = "SELECT 1 FROM take_data td JOIN takes t ON t.take_id = td.take_id WHERE td.data_id = $id AND t.tombstoned = 0";
-                    if (Scalar(c, Live, ("$id", dataId)) is not null)
-                    {
-                        throw new AmpleException("AMP5226", $"The data {dataId} belongs to a live take and is not removed.");
-                    }
-
-                    MoveOrDelete(dataId, archiveFolder);
-                    gone.Add(dataId);
-                    removed.Add(dataId);
-                }
-            }
-            finally
-            {
-                using SqliteTransaction tx = c.BeginTransaction();
-                foreach (string dataId in gone)
-                {
-                    Exec(c, tx, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId));
-                }
-
-                tx.Commit();
+                if (Remove(c, dataId, DataUse.LiveTake, archiveFolder, removed) != Removal.Removed) left?.Add(dataId);
             }
         });
+    }
+
+    // the data that puts of this flow hold until the caller has written what names it (HoldPuts)
+    private static readonly AsyncLocal<(string Bank, DataHolds.Commit Holds)?> PutScope = new();
+
+    // a put that still sees a hold that ended (a task that outlived the flow that made it) holds for itself, as without one
+    private DataHolds.Commit? Kept() =>
+        PutScope.Value is { } scope && !scope.Holds.Ended && string.Equals(scope.Bank, pendingKey, StringComparison.OrdinalIgnoreCase) ? scope.Holds : null;
+
+    /// <summary>
+    /// Holds the data of every put of this flow (<see cref="PutDataAsync(Stream, CancellationToken)"/>, <see cref="PutBufferAsync(ReadOnlyMemory{byte}, CancellationToken)"/>)
+    /// until the result is disposed: for a caller that writes the rows that name the data itself, after the put, as the history does with a checkpoint. Without it
+    /// a clean-up could take the data between the put and those rows. Inside another hold of this bank it adds to that one.
+    /// </summary>
+    /// <returns>The hold; dispose it when the rows are in.</returns>
+    public IDisposable HoldPuts()
+    {
+        if (Kept() is not null) return new MemoryStream(0);
+        DataHolds.Commit holds = new(pendingKey, locks, LockWaitMs);
+        PutScope.Value = (pendingKey, holds);
+        return new PutHold(holds);
+    }
+
+    private sealed class PutHold(DataHolds.Commit holds) : IDisposable
+    {
+        public void Dispose()
+        {
+            PutScope.Value = null;
+            holds.Dispose();
+        }
+    }
+
+    // the checkpoints of the history, read again when a checkpoint was added: (how many, the last one) and the content they name
+    private (string Stamp, HashSet<string> Blobs) history = (string.Empty, []);
+
+    /// <summary>
+    /// Gets the data that the checkpoints of the history name. Content is stored once, so a file of a checkpoint with the bytes of a take's data is the same blob:
+    /// the history owns it too, and only the history's own clean-up frees it. Read again only when a checkpoint came or went.
+    /// </summary>
+    /// <returns>The data ids; empty for a project without history.</returns>
+    /// <exception cref="AmpleException">AMP5606 when a checkpoint cannot be read: nothing is removed on a guess.</exception>
+    public IReadOnlySet<string> HistoryData() => Run(HistoryData);
+
+    private HashSet<string> HistoryData(SqliteConnection c)
+    {
+        try
+        {
+            string stamp = Scalar(c, "SELECT COUNT(*) || ':' || COALESCE(MAX(rowid), 0) FROM h_nodes") as string ?? string.Empty;
+            lock (PutScope)
+            {
+                if (history.Stamp == stamp) return history.Blobs;
+            }
+
+            HashSet<string> blobs = new(StringComparer.Ordinal);
+            using SqliteCommand cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT node_id, files_json FROM h_nodes";
+            using SqliteDataReader r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                try
+                {
+                    using JsonDocument files = JsonDocument.Parse(r.GetString(1));
+                    foreach (JsonProperty p in files.RootElement.EnumerateObject())
+                    {
+                        if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { Length: > 0 } id) blobs.Add(id);
+                    }
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+                {
+                    throw new AmpleException("AMP5606", $"The history revision {r.GetString(0)} cannot be read, so the clean-up cannot tell which data it uses. Nothing was removed.");
+                }
+            }
+
+            lock (PutScope) history = (stamp, blobs);
+            return blobs;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("no such table", StringComparison.Ordinal))
+        {
+            return [];   // no history yet
+        }
+    }
+
+    // which takes keep a blob where it is
+    private enum DataUse
+    {
+        AnyTake,
+        LiveTake,
+        None,   // a damaged blob goes also when a take names it
+    }
+
+    private enum Removal
+    {
+        Removed,
+        Kept,   // a segment owns it, or a take that is on its way counts on it
+        Used,   // a take uses it
+    }
+
+    // The one place that decides whether a data file may go, and that removes and marks it. All of it is under the gate, for one file: a commit that starts now waits
+    // here and then writes the file again, and the mark cannot land after the one of that commit.
+    private Removal Remove(SqliteConnection c, string dataId, DataUse use, string? archiveFolder, ICollection<string>? removed = null, bool ofHistory = false)
+    {
+        const string Any = "SELECT 1 FROM take_data WHERE data_id = $id LIMIT 1";
+        const string Live = "SELECT 1 FROM take_data td JOIN takes t ON t.take_id = td.take_id WHERE td.data_id = $id AND t.tombstoned = 0 LIMIT 1";
+        lock (DataHolds.GateOf(pendingKey))
+        {
+            using IDisposable? alone = DataHolds.TryAlone(pendingKey, locks, dataId);
+            if (alone is null || PendingTakes.HasData(pendingKey, dataId)) return Removal.Kept;
+            if (Scalar(c, "SELECT 1 FROM segment_blobs WHERE data_id = $id LIMIT 1", ("$id", dataId)) is not null) return Removal.Kept;   // the segment cache frees it
+            // asked now, under the hold, and not from what was read before the clean-up: a checkpoint can land while it runs. The history's own clean-up frees it
+            if (!ofHistory && HistoryData(c).Contains(dataId)) return Removal.Kept;
+            if (use != DataUse.None && Scalar(c, use == DataUse.AnyTake ? Any : Live, ("$id", dataId)) is not null) return Removal.Used;
+            MoveOrDelete(dataId, archiveFolder);
+            removed?.Add(dataId);
+            Exec(c, null, "UPDATE data SET removed = 1 WHERE data_id = $id", ("$id", dataId));
+            return Removal.Removed;
+        }
     }
 
     private void MoveOrDelete(string dataId, string? archiveFolder)
@@ -973,11 +1045,6 @@ public sealed partial class Takebank
         return TakeDatabase.Open(databasePath, scratch);
     }
 
-    // between the write of a commit's data and its take_data rows no row names the file yet, and a write that finds the file there does not write it again:
-    // so while a commit runs, the segment clean-up removes no data file (what it leaves is an orphan for the bank's own clean-up)
-    private readonly object commitGate = new();
-    private int commitsRunning;
-
     internal async ValueTask<TakeRecord> CommitAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, TakeStore store,
         CancellationToken cancellationToken)
     {
@@ -987,15 +1054,7 @@ public sealed partial class Takebank
             return await PersistAsync(prepared, store, ChooseRoot(), cancellationToken).ConfigureAwait(false);
         }
 
-        lock (commitGate) commitsRunning++;
-        try
-        {
-            return await CommitDataAsync(attempt, planId, outputs, metaJson, store, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            lock (commitGate) commitsRunning--;
-        }
+        return await CommitDataAsync(attempt, planId, outputs, metaJson, store, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1029,7 +1088,7 @@ public sealed partial class Takebank
 
     /// <summary>
     /// The part of a commit that writes (plan D step 6, on the writer or at once): every data file, then the take rows in one transaction, then the take file.
-    /// While it runs the segment clean-up removes no data file (<see cref="commitGate"/>).
+    /// No removal takes a data file of it before its rows are in (<see cref="DataHolds"/>).
     /// </summary>
     /// <param name="take">The prepared take.</param>
     /// <param name="store">How the data is stored.</param>
@@ -1038,21 +1097,14 @@ public sealed partial class Takebank
     internal async ValueTask<TakeRecord> PersistAsync(PreparedTake take, TakeStore store, string? into, CancellationToken cancellationToken)
     {
         EnsureWritable();
-        lock (commitGate) commitsRunning++;
-        try
+        using DataHolds.Commit commit = new(pendingKey, locks, LockWaitMs);
+        foreach ((string id, ReadOnlyMemory<byte> bytes) in take.Buffers)
         {
-            foreach ((string id, ReadOnlyMemory<byte> bytes) in take.Buffers)
-            {
-                await PutBufferAsync(bytes, store, cancellationToken, id, into).ConfigureAwait(false);
-            }
+            await PutBufferAsync(bytes, store, commit, cancellationToken, id, into).ConfigureAwait(false);
+        }
 
-            await WriteTakeAsync(take.Attempt, take.PlanId, take.TakeId, take.Refs, take.Meta, take.Created, cancellationToken).ConfigureAwait(false);
-            return StoredTake(take.TakeId);
-        }
-        finally
-        {
-            lock (commitGate) commitsRunning--;
-        }
+        await WriteTakeAsync(take.Attempt, take.PlanId, take.TakeId, take.Refs, take.Meta, take.Created, cancellationToken).ConfigureAwait(false);
+        return StoredTake(take.TakeId);
     }
 
     /// <summary>Adds a prepared take to the pending-takes table, so every reader in the process finds it before it is written.</summary>
@@ -1069,6 +1121,7 @@ public sealed partial class Takebank
     private async ValueTask<TakeRecord> CommitDataAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, TakeStore store,
         CancellationToken cancellationToken)
     {
+        using DataHolds.Commit commit = new(pendingKey, locks, LockWaitMs);
         List<TakeDataRef> refs = [];
         List<(byte[] Buffer, int Offset, int Count, string Id)> stored = [];
         foreach ((string role, Stream data) in outputs)
@@ -1085,13 +1138,14 @@ public sealed partial class Takebank
                 }
 
                 // the buffer is hashed and written once, packed directly when storage is compressed (issue 297)
-                string id = await PutBufferAsync(new ReadOnlyMemory<byte>(array, seg.Offset, seg.Count), store, cancellationToken, into: ChooseRoot()).ConfigureAwait(false);
+                ReadOnlyMemory<byte> bytes = new(array, seg.Offset, seg.Count);
+                string id = await PutBufferAsync(bytes, store, commit, cancellationToken, into: ChooseRoot()).ConfigureAwait(false);
                 stored.Add((array, seg.Offset, seg.Count, id));
                 refs.Add(new TakeDataRef(role, id));
                 continue;
             }
 
-            refs.Add(new TakeDataRef(role, await PutDataAsync(data, store, cancellationToken).ConfigureAwait(false)));
+            refs.Add(new TakeDataRef(role, await PutDataAsync(data, store, commit, cancellationToken).ConfigureAwait(false)));
         }
 
         string meta = CanonicalMeta(metaJson);

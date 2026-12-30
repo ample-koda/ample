@@ -7,6 +7,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Koda is pointed at things with a real mouse: Ctrl and drag looks at one thing, Ctrl+Shift and drag looks at one more.</summary>
+[StudioCloses]
 public sealed class KodaAimUiTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(15), Poll = TimeSpan.FromMilliseconds(150);

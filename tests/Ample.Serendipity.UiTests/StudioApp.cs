@@ -498,26 +498,81 @@ internal sealed partial class StudioApp : IDisposable
 
     public string StatusText() => Main.FindFirstDescendant(By.ByAutomationId("Status"))?.AsLabel()?.Text ?? string.Empty;
 
-    /// <summary>Closes the Studio (a clean close, as a person does it) and waits for the process to end; the scratch project stays for the test to look at.</summary>
+    /// <summary>Gets how the Studio closed: how long it took and what was answered, or that it was killed and what it showed.</summary>
     public string CloseReport { get; private set; } = string.Empty;
 
+    /// <summary>Gets the reports of the Studios that did not close by themselves and were killed; <see cref="StudioClosesAttribute"/> fails their test.</summary>
+    public static List<string> Killed { get; } = [];
+
+    /// <summary>
+    /// Closes the Studio as a person does and waits for the process to end; the scratch project stays for the test to look at. A dialog that the test left open
+    /// is closed first, and the question about changes that are not saved gets "Keep drafts".
+    /// </summary>
     public void CloseApp()
+    {
+        if (app.HasExited) return;
+        Stopwatch closing = Stopwatch.StartNew();
+        List<string> answers = [];
+        bool asked = false;
+        bool exited = Retry.WhileFalse(
+            () =>
+            {
+                if (app.HasExited) return true;
+                if (Dialog() is not { } dialog) asked = asked || AskToClose();
+                else if (!Answer(dialog, answers)) asked = false;   // the window did not get the request, or this answer took it back
+                return false;
+            },
+            TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100), ignoreException: true).Result || app.HasExited;
+        string said = answers.Count == 0 ? string.Empty : "; answered: " + string.Join(", ", answers);
+        CloseReport = exited ? $"closed in {closing.ElapsedMilliseconds} ms{said}" : $"did not exit in 20 s and was killed{said}" + Dump();
+        if (exited) return;
+        Killed.Add(CloseReport);
+        app.Kill();   // only the process this test started
+    }
+
+    // The main window is asked to close, and never killed from here: the Closed handler still writes the last Redux steps ("Closed the project"). Not Close of
+    // FlaUI: it waits five seconds in which nobody answers a question. False: a dialog holds the window, so it did not get the request.
+    private bool AskToClose()
     {
         try
         {
-            // the window is asked to close: a clean song closes without a question. Not FlaUI's own kill: it kills after a few seconds,
-            // before the Closed handler has written the last Redux steps ("Closed the project"); the wait below allows 20 s
-            if (!app.HasExited) app.Close(killIfCloseFails: false);
+            using Process studio = Process.GetProcessById(app.ProcessId);
+            return studio.CloseMainWindow();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            // the process ended while it was being closed
+            return true;   // it ended just now
+        }
+    }
+
+    // the dialog in front: a dialog that a dialog opened comes first
+    private Window? Dialog()
+    {
+        Window? front = null;
+        Window[] next = Main.ModalWindows;
+        while (next.Length > 0)
+        {
+            front = next[0];
+            next = front.ModalWindows;
         }
 
-        System.Diagnostics.Stopwatch closing = System.Diagnostics.Stopwatch.StartNew();
-        bool exited = Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100)).Result;
-        CloseReport = exited ? $"closed in {closing.ElapsedMilliseconds} ms" : "did not exit in 20 s and was killed" + Dump();   // a modal question of the window shows in the dump
-        if (!exited) app.Kill();   // only the process this test started
+        return front;
+    }
+
+    // true: the question of the close itself, so the close goes on
+    private bool Answer(Window dialog, List<string> answers)
+    {
+        string title = dialog.Title;
+        if (dialog.FindFirstDescendant(By.ByName("Keep drafts").And(By.ByControlType(ControlType.Button))) is { } drafts)
+        {
+            drafts.AsButton().Invoke();
+            answers.Add($"Keep drafts in '{title}'");
+            return true;
+        }
+
+        dialog.Close();
+        answers.Add($"closed '{title}'");
+        return false;
     }
 
     public void Dispose()

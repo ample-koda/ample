@@ -24,25 +24,30 @@ internal sealed class LiveControls
     /// <returns>The controls.</returns>
     public static async Task<LiveControls> OfAsync(IFuseProject project, string path, string text, AmpleDocument doc, AmpleDocument way)
     {
-        BlockNode[] reading = [.. way.Blocks.Where(b => b.ControlRefs.Count > 0)];
+        // read in the song itself: the way has no links to the controls
+        BlockNode[] reading = [.. way.Blocks.Select(b => doc.Blocks.FirstOrDefault(w => w.Name == b.Name)).OfType<BlockNode>()
+            .Where(b => ControlLines.Of(b, project.Spec).Count > 0)];
         if (reading.Length == 0) return None;
         LiveControls found = new();
-        foreach (BlockNode b in reading)
+        foreach (BlockNode written in reading)
         {
-            BlockNode written = doc.Blocks.First(w => w.Name == b.Name);
-            if (await FuseChainHost.ControlsOfAsync(project, path, text, doc, written).ConfigureAwait(false) is not { ControlPoints: { } of }) continue;
-            found.points[b.Name] = of;
+            if (await FuseChainHost.SteeredAsync(project, path, text, doc, written).ConfigureAwait(false) is { } steered) found.points[written.Name] = steered.Points;
         }
 
         return found;
     }
+
+    /// <summary>Whether a control steers a block.</summary>
+    /// <param name="block">The name of the block.</param>
+    /// <returns>True when one does.</returns>
+    public bool Steers(string block) => points.ContainsKey(block);
 
     /// <summary>A song with the controls of its blocks at their value in one place.</summary>
     /// <param name="song">The song.</param>
     /// <param name="frame">The frame.</param>
     /// <returns>The song.</returns>
     public AmpleDocument At(AmpleDocument song, long frame) =>
-        song.Blocks.All(b => b.ControlRefs.Count == 0) ? song : song.WithBlocksOf([.. song.Blocks.Select(b => At(b, frame))]);
+        song.Blocks.All(b => b.ControlRefs.Count == 0 && !points.ContainsKey(b.Name)) ? song : song.WithBlocksOf([.. song.Blocks.Select(b => At(b, frame))]);
 
     /// <summary>A block with its controls at their value in one place.</summary>
     /// <param name="block">The block.</param>
@@ -50,9 +55,10 @@ internal sealed class LiveControls
     /// <returns>The block, or a copy that reads no control.</returns>
     public BlockNode At(BlockNode block, long frame)
     {
-        if (block.ControlRefs.Count == 0) return block;
         points.TryGetValue(block.Name, out IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>>? of);
+        if (block.ControlRefs.Count == 0 && of is null) return block;
         HashSet<string> bound = new(block.ControlRefs.Select(r => r.Parameter), StringComparer.Ordinal);
+        if (of is not null) bound.UnionWith(of.Keys.Select(k => k[ControlBinding.Prefix.Length..]));
         BlockNode copy = block.CopyHeader();
         copy.Froms.AddRange(block.Froms);
         copy.Parameters.AddRange(block.Parameters.Where(p => !bound.Contains(p.Name)));

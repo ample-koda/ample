@@ -689,7 +689,7 @@ public static partial class StreamingEffects
                     MovingValue? bitsMove = null;
                     RunningCount? holds = null;
                     if (!off && !Moving(T("bits"), timing, 2, 16, Whole, out bitsMove)) return null;
-                    if (!off && Automation.Is(T("downsample")))
+                    if (!off && !Still(T("downsample")))
                     {
                         if (timing is null) return null;
                         holds = RunningCount.Of("hold", T("downsample"), timing, 1, 64, timing.FirstSample, (count, centi) => count + 1 >= Whole(centi) ? 0 : count + 1);
@@ -1067,7 +1067,7 @@ public static partial class StreamingEffects
                     {
                         hz = timing.SongRate / samples;
                     }
-                    else if (!off && Automation.Is(T("rate")))
+                    else if (!off && !Still(T("rate")))
                     {
                         turns = RunningCount.Of("turns", T("rate"), timing, 0.05, 40, 0, (sum, centi) => sum + (centi / 100.0 / songRate));
                         if (turns is null) return null;
@@ -1244,7 +1244,7 @@ public static partial class StreamingEffects
             "reverse" => "starts with the end of its input (its first frame is the input's last, so it needs the whole future): it plays from its take.",
             "rewind" => "jumps back and forward in its input by seconds (a jump forward needs the future, a jump back seconds of the past): it plays from its take.",
             "chop" => "cuts its slices from the level of the whole input: it plays from its take.",
-            "shift" => "moves its input more than a tenth of a second earlier, or more than two seconds later: it plays from its take.",
+            "shift" => "moves its input more than four seconds earlier, or more than two seconds later: it plays from its take.",
             "cut" => "repeats its stretch (loop on) or keeps the last seconds, which needs the input's length: it plays from its take.",
             "trim" => "finds where the sound is from its whole input and its take is shorter than the input: it plays from its take.",
             "join" => "plays its inputs one after the other, each later than the song by the inputs before it: it plays from its take.",

@@ -365,28 +365,41 @@ public static partial class StandardPlugins
     /// <returns>The SHA-256 as hex.</returns>
     public static string HashOnce(string folder)
     {
+        string files = FilesOf(folder);
+        lock (Known)
+        {
+            if (Known.TryGetValue(folder, out (string Files, string Hash) known) && known.Files == files) return known.Hash;
+        }
+
+        return Hash(folder);
+    }
+
+    /// <summary>
+    /// Forgets the remembered hashes: another build can be put in place with the same names, sizes and times. A scan of the plugins that a person asks for does this, and
+    /// every start of a plugin remembers what it read itself (<see cref="Hash"/>).
+    /// </summary>
+    public static void ForgetHashes()
+    {
+        lock (Known) Known.Clear();
+    }
+
+    private static string FilesOf(string folder)
+    {
         StringBuilder all = new();
         foreach (FileInfo file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).Take(2000))
         {
             all.Append(CultureInfo.InvariantCulture, $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}\n");
         }
 
-        string files = all.ToString();
-        lock (Known)
-        {
-            if (Known.TryGetValue(folder, out (string Files, string Hash) known) && known.Files == files) return known.Hash;
-        }
-
-        string hash = Hash(folder);   // the list was made before the reading: a file that changes meanwhile has another time the next time
-        lock (Known) Known[folder] = (files, hash);
-        return hash;
+        return all.ToString();
     }
 
-    /// <summary>A hash over every file of the plugin folder, for the take cache: a changed file is another instrument.</summary>
+    /// <summary>A hash over every file of the plugin folder, for the take cache: a changed file is another instrument. <see cref="HashOnce"/> gives this one from here on.</summary>
     /// <param name="folder">The plugin folder.</param>
     /// <returns>The SHA-256 as hex.</returns>
     public static string Hash(string folder)
     {
+        string files = FilesOf(folder);   // made before the reading: a file that changes meanwhile has another time the next time
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long total = 0;
         byte[] buffer = new byte[1 << 16];
@@ -403,6 +416,8 @@ public static partial class StandardPlugins
             }
         }
 
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
+        string made = Convert.ToHexStringLower(hash.GetHashAndReset());
+        lock (Known) Known[folder] = (files, made);
+        return made;
     }
 }

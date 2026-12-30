@@ -39,7 +39,10 @@ public static class NoteBake
     /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
     /// <param name="cancellation">Cancellation.</param>
     /// <returns>The outcome.</returns>
-    public static BakeOutcome Bake(string songText, SpecData spec, string block, string? stage, string? filePath, ParseOptions options, CancellationToken cancellation = default)
+    public static BakeOutcome Bake(string songText, SpecData spec, string block, string? stage, string? filePath, ParseOptions options, CancellationToken cancellation = default) =>
+        OverLines(songText, spec, text => BakeLines(text, spec, block, stage, filePath, options, cancellation));
+
+    private static BakeOutcome BakeLines(string songText, SpecData spec, string block, string? stage, string? filePath, ParseOptions options, CancellationToken cancellation)
     {
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
         string text = songText.Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -89,7 +92,10 @@ public static class NoteBake
     /// <param name="options">The options of the project (its capabilities, its files, its MIDI files and the note limit); the host takes them from its factory.</param>
     /// <param name="cancellation">Cancellation.</param>
     /// <returns>The outcome.</returns>
-    public static BakeOutcome Detach(string songText, SpecData spec, string block, ParseOptions options, CancellationToken cancellation = default)
+    public static BakeOutcome Detach(string songText, SpecData spec, string block, ParseOptions options, CancellationToken cancellation = default) =>
+        OverLines(songText, spec, text => DetachLines(text, spec, block, options, cancellation));
+
+    private static BakeOutcome DetachLines(string songText, SpecData spec, string block, ParseOptions options, CancellationToken cancellation)
     {
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
         string text = songText.Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -243,7 +249,9 @@ public static class NoteBake
     /// <param name="block">The copied clip.</param>
     /// <param name="mode">What the copy should do.</param>
     /// <returns>The new text of the song.</returns>
-    public static string CopySeeds(string songText, SpecData spec, string block, SeedCopyMode mode)
+    public static string CopySeeds(string songText, SpecData spec, string block, SeedCopyMode mode) => OverLines(songText, spec, text => CopySeedsLines(text, spec, block, mode));
+
+    private static string CopySeedsLines(string songText, SpecData spec, string block, SeedCopyMode mode)
     {
         if (mode == SeedCopyMode.Reuse) return songText;
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
@@ -352,7 +360,10 @@ public static class NoteBake
     /// <param name="newName">The name of the copy.</param>
     /// <param name="mode">What the copy does with the stable random namespaces of the original.</param>
     /// <returns>The new text of the song.</returns>
-    public static string DuplicateClip(string songText, SpecData spec, string block, string newName, SeedCopyMode mode)
+    public static string DuplicateClip(string songText, SpecData spec, string block, string newName, SeedCopyMode mode) =>
+        OverLines(songText, spec, text => DuplicateClipLines(text, spec, block, newName, mode));
+
+    private static string DuplicateClipLines(string songText, SpecData spec, string block, string newName, SeedCopyMode mode)
     {
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
         string text = songText.Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -365,7 +376,7 @@ public static class NoteBake
         string header = "^(\\s*\\S+\\s+)(\"?)" + System.Text.RegularExpressions.Regex.Escape(b.RawName.Trim('"')) + "(\"?)";
         copy[0] = System.Text.RegularExpressions.Regex.Replace(copy[0], header, Renamed, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
         lines.InsertRange(b.CloseLine + 1, ["", .. copy]);
-        string result = CopySeeds(string.Join('\n', lines), spec, newName, mode);
+        string result = CopySeedsLines(string.Join('\n', lines), spec, newName, mode);
         return crlf ? result.Replace("\n", "\r\n", StringComparison.Ordinal) : result;
 
         string Renamed(System.Text.RegularExpressions.Match m) => m.Groups[1].Value + m.Groups[2].Value + newName + m.Groups[3].Value;
@@ -405,6 +416,18 @@ public static class NoteBake
         return (b, p);
     }
 
+    // The edits below write and remove lines of a clip: a clip on one line is written over several lines for them (what stood after its notes on that line was lost,
+    // and the song no longer loaded), and the blocks that the edit left as they were go back to their one line
+    private static string OverLines(string songText, SpecData spec, Func<string, string> edit) =>
+        SpreadText.Of(songText, spec) is { } spread ? spread.Back(edit(spread.Text)) : edit(songText);
+
+    private static BakeOutcome OverLines(string songText, SpecData spec, Func<string, BakeOutcome> edit)
+    {
+        if (SpreadText.Of(songText, spec) is not { } spread) return edit(songText);
+        BakeOutcome made = edit(spread.Text);
+        return made with { Text = spread.Back(made.Text) };
+    }
+
     private static string Indent(AmpleDocument doc, Parameter p, int offset)
     {
         string value = p.Value;
@@ -431,7 +454,10 @@ public static class NoteBake
     /// <param name="index">Which editable piece (0 is the first one in the text).</param>
     /// <param name="notes">The new notes of the piece, as compact notes text.</param>
     /// <returns>The new song text.</returns>
-    public static string SetEditable(string songText, SpecData spec, string block, int index, string notes)
+    public static string SetEditable(string songText, SpecData spec, string block, int index, string notes) =>
+        OverLines(songText, spec, text => SetEditableLines(text, spec, block, index, notes));
+
+    private static string SetEditableLines(string songText, SpecData spec, string block, int index, string notes)
     {
         bool crlf = songText.Contains("\r\n", StringComparison.Ordinal);
         string text = songText.Replace("\r\n", "\n", StringComparison.Ordinal);

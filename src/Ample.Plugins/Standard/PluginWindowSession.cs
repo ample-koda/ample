@@ -13,7 +13,8 @@ public sealed class PluginWindowSession : IDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly object gate = new();
     private TaskCompletionSource<(PluginAnswer Answer, bool Busy)>? stateWait;
-    private bool disposed;
+    private bool disposed, deaf;
+    private volatile bool told;
 
     private PluginWindowSession(PluginProcess process, InstalledPlugin plugin)
     {
@@ -46,6 +47,9 @@ public sealed class PluginWindowSession : IDisposable
 
     /// <summary>Raised when the window was closed (by the person or the plugin). Not on the UI thread.</summary>
     public event Action? Closed;
+
+    /// <summary>Gets a value indicating whether the window was closed: who listens a moment after the start asks here, after it began to listen.</summary>
+    public bool HasClosed => told;
 
     /// <summary>Gets what the plugin says about its window.</summary>
     internal PluginWindowAnswer Window { get; } = new();
@@ -114,7 +118,12 @@ public sealed class PluginWindowSession : IDisposable
             while (true)
             {
                 TaskCompletionSource<(PluginAnswer Answer, bool Busy)> wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                lock (gate) stateWait = wait;
+                lock (gate)
+                {
+                    if (deaf) return PluginAnswer.None;   // the plugin went away: nobody would read its answer
+                    stateWait = wait;
+                }
+
                 await process.Session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
                 (PluginAnswer answer, bool busy) = await wait.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
                 if (!busy) return answer;
@@ -187,11 +196,10 @@ public sealed class PluginWindowSession : IDisposable
                         SizeChanged?.Invoke(Size.Value.Width, Size.Value.Height);
                         break;
                     case "gui.closed":
-                        Closed?.Invoke();
-                        return;
+                        TellClosed();   // the plugin still runs, and is asked for its state now
+                        break;
                     case "error":
-                        Window.Gone();
-                        Closed?.Invoke();
+                        Gone();
                         return;
                 }
             }
@@ -201,8 +209,25 @@ public sealed class PluginWindowSession : IDisposable
             // the plugin went away
         }
 
-        lock (gate) stateWait?.TrySetResult((PluginAnswer.None, false));
+        Gone();
+    }
+
+    private void Gone()
+    {
+        lock (gate)
+        {
+            deaf = true;
+            stateWait?.TrySetResult((PluginAnswer.None, false));
+        }
+
         Window.Gone();
+        TellClosed();
+    }
+
+    private void TellClosed()
+    {
+        if (told) return;
+        told = true;
         Closed?.Invoke();
     }
 

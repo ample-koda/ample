@@ -49,7 +49,7 @@ internal static class LiveTwinRig
             FloatAll = at.Floats,
         };
         IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.Single(r => r.BlockType == block.Type).RenderAsync(request, CancellationToken.None);
-        (float[] left, float[] right, _, _) = FloatTake.Decode(outputs.First(o => o.Role is "audio" or "out" or "master").Data);
+        (float[] left, float[] right, _, _) = FloatTake.Decode((outputs.FirstOrDefault(o => o.Role is "audio" or "out" or "master") ?? outputs[0]).Data);
         return (left, right);
     }
 

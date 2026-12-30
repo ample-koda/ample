@@ -19,9 +19,19 @@ public static class PluginCatalog
     /// <summary>Raised on a thread of the pool when a scan ended and the catalogue was read again.</summary>
     public static event Action? Scanned;
 
-    /// <summary>Scans the plugin files that have no record yet (can take seconds: call it off the UI thread) and reads the catalogue again.</summary>
+    /// <summary>
+    /// The scan that a person asks for: every plugin file is read again, also one that looks the same (another build with the same size and time), the ones that have no record
+    /// yet are scanned (can take seconds: call it off the UI thread) and the catalogue is read again.
+    /// </summary>
     /// <returns>The plugins and the problems of the scan.</returns>
     public static (IReadOnlyList<InstalledPlugin> Plugins, IReadOnlyList<string> Problems) Scan()
+    {
+        StandardPlugins.ForgetHashes();
+        ForeignPlugins.ForgetHashes();
+        return ScanNew();
+    }
+
+    private static (IReadOnlyList<InstalledPlugin> Plugins, IReadOnlyList<string> Problems) ScanNew()
     {
         (IReadOnlyList<InstalledPlugin> found, IReadOnlyList<string> trouble) = ForeignPlugins.Discover(scan: true);
         lock (Gate)
@@ -121,7 +131,7 @@ public static class PluginCatalog
             if (foreignProblems.Any(p => p.EndsWith(": not scanned yet.", StringComparison.Ordinal)) && scannedFor != ForeignPlugins.FoldersFile)
             {
                 scannedFor = ForeignPlugins.FoldersFile;
-                PluginAside.Start(() => Task.Run(() => Scan()), "scan of the plugins");
+                PluginAside.Start(() => Task.Run(() => ScanNew()), "scan of the plugins");
             }
 
             IReadOnlyList<InstalledPlugin> foreign = foreignPlugins;

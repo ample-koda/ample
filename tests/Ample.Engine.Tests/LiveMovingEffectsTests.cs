@@ -263,9 +263,7 @@ public sealed class LiveMovingEffectsTests
     }
 
     [Theory]
-    [InlineData(0, "  width fadein(4)\n")]
     [InlineData(3, "  ceiling auto(1:-3, 3:-9)\n")]
-    [InlineData(6, "  drive fadein(4)\n")]
     public void What_the_build_does_not_follow_still_plays_its_take(int index, string lines)
     {
         using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);

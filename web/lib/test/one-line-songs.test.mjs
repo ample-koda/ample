@@ -50,6 +50,8 @@ const FORMS = {
   'as written': { indent: '', header: (h) => h },
   indented: { indent: '  ', header: (h) => h },
   'with a version': { indent: '', header: (h) => h.replace(/^([\w./-]+)(?=\s)/, (type) => (type === 'use' ? type : `${type}@^1.2`)) },
+  // every block stands after a text with an odd number of quotes (#3619 lost all the blocks after such a line)
+  'after a text with an escaped quote': { indent: '', header: (h) => h, before: ['speech said { text "He said \\"hello"; gain 2 }', 'speech said {\n  text "He said \\"hello"\n  gain 2\n}'] },
 };
 
 /** The song with every block that can on one line: { text, several, blocks: [{ header, line }], kept: Map(reason -> headers) }. */
@@ -65,6 +67,7 @@ function fold(source, form) {
       else if (close > 0) {
         const body = lines.slice(i + 1, close).filter((l) => l.trim()), why = keepsItsLines(body);
         if (why === null) {
+          if (form.before) { one.push(form.before[0]); several.push(form.before[1]); }
           blocks.push({ header: text, line: one.length });
           const header = form.indent + indent + form.header(text);
           one.push(`${header} ${body.map((l) => l.trim()).join('; ')} }`.replace('{  }', '{ }'));

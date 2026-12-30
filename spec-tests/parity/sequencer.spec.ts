@@ -212,6 +212,36 @@ test('a file with comments is not changed by opening it, and an edit keeps the c
   await api('/api/doc/revert', { method: 'POST', body: { path: 'song.amplet' } });
 });
 
+// The ruler follows the main button only (web/lib/pointer-drag.mjs): the right button took the place along before, and a drag that the browser ended went on with the next move.
+test('the right button on the ruler moves no place and chooses no bars, and a drag that loses its pointer puts the range back', async ({ page }) => {
+  await openWorkspace(page);
+  const ruler = page.locator('#sq-playlist .sqruler'), box = (await ruler.boundingBox())!, y = box.y + 6;
+  const band = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#sq-playlist .sqrange')].map((e) => `${e.style.left} ${e.style.width}`).join());
+  const place = await page.locator('#sq-pos').textContent(), was = await band();
+
+  await page.mouse.move(box.x + 3 * 30 + 4, y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(box.x + 5 * 30 - 4, y, { steps: 3 });
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#sq-pos')).toHaveText(place!);
+  expect(await band()).toBe(was);
+
+  for (const lose of ['pointercancel', 'lostpointercapture'] as const) {
+    await page.mouse.move(box.x + 4 * 30 + 4, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 6 * 30 - 4, y, { steps: 3 });
+    expect(await band(), 'the drag shows its bars').not.toBe(was);
+    if (lose === 'pointercancel') await ruler.evaluate((r) => r.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true })));
+    else await ruler.evaluate((r) => r.releasePointerCapture(1));
+    await expect.poll(band).toBe(was);
+    await page.mouse.move(box.x + 7 * 30, y, { steps: 3 });   // a move without a drag
+    await page.mouse.up();
+    expect(await band()).toBe(was);
+    await expect(page.locator('#sq-pos')).toHaveText(place!);
+  }
+});
+
 test('the transport plays the block, a dragged range or a section repeats, and a change is built while it plays', async ({ page }) => {
   await openWorkspace(page);
   await expect(page.locator('#sq-play')).toBeVisible();

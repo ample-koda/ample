@@ -52,8 +52,7 @@ public sealed partial class SynthWindow
             body.Children.Add(part);
         }
 
-        Button hear = Act("Play this block", "Play only this block, as it is in the song", () => song.PlayBlockAlone(block));
-        body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { hear } });
+        if (type != "sampler") body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { HearButton() } });   // a sampler has it in its bar
         return true;
     }
 

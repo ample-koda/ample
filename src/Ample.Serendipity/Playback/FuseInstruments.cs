@@ -56,9 +56,10 @@ public static class FuseInstruments
     /// The notes and hits that cut it (by input name, see <see cref="ChokeFeedsOf"/>), or null when nothing does. The caller asks for them first: a twin without them rings on.
     /// </param>
     /// <param name="trackers">The players the trackers of the tree share, or null: a tracker then has one of its own.</param>
+    /// <param name="steered">What the controls of the block steer; a block that a control steers has no twin without it, or when it says something else by now.</param>
     public static IStreamingInstrument? Create(
         SpecData spec, string projectRoot, AmpleDocument doc, BlockNode block, byte[]? notes, int rate, TwinMeasures? measures = null, byte[]? key = null,
-        IReadOnlyDictionary<string, byte[]>? chokeInputs = null, string? output = null, Ample.Audio.Tracker.TrackerTileTable? trackers = null)
+        IReadOnlyDictionary<string, byte[]>? chokeInputs = null, string? output = null, Ample.Audio.Tracker.TrackerTileTable? trackers = null, SteeredValues? steered = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(doc);
@@ -68,6 +69,13 @@ public static class FuseInstruments
         ulong seed = BuildEngine.RenderSeed(doc, block);   // as Build: a seed-free type (the synth) renders with 0
         StreamTiming timing = FusePlan.From(FusePlan.TimingOf(doc, rate), block, doc, spec);   // a song with later tempos: the clock from the bar the block starts at
         ModuleMidiTwin? midi = BuildEngine.ModuleMidiFor(projectRoot, doc, block, null, timing, length);
+        using IDisposable? points = steered?.Use();   // the twin copies the points when it is made
+        if (ControlLines.Of(block, spec).Count > 0)
+        {
+            if (steered?.Holds(FuseParameters.Of(block, spec, AmpleVersions.Of(doc))) != true) return null;
+            block = steered.Apply(block);
+        }
+
         // speech is made beside the sound, not in it: only this tree, which plays at the pace of the sound, may ask for that twin
         IStreamingInstrument? twin = block.Type == "speech" ? StreamingInstruments.SpeechInRealTime(block, template, notes, timing, length, seed, projectRoot) : StreamingInstruments.Create(
             // the song's drum-voice blocks make a synth: kit

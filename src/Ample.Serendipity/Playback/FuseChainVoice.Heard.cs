@@ -45,6 +45,7 @@ public sealed partial class FuseChainVoice
             SendSource s => s.Voices,
             JoinSource j => j.Voices,
             CutSource c => c.Voices,
+            TimeSource t => t.Voices,
             SwapInput w => [w.Current],
             _ => [],
         };

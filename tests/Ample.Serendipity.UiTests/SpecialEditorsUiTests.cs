@@ -7,6 +7,7 @@ namespace Ample.Serendipity.UiTests;
 /// The windows of the special editors of group I (plan/native-studio-gaps.md I10, I11): View > Templates and beats lists the built-in beats and View > Samples and
 /// packs opens its tabs. Only UI Automation patterns, no real key or click.
 /// </summary>
+[StudioCloses]
 public sealed class SpecialEditorsUiTests
 {
     [UiFact]

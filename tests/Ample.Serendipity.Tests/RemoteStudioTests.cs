@@ -21,7 +21,7 @@ public sealed class RemoteStudioTests : IAsyncLifetime, IDisposable
     private const string Song = "composition \"remote\" { ample 1  tempo 120  master-seed 7 }\n\n"
         + "midi-clip theme at 1 for 2 {\n  notes 1:0:1:48:110 1:1:1:55:100 1:2:1:60:100 1:3:1:64:90 2:0:2:41:120 2:2:1:67:100\n}\n\n"
         + "synth lead {\n  from theme.notes -> notes\n}\n\n"
-        + "reverse back {\n  from lead.audio -> audio\n}\n\n"
+        + "pitch back {\n  semitones auto(1:0, 2:30)\n  from lead.audio -> audio\n}\n\n"
         + "volume backlevel {\n  gain -3\n  from back.audio -> audio\n}\n\n";
 
     // a component of the server's project (the one of the web spec components-ui, shortened)

@@ -55,6 +55,11 @@ public sealed partial class SongDocument
         window.Show();
     }
 
+    /// <summary>For a test: whether the window of a block is open for the Studio.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>True when it is.</returns>
+    internal bool HasPluginWindow(string block) => pluginWindows.ContainsKey(block);
+
     /// <summary>Opens the plugin's own window for a block.</summary>
     /// <param name="block">The block.</param>
     /// <returns>A task that ends when the window is open.</returns>
@@ -158,6 +163,7 @@ public sealed partial class SongDocument
             PluginWindowText text = new(plugin, name => StandardHost.Value(node, name));
             string named = block;   // the name of the block now: a rename closes the window, and what it still has goes to the new name
             bool ended = false;
+            bool failed = false;   // the last write into the song went wrong
             Task turn = Task.CompletedTask;   // one thing at a time with the plugin, in order
             DispatcherTimer rest = UiTurn.Rest(KnobRest);
             void Wait(TimeSpan time)
@@ -178,11 +184,34 @@ public sealed partial class SongDocument
                 }
 
                 if (answer is null && !text.HasMoves) return;
-                if (BlockNow(named) is not { } now) return;
-                if (!WriteWindow(named, plugin, text.Write(name => StandardHost.Value(now, name), answer), answer?.State)) text.NotWritten();
+                // looked at right before the write: another plugin on that line has nothing of this window
+                if (BlockNow(named) is not { } now || StandardHost.Value(now, "plugin") != StandardHost.Value(node, "plugin")) return;
+                try
+                {
+                    if (!WriteWindow(named, plugin, text.Write(name => StandardHost.Value(now, name), answer), answer?.State)) text.NotWritten();
+                    failed = false;
+                }
+                catch
+                {
+                    text.Failed();
+                    if (!failed && !atEnd) Wait(StateRest);   // once more; after that with the next move, or when the window closes
+                    failed = true;
+                    throw;
+                }
             }
 
-            Task InTurn(Func<Task> what) => turn = AfterAsync(turn, what);
+            // a step that fails (the program of the plugin is gone) says so and ends there: the next ones, and the end of the window, still come
+            Task InTurn(Func<Task> what) => turn = AfterAsync(turn, async () =>
+            {
+                try
+                {
+                    await what().ConfigureAwait(true);
+                }
+                catch (Exception ex) when (ex is AmpleException or IOException or TimeoutException or InvalidOperationException or OperationCanceledException)
+                {
+                    StatusChanged?.Invoke($"{plugin.Name} did not take what the song says: {ex.Message}");
+                }
+            });
             rest.Tick += (_, _) =>
             {
                 rest.Stop();
@@ -261,12 +290,19 @@ public sealed partial class SongDocument
                 rest.Stop();
                 Checked -= SongChecked;
                 BlockRenamed -= Renamed;
-                await InTurn(() => KeepAsync(atEnd: true)).ConfigureAwait(true);
-                pluginWindows.Remove(block);
-                sound?.Dispose();
-                session.Dispose();
-                if (forWindow) CloseUnused(block);
-                frame?.Close();
+                try
+                {
+                    await InTurn(() => KeepAsync(atEnd: true)).ConfigureAwait(true);
+                }
+                finally
+                {
+                    // whatever went wrong: without this the block has no window until the Studio starts again
+                    pluginWindows.Remove(block);
+                    sound?.Dispose();
+                    session.Dispose();
+                    if (forWindow) CloseUnused(block);
+                    frame?.Close();
+                }
             }
 
             session.Closed += () => Dispatcher.BeginInvoke(End);
@@ -317,7 +353,7 @@ public sealed partial class SongDocument
 
     private static async Task AfterAsync(Task before, Func<Task> what)
     {
-        await before.ConfigureAwait(true);
+        await before.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);   // what failed there is told there
         await what().ConfigureAwait(true);
     }
 

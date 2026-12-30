@@ -165,6 +165,7 @@ public static partial class FmOperators
             private readonly int n, sampleRate, oversample;
             private readonly long startFrame, laneEnd;
             private readonly FmLink?[] matrix;
+            private readonly int[][] into;   // the operators that move each one, in their order
             private readonly double[]?[] linkLane, levelLane, outputLane, ratioLane, feedbackLane, detuneLane;
             private readonly double[] phase, now, last, before, hz, position;
             private readonly StableRng[] random;
@@ -192,6 +193,7 @@ public static partial class FmOperators
                     if (link.Number > 0) linkLane[(link.From * n) + link.To] = Lane(moves, link.Type is "ring" or "amplitude" ? $"link{link.Number}.depth" : $"link{link.Number}.index");
                 }
 
+                into = [.. Enumerable.Range(0, n).Select(o => Enumerable.Range(0, n).Where(from => from != o && matrix[(from * n) + o] is not null).ToArray())];
                 levelLane = new double[]?[n];
                 outputLane = new double[]?[n];
                 ratioLane = new double[]?[n];
@@ -225,6 +227,8 @@ public static partial class FmOperators
                 }
             }
 
+            private double pitchBefore = double.NaN, keyBefore;
+
             public long LaneBase { get; set; }
 
             // an option as the matrix moves it at this frame (the lane has one value per frame of the voice), or as written
@@ -236,7 +240,8 @@ public static partial class FmOperators
 
             public void Step(long i, FmFrame v, out double first, out double second, out double direct, bool hasSecond, bool hasDirect)
             {
-                double key = 440 * EngineMath.Exp2((v.Pitch - 69) / 12.0);
+                if (v.Pitch != pitchBefore) (pitchBefore, keyBefore) = (v.Pitch, 440 * EngineMath.Exp2((v.Pitch - 69) / 12.0));   // a held key keeps its pitch
+                double key = keyBefore;
                 first = 0;
                 second = 0;
                 direct = 0;
@@ -261,9 +266,9 @@ public static partial class FmOperators
                 {
                     FmOperator op = fm.Operators[o];
                     double modulation = Moved(feedbackLane[o], "feedback", op.Feedback, i) * (last[o] + before[o]) / 2, deviation = 0, gain = 1;
-                    for (int from = 0; from < n; from++)
+                    foreach (int from in into[o])
                     {
-                        if (matrix[(from * n) + o] is not { } link || from == o) continue;
+                        FmLink link = matrix[(from * n) + o]!;
                         double m = from > o ? now[from] : last[from];
                         switch (link.Type)
                         {

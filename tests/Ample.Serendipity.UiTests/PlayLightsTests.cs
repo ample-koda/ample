@@ -4,6 +4,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The play lights switch (spec parity/play-fx: "the Lights switch turns the play lights off and on"): on by default; View > Play lights turns it off and the choice is kept.</summary>
+[StudioCloses]
 public sealed class PlayLightsTests
 {
     [UiFact]

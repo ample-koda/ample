@@ -56,7 +56,7 @@ public sealed partial class FuseChainVoice
             any = true;
         }
 
-        if (any) FuseBranch.MarkHot(Branches(), [block]);
+        if (any) HearSoon(block);
         return any;
     }
 
@@ -121,7 +121,7 @@ public sealed partial class FuseChainVoice
             if (!place.Retune(twin)) return false;
         }
 
-        FuseBranch.MarkHot(Branches(), [block]);
+        HearSoon(block);
         return true;
     }
 
@@ -140,9 +140,16 @@ public sealed partial class FuseChainVoice
         return places;
     }
 
-    /// <summary>Makes the rings ahead of a block short, so that what it plays now is heard soon.</summary>
+    /// <summary>Makes the rings ahead of a block short, so that what it plays now is heard soon; what a source played ahead of it for another order is played again.</summary>
     /// <param name="block">The block.</param>
-    internal void HearSoon(string block) => FuseBranch.MarkHot(Branches(), [block]);
+    internal void HearSoon(string block)
+    {
+        FuseBranch.MarkHot(Branches(), [block]);
+        foreach (FuseChainVoice v in Tree())
+        {
+            if ((v.input is PlacedInput placed ? placed.Inner : v.input) is TimeSource turned) turned.Changed(block);
+        }
+    }
 
     /// <summary>
     /// Hands changed plugin parameters to the plugin-instrument twin of a block wherever it plays in this tree (any thread but the audio thread): no new twin and no
@@ -166,7 +173,7 @@ public sealed partial class FuseChainVoice
             any = true;
         }
 
-        if (any) FuseBranch.MarkHot(Branches(), [block]);
+        if (any) HearSoon(block);
         return any;
     }
 
@@ -205,7 +212,7 @@ public sealed partial class FuseChainVoice
             any |= v.RetuneWhenKnown(node.Name, fresh, ahead, () => FuseBranch.MarkHot(Branches(), [node.Name]));
         }
 
-        if (any) FuseBranch.MarkHot(Branches(), [node.Name]);
+        if (any) HearSoon(node.Name);
         return any;
     }
 

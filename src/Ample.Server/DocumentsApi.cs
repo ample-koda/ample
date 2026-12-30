@@ -298,10 +298,14 @@ internal static class DocumentsApi
         JsonElement b = await Body(c);
         string path = WorkingPath(Str(b, "path"));
         // the version the text was made for is required, as for a song (#2729): a stale write is refused with AMP5280
-        long baseVersion = b.TryGetProperty("baseVersion", out JsonElement given) && given.ValueKind == JsonValueKind.Number && given.TryGetInt64(out long read) ? read : -1;
-        (long version, bool dirty, string saved) = s.Texts.Set(path, Str(b, "text"), baseVersion);
+        string? fileText = b.TryGetProperty("fileText", out JsonElement file) && file.ValueKind == JsonValueKind.String ? file.GetString() : null;
+        (long version, bool dirty, string saved) = s.Texts.Set(path, Str(b, "text"), BaseVersion(b), fileText);
         return await Task.FromResult(Ok(new { path, version, dirty, saved }));
     }
+
+    // -1, a version that no working copy has, when it is missing or no whole number
+    private static long BaseVersion(JsonElement body) =>
+        body.TryGetProperty("baseVersion", out JsonElement given) && given.ValueKind == JsonValueKind.Number && given.TryGetInt64(out long read) ? read : -1;
 
     /// <summary>Writes the working copy of a text file to the file. (POST /api/wc/save)</summary>
     /// <param name="s">The project.</param>
@@ -323,8 +327,10 @@ internal static class DocumentsApi
     /// <returns>The answer.</returns>
     internal static async Task<IResult> RevertWorkingCopy(ProjectSession s, HttpContext c)
     {
-        string path = WorkingPath(Str(await Body(c), "path"));
-        (string text, long version) = s.Texts.Revert(path);
+        JsonElement b = await Body(c);
+        string path = WorkingPath(Str(b, "path"));
+        // without a version: a person throws away whatever is there. A program that tidies up says which version it looked at
+        (string text, long version) = s.Texts.Revert(path, b.TryGetProperty("baseVersion", out _) ? BaseVersion(b) : null);
         return await Task.FromResult(Ok(new { path, text, version, dirty = false }));
     }
 

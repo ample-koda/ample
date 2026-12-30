@@ -10,6 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// The release build of the Studio (built without <c>-p:Experimental=true</c>, as the MSI does): Pulse is in it and can be chosen, Perform is not
 /// (plan/native-studio-experimental.md). The other UI tests start the experimental build, so only this test sees what the release hides.
 /// </summary>
+[StudioCloses]
 public sealed class ReleaseBuildUiTests(ReleaseBuild release) : IClassFixture<ReleaseBuild>
 {
     [UiFact]

@@ -125,7 +125,7 @@ public static class PlaybackCapabilities
             new PlaybackStrategy(StrategyKind.CompiledData, StrategyAccuracy.Exact, 0, true, "Notes and curves are compiled, never rendered."));
         Add(3, "follow", new PlaybackStrategy(StrategyKind.StreamingWithLookahead, StrategyAccuracy.NearExact, 10, false, "An envelope over its window."));
         Add(2, "import-audio ambience click silence", Stream(true, "Build's own frame function, frame by frame; an import-audio body or loop region plays its take."));
-        Add(2, "cut shift fade crossfade splitter region-merge", Stream(true, "Exact twin; a cut loop, a shift earlier or over 2 s, a region plays from its take."));
+        Add(2, "cut shift fade crossfade splitter region-merge", Stream(true, "Exact twin; a cut loop, a shift of more than 4 s earlier or 2 s later, a region plays from its take."));
         Add(2, "join", new PlaybackStrategy(StrategyKind.IndexedRead, StrategyAccuracy.Exact, 0, false, "An indexed read of the takes before it."));
         Add(3, "scratch", new PlaybackStrategy(StrategyKind.StreamingWithLookahead, StrategyAccuracy.Exact, 0, true, "Exact twin with a look-ahead of its depth."));
         Add(7, "reverse rewind chop trim", new PlaybackStrategy(StrategyKind.IndexedRead, StrategyAccuracy.Exact, 0, false, "Needs the future of its input: only over a take or a file."));

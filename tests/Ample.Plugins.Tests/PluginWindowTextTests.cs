@@ -1,3 +1,4 @@
+using Ample.Core.Abstractions;
 using Ample.Plugins.Standard;
 
 namespace Ample.Plugins.Tests;
@@ -165,6 +166,49 @@ public sealed class PluginWindowTextTests
         text.Write(Line, null);
         text.NotWritten();   // it is being recorded
         Assert.Null(text.Take(Line, () => null));
+    }
+
+    // Pins: a write into the song that went wrong took the moves with it, and they were never written
+    [Fact]
+    public void What_did_not_get_into_the_song_is_written_the_next_time()
+    {
+        PluginWindowText text = Open();
+        text.Opened(Says(Old), Says(Old));
+        text.Moved("7", 0.9, "end");
+        text.Moved("8", 40, "end");
+        Assert.True(text.StateChanged() || text.HasMoves);
+        IReadOnlyList<(string Name, string Value)> lines = text.Write(Line, Says(Preset));
+        text.Failed();
+        Assert.True(text.HasMoves);
+        Assert.True(text.KeepsAtEnd(Says(Preset)));
+        text.Moved("8", 50, "end");   // newer than what went wrong
+        IReadOnlyList<(string Name, string Value)> again = text.Write(Line, Says(Preset));
+        Assert.Equal(lines.Select(l => l.Name).Order(), again.Select(l => l.Name).Order());
+        Assert.Equal(lines.Where(l => l.Name != "mix").Order(), again.Where(l => l.Name != "mix").Order());
+        Assert.NotEqual(lines.Single(l => l.Name == "mix"), again.Single(l => l.Name == "mix"));
+        Apply(again);
+        Assert.False(text.HasMoves);
+        text.Failed();
+        text.Failed();   // nothing comes back twice
+    }
+
+    // Pins: a write that failed on a line that is no value brought back the knobs of an earlier write that had gone well, over what was typed since
+    [Fact]
+    public void A_write_that_goes_wrong_brings_back_nothing_of_an_earlier_one()
+    {
+        PluginWindowText text = Open();
+        text.Opened(Says(Old), Says(Old));
+        text.Moved("8", 40, "end");
+        Apply(text.Write(Line, null));
+        song["mix"] = "30";   // typed
+        string? tone = song.GetValueOrDefault("tone");
+        song["tone"] = "no value";
+        Assert.ThrowsAny<AmpleException>(() => text.Write(Line, Says(Preset)));
+        text.Failed();
+        Assert.False(text.HasMoves);
+        if (tone is null) song.Remove("tone");
+        else song["tone"] = tone;
+        Assert.Equal([KeyValuePair.Create("8", 30.0)], text.Take(Line, () => null)!.Values);
     }
 
     [Fact]

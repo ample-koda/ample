@@ -367,6 +367,12 @@ internal sealed unsafe class ClapBackend : IBackend
 
     public void SetParam(string key, double value) => pending.Set(key, value);
 
+    public bool ForgetParams()
+    {
+        pending.Take();
+        return true;
+    }
+
     // clap_plugin.reset (slot 8 of the table, after stop_processing at 7): only while the plugin is processing; the parameters stay
     public bool Reset()
     {

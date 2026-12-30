@@ -8,6 +8,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The piano roll with a real mouse and keyboard: a note over the bar line, the wipe, the copy with Shift, the snap button and the question over chords.</summary>
+[StudioCloses]
 public sealed class RollNectarUiTests
 {
     private const double KeysWidth = 68, RulerHeight = 22, RowHeight = 16, PixelsPerBeat = 40;

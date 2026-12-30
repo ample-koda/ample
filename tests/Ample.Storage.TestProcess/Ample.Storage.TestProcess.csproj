@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A second process for the takebank tests of Ample.Storage.Tests: a clean-up or a commit that stops halfway until it is told to go on. Not a test project. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="Xunit" />
+    <Using Remove="Ample.Tests.Common" />
+    <Compile Remove="@(Compile)" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
+    <ProjectReference Include="../../src/Ample.Audio/Ample.Audio.csproj" />
+    <ProjectReference Include="../../src/Ample.Storage/Ample.Storage.csproj" />
+    <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
+  </ItemGroup>
+</Project>

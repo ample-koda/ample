@@ -174,7 +174,6 @@ public sealed class FilterTwoTwinTests
 
     [Theory]
     [InlineData("model=ladder;type=notch", "ladder")]
-    [InlineData("model=clean;type=peak;gain=fadein(1, 2)", "gain")]
     public void What_the_twin_cannot_follow_plays_from_its_take_with_a_reason(string settings, string word)
     {
         BlockNode block = Block(settings);

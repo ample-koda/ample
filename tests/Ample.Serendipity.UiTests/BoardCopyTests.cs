@@ -5,6 +5,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Duplicate and delete-and-disconnect of blocks on the board with the keys (copy and paste are left out: they would use the clipboard of the person).</summary>
+[StudioCloses]
 public sealed class BoardCopyTests
 {
     private static string Status(AutomationElement view) => view.Properties.ItemStatus.ValueOrDefault ?? string.Empty;

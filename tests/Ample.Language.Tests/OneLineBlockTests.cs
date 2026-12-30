@@ -15,7 +15,63 @@ public sealed class OneLineBlockTests
         return all;
     }
 
-    private static JsonElement Table() => JsonDocument.Parse(Corpus.Read("spec-tests/one-line-block/cases.json")).RootElement.GetProperty("cases");
+    private static JsonElement Shared(string part) => JsonDocument.Parse(Corpus.Read("spec-tests/one-line-block/cases.json")).RootElement.GetProperty(part);
+
+    private static JsonElement Table() => Shared("cases");
+
+    private static string[] Texts(JsonElement of, string name) => [.. of.GetProperty(name).EnumerateArray().Select(x => x.GetString()!)];
+
+    // the reader runs on every key press: every start of every line of the table is read, nothing throws, and both languages give the same (the digest is in the table)
+    [Fact]
+    public void Every_start_of_every_shared_line_is_read_the_same_in_both_languages()
+    {
+        static string FormOf(OneLineForm? f) => f is null ? "-" : f.Problem is { } p ? "!" + p.Column
+            : $"{f.Open}|{string.Join('\u0001', f.Items.Select(i => i.Column + ":" + i.Text))}|{f.Close}|{f.Comment}";
+        List<string> lines = [.. Table().EnumerateArray().Select(c => c.GetProperty("line").GetString()!)];
+        foreach (JsonElement song in Shared("songs").EnumerateArray())
+        {
+            lines.AddRange(Texts(song, "lines"));
+            if (song.TryGetProperty("spread", out _)) lines.AddRange(Texts(song, "spread"));
+        }
+
+        List<string> all = [];
+        foreach (string line in lines)
+        {
+            for (int n = 0; n <= line.Length; n++)
+            {
+                string start = line[..n];
+                Exception? thrown = Record.Exception(() => all.Add(FormOf(OneLineBlock.Read(start))));
+                Assert.True(thrown is null, $"Read threw on \"{start}\": {thrown?.GetType().Name}");
+            }
+        }
+
+        Assert.True(all.Count > 2000, all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', all))));
+        string file = Path.Combine(Path.GetTempPath(), "one-line-starts-cs.txt");
+        if (Shared("prefixes").GetString() != digest) File.WriteAllText(file, string.Join('\n', all));
+        Assert.True(Shared("prefixes").GetString() == digest, $"The digest is {digest}; the forms are in {file}: compare with one-line-starts-js.txt.");
+    }
+
+    // the web lost every block after a text with an escaped quote (#3619): whole songs are in the shared table too
+    [Fact]
+    public void The_shared_songs()
+    {
+        foreach (JsonElement c in Shared("songs").EnumerateArray())
+        {
+            string song = string.Join('\n', Texts(c, "lines"));
+            string[] edit = Texts(c, "edit");
+            SpreadText spread = SpreadText.Of(song)!;
+            Assert.Equal(string.Join('\n', Texts(c, "spread")), spread?.Text);
+            foreach (int[] p in c.GetProperty("places").EnumerateArray().Select(p => p.EnumerateArray().Select(n => n.GetInt32()).ToArray()))
+            {
+                Assert.Equal((p[2], p[3]), spread!.There(p[0], p[1]));
+                Assert.Equal((p[0], p[1]), spread.Here(p[2], p[3]));
+            }
+
+            Assert.Equal(song, spread!.Back(spread.Text));
+            Assert.Equal(string.Join('\n', Texts(c, "after")), spread.Back(spread.Text.Replace(edit[0], edit[1], StringComparison.Ordinal)));
+        }
+    }
 
     [Theory]
     [MemberData(nameof(Cases))]

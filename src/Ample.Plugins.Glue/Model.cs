@@ -163,6 +163,10 @@ internal interface IBackend : IDisposable
     /// <summary>Sets a parameter (a value in the unit of its range).</summary>
     void SetParam(string key, double value);
 
+    /// <summary>Forgets the values of <see cref="SetParam"/> that no block has brought to the plugin yet.</summary>
+    /// <returns>False when this format does not keep them apart.</returns>
+    bool ForgetParams() => false;
+
     /// <summary>Reads the opaque state of the plugin, or null when it has none.</summary>
     byte[]? GetState();
 

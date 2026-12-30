@@ -19,6 +19,8 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     private int retired;
     private int fadeFrames;   // the audio thread's: the fade in of the branch that came in last, and how far it is
     private int fadeDone;
+    private volatile bool anyFrame;   // set by the thread that makes the tree or asks for whole frames, read by the one that pulls
+    private volatile bool keptWhole;
 
     /// <summary>Gets the song frame of the next pull.</summary>
     public long Frame => Interlocked.Read(ref frame);
@@ -37,6 +39,15 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     /// Performance set comes in on the set's next bar); null for the song's line (<see cref="PulseProject.NextLine"/>).
     /// </summary>
     public Func<long, long>? LineAfter { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a branch that waits comes in at the next pull or seek, wherever that is: under a source that plays its input in another order
+    /// (<see cref="PagedChain"/>) the line it waits for may never be reached.
+    /// </summary>
+    internal bool AtAnyFrame { get => anyFrame; set => anyFrame = value; }
+
+    /// <summary>Gets or sets whether what is above it keeps or counts the frames: the rings of a branch wait for each other before the branch is moved, or they fill with silence.</summary>
+    internal bool Whole { get => keptWhole; set => keptWhole = value; }
 
     /// <summary>
     /// Takes back the branch that waits to come in, if it has not come in yet (H7: a start that was taken back); the caller retires it. Any thread but the
@@ -67,12 +78,14 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     public bool ComeIn(FuseChainVoice branch, long at, int fade)
     {
         ArgumentNullException.ThrowIfNull(branch);
-        if (at < Frame) return false;
+        if (at < Frame && !AtAnyFrame) return false;
+        bool whole = Whole;
+        if (whole) branch.KeepWholeUnder();
         branch.SeekTo(at);
         branch.ReadAs(Current);   // what is rendered ahead above the swap is ahead of this branch too
-        Next set = new(branch, at, wantsFloat && branch.GiveFloat(), Math.Max(0, fade));
+        Next set = new(branch, at, wantsFloat && branch.GiveFloat(), Math.Max(0, fade), whole);
         Volatile.Write(ref next, set);
-        if (at >= Frame) return true;
+        if (at >= Frame || AtAnyFrame) return true;
         Interlocked.CompareExchange(ref next, null, set);   // the frame went by while it was set
         return false;
     }
@@ -81,25 +94,36 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     public int Contiguous()
     {
         int ready = Current.Ready() ? 4096 : 0;
-        return Volatile.Read(ref next) is { } n && n.At > Frame ? (int)Math.Min(ready, n.At - Frame) : ready;
+        return Volatile.Read(ref next) is { } n && !AtAnyFrame && n.At > Frame ? (int)Math.Min(ready, n.At - Frame) : ready;
     }
 
     /// <inheritdoc/>
     public long NextFrame() => Current.Ready() ? Frame : -1;
 
+    /// <summary>
+    /// Lets the branch that waits come in when its frame is the next one (only the thread that pulls).
+    /// A pull does it by itself, but not when the frames are kept (<see cref="Whole"/>).
+    /// </summary>
+    internal void TakeIn()
+    {
+        long at = Frame;
+        if (Volatile.Read(ref next) is not { } n || !(AtAnyFrame || at >= n.At) || !ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n)) return;
+        bool late = Whole && !n.Whole;   // it was moved before anything above it asked for whole frames
+        if (late) n.Branch.KeepWholeUnder();
+        if (late || at != n.At) n.Branch.SeekTo(at);
+        Volatile.Write(ref current, n.Branch);   // from this very frame on (the old one is retired by whoever set it); not when taken back (H7)
+        currentFloat = n.Float;
+        fadeFrames = n.Fade;
+        fadeDone = 0;
+    }
+
     /// <inheritdoc/>
     public int Pull(Span<int> into, int frames)
     {
         long at = Frame;
-        if (Volatile.Read(ref next) is { } n && at >= n.At && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
-        {
-            Volatile.Write(ref current, n.Branch);   // from this very frame on (the old one is retired by whoever set it); not when taken back (H7)
-            currentFloat = n.Float;
-            fadeFrames = n.Fade;
-            fadeDone = 0;
-        }
-
-        int want = Volatile.Read(ref next) is { } waiting ? (int)Math.Min(frames, waiting.At - at) : frames;
+        if (!Whole) TakeIn();
+        else if (!AtAnyFrame && Volatile.Read(ref next) is { } due && at >= due.At) return 0;   // the writer of the ring above lets it in and waits for its rings first
+        int want = Volatile.Read(ref next) is { } waiting && !AtAnyFrame ? (int)Math.Min(frames, waiting.At - at) : frames;
         int got = Current.Pull(into, Math.Max(1, want));
         if (wantsFloat && !currentFloat && got > 0) FloatBits.Widen(into[..(got * Channels)]);
         if (fadeDone < fadeFrames && got > 0) FadeIn(into, got, wantsFloat);
@@ -123,8 +147,9 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     /// <inheritdoc/>
     public void SeekTo(long songFrame)
     {
-        if (Volatile.Read(ref next) is { } n && songFrame >= n.At && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
+        if (Volatile.Read(ref next) is { } n && (AtAnyFrame || songFrame >= n.At) && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
         {
+            if (Whole && !n.Whole) n.Branch.KeepWholeUnder();
             Volatile.Write(ref current, n.Branch);
             currentFloat = n.Float;
         }
@@ -162,5 +187,5 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         fadeDone += n;
     }
 
-    private sealed record Next(FuseChainVoice Branch, long At, bool Float, int Fade);
+    private sealed record Next(FuseChainVoice Branch, long At, bool Float, int Fade, bool Whole);
 }

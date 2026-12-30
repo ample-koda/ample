@@ -123,10 +123,10 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
     public List<Dictionary<string, double>> Settled { get; } = [];
 
     /// <inheritdoc/>
-    public Task<int?> SettleAsync(IReadOnlyDictionary<string, double> values, CancellationToken cancellationToken)
+    public Task<int?> SettleAsync(IReadOnlyDictionary<string, double> values, bool unplayed, CancellationToken cancellationToken)
     {
         Settled.Add(new(values));
-        Calls.Add("settle");
+        Calls.Add(unplayed ? "settle at its start" : "settle");
         return Task.FromResult(SettledLatency);
     }
 

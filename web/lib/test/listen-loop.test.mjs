@@ -143,6 +143,23 @@ test('the audible lap changes at the boundary, not when the next lap is schedule
   assert.equal(player.state().entry, B);
 });
 
+test('a page that reads the state at the boundary before the timer does takes the news from nobody: the listeners still hear that the new entry plays', async () => {
+  const { context, player, tick } = rig();
+  const heard = [];
+  await player.playEntry(entry('A', 2));
+  context.currentTime = 0.5;
+  await player.playEntry(entry('B', 3));
+  player.onChange((s) => heard.push([s.entry.take, s.pending]));
+  context.currentTime = 1.9; tick();                           // B is scheduled for 2.03
+  assert.deepEqual(heard, []);
+  context.currentTime = 2.04;
+  assert.equal(player.state().entry.take, 'B', 'the marks of the editor read the state 15 times a second and see it first');
+  context.currentTime = 2.05; tick();
+  assert.deepEqual(heard, [['B', false]], 'said once, by the tick after it');
+  context.currentTime = 2.08; tick();
+  assert.equal(heard.length, 1);
+});
+
 test('Apply now inside the look-ahead window brings the waiting take in at the same place of the loop (the scheduled lap is replaced)', async () => {
   const { context, player, started, stopped, tick } = rig();
   await player.playEntry(entry('A', 2));

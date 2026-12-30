@@ -61,8 +61,10 @@ export function readOneLine(line) {
       return { open, items, close: i, comment: after, problem: null };
     }
     if (depth === 0 && c === ';' && (i + 1 >= text.length || isSpace(text[i + 1]) || text[i + 1] === '}' || text[i + 1] === ';')) { take(); spaces = 0; continue; }
-    // two spaces end an item where the next one can start: with a letter (not before a |> or a number, which go on with it)
-    if (depth === 0 && spaces >= 2 && /[A-Za-z]/.test(c)) take();
+    // two spaces end an item where the next one can start: with a letter (not before a |> or a number, which go on with it), and not inside a cable that still
+    // waits for its block or its input (from  a.audio  ->  audio1 is one cable, as it is over several lines)
+    const waits = start >= 0 && /^from(?:$|[ \t].*->$)/.test(text.slice(start, last));
+    if (depth === 0 && spaces >= 2 && /[A-Za-z]/.test(c) && !waits) take();
     if (start < 0) {
       start = i;
       const kind = sectionStart(text.slice(i));

@@ -132,6 +132,48 @@ public sealed class FusePlacesTests : IAsyncLifetime
         await Same(song, "sum", "fx", "band", "sum");
     }
 
+    // a sum whose first input reads ahead: the values that move after it, and in it, are those of the frame that comes out
+    [Theory]
+    [InlineData(4, "shift early {\n  seconds -0.5\n  from lead.audio -> audio\n}")]
+    [InlineData(1, "scratch early {\n  from lead.audio -> audio\n}")]
+    public async Task What_moves_after_a_sum_with_a_first_input_that_reads_ahead_keeps_its_place(int ample, string early)
+    {
+        string song = Song(ample, $$"""
+            synth lead {
+              wave saw
+              from tune.notes -> notes
+            }
+
+            synth low {
+              wave square
+              from tune.notes -> notes
+            }
+
+            {{early}}
+
+            mixer band {
+              inputs 2
+              gain1 auto(1:-12, 4:-3, 6:-20)
+              from early.audio -> audio1
+              from low.audio -> audio2
+            }
+
+            volume fx {
+              gain auto(1:-20, 3:0, 6:-12)
+              from band.audio -> audio
+            }
+
+            mixer sum {
+              inputs 2
+              gain2 -6 dB
+              from fx.audio -> audio1
+              from low.audio -> audio2
+            }
+            """);
+        await Same(song, "fx", "fx", "band", "early");
+        await Same(song, "sum", "fx", "band", "early", "sum");
+    }
+
     [Fact]
     public async Task The_key_of_an_effect_at_another_bar_is_read_at_that_bar()
     {
@@ -207,7 +249,7 @@ public sealed class FusePlacesTests : IAsyncLifetime
     }
 
     private FusePlan PlanOf(AmpleDocument parsed, string target) =>
-        FuseChainHost.PlayedPlan(parsed, session!.Spec, target, new FuseChainHost.Played(FuseChainHost.ChainRate(parsed), 0), new FuseSettings())!.Plan;
+        FuseChainHost.PlayedPlan(parsed, session!.Spec, target, new FuseChainHost.Played(FuseChainHost.ChainRate(parsed), 0) { Song = true }, new FuseSettings())!.Plan;
 
     // the live tree of a block against its take: these blocks run live, two laps from the start and the rest after a jump are the build's samples
     private Task Same(string song, string target, params string[] runs) => Same(song, target, true, runs);
