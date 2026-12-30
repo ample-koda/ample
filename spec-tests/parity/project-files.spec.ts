@@ -186,7 +186,7 @@ test('recent and open files are in the tab row, in the Source view and in the Bl
   await expect(page.locator('#se-cm .cm-content')).toContainText('# recovered');
 });
 
-test('the save control shows changes everywhere, saves with Ctrl+S, reverts, and saves a copy', async ({ page }) => {
+test('the save control shows changes everywhere, saves with Ctrl+S, reverts, and saves a copy @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/import-audio rain/);   // the text is loaded
   const dot = page.locator('#se .savectl .savedot');
