@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -352,6 +353,33 @@ public static partial class StandardPlugins
         return have.Length == 0
             ? $"The plugin '{id}' is not installed on this computer."
             : $"The plugin '{id}' is installed in version {string.Join(", ", have)}, but this song asks for version {requirement}.";
+    }
+
+    private static readonly Dictionary<string, (string Files, string Hash)> Known = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// <see cref="Hash"/> for naming a take or a running plugin: a folder of which no name, size or time changed is not read again. Whoever decides whether the files may run
+    /// asks <see cref="Hash"/>, as all of these can be the same while the bytes are not.
+    /// </summary>
+    /// <param name="folder">The plugin folder.</param>
+    /// <returns>The SHA-256 as hex.</returns>
+    public static string HashOnce(string folder)
+    {
+        StringBuilder all = new();
+        foreach (FileInfo file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).Take(2000))
+        {
+            all.Append(CultureInfo.InvariantCulture, $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}\n");
+        }
+
+        string files = all.ToString();
+        lock (Known)
+        {
+            if (Known.TryGetValue(folder, out (string Files, string Hash) known) && known.Files == files) return known.Hash;
+        }
+
+        string hash = Hash(folder);   // the list was made before the reading: a file that changes meanwhile has another time the next time
+        lock (Known) Known[folder] = (files, hash);
+        return hash;
     }
 
     /// <summary>A hash over every file of the plugin folder, for the take cache: a changed file is another instrument.</summary>

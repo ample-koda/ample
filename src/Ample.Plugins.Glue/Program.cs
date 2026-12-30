@@ -22,6 +22,7 @@ internal static class Program
     private static byte[]? initialState;
     private static readonly Dictionary<string, double> applied = new(StringComparer.Ordinal);   // what the host set since setup (also inside blocks): a reset puts it back
     private static bool dirty;
+    private static readonly TimeSpan PumpFor = TimeSpan.FromMilliseconds(10);
 
     /// <summary>Called by a backend when the plugin says its state changed.</summary>
     internal static void StateDirty() => dirty = true;
@@ -460,15 +461,18 @@ internal static class Program
     private static void EditorLoop()
     {
         BlockingCollection<Action> work = uiWork!;
+        bool left = false;   // messages wait: this round does not wait for work first
         while (!work.IsCompleted)
         {
             try
             {
                 mainHeld = false;
-                if (work.TryTake(out Action? job, 15)) job();
+                int wait = left ? 0 : 15;
+                left = false;
+                if (work.TryTake(out Action? job, wait)) job();
                 if (!windowOpen)
                 {
-                    if (mainApart) Pump();   // a plugin can have work for its main thread without a window
+                    if (mainApart) left = Pump();   // a plugin can have work for its main thread without a window
                     continue;
                 }
 
@@ -478,7 +482,7 @@ internal static class Program
                     wire!.Send(new JsonObject { ["type"] = "stateDirty" });
                 }
 
-                Pump();
+                left = Pump();
                 backend?.Idle();
                 TellSize();
             }
@@ -600,9 +604,11 @@ internal static class Program
     // is served here too
     private static (byte Kind, byte[] Payload)? Next()
     {
+        bool left = false;   // messages wait, only where this thread takes them itself
         while (true)
         {
-            if (queue!.TryTake(out (byte, byte[])? frame, windowOpen ? 15 : 200)) return frame;
+            if (queue!.TryTake(out (byte, byte[])? frame, !windowOpen ? 200 : left ? 0 : 15)) return frame;
+            left = false;
             if (windowOpen) backend?.Flush();
             if (windowOpen && uiWork is null)
             {
@@ -612,7 +618,7 @@ internal static class Program
                     wire!.Send(new JsonObject { ["type"] = "stateDirty" });
                 }
 
-                Pump();
+                left = Pump();
                 backend?.Idle();
                 TellSize();
             }
@@ -631,14 +637,20 @@ internal static class Program
 
     private static (int, int) lastSize;
 
-    private static void Pump()
+    // the messages of the window, for a short while: one that draws without a rest (CHOW Tape Model) always has a next one, and the rest of the loop has to come round too.
+    // True when messages may be left. On the thread that also takes the frames of the host a frame goes before the next message
+    private static bool Pump()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) return false;
+        long since = System.Diagnostics.Stopwatch.GetTimestamp();
         while (Native.PeekMessage(out Native.Msg msg, 0, 0, 0, Native.PmRemove))
         {
             Native.TranslateMessage(ref msg);
             Native.DispatchMessage(ref msg);
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(since) >= PumpFor || (uiWork is null && queue!.Count > 0)) return true;
         }
+
+        return false;
     }
 
     private static string Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
