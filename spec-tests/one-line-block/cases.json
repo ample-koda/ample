@@ -1,5 +1,5 @@
 {
-  "about": "Blocks on one line (docs/language/03-syntax.md): read by Ample.Language.OneLineBlock and web/lib/one-line-block.mjs. lines: the block over several lines; problem: the column (0-based) of what cannot be read; neither: no block on one line.",
+  "about": "Blocks on one line (docs/language/03-syntax.md): read by Ample.Language.OneLineBlock and web/lib/one-line-block.mjs. lines: the block over several lines; cursor: places in the line, [column, line in lines, column there], which hold both ways; problem: the column (0-based) of what cannot be read; neither: no block on one line.",
   "cases": [
     { "line": "midi-clip a at 1 for 4 { notes \"1:0:1:60:100 1:1:1:62:100\" }", "lines": ["midi-clip a at 1 for 4 {", "  notes \"1:0:1:60:100 1:1:1:62:100\"", "}"] },
     { "line": "synth x { release 200 ms; attack 5 ms }", "lines": ["synth x {", "  release 200 ms", "  attack 5 ms", "}"] },
@@ -12,6 +12,13 @@
     { "line": "synth x { ; }", "lines": ["synth x {", "}"] },
     { "line": "synth x { osc 1 { wave pulse  pulse-width 22 % } release 200 ms }", "lines": ["synth x {", "  osc 1 { wave pulse  pulse-width 22 % }", "  release 200 ms", "}"] },
     { "line": "synth x { osc 1 { wave saw } osc 2 { wave pulse } }", "lines": ["synth x {", "  osc 1 { wave saw }", "  osc 2 { wave pulse }", "}"] },
+    { "line": "alex.notes.up lead pinned@1.2 at 2 for 3 { gain 2; from a.notes -> source }", "lines": ["alex.notes.up lead pinned@1.2 at 2 for 3 {", "  gain 2", "  from a.notes -> source", "}"] },
+    { "line": "alex.notes.up lead pinned@^1.2 { gain 2 }", "lines": ["alex.notes.up lead pinned@^1.2 {", "  gain 2", "}"] },
+    { "line": "alex.notes.up@1.2 lead { gain 2 }", "lines": ["alex.notes.up@1.2 lead {", "  gain 2", "}"] },
+    { "line": "alex.notes.up@^1.2 lead { gain 2 }", "lines": ["alex.notes.up@^1.2 lead {", "  gain 2", "}"] },
+    { "line": "alex.notes.up@~1.2.0-beta.1 lead { gain 2 }", "lines": ["alex.notes.up@~1.2.0-beta.1 lead {", "  gain 2", "}"] },
+    { "line": "  synth x { release 200 ms; attack 5 ms }  # the pad", "lines": ["  synth x {", "    # the pad", "    release 200 ms", "    attack 5 ms", "  }"],
+      "cursor": [[0, 0, 0], [10, 0, 10], [12, 2, 4], [20, 2, 12], [28, 3, 4], [40, 4, 2], [43, 1, 4], [49, 1, 10]] },
     { "line": "use drum-groove@1.0 as intro { swing 20  from a.notes -> notes }", "lines": ["use drum-groove@1.0 as intro {", "  swing 20", "  from a.notes -> notes", "}"] },
     { "line": "synth \"my { lead\" { release 200 ms }", "lines": ["synth \"my { lead\" {", "  release 200 ms", "}"] },
     { "line": "speech s { text \"one;  two } # three\"  voice a }", "lines": ["speech s {", "  text \"one;  two } # three\"", "  voice a", "}"] },

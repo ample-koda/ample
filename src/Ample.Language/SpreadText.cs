@@ -34,7 +34,8 @@ public sealed class SpreadText
         List<string>? lines = null;
         string[] source = [];
         int number = 0, done = 0;
-        bool inside = false, comment = false;
+        bool comment = false;
+        Inside inside = default;
         for (int at = 0; at <= text.Length; number++)
         {
             int end = text.IndexOf('\n', at);
@@ -53,21 +54,9 @@ public sealed class SpreadText
                 continue;
             }
 
-            ReadOnlySpan<char> bare = line.TrimEnd();
-            if (inside)
-            {
-                inside = !(bare.Length > 0 && bare[0] == '}');
-                continue;
-            }
-
-            if (bare.Length == 0 || !char.IsAsciiLetter(bare[0])) continue;
-            if (bare[^1] == '{')
-            {
-                inside = true;
-                continue;
-            }
-
-            if (bare.IndexOf('}') < 0) continue;
+            if (inside.Holds(line)) continue;
+            ReadOnlySpan<char> bare = line.Trim();   // a header may stand behind spaces, as the parser reads it
+            if (bare.Length == 0 || !char.IsAsciiLetter(bare[0]) || inside.Opens(line) || bare.IndexOf('}') < 0) continue;
             string written = line.EndsWith("\r") ? line[..^1].ToString() : line.ToString();
             if (OneLineBlock.Read(written) is not { Problem: null } form) continue;
             if (spec is not null && OneLineBlock.FirstWord(written) is var word && word != "use" && !spec.Templates.ContainsKey(spec.TypeOf(word)) && !OwnTypes(text)) continue;
@@ -81,10 +70,11 @@ public sealed class SpreadText
 
             IReadOnlyList<string> block = OneLineBlock.Lines(written, form);
             for (; done < number; done++) lines.Add(source[done]);
+            int indent = written.Length - written.TrimStart().Length;
             List<(int, int)> places = [(0, 0)];
-            if (form.Comment.Length > 0) places.Add((written.LastIndexOf(form.Comment, StringComparison.Ordinal), 2));
-            places.AddRange(form.Items.Select(i => (i.Column, 2)));
-            places.Add((form.Close, 0));
+            if (form.Comment.Length > 0) places.Add((written.LastIndexOf(form.Comment, StringComparison.Ordinal), indent + 2));
+            places.AddRange(form.Items.Select(i => (i.Column, indent + 2)));
+            places.Add((form.Close, indent));
             made.parts.Add(new Part(number, lines.Count, written, block, places));
             string lineEnd = line.EndsWith("\r") ? "\r" : string.Empty;
             for (int k = 0; k < block.Count; k++) lines.Add(block[k] + (k < block.Count - 1 && lineEnd.Length == 0 && WindowsEnd(source) ? "\r" : lineEnd));
@@ -95,6 +85,83 @@ public sealed class SpreadText
         for (; done < source.Length; done++) lines.Add(source[done]);
         made.Text = string.Join('\n', lines);
         return made;
+    }
+
+    // where the lines of a block over several lines end, so that a section in it is never taken for a block: by its braces, as the parser reads them. The text of a sequence or a
+    // source has braces of its own: it ends at the } under the word. The twin is insideBlock in web/lib/one-line-block.mjs
+    private struct Inside
+    {
+        private int depth;
+        private string? opener;   // the line that opened a sequence or a source
+
+        public bool Opens(ReadOnlySpan<char> line)
+        {
+            depth = Math.Max(0, Balance(line));
+            return depth > 0;
+        }
+
+        public bool Holds(ReadOnlySpan<char> line)
+        {
+            if (depth == 0) return false;
+            if (opener is not null)
+            {
+                int indent = opener.Length - opener.TrimStart().Length;
+                bool source = opener.AsSpan(indent).StartsWith("source", StringComparison.Ordinal);
+                if (line.IndexOf('}') >= 0 && RawBodies.Closes(line.ToString(), opener))
+                {
+                    opener = null;
+                    return true;
+                }
+
+                if (!source || line.Length - line.TrimStart().Length >= indent || !RawBodies.IsOutside(line.ToString(), indent)) return true;
+                opener = null;
+            }
+
+            ReadOnlySpan<char> text = line.Trim();
+            if (depth == 1 && (text.StartsWith("sequence {", StringComparison.Ordinal) || text.StartsWith("source {", StringComparison.Ordinal)) && Balance(line) > 0)
+            {
+                opener = line.ToString();
+                return true;
+            }
+
+            depth = Math.Max(0, depth + Balance(line));
+            return true;
+        }
+
+        // the braces a line opens or closes; text in quotes and a comment do not count
+        private static int Balance(ReadOnlySpan<char> line)
+        {
+            if (line.IndexOfAny('{', '}') < 0) return 0;
+            int open = 0;
+            bool quoted = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (c == '\\' && quoted) i++;
+                else if (c == '"') quoted = !quoted;
+                else if (quoted) continue;
+                else if (c == '#' && (i == 0 || line[i - 1] is ' ' or '\t')) break;
+                else if (c == '{') open++;
+                else if (c == '}') open--;
+            }
+
+            return open;
+        }
+    }
+
+    /// <summary>Whether a line stands outside every block, so that what looks like a block on it is one and not a section.</summary>
+    /// <param name="lines">The lines of the song.</param>
+    /// <param name="line">The line, 0-based.</param>
+    /// <returns>True outside a block.</returns>
+    internal static bool Outside(IReadOnlyList<string> lines, int line)
+    {
+        Inside inside = default;
+        for (int i = 0; i < line; i++)
+        {
+            if (!inside.Holds(lines[i])) inside.Opens(lines[i]);
+        }
+
+        return !inside.Holds(lines[line]);
     }
 
     // a song with components has block types that the language data does not know
@@ -196,8 +263,9 @@ public sealed class SpreadText
             && !parts[index].Places.Skip(1).SkipLast(1).Any(x => x.Column == column);   // right before a setting: that setting
         if (!free) return (Text, there, at);
         List<string> lines = [.. Text.Split('\n')];
-        lines.Insert(there + 1, "  ");
-        return (string.Join('\n', lines), there + 1, 2);
+        int indent = parts[index].Places[^1].Indent + 2;
+        lines.Insert(there + 1, new string(' ', indent));
+        return (string.Join('\n', lines), there + 1, indent);
     }
 
     /// <summary>The place in the text as written of a place in the spread text.</summary>

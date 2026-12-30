@@ -137,6 +137,8 @@ fixed only from this release on.
   `midi-clip a at 1 for 4 { notes "1:0:1:60:100" }`. Between two settings stands
   a `;` or two spaces. An edit in the Studio writes that block over several
   lines first. An older AMPLE refuses a song with such a block.
+  A version in the type of a block (`alex.notes.up@1.2 lead`) is an error that
+  says where it belongs: `lead pinned@1.2`.
 
 ### Security
 

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { asLines, blockLines, readOneLine, spreadSong } from '../one-line-block.mjs';
 import { addSection, blockSections, removeSection } from '../synth-editing.mjs';
 import { setOption, findSection } from '../sections.mjs';
@@ -20,7 +22,46 @@ test('the shared table: what is a block on one line, and the same block over sev
     const form = readOneLine(c.line);
     if (c.lines) { assert.equal(form?.problem, null, c.line); assert.deepEqual(blockLines(c.line, form), c.lines, c.line); } else if ('problem' in c) assert.equal(form?.problem, c.problem, c.line);
     else assert.equal(form, null, c.line);
+    for (const [column, line, there] of c.cursor ?? []) {
+      assert.deepEqual(asLines([c.line], 0).there(0, column), { line, column: there }, `${c.line} ${column}`);
+      assert.deepEqual(asLines([c.line], 0).here(line, there), { line: 0, column }, `${c.line} ${line}:${there}`);
+    }
   }
+});
+
+// the twin of Every_song_reads_the_same_with_its_blocks_on_one_line (OneLineBlockTests.cs): every block of every song that fits on one line, half of them behind spaces
+test('every song of the repository comes back when its blocks are written on one line', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  let songs = 0, folded = 0;
+  for (const folder of ['spec-tests', 'docs', 'tests', 'samples']) {
+    let files = [];
+    try { files = readdirSync(join(root, folder), { recursive: true }); } catch { continue; }   // samples is not in every checkout
+    for (const file of files.map(String).filter((f) => f.endsWith('.amplet') && !/(^|[\\/])(bin|obj|node_modules)[\\/]/.test(f))) {
+      const text = readFileSync(join(root, folder, file), 'utf8').replaceAll('\r\n', '\n');
+      if (text.length > 60_000) continue;
+      const lines = text.split('\n'), indent = songs % 2 ? '  ' : '', one = [], several = [], before = folded;
+      for (let i = 0; i < lines.length; i++) {
+        const close = /^[A-Za-z].*\{$/.test(lines[i]) ? lines.indexOf('}', i) : -1, body = lines.slice(i + 1, close).map((l) => l.trim());
+        const line = `${indent}${lines[i]} ${body.map((l) => `${l}  `).join('')}`.trimEnd() + ' }', form = close > 0 ? readOneLine(line) : null;
+        const block = [indent + lines[i], ...body.map((l) => `${indent}  ${l}`), `${indent}}`];
+        if (form && form.problem === null && blockLines(line, form).join('\n') === block.join('\n')) {
+          one.push(line);
+          several.push(...block);
+          folded++;
+          i = close;
+        } else {
+          one.push(lines[i]);
+          several.push(lines[i]);
+        }
+      }
+      if (folded === before) continue;
+      songs++;
+      const spread = spreadSong(one.join('\n')), wanted = several.join('\n');
+      assert.equal(spread?.text, spreadSong(wanted)?.text ?? wanted, file);
+      assert.equal(spread.back(spread.text), one.join('\n'), file);
+    }
+  }
+  assert.ok(folded > 1000, `${folded} blocks in ${songs} songs`);   // the public tree has fewer songs (1251 blocks)
 });
 
 const SONG = 'composition "x" { ample 4  tempo 100  master-seed 1 }\n\nsynth lead { osc 1 { wave saw }  release 200 ms }\nmidi-clip a at 2 for 4 { notes 1:0:1:60:100; bars 4 }\n'
@@ -34,6 +75,37 @@ test('the places of the spread text are the places of the text as it is written'
   assert.equal(spread.line(spread.text.split('\n').findIndex((l) => l.startsWith('drums'))), 4);
   assert.equal(spreadSong('synth x {\n  release 200 ms\n}\n'), null);
   assert.equal(spreadSong(SONG.replaceAll('\n', '\r\n')).text, spread.text.replaceAll('\n', '\r\n'));
+});
+
+test('a component with a version is the same block on one line and over several, by its full name, by an alias and with a pin', () => {
+  // the web takes it for a block in both forms; that a version behind the type is no type is said by the parser, in both forms too (OneLineBlockTests.cs)
+  for (const head of ['alex.notes.up@1.2 lead', 'own.up@^1.2 lead', 'alex.notes.up lead pinned@1.2', 'own.up lead pinned@~1.2']) {
+    const several = `a b {\n}\n${head} {\n  copies 3\n  from a.notes -> source\n}\n`;
+    assert.equal(spreadSong(`a b {\n}\n${head} { copies 3; from a.notes -> source }\n`)?.text, several, head);
+  }
+});
+
+test('a comment after the block, and a block behind spaces: every place goes there and back', () => {
+  for (const line of ['synth x { release 200 ms }  # the pad', '  synth x { release 200 ms;   osc 1 { wave saw }  attack 5 ms }  # a # b', 'synth x {}']) {
+    const at = asLines(['a', line, 'b'], 1);
+    for (let column = 0; column < line.length; column++) {
+      const there = at.there(1, column), text = at.lines[there.line];
+      if (there.column === text.length) continue;   // between two settings: the end of the one before it
+      assert.equal(text[there.column], line[column], `${line} ${column}`);
+      assert.deepEqual(at.here(there.line, there.column), { line: 1, column });
+    }
+    assert.deepEqual(at.there(2), { line: at.lines.length - 1, column: 0 });
+    const spread = spreadSong(line);
+    for (const word of ['release', 'wave', '#', '}']) if (line.includes(word)) assert.equal(spread.offset(spread.text.lastIndexOf(word)), line.lastIndexOf(word), `${line} ${word}`);
+  }
+});
+
+test('a block behind spaces is spread, a section of a block is not, and the text of a tracker has braces of its own', () => {
+  const song = '  synth lead { release 200 ms }\nsynth deep {  # one with sections\n  osc 1 {\n    wave saw\n  }\n  filter 1 { cutoff 900 }\n  }\n'
+    + 'tracker t {\n  source {\n    a {\n    }\n    }\n  }\n}\n'
+    + '\tsynth last { release 90 ms }\n', spread = spreadSong(song);
+  assert.equal(spread.text, song.replace('lead { release 200 ms }', 'lead {\n    release 200 ms\n  }').replace('last { release 90 ms }', 'last {\n\t  release 90 ms\n\t}'));
+  assert.equal(spread.back(spread.text), song);
 });
 
 test('the sections of a block on one line, at their own columns; an edit writes the block over several lines', () => {

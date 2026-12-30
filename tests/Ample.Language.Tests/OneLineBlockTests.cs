@@ -28,6 +28,13 @@ public sealed class OneLineBlockTests
             Assert.NotNull(form);
             Assert.Null(form.Problem);
             Assert.Equal(lines.EnumerateArray().Select(x => x.GetString()), OneLineBlock.Lines(line, form));
+            SpreadText spread = SpreadText.Of(line)!;
+            JsonElement[] cursor = wanted.TryGetProperty("cursor", out JsonElement places) ? [.. places.EnumerateArray()] : [];
+            foreach (int[] place in cursor.Select(p => p.EnumerateArray().Select(n => n.GetInt32()).ToArray()))
+            {
+                Assert.Equal((place[1], place[2]), spread.There(0, place[0]));
+                Assert.Equal((0, place[0]), spread.Here(place[1], place[2]));
+            }
         }
         else if (wanted.TryGetProperty("problem", out JsonElement problem))
         {
@@ -37,6 +44,114 @@ public sealed class OneLineBlockTests
         {
             Assert.Null(form);
         }
+    }
+
+    private const string Up = "component alex.notes.up version 1.2.0 current {\n  id \"com.alex.up\"\n  input source: Notes\n  property copies: Int = 2\n  output notes: Notes\n"
+        + "  process {\n    emit source\n  }\n}\n\nmidi-clip a at 1 for 1 {\n  notes 1:0:1:60:100\n}\n\n";
+
+    // Pins: a component with its version behind the type was "Unexpected text" on one line and an unknown type over several; the version belongs behind the name
+    [Theory]
+    [InlineData("alex.notes.up lead", null, null)]
+    [InlineData("alex.notes.up lead pinned@1.2", null, null)]
+    [InlineData("alex.notes.up lead pinned@1.2.0 at 2 for 3", null, null)]
+    [InlineData("alex.notes.up lead pinned@^1.1", null, null)]
+    [InlineData("alex.notes.up lead pinned@~1.2", null, null)]
+    [InlineData("alex.notes.up lead pinned@^9", null, "AMP2215")]
+    [InlineData("alex.notes.up@1.2 lead", "AMP2001", null)]
+    [InlineData("alex.notes.up@^1.2 lead", "AMP2001", null)]
+    public void A_component_with_a_version_says_the_same_on_one_line_and_over_several(string header, string? parsed, string? expanded)
+    {
+        string one = Head + Up + header + " { copies 3; from a.notes -> source }\n", several = Head + Up + header + " {\n  copies 3\n  from a.notes -> source\n}\n";
+        Assert.Equal(several, SpreadText.Of(one)?.Text);
+        foreach (string song in new[] { one, several })
+        {
+            AmpleDocument doc = Parser.Parse(song, Corpus.Spec);
+            Assert.Equal(["copies"], doc.Blocks.Single(b => b.Name == "lead").Parameters.Select(p => p.Name));
+            Diagnostic[] errors = [.. doc.Diagnostics.Where(d => d.Severity == Severity.Error)];
+            Assert.Equal(parsed is null ? [] : [parsed], errors.Select(d => d.Code));
+            if (parsed is not null) Assert.Contains("alex.notes.up lead pinned" + header[header.IndexOf('@')..header.IndexOf(' ')], errors[0].Hint, StringComparison.Ordinal);
+            if (parsed is null) Assert.Equal(expanded is null ? [] : [expanded], ModuleExpander.Expand(song, Corpus.Spec, _ => null, null).Diagnostics.Select(d => d.Code));
+        }
+    }
+
+    // the same for a component that comes through an import with an alias
+    [Theory]
+    [InlineData("own.notes.up lead", 0)]
+    [InlineData("own.notes.up lead pinned@^1.2", 0)]
+    [InlineData("own.notes.up@1.2 lead", 1)]
+    public void An_alias_of_an_import_takes_its_version_behind_the_name_too(string header, int errors)
+    {
+        const string import = "import \"up.amplec\" as own\n\nmidi-clip a at 1 for 1 {\n  notes 1:0:1:60:100\n}\n\n";
+        Dictionary<string, string> files = new() { ["up.amplec"] = Up[..Up.IndexOf("midi-clip", StringComparison.Ordinal)] };
+        ParseOptions options = new() { Components = ComponentRegistryHelper.Visible(import, files) };
+        foreach (string body in new[] { " { copies 3; from a.notes -> source }\n", " {\n  copies 3\n  from a.notes -> source\n}\n" })
+        {
+            Diagnostic[] wrong = [.. Parser.Parse(Head + import + header + body, Corpus.Spec, options).Diagnostics.Where(d => d.Severity == Severity.Error)];
+            Assert.Equal(Enumerable.Repeat("AMP2001", errors), wrong.Select(d => d.Code));
+            if (errors > 0) Assert.Contains("own.notes.up lead pinned@1.2", wrong[0].Hint, StringComparison.Ordinal);
+        }
+    }
+
+    // the one song with a version behind a type (spec-tests/highlighting) is for the colours: its component, as the trance demo has it, takes the version behind the name
+    [Theory]
+    [InlineData("koda.trance.loopBars loop pinned@^1.0 at 1 for 8", false)]
+    [InlineData("koda.trance.loopBars@^1.0 loop at 1 for 8", true)]
+    public void A_component_of_the_repository_does_the_same(string header, bool unknown)
+    {
+        string component = Corpus.Read("web/remix/demos/trance/components/loop-bars.amplec");
+        string song = Head + component[component.IndexOf("component koda", StringComparison.Ordinal)..] + "\nmidi-clip tune at 1 for 1 {\n  notes 1:0:1:60:100\n}\n" + header;
+        foreach (string body in new[] { " { times 8; from tune.notes -> source }\n", " {\n  times 8\n  from tune.notes -> source\n}\n" })
+        {
+            IEnumerable<Diagnostic> wrong = Parser.Parse(song + body, Corpus.Spec).Diagnostics.Where(d => d.Severity == Severity.Error);
+            Assert.Equal(unknown ? ["AMP2001"] : [], wrong.Select(d => d.Code));
+        }
+    }
+
+    private const string Indented = Head + "  synth lead { release 200 ms; osc 1 { wave saw } }  # the pad\n\nsynth deep {  # one with sections\n  osc 1 {\n    wave saw\n  }\n"
+        + "  osc 2 { wave pulse }\n  filter 1 { cutoff 900 }\n  }\n\n\tsynth last { release 90 ms }\n";
+
+    // Pins: a header behind spaces was read as a block but not spread, so an edit refused it; a section of a block must not be taken for one
+    [Fact]
+    public void A_block_behind_spaces_is_spread_and_a_section_is_not()
+    {
+        SpreadText spread = SpreadText.Of(Indented, Corpus.Spec)!;
+        Assert.Contains("  synth lead {\n    # the pad\n    release 200 ms\n    osc 1 { wave saw }\n  }\n", spread.Text, StringComparison.Ordinal);
+        Assert.Contains("  osc 2 { wave pulse }\n  filter 1 { cutoff 900 }\n  }\n", spread.Text, StringComparison.Ordinal);
+        Assert.Contains("\tsynth last {\n\t  release 90 ms\n\t}\n", spread.Text, StringComparison.Ordinal);
+        Assert.Equal(Indented, spread.Back(spread.Text));
+        Assert.Equal(["lead", "deep", "last"], Parser.Parse(Indented, Corpus.Spec).Blocks.Select(b => b.Name));
+        Assert.Equal(Parser.Parse(spread.Text, Corpus.Spec).Blocks.Select(b => (b.Name, b.Parameters.Count, b.Sections.Count)),
+            Parser.Parse(Indented, Corpus.Spec).Blocks.Select(b => (b.Name, b.Parameters.Count, b.Sections.Count)));
+        string[] lines = Indented.Split('\n');
+        int[] offered = [.. Enumerable.Range(0, lines.Length).Where(i => LineActions.At(Indented, i).Any(a => a.Id == "block.spread"))];
+        Assert.Equal([2, 12], offered);
+    }
+
+    [Fact]
+    public void The_text_of_a_tracker_has_braces_of_its_own()
+    {
+        const string song = Head + "tracker t {\n  source {\n    pattern 1 {\n    }\n    }\n    text { x\n  }\n  mute 1\n}\nsynth lead { release 200 ms }\n";
+        Assert.EndsWith("\nsynth lead {\n  release 200 ms\n}\n", SpreadText.Of(song)?.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("synth x { release 200 ms }  # the pad")]
+    [InlineData("  synth x { release 200 ms;   osc 1 { wave saw }  attack 5 ms }  # a # b")]
+    [InlineData("synth x {}")]
+    public void Every_place_goes_there_and_back(string line)
+    {
+        string song = Head + line + "\nsynth y {\n}\n";
+        SpreadText spread = SpreadText.Of(song)!;
+        string[] lines = spread.Text.Split('\n');
+        for (int at = 0; at < line.Length; at++)
+        {
+            (int l, int c) = spread.There(2, at);
+            if (c == lines[l].Length) continue;   // between two settings: the end of the one before it
+            Assert.Equal(line[at], lines[l][c]);
+            Assert.Equal((2, at), spread.Here(l, c));
+        }
+
+        Assert.Equal((3, 0), spread.Here(Array.IndexOf(lines, "synth y {")));
     }
 
     [Theory]
@@ -58,12 +173,12 @@ public sealed class OneLineBlockTests
     public void Every_song_reads_the_same_with_its_blocks_on_one_line()
     {
         int folded = 0, songs = 0;
-        List<string> wrong = [];
+        List<string> wrong = [], skipped = [];
         foreach (string file in Songs())
         {
             string text = File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal);
             if (text.Length > 60_000) continue;   // the long ones only repeat what the others have
-            (string one, int count) = Fold(text);
+            (string one, int count) = Fold(text, songs % 2 == 0 ? string.Empty : "  ", header => skipped.Add($"{Path.GetRelativePath(Corpus.Root, file)}: {header}"));
             if (count == 0) continue;
             songs++;
             folded += count;
@@ -74,6 +189,7 @@ public sealed class OneLineBlockTests
         }
 
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {songs} songs\n" + string.Join("\n", wrong.Take(12)));
+        Assert.True(skipped.Count == 0, $"{skipped.Count} blocks were not tried, and nothing in them says why\n" + string.Join("\n", skipped.Take(60)));
         Assert.True(folded > 1000, $"{folded} blocks in {songs} songs");   // the public tree has fewer songs (1247 blocks)
     }
 
@@ -85,26 +201,33 @@ public sealed class OneLineBlockTests
         .Where(f => !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !f.Contains("node_modules", StringComparison.Ordinal))
         .Order(StringComparer.Ordinal);
 
-    // the blocks of a song on one line each, where every line of the block is a statement of its own
-    private static (string Text, int Count) Fold(string text)
+    // the blocks of a song on one line each, where every line of the block is a statement of its own.
+    // A block that stays as it is without a reason is told, so none is left out unseen
+    private static (string Text, int Count) Fold(string text, string indent, Action<string> skipped)
     {
         string[] lines = text.Split('\n');
         List<string> output = [];
+        AmpleDocument whole = Parser.Parse(text, Corpus.Spec);
+        SpecData spec = whole.Spec ?? Corpus.Spec;   // with the components of the song
         int count = 0;
         for (int i = 0; i < lines.Length; i++)
         {
             int close = lines[i].Length > 0 && char.IsAsciiLetter(lines[i][0]) && lines[i].EndsWith('{') ? Array.IndexOf(lines, "}", i) : -1;
             if (close > 0)
             {
-                string one = lines[i] + " " + string.Concat(lines[(i + 1)..close].Select(l => l.Trim() + "  ")).TrimEnd() + " }";
-                if (OneLineBlock.Read(one) is { Problem: null } form && OneLineBlock.Lines(one, form).SequenceEqual([lines[i], .. lines[(i + 1)..close].Select(l => "  " + l.Trim()), "}"])
-                    && Parser.Parse(Head + one, Corpus.Spec).Diagnostics.All(d => d.Code != "AMP1100"))
+                string one = indent + lines[i] + " " + string.Concat(lines[(i + 1)..close].Select(l => l.Trim() + "  ")).TrimEnd() + " }";
+                if (OneLineBlock.Read(one) is { Problem: null } form
+                    && OneLineBlock.Lines(one, form).SequenceEqual([indent + lines[i], .. lines[(i + 1)..close].Select(l => indent + "  " + l.Trim()), indent + "}"])
+                    && Parser.Parse(Head + one, spec).Diagnostics.All(d => d.Code != "AMP1100"))
                 {
                     output.Add(one);
                     count++;
                     i = close;
                     continue;
                 }
+
+                if (!NoBlock.Contains(lines[i].Split(' ')[0]) && !lines[(i + 1)..close].Any(NeedsLines)
+                    && !whole.Diagnostics.Any(d => d.Severity == Severity.Error && d.Line > i && d.Line <= close + 1)) skipped(one);   // or it is wrong over several lines too
             }
 
             output.Add(lines[i]);
@@ -112,6 +235,13 @@ public sealed class OneLineBlockTests
 
         return (string.Join('\n', output), count);
     }
+
+    private static readonly string[] NoBlock = ["component", "group", "helper", "module", "view", "timeline", "composition", "type", "dynamic"];
+
+    // a line that cannot stand between others on one line: with two spaces in its value (they end a setting there), empty, a comment, a pipe that goes on,
+    // or a part over several lines (a section, a sequence, a list between brackets)
+    private static bool NeedsLines(string line) => line.Trim() is var t && (t.Length == 0 || t.Contains("  ", StringComparison.Ordinal) || t[0] is '#' or '/' or '|' or '}' or ')' or ']'
+        || t.Contains(" #", StringComparison.Ordinal) || t[^1] is '{' or '(' or '[');
 
     // what a song says: its blocks with everything in them, and its messages with their places (as places of the spread text)
     private static string Reading(string text, SpreadText? spread)

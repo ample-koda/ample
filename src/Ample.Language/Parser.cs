@@ -1830,8 +1830,15 @@ public static partial class Parser
                 Add(i, "AMP1102", Severity.Error, "A block header takes no \";\".", new Opts { Needle = semicolon });
             if (!spec.Templates.ContainsKey(b.Type))
             {
-                string? near = Nearest(b.Type, spec.Templates.Keys);
-                Add(i, "AMP2001", Severity.Error, $"Unknown block type \"{b.Type}\".", new Opts { Needle = b.Type, Hint = DidYou(near) + "  Types: " + string.Join(", ", spec.Templates.Keys), FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
+                // a version stands behind the name of the block, not behind its type
+                int at = b.Type.IndexOf('@', StringComparison.Ordinal);
+                string? known = at > 0 && spec.Templates.ContainsKey(b.Type[..at]) ? b.Type[..at] : null;
+                string? near = known is null ? Nearest(b.Type, spec.Templates.Keys) : null;
+                string hint = known is null
+                    ? DidYou(near) + "  Types: " + string.Join(", ", spec.Templates.Keys)
+                    : $"The version comes after the name: {known} {b.RawName} pinned{b.Type[at..]}";
+                Add(i, "AMP2001", Severity.Error, $"Unknown block type \"{b.Type}\".",
+                    new Opts { Needle = b.Type, Hint = hint, FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
             }
 
             // v1: <type> <name> [pinned@<version>] [at ...] [flags] [freeze ...] {; the class comes from the definition of the block.
@@ -2087,7 +2094,9 @@ public static partial class Parser
             if (OneLineBlock.Read(lines[i]) is not { } form) return null;
             string word = spec.TypeOf(OneLineBlock.FirstWord(line));
             TemplateSpec? template = null;
-            if (word != "use" && !spec.Templates.TryGetValue(word, out template)) return null;
+            // a known component with its version behind the type is no block over several lines either: Header says how the version is written
+            bool versioned = word.IndexOf('@', StringComparison.Ordinal) is > 0 and var at && spec.Templates.ContainsKey(word[..at]);
+            if (word != "use" && !spec.Templates.TryGetValue(word, out template) && !versioned) return null;
             OneLineProblem? problem = form.Problem ?? (template is null ? null : OneLineBlock.Doubt(form, word, template));
             if (problem is not null)
             {

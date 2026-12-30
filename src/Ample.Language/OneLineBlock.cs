@@ -241,6 +241,6 @@ public static partial class OneLineBlock
     private static bool IsColour(string line, int at, int start) =>
         start >= 0 && at + 1 < line.Length && char.IsAsciiLetterOrDigit(line[at + 1]) && !line[start..at].TrimEnd().AsSpan().ContainsAny(' ', '\t');
 
-    [GeneratedRegex("^\\s*([A-Za-z][\\w./-]*)[ \\t]+(?:\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s{\"]+)", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    [GeneratedRegex("^\\s*([A-Za-z][\\w./-]*(?:@[~^]?[\\w.-]+)?)[ \\t]+(?:\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s{\"]+)", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex HeaderStart();
 }

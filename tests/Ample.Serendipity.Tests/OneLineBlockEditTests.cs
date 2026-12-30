@@ -33,6 +33,20 @@ public sealed class OneLineBlockEditTests
         { "split a part", (d, t) => TimelineClipEdits.Split(d, t, "lead", 1, 6) },
     };
 
+    // Pins: a block behind spaces was read as a block, but every edit went by its lines and found none
+    [Theory]
+    [MemberData(nameof(Changes))]
+    public void An_edit_of_a_block_behind_spaces_gives_the_same(string name, Func<AmpleDocument, string, (string? Text, string? Error)> change)
+    {
+        string song = Song.Replace("\nsynth lead", "\n  synth lead", StringComparison.Ordinal).Replace("\ndrum-voice", "\n  drum-voice", StringComparison.Ordinal);
+        string lines = SpreadText.Of(song)!.Text;
+        (string? made, string? error) = change(Parse(song), song);
+        (string? expected, string? why) = change(Parse(lines), lines);
+        Assert.Equal((name, why), (name, error));
+        Assert.Equal(expected, made is null ? null : SpreadText.Of(made)?.Text ?? made);
+        Assert.Contains(Others, made ?? song, StringComparison.Ordinal);
+    }
+
     [Theory]
     [MemberData(nameof(Changes))]
     public void An_edit_gives_the_text_of_the_block_over_several_lines(string name, Func<AmpleDocument, string, (string? Text, string? Error)> change)

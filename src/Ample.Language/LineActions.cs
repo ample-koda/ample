@@ -191,7 +191,7 @@ public sealed class SpreadBlockActions : ILineActionProvider
     {
         ArgumentNullException.ThrowIfNull(context);
         string line = context.Lines[context.Line];
-        if (OneLineBlock.Read(line) is not { Problem: null } form) yield break;
+        if (OneLineBlock.Read(line) is not { Problem: null } form || !SpreadText.Outside(context.Lines, context.Line)) yield break;   // a section is no block
         yield return new LineAction("block.spread", "Write the block over several lines", context.Line, context.Line, OneLineBlock.Lines(line, form));
     }
 

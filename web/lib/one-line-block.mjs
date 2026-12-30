@@ -1,14 +1,14 @@
 // A block on one line (`synth lead { release 200 ms; attack 5 ms }`): the JavaScript twin of Ample.Language.OneLineBlock and SpreadText
 // (src/Ample.Language/OneLineBlock.cs, SpreadText.cs). The readers of the web go through the lines of a block: they get the block over several lines here, with the way
 // back to the text as it is written. Shared corpus: spec-tests/one-line-block/cases.json. Pure. @ample:one-line-block
-import { sectionStart } from './sections.mjs';
+import { braceBalance, sectionStart } from './sections.mjs';
 
 // a line that starts with one of these is something else than a block, also with braces on it
 const NO_BLOCK = new Set(['ample', 'blob', 'component', 'composition', 'dynamic', 'embedded', 'error', 'features', 'group', 'helper', 'import', 'layout', 'let', 'lint',
   'module', 'project', 'settings', 'strict', 'timeline', 'type', 'ui', 'view']);
 // the bodies with a text of their own, by the type of the block
 const OWN_TEXT = { sequencer: 'sequence', tracker: 'source', drums: 'pattern', 'midi-clip': 'notes', rewind: 'scratch' };
-const HEADER_START = /^\s*([A-Za-z][\w./-]*)[ \t]+(?:"(?:[^"\\]|\\.)*"|[^\s{"]+)/;
+const HEADER_START = /^\s*([A-Za-z][\w./-]*(?:@[~^]?[\w.-]+)?)[ \t]+(?:"(?:[^"\\]|\\.)*"|[^\s{"]+)/;
 const isSpace = (c) => c === ' ' || c === '\t';
 
 // the brace that opens the block, or -1; what a header does not have before it (a ( or an =) means another kind of line
@@ -108,8 +108,10 @@ export function asLines(lines, header) {
   };
   const there = (line, column = 0) => {
     if (line !== header) return { line: line > header ? line + added : line, column };
-    const k = places.findLastIndex(([at]) => at <= column);
-    return { line: header + k, column: places[k][1] + column - places[k][0] };
+    // the place that begins last before the column: the comment stands first in the block and last on the line, so the places are not in the order of the line
+    let k = 0;
+    places.forEach(([at], i) => { if (at <= column && at >= places[k][0]) k = i; });
+    return { line: header + k, column: Math.min(places[k][1] + column - places[k][0], block[k].length) };
   };
   return { lines: [...lines.slice(0, header), ...block, ...lines.slice(header + 1)], spread: true, here, there };
 }
@@ -125,25 +127,46 @@ export function onLines(lines, header, change) {
 }
 
 /**
+ * Whether the lines of a song, one after the other, stand in a block over several lines, so that a section in it is never taken for a block: opens(line) for a line outside
+ * one, holds(line) for every line. By the braces, as the parser reads them; the text of a sequence or a source has braces of its own and ends at the } under the word.
+ */
+function insideBlock() {
+  let depth = 0, opener = null;
+  const indentOf = (l) => l.length - l.trimStart().length;
+  return {
+    opens(line) { depth = Math.max(0, braceBalance(line)); return depth > 0; },
+    holds(line) {
+      if (depth === 0) return false;
+      if (opener !== null) {
+        const indent = indentOf(opener), own = indentOf(line);
+        if (line.trim() === '}' && line.slice(0, own) === opener.slice(0, indent)) { opener = null; return true; }
+        if (!opener.trimStart().startsWith('source') || own >= line.length || own >= indent || line.slice(0, own).includes('\t')) return true;
+        opener = null;
+      }
+      if (depth === 1 && /^(sequence|source) \{/.test(line.trimStart()) && braceBalance(line) > 0) { opener = line; return true; }
+      depth = Math.max(0, depth + braceBalance(line));
+      return true;
+    },
+  };
+}
+
+/**
  * The text of a song with every block on one line over several lines: { text, line(n), offset(n), back(next) }, or null when it has none. `line` and `offset` give the
  * place in the text as it is written of a line (from 0) and of an offset of the spread text; `back` puts the blocks that an edit left alone on their one line again.
  */
 export function spreadSong(text) {
   const source = String(text ?? '');
-  if (!/^[A-Za-z][^\n]*\{[^\n]*\}/m.test(source)) return null;
+  if (!/^[ \t]*[A-Za-z][^\n]*\{[^\n]*\}/m.test(source)) return null;
   const out = [], origin = [], offsets = [], blocks = new Map();   // offsets: [offset in the spread text, offset in the source, length] for each line
-  let from = 0, to = 0, inside = false, comment = false, found = false;
+  const inside = insideBlock();
+  let from = 0, to = 0, comment = false, found = false;
   source.split('\n').forEach((raw, number) => {
-    const line = raw.replace(/\r$/, ''), end = raw.slice(line.length), bare = line.trimEnd();
+    const line = raw.replace(/\r$/, ''), end = raw.slice(line.length), bare = line.trim(), indent = line.length - line.trimStart().length;
     let block = null, form = null;
     if (comment || line.trimStart().startsWith('/*')) comment = !line.includes('*/');
-    else if (inside) inside = !bare.startsWith('}');
-    else if (/^[A-Za-z]/.test(bare)) {
-      if (bare.endsWith('{')) inside = true;
-      else if ((form = readOneLine(line)) && form.problem === null) block = blockLines(line, form);
-    }
+    else if (!inside.holds(line) && /^[A-Za-z]/.test(bare) && !inside.opens(line) && (form = readOneLine(line)) && form.problem === null) block = blockLines(line, form);
     if (block) { found = true; if (!blocks.has(block[0])) blocks.set(block[0], { block, line }); }
-    const columns = block ? [0, ...(form.comment ? [line.lastIndexOf(form.comment) - 2] : []), ...form.items.map((s) => s.column - 2), form.close] : [0];
+    const columns = block ? [0, ...(form.comment ? [line.lastIndexOf(form.comment) - indent - 2] : []), ...form.items.map((s) => s.column - indent - 2), form.close - indent] : [0];
     (block ?? [line]).forEach((one, k) => {
       offsets.push([to, from + columns[k], one.length]);
       out.push(one + end);
