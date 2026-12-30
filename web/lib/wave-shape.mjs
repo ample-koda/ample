@@ -55,3 +55,45 @@ export function blockColorsOnLight(name) {
 
 /** The peak list out of what the peaks route or `peaksOf` gives: the flat pair list, or the object that holds it. */
 export const pairsOf = (peaks) => (Array.isArray(peaks) || ArrayBuffer.isView(peaks) ? peaks : Array.isArray(peaks?.peaks) ? peaks.peaks : []);
+
+// The waveform of a card of the board (View > Waveform style): the twin of src/Ample.Serendipity/BlockWaves.cs.
+
+/** The loudest part of each of `count` steps over the pairs [min, max, ...], with the loudest step as 1; silence gives zeros. */
+export function waveLevels(pairs, count) {
+  const columns = pairs.length / 2, levels = new Array(count).fill(0);
+  let most = 0;
+  for (let i = 0; i < count; i++) {
+    const from = Math.floor((i * columns) / count), to = Math.max(from + 1, Math.floor(((i + 1) * columns) / count));
+    for (let c = from; c < to; c++) levels[i] = Math.max(levels[i], Math.abs(pairs[c * 2]), Math.abs(pairs[(c * 2) + 1]));
+    most = Math.max(most, levels[i]);
+  }
+  return most < 0.0005 ? levels.fill(0) : levels.map((level) => level / most);
+}
+
+const STEPS = { head: 4, hills: 3, leds: 8 };
+
+// a half goes to the even number, as Math.Round of .NET does
+const rounded = (value) => (value % 1 === 0.5 ? 2 * Math.round(value / 2) : Math.round(value));
+
+/** What to fill in an area of width x height: { polygon: [[x, y]...] } for hills, else { boxes: [[x, y, width, height]...] }. */
+export function blockWaveShape(style, pairs, width, height) {
+  const side = 4, foot = 3, high = height - foot - 3, wide = width - (2 * side), floor = height - foot;
+  if (high <= 0 || wide <= 0 || !pairs.length) return { boxes: [] };
+  const step = STEPS[style] ?? 6, count = Math.floor(wide / step), levels = waveLevels(pairs, count);
+  if (style === 'hills') {
+    const tops = levels.map((level, i) => [side + ((i + 0.5) * step), floor - (level * high)]);
+    return { polygon: [[side, floor], ...tops, [side + (count * step), floor]] };
+  }
+  const boxes = [];
+  levels.forEach((level, i) => {
+    const x = side + (i * step);
+    if (style === 'leds') {
+      const lit = rounded(level * Math.floor(high / 7));
+      for (let row = 0; row < lit; row++) boxes.push([x, floor - (row * 7) - 4, step - 2, 4]);
+    } else if (level > 0) {
+      const tall = Math.max(1, level * high);
+      boxes.push([x, floor - tall, step - 2, tall]);
+    }
+  });
+  return { boxes };
+}

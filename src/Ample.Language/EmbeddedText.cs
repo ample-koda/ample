@@ -41,6 +41,7 @@ public sealed class EmbeddedText
         ArgumentNullException.ThrowIfNull(song);
         List<(int At, string Text)> all = Lines(song);
         if (headerLine < 0 || headerLine >= all.Count) return null;
+        if (OneLineBlock.Read(all[headerLine].Text) is not null) return null;   // a block on one line holds no text of its own
         int outer = IndentOf(all[headerLine].Text), open = -1;
         for (int i = headerLine + 1; i < all.Count && open < 0; i++)
         {

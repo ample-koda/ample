@@ -112,6 +112,21 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.True(missing.RootElement.TryGetProperty("error", out _));
     }
 
+    // the web makes a new file this way (makeEmptyFile): for the version of an empty text, so a file that came in between is not emptied
+    [Fact]
+    public async Task A_file_made_for_the_version_of_nothing_replaces_no_text()
+    {
+        const string Nothing = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        Assert.Contains(Nothing, await File.ReadAllTextAsync(Path.Combine(FindAmpleRoot(), "web", "lib", "working-copy.mjs")), StringComparison.Ordinal);
+        string file = Path.Combine(folder, "new.txt");
+        Assert.True((await Put("/api/file", new { path = "new.txt", text = string.Empty, baseVersion = Nothing })).IsSuccessStatusCode);
+        Assert.Equal(string.Empty, await File.ReadAllTextAsync(file));
+
+        await File.WriteAllTextAsync(file, "made in between");
+        await Refusal.Is(await Put("/api/file", new { path = "new.txt", text = string.Empty, baseVersion = Nothing }), HttpStatusCode.Conflict, "AMP5280");
+        Assert.Equal("made in between", await File.ReadAllTextAsync(file));
+    }
+
     [Fact]
     public async Task Text_files_round_trip_and_other_files_and_outside_paths_are_refused()
     {

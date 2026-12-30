@@ -114,6 +114,10 @@ public static class Bundles
         ArgumentNullException.ThrowIfNull(spec);
         if (blocks.Count == 0) throw new AmpleException("AMP5390", "Choose at least one block to save as a bundle.");
         if (string.IsNullOrWhiteSpace(name)) throw new AmpleException("AMP5390", "A bundle needs a name.");
+        // the cables that lead out are dropped by their lines: a block on one line is written over several lines for that (its one line is the whole block);
+        // one that keeps all it has is written on its line again
+        SpreadText? spread = doc.Blocks.Any(b => b.CloseLine == b.Line && blocks.Contains(b.Name)) && doc.Again is not null ? SpreadText.Of(doc.Text, spec) : null;
+        if (spread is not null) doc = doc.Again!(spread.Text);
         List<BlockNode> chosen = [];
         foreach (string block in blocks.Distinct(StringComparer.Ordinal))
         {
@@ -189,8 +193,9 @@ public static class Bundles
                 }
             }
 
+            string written = spread?.Back(text.ToString()) ?? text.ToString();
             // security-ok: the new folder of this bundle in the library of the person, not a project
-            File.WriteAllBytes(Path.Combine(folder, "blocks.amplet"), Encoding.UTF8.GetBytes(text.ToString().TrimEnd() + "\n"));   // the library home is not a project: no command bus
+            File.WriteAllBytes(Path.Combine(folder, "blocks.amplet"), Encoding.UTF8.GetBytes(written.TrimEnd() + "\n"));   // the library home is not a project: no command bus
             BundleInfo info = new(1, id, name.Trim(), description.Trim(), created, [.. chosen.OrderBy(b => b.Line).Select(b => b.Name)], slots, [.. files.Select(f => new BundleFileRef(f.Key, f.Value))], takes, [.. open.Distinct(StringComparer.Ordinal)], seeds);
             // security-ok: the new folder of this bundle in the library of the person, not a project
             File.WriteAllBytes(Path.Combine(folder, "bundle.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(info, Json)));
@@ -250,15 +255,36 @@ public static class Bundles
 
         List<string> lines = [.. source.Lines];
         List<string> open = [];
+        int version = AmpleVersions.Of(source.Project);
         foreach (BlockNode block in source.Blocks)
         {
             if (!map.TryGetValue(block.Name, out string? renamed)) continue;
             lines[block.Line] = ReplaceFirst(lines[block.Line], block.RawName, Edits.Quote(renamed), block.Type);
-            foreach (FromLine from in block.Froms.Where(f => map.ContainsKey(f.Block))) lines[from.Line] = ReplaceFirst(lines[from.Line], from.RawBlock, Edits.Quote(map[from.Block]), "from");
+            // a line can hold several cables and settings (a block on one line): each is changed inside its own statement, where the name or the value stands as it was read
+            TemplateSpec? template = spec.Templates.GetValueOrDefault(block.Type);
+            foreach (IGrouping<int, FromLine> onLine in block.Froms.Where(f => map.ContainsKey(f.Block)).GroupBy(f => f.Line))
+            {
+                // every place of every name is found in the line as it was read, and only then written, from right to left: a new name that is the old name of
+                // another block (two blocks that swap names) is not changed a second time
+                List<(int At, int Length, string To)> places = [];
+                foreach (IGrouping<string, FromLine> named in onLine.GroupBy(f => f.RawBlock, StringComparer.Ordinal))
+                {
+                    string to = Edits.Quote(map[named.First().Block]);
+                    places.AddRange(Places(lines[onLine.Key], onLine.Key, block, version, template, "from", named.Key, cable: true).Select(at => (at, named.Key.Length, to)));
+                }
+
+                string line = lines[onLine.Key];
+                foreach ((int at, int length, string to) in places.OrderByDescending(x => x.At)) line = line[..at] + to + line[(at + length)..];
+                lines[onLine.Key] = line;
+            }
+
             foreach (Parameter p in block.Parameters)
             {
                 if (slotValues is null || !slotValues.TryGetValue(block.Name + "." + p.Name, out string? value)) continue;
-                lines[p.Line] = ReplaceFirst(lines[p.Line], p.Value, value.Any(char.IsWhiteSpace) ? "\"" + value + "\"" : value, p.Name);
+                string written = value.Any(char.IsWhiteSpace) ? "\"" + value + "\"" : value;
+                string line = lines[p.Line];
+                foreach (int at in Places(line, p.Line, block, version, template, p.Name, p.Value, cable: false).OrderDescending()) line = line[..at] + written + line[(at + p.Value.Length)..];
+                lines[p.Line] = line;
             }
         }
 
@@ -312,6 +338,47 @@ public static class Bundles
     }
 
     // replaces the first occurrence of a word after a marker word (the type of a block, the word from, a parameter name), so a block called like its type keeps its type
+    // The places of a name or a value in the statements of a line that start with a word (the cables from one block, a setting): right behind the word the text has to BE
+    // what was read, not hold it somewhere, so the same letters in another statement or in a longer name stay. Behind the name of a cable's block only its dot can come (a
+    // name may hold a hyphen). The statements are those the parser reads on the line. A setting that stands in the header of the block (at, for) is found there. What is not
+    // found as it was read is refused: a placed block never keeps a name or a value of the bundle unseen. That also refuses a slot on a setting that the parser joins from
+    // several lines into one value, which was left unchanged before.
+    internal static List<int> Places(string line, int at, BlockNode block, int version, TemplateSpec? template, string word, string from, bool cable)
+    {
+        bool oneLine = block.CloseLine == block.Line;
+        OneLineForm? form = oneLine ? OneLineBlock.Read(line) : null;
+        IReadOnlyList<Statement> items = oneLine ? form is { Problem: null } ? form.Items : [] : Statements.Split(line, version, name => Statements.IsProse(template, name));
+        bool Starts(Statement i) => i.Text.StartsWith(word, StringComparison.Ordinal) && i.Text.Length > word.Length && i.Text[word.Length] is ' ' or '\t';
+        List<int> places = [];
+        foreach (Statement item in items.Where(Starts))
+        {
+            int start = word.Length;
+            while (start < item.Text.Length && item.Text[start] is ' ' or '\t') start++;
+            if (!cable && start < item.Text.Length && item.Text[start] == '"' && !from.StartsWith('"')) start++;   // a value in quotes is read without them
+            int end = start + from.Length;
+            if (from.Length == 0 || !item.Text.AsSpan(start).StartsWith(from, StringComparison.Ordinal)) continue;
+            if (cable && (end >= item.Text.Length || item.Text[end] != '.')) continue;   // a longer name that starts the same
+            places.Add(item.Column + start);
+        }
+
+        if (places.Count == 0 && !cable && from.Length > 0 && !items.Any(Starts) && (!oneLine || form is not null))
+        {
+            // in the header of the block: only the header is searched, behind the word
+            string head = oneLine ? line[..(form!.Open + 1)] : line;
+            int after = head.IndexOf(word, StringComparison.Ordinal);
+            int found = after < 0 ? -1 : head.IndexOf(from, after + word.Length, StringComparison.Ordinal);
+            if (found >= 0) places.Add(found);
+        }
+
+        if (places.Count == 0)
+        {
+            string what = cable ? $"the cable from {from}" : $"the value of {word}";
+            throw new AmpleException("AMP5391", $"The bundle cannot be placed: {what} of '{block.Name}' is not written on line {at + 1} of its blocks as it was read. Nothing was changed.");
+        }
+
+        return places;
+    }
+
     private static string ReplaceFirst(string line, string from, string to, string after)
     {
         int start = line.IndexOf(after, StringComparison.Ordinal);

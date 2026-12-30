@@ -23,6 +23,14 @@ public static partial class BlockPaste
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(choices);
+        // a cable or a value that cannot come along is left out by its line: a copied block on one line is read over several lines for that, and one that comes
+        // along as it is goes back to its line
+        if (source.Document.Blocks.Any(b => b.CloseLine == b.Line) && source.Document.Again is { } again && SpreadText.Of(source.Document.Text, source.Document.Spec ?? context.Spec) is { } spread)
+        {
+            BlockPastePlan plan = Plan(text, context, source with { Document = again(spread.Text) }, choices);
+            return plan.Text is { } pasted ? plan with { Text = spread.Back(pasted, text) } : plan;
+        }
+
         Work work = new(context, source, choices);
         SongEditResult made = SongLineEnds.Keep(text, work.Into);
         return made.Ok ? new(made.Text, null, work.Names, work.Notes) { Code = work.Code, SoundChoices = work.SoundChoices } : new(null, made.Error, [], work.Notes);

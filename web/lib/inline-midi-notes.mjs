@@ -1,12 +1,13 @@
 // The notes line of a midi-clip that the inline note editor can open (the pencil in the gutter of the source editor). Pure: no DOM, no store.
 import { isCompactMidiNotes } from './expanded-midi-notes.js';
+import { asLines, readOneLine } from './one-line-block.mjs';
 
 /** The lines of a song as the note editor reads them (CRLF read as LF). */
 export const noteLinesOf = (source) => source.replace(/\r\n/g, '\n').split('\n');
 
 function unquote(value) { return value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1).replace(/\\(["\\nt])/g, (_, c) => ({ n: '\n', t: '\t' }[c] || c)) : value; }
 export function head(line) {
-  const match = /^\s*midi-clip\s+("(?:[^"\\]|\\.)*"|[^\s]+)\s+.*\{\s*$/.exec(line);
+  const match = /^\s*midi-clip\s+("(?:[^"\\]|\\.)*"|[^\s]+)\s+.*\{\s*$/.exec(readOneLine(line) ? line.slice(0, readOneLine(line).open + 1) : line);
   return match ? unquote(match[1]) : null;
 }
 
@@ -14,6 +15,7 @@ export function head(line) {
 export function locateLines(lines, name, lineHint = -1) {
   let first = lineHint >= 0 && head(lines[lineHint] || '') === name ? lineHint : lines.findIndex((line) => head(line) === name);
   if (first < 0) return null;
+  lines = asLines(lines, first).lines;   // a clip on one line is written over several lines by the edit that changes it
   let depth = 1, close = -1, ppq = 1_000_000, notes = null;
   for (let i = first + 1; i < lines.length; i++) {
     const line = lines[i].trim();

@@ -9,7 +9,7 @@ const loaded = new WeakMap();
 /** { set(params, seed), noteOn(pitch, velocity, at), noteOff(pitch, at), allOff(), connect(destination) } for an audio context (a promise). */
 export function modalLive(ctx) {
   if (!loaded.has(ctx)) {
-    loaded.set(ctx, Promise.all([ctx.audioWorklet.addModule('/lib/modal-worklet.mjs'), loadModalSamples(getToken())]).then(([, bytes]) => {
+    loaded.set(ctx, Promise.all([ctx.audioWorklet.addModule(new URL('../lib/modal-worklet.mjs', import.meta.url)), loadModalSamples(getToken())]).then(([, bytes]) => {
       const node = new AudioWorkletNode(ctx, 'ample-modal', { numberOfInputs: 0, outputChannelCount: [2] });
       const send = (message) => node.port.postMessage(message);
       send({ type: 'samples', bytes });

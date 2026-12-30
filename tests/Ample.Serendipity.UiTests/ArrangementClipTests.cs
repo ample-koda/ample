@@ -8,6 +8,7 @@ namespace Ample.Serendipity.UiTests;
 /// The arrangement through the real window (plan/native-studio-gaps.md C3, C5): the ruler as a keyboard stop for the chosen bars, a split and a refused copy from the keys,
 /// and the exact timing of a clip through its dialog. What the view chose is read from its item status, what the song did from the status bar.
 /// </summary>
+[StudioCloses]
 public sealed class ArrangementClipTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);

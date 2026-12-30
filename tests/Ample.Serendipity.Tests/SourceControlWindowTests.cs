@@ -95,6 +95,27 @@ public sealed class SourceControlWindowTests
     });
 
     [Fact]
+    public void A_saved_file_stays_in_the_list_until_the_disk_is_read_again() => Check(rig =>
+    {
+        MainWindow window = rig.Window;
+        string first = rig.Song.Text;
+        Do(window.RefreshChangesAsync());
+        rig.Song.RestoreText(Edited, "typed");
+        Assert.Contains("song.amplet, not saved yet", window.SourceControlView.Listed);
+        System.IO.File.WriteAllText(rig.File("song.amplet"), Edited);
+        rig.Song.MarkSaved(Edited);
+        Assert.Contains("song.amplet, changed", window.SourceControlView.Listed);   // at once, before the disk was read
+        Do(window.RefreshChangesAsync());
+        WpfThread.PumpUntil(() => window.SourceControlView.Listed.Contains("song.amplet, changed"), 0);
+
+        rig.Song.RestoreText(first, "typed");
+        System.IO.File.WriteAllText(rig.File("song.amplet"), first);
+        rig.Song.MarkSaved(first);
+        Do(window.RefreshChangesAsync());
+        WpfThread.PumpUntil(() => window.SourceControlView.Listed.Count == 0, 0);   // saved as it was in the checkpoint: the read takes the row away
+    });
+
+    [Fact]
     public void Discarding_puts_the_file_back_on_the_disk_and_one_undo_brings_the_changes_back() => Check(rig =>
     {
         SongDocument song = rig.Song;

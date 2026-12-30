@@ -1,3 +1,4 @@
+using Ample.Audio.Engine;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;

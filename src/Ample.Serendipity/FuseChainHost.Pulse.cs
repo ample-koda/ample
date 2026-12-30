@@ -31,11 +31,13 @@ public sealed partial class FuseChainHost
 
     /// <summary>Plays the whole song in Pulse: at once, with no full build first; the missing takes come in on a bar line when they are built.</summary>
     /// <param name="song">The song.</param>
+    /// <param name="everyLine">Plays the live tree in every Pulse mode: the other modes play takes, where no line can be taken out.</param>
     /// <returns>False when the song has no master block.</returns>
-    public bool PlayPulse(SongDocument song)
+    public bool PlayPulse(SongDocument song, bool everyLine = false)
     {
         ArgumentNullException.ThrowIfNull(song);
         if (session() is not { } current || MasterOf(current, song) is not { } master) return false;
+        Asked++;
         Logged?.Invoke("start", "Pulse play: " + Path.GetFileName(song.Path), null);
         hotOnly = false;   // no hot set: everything that can run live runs live
         hotOrder.Clear();
@@ -43,7 +45,7 @@ public sealed partial class FuseChainHost
         pulseDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         diagnostics.Clear();
         StopSegments();
-        Launch(() => StartPulseAsync(song, master.Name), "Pulse cannot start: ");
+        Launch(() => StartPulseAsync(song, master.Name, everyLine), "Pulse cannot start: ");
         return true;
     }
 
@@ -143,7 +145,7 @@ public sealed partial class FuseChainHost
             held.Hold(true);
             // W15: the notes of every note block and the takes in the cache in one pass; when nothing plays yet it may hold the start only a moment,
             // what it has not found by then plays silent (RENDER) and comes in on a bar line when the pass lands
-            Task prepared = held.Prepare(song.Path, song.Text, PassOf(parsed));
+            Task prepared = held.Prepare(song.Path, song.Text, PassOf(parsed, held.Spec));
             // a remake while a tree plays waits for the pass (the old tree plays on meanwhile); a jump does not: the old tree plays the old place, and a
             // jump during the first pass waited for all of it (7.4 s on a cold Transcendence)
             await Task.WhenAny(prepared, Task.Delay(QuickStart(voice is null, seek) ? PassWaitMs : 60_000));
@@ -192,7 +194,7 @@ public sealed partial class FuseChainHost
     {
         ArgumentNullException.ThrowIfNull(parsed);
         HashSet<(string, string)> found = [];
-        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped && StreamingInstruments.Types.Contains(b.Type)))
+        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped && StreamingInstruments.PlaysInRealTime(b.Type)))
         {
             foreach (FromLine f in b.Froms.Where(f => !f.Disabled && (f.Input == "notes" || (b.Type == "midi-render" && f.Input == "sequence")))) found.Add((f.Block, f.Output));
         }
@@ -203,12 +205,13 @@ public sealed partial class FuseChainHost
     /// <summary>What the one pass builds: the notes of every live instrument and the controls a block reads (their takes are then in the cache, so
     /// the host reads a control and builds none: a build of the session per control took 8 to 24 s on Transcendence, 2026-12-17).</summary>
     /// <param name="parsed">The song.</param>
+    /// <param name="spec">The templates.</param>
     /// <returns>The blocks and outputs.</returns>
-    internal static IReadOnlyCollection<(string Block, string Output)> PassOf(AmpleDocument parsed)
+    internal static IReadOnlyCollection<(string Block, string Output)> PassOf(AmpleDocument parsed, SpecData spec)
     {
         ArgumentNullException.ThrowIfNull(parsed);
         HashSet<(string, string)> found = [.. NotesOf(parsed)];
-        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped)) foreach (ControlRef c in b.ControlRefs) found.Add((c.Block, c.Output));
+        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped)) foreach (ControlLines.Line c in ControlLines.Of(b, spec)) found.Add((c.Block, c.Output));
         return found;
     }
 
@@ -218,19 +221,7 @@ public sealed partial class FuseChainHost
     /// </summary>
     /// <param name="parsed">The song.</param>
     /// <returns>The bars.</returns>
-    internal static int SongBars(AmpleDocument parsed)
-    {
-        ArgumentNullException.ThrowIfNull(parsed);
-        int bars = 0;
-        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped))
-        {
-            int end = b.Parts.Count > 0 ? b.Parts.Max(p => p.At + p.Length - 1)
-                : b.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double n } ? (int)n : 0;
-            bars = Math.Max(bars, end);
-        }
-
-        return bars == 0 ? 8 : bars;
-    }
+    internal static int SongBars(AmpleDocument parsed) => FusePlan.SongBars(parsed);
 
     /// <summary>What a measuring block waits for, in plain words ("master_loud measures its input (the take of mix) ..."), for those whose take still builds.</summary>
     /// <param name="measurers">Measuring block -> the block whose take it measures.</param>
@@ -267,12 +258,7 @@ public sealed partial class FuseChainHost
     /// <param name="bar">The first bar, from 1.</param>
     /// <param name="bars">How many.</param>
     /// <returns>The frames.</returns>
-    internal static long FramesOf(StreamTiming timing, int bar, int bars)
-    {
-        if (timing.Song is not { } song) return (long)bars * timing.SamplesPerBar;
-        long frames = song.Frames(bar, bars);
-        return timing.DeviceRate == timing.SongRate ? frames : frames * timing.DeviceRate / timing.SongRate;
-    }
+    internal static long FramesOf(StreamTiming timing, int bar, int bars) => TimeLength.FramesOf(timing, bar, bars);
 
     /// <summary>
     /// The placement of a branch the build places at a bar (an input of a mixer or bus, <see cref="FusePlan.PlacedBar"/>): its bottom is wrapped in a
@@ -292,9 +278,15 @@ public sealed partial class FuseChainHost
         long at = FramesOf(timing, 1, plan.PlacedBar - 1);   // the build's range starts at bar 1
         long length = bottom is TailedInput tailed ? tailed.TotalFrames   // Z99: the tail is part of what is placed
             : bottom is JoinSource joined ? joined.TotalFrames   // every part of a join and the gaps
+            : bottom is CutSource cut ? cut.TotalFrames   // the bars of the effect that reads it, not those of the sound
+            : bottom is TimeSource turned ? turned.TotalFrames
             : bottom is SendSource sent && FuseChainVoice.LongestLap(sent.Voices) is var longest and > 0 ? longest   // all of its inputs, not the first
             : bottom.FirstTake?.LengthFrames ?? (bottom as InstrumentInput)?.Instrument.LengthFrames ?? long.MaxValue;
-        if (parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts: [var part] }) length = Math.Min(length, FramesOf(timing, plan.PlacedBar, part.Length));   // its own bars
+        if (bottom is not CutSource && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts: [var part] })
+        {
+            length = Math.Min(length, FramesOf(timing, plan.PlacedBar, part.Length));   // its own bars
+        }
+
         // the lap: the song, and what rings on after it when the build has a tail; Pulse goes round with the song, and the echo rings on into the next lap
         long song = FramesOf(timing, 1, BuildSongBars(parsed, current));
         if (bottom is TakeInput { FirstTake: { } take } && length > song - at && song > at && Ample.Engine.Engine.BuildEngine.EchoEnds(parsed).Any(b => b.Name == plan.Source))
@@ -509,11 +501,19 @@ public sealed partial class FuseChainHost
         ArgumentNullException.ThrowIfNull(parsed);
         ArgumentNullException.ThrowIfNull(plan);
         bool mono;
-        if (plan.Inputs is { Count: > 0 } inputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } mixer)
+        if (plan.Cut is not null)
+        {
+            mono = ExpectedMono(parsed, spec, plan.Inputs![FusePlan.CutPort]);
+        }
+        else if (plan.Timed is { } type && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } turned)
+        {
+            // a cut writes a stereo file, whatever goes in; the others keep the channels of their sound
+            mono = Ample.Audio.Engine.ChannelMode.Of(turned, parsed) == "mono" || (type != "cut" && ExpectedMono(parsed, spec, plan.Inputs![FusePlanTime.Sound]));
+        }
+        else if (plan.Inputs is { Count: > 0 } inputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { } mixer)
         {
             string? Value(string name) => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
-            bool placed = (Value("pan") ?? "c").Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(p => p is not ("c" or "centre" or "center" or "0"))
-                || Value("channels") == "stereo";
+            bool placed = LiveTwins.Places(mixer) || Value("channels") == "stereo";
             mono = mixer.Type == "join" ? Ample.Audio.Engine.ChannelMode.Of(mixer, parsed) == "mono"   // a join's file is stereo, whatever goes in
                 : Value("channels") == "mono" || (inputs.Values.All(i => ExpectedMono(parsed, spec, i)) && !placed);   // as BottomAsync decides
         }
@@ -656,7 +656,7 @@ public sealed partial class FuseChainHost
             {
                 System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
                 AmpleDocument parsed = held.ParseForPlay(text);
-                IReadOnlyCollection<(string Block, string Output)> notes = PassOf(parsed);
+                IReadOnlyCollection<(string Block, string Output)> notes = PassOf(parsed, held.Spec);
                 if (notes.Count == 0) return;
                 await held.Prepare(path, text, notes).ConfigureAwait(false);
                 int levels = MeasureTwins(current, parsed, held);

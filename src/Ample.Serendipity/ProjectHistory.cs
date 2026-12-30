@@ -309,6 +309,14 @@ public sealed class ProjectHistory(IFileSystem fs, IClock clock, string root, Fu
         return ActAsync(async history => await history.PromoteAsync(line, expectedHead: expectedHead, cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken);
     }
 
+    /// <inheritdoc/>
+    public Task<MergeSides> ReadMergeAsync(string line, CancellationToken cancellationToken = default) => ReadWithAsync(
+        async history => await history.ReadMergeAsync(line, cancellationToken).ConfigureAwait(false), null, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<NodeInfo> MergeAsync(MergeSides sides, IReadOnlyDictionary<string, string> files, CancellationToken cancellationToken = default) =>
+        ActAsync(async history => await history.MergeAsync(sides, files, cancellationToken).ConfigureAwait(false), cancellationToken);
+
     /// <summary>Puts a branch away; <see cref="RestoreLineAsync"/> undoes it.</summary>
     /// <param name="line">The branch.</param>
     /// <param name="reason">Why.</param>

@@ -122,12 +122,12 @@ public sealed class JoinSource : IFuseInput, IBranched
     {
         int k = PartAt(at);
         if (k < 0) return (int)Math.Max(1, Math.Min(Gap, NextStart(at) - at));
-        int ready = rings[k]?.Contiguous() ?? inputs[k].Input.Contiguous();
+        int ready = rings[k]?.Contiguous() ?? inputs[k].Contiguous();
         return ready <= 0 ? 0 : (int)Math.Min(ready, starts[k] + lengths[k] - at);
     }
 
     /// <inheritdoc/>
-    public long NextFrame() => PartAt(at) is var k and >= 0 && (rings[k]?.NextFrame() ?? inputs[k].Input.NextFrame()) < 0 ? -1 : at;
+    public long NextFrame() => PartAt(at) is var k and >= 0 && (rings[k]?.NextFrame() ?? inputs[k].NextFrame()) < 0 ? -1 : at;
 
     /// <summary>Gets whether the chain of the part that sounds now has frames ready (a gap always has).</summary>
     /// <returns>True when a pull would find frames.</returns>

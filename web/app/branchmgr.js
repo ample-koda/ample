@@ -11,6 +11,10 @@ import { histModel, shortId } from './history-model.js';
 
 const B = { q: '', folded: new Set(), archived: false, focus: null, refocus: null };
 
+const mergedTag = (name, into) => el('span', {
+  className: 'tag merged', textContent: `merged into ${into}`, title: `${into} has everything of ${name}. A new checkpoint on ${name} takes this away`,
+});
+
 async function bringBack(name) {
   try { await api.post('/api/history/restore-line', { line: name, reason: 'brought back in the branch manager' }); await loadHistory(); toast(`${name} is back.`); } catch (x) { toast(x.message); }
 }
@@ -75,7 +79,7 @@ export function renderBranchManager() {
     const title = el('div', { className: 't' }, [
       p.hasChildren ? fold() : '',
       el('b', { textContent: `${l.name === 'studio' ? '★ ' : ''}${l.name === m.h.current ? '● ' : ''}${l.name}` }),
-      l.archived ? el('span', { className: 'tag', textContent: 'dropped' }) : '',
+      l.archived ? el('span', { className: 'tag', textContent: 'dropped' }) : p.mergedInto ? mergedTag(l.name, p.mergedInto) : '',
     ]);
     const dots = el('div', { className: 'dots' });
     p.dots.forEach((n) => dots.append(el('i', { title: `${shortId(n.nodeId)} ${n.message}`, className: n.nodeId === m.hereId ? 'here' : '' })));

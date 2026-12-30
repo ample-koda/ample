@@ -247,7 +247,12 @@ test('W-UI-39 crop, reverse, normalize and a drawn wave make new files, and Undo
   expect(readWav(bytesOf(`${folder}/${await nameNow()}`)).frames).toBe(50);
   await undoGivesBack(page, () => fileText(file), before);
   await side.getByRole('button', { name: 'Draw', exact: true }).click();
-  const box = await inView<{ x: number; y: number; w: number }>(page, "v => { const b = v.panels.get('Sample').wave.element.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width }; }");
+  const box = await inView<{ x: number; y: number; w: number }>(page, `v => {
+    const e = v.panels.get('Sample').wave.element;
+    e.scrollIntoView({ block: 'nearest' });
+    const b = e.getBoundingClientRect();
+    return { x: b.x, y: b.y, w: b.width };
+  }`);
   await page.mouse.move(box.x + 30, box.y + 10);
   await page.mouse.down();
   await page.mouse.move(box.x + 60, box.y + 30, { steps: 3 });

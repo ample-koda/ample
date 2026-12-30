@@ -9,6 +9,8 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
+    <!-- built with the tests and started by them as a second process (TakebankTwoProcessTests); not referenced as code -->
+    <ProjectReference Include="../Ample.Storage.TestProcess/Ample.Storage.TestProcess.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
     <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />
     <ProjectReference Include="../../src/Ample.Storage/Ample.Storage.csproj" />

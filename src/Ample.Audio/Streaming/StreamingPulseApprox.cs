@@ -11,11 +11,8 @@ public static partial class StreamingEffects
     /// <summary>Gets the block types that have a Pulse approximation (autotune, granular, stretch at another speed or along a speed curve).</summary>
     public static IReadOnlyCollection<string> PulseTypes { get; } = ["autotune", "granular", "stretch"];
 
-    private static readonly string[] GranularValues = ["grain", "density", "scatter", "pitch"];
-    private static readonly string[] AutotuneValues = ["speed", "amount", "key"];
-
     /// <summary>
-    /// The Pulse approximation of a block that Fuse plays from its take, or null when there is none for these values (an automated value, another type, a
+    /// The Pulse approximation of a block that Fuse plays from its take, or null when there is none for these values (a curve that Build does not read, another type, a
     /// key that cannot be read). Never exact (off passes the input on and is exact).
     /// </summary>
     /// <param name="blockType">The block type.</param>
@@ -52,16 +49,23 @@ public static partial class StreamingEffects
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : fallback;
         if (blockType == "granular")
         {
-            if (GranularValues.Any(p => Automation.Is(T(p)))) return null;
+            if (Automation.Is(T("pitch"))) return null;   // Build reads no curve there
+            if (!Curve("grain", 10, 1000, out FollowedValue? grains) || !Curve("density", 1, 400, out FollowedValue? densities)
+                || !Curve("scatter", 0, 100, out FollowedValue? scatters)) return null;
             return new GranularApproxStream(
                 Math.Clamp(Num("grain", 120), 10, 1000), Math.Clamp(Num("density", 40), 1, 400), Math.Clamp(Num("scatter", 60), 0, 100) / 100,
                 Math.Clamp(Num("pitch", 0), 0, 12), sampleRate, c)
             {
                 Floats = FloatsOf("granular", timing),
+                Timing = timing,
+                GrainCurve = grains,
+                DensityCurve = densities,
+                ScatterCurve = scatters,
             };
         }
 
-        if (AutotuneValues.Any(p => Automation.Is(T(p)))) return null;
+        if (Automation.Is(T("speed")) || Automation.Is(T("key"))) return null;   // Build reads no curve there
+        if (!Curve("amount", 0, 100, out FollowedValue? amounts)) return null;
         string key = T("key");
         bool auto = key.Length == 0 || key.Equals("auto", StringComparison.OrdinalIgnoreCase);
         bool[] scale;
@@ -77,7 +81,25 @@ public static partial class StreamingEffects
         return new AutotuneApproxStream(scale, auto, Math.Clamp(Num("speed", 20), 0, 1000), Math.Clamp(Num("amount", 100), 0, 100) / 100, sampleRate, c)
         {
             Floats = FloatsOf("autotune", timing),
+            Timing = timing,
+            AmountCurve = amounts,
         };
+
+        // the curve of a parameter; false when its text is a curve that cannot be followed (no place in the song, a text Build refuses)
+        bool Curve(string name, int min, int max, out FollowedValue? followed)
+        {
+            followed = null;
+            if (!Automation.Is(T(name))) return true;
+            if (LiveCurve.Of(T(name), timing, v => v, fades: false, scale: 100) is not { } curve) return false;
+            followed = new FollowedValue(curve, min, max);
+            return true;
+        }
+    }
+
+    // a value that follows a curve of the song, in hundredths, held inside the limits of its block
+    private sealed record FollowedValue(LiveCurve Curve, int Min, int Max)
+    {
+        public double At(long songFrame) => Math.Clamp(Curve.At(songFrame) / 100.0, Min, Max);
     }
 
     /// <summary>
@@ -87,7 +109,7 @@ public static partial class StreamingEffects
     /// heard so far (the profiles Build uses). Build follows the whole input, keeps vibrato and slides as asked and shifts spectrally: this is close in
     /// pitch, not in samples. Allocates nothing after it is made.
     /// </summary>
-    private sealed class AutotuneApproxStream : IStreamingEffect, IFloatStreamingEffect
+    private sealed class AutotuneApproxStream : IRetunableEffect, IFloatStreamingEffect
     {
         private const int Low = 65;
         private const int High = 1000;
@@ -96,9 +118,10 @@ public static partial class StreamingEffects
         private static readonly double[] MajorProfile = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
         private static readonly double[] MinorProfile = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
         private readonly bool[] scale;
-        private readonly bool auto;
-        private readonly double follow;
-        private readonly double amount;
+        private bool auto;
+        private double follow;
+        private double amount;
+        private long at;   // the frame of the take that comes in
         private readonly int channels;
         private readonly int factor;
         private readonly int small;
@@ -147,6 +170,25 @@ public static partial class StreamingEffects
 
         public string BlockType => "autotune";
 
+        public StreamTiming? Timing { get; init; }
+
+        public FollowedValue? AmountCurve { get; set; }
+
+        // new values on the pitch that is being followed: the correction glides to them at the speed of the block, so nothing clicks
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not AutotuneApproxStream o || o.channels != channels || o.size != size || o.Floats != Floats) return false;
+            if (o.auto && !auto)
+            {
+                Array.Clear(weight);   // the key is learnt from here
+                voiced = 0;
+            }
+
+            if (!o.auto || !auto) o.scale.CopyTo(scale, 0);
+            (auto, follow, amount, AmountCurve) = (o.auto, o.follow, o.amount, o.AmountCurve);
+            return true;
+        }
+
         /// <summary>Gets a value indicating whether the twin reads and gives floats (ample 3): the same approximation, no 16-bit step on the way in or out.</summary>
         public bool Floats { get; init; }
 
@@ -156,6 +198,7 @@ public static partial class StreamingEffects
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
+            if (takeFrame >= 0) at = takeFrame;
             for (int f = 0; f < frames; f++)
             {
                 double mono = 0;
@@ -172,6 +215,7 @@ public static partial class StreamingEffects
                 }
 
                 written++;
+                at++;
                 delay += 1 - EngineMath.Exp2(correction / 12);
                 if (delay < 0) delay += shiftWindow;
                 else if (delay >= shiftWindow) delay -= shiftWindow;
@@ -181,6 +225,12 @@ public static partial class StreamingEffects
         public bool Exact => false;
 
         public int LatencyFrames => shiftWindow / 2;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0) at = takeFrame;
+            Process(interleaved, frames);
+        }
 
         public void Process(Span<int> interleaved, int frames)
         {
@@ -200,6 +250,7 @@ public static partial class StreamingEffects
                 }
 
                 written++;
+                at++;
                 delay += 1 - EngineMath.Exp2(correction / 12);   // a higher pitch reads faster, so the delay shrinks
                 if (delay < 0) delay += shiftWindow;
                 else if (delay >= shiftWindow) delay -= shiftWindow;
@@ -214,7 +265,7 @@ public static partial class StreamingEffects
             lowAt = lowCount = summed = sinceHop = voiced = 0;
             sum = correction = target = 0;
             previous = double.NaN;
-            written = 0;
+            written = at = 0;
             delay = shiftWindow / 2.0;
         }
 
@@ -240,11 +291,15 @@ public static partial class StreamingEffects
                 if (auto) Learn(midi);
                 double note = Nearest(midi);
                 previous = note;
-                target = (note - midi) * amount;
+                target = (note - midi) * AmountNow();
             }
 
             correction += (target - correction) * follow;
         }
+
+        // the amount at the place that is heard now
+        private double AmountNow() =>
+            AmountCurve is { } curve && Timing is { } timing ? curve.At(timing.SongSample(Math.Max(0, at - LatencyFrames))) / 100 : amount;
 
         // YIN over the last window (the cumulative mean normalised difference, a threshold of 0.15, a parabola through the minimum); NaN when not voiced
         private double Pitch()
@@ -345,39 +400,41 @@ public static partial class StreamingEffects
     /// places its grains anywhere in the whole input with the song's seed: this is the same texture, never the same samples. It reads half a grain ahead
     /// (at most 50 ms of look-ahead), so a grain can be centred on the moment it plays. Allocates nothing after it is made.
     /// </summary>
-    private sealed class GranularApproxStream : IStreamingEffect, IFloatStreamingEffect
+    private sealed class GranularApproxStream : IRetunableEffect, IFloatStreamingEffect
     {
         private const int MaxGrains = 64;
-        private readonly int grain;
-        private readonly int spacing;
-        private readonly double scatter;
-        private readonly double pitch;
-        private readonly double scale;
+        private const int WindowSteps = 4096;
+        private static readonly float[] Hann = [.. Enumerable.Range(0, WindowSteps + 2).Select(i => (float)(0.5 - (0.5 * EngineMath.Cos(2 * Math.PI * i / WindowSteps))))];
+        private readonly int rate;
+        private double grainMs;
+        private double density;
+        private double scatter;
+        private double pitch;
         private readonly int channels;
         private readonly int span;
         private readonly int ahead;
-        private readonly float[] hann;
         private readonly double[][] ring;
         private readonly double[] from = new double[MaxGrains];
         private readonly double[] speed = new double[MaxGrains];
         private readonly int[] age = new int[MaxGrains];
+        private readonly int[] length = new int[MaxGrains];
+        private readonly double[] gain = new double[MaxGrains];
         private readonly bool[] on = new bool[MaxGrains];
         private long written;
+        private long at;   // the frame of the take that comes in
         private int sinceGrain;
         private ulong state = 0x9E3779B97F4A7C15UL;
 
         public GranularApproxStream(double grainMs, double density, double scatter, double pitch, int rate, int channels)
         {
-            grain = Math.Max(64, (int)(grainMs * rate / 1000));
-            spacing = Math.Max(1, (int)(rate / density));
+            this.rate = rate;
+            this.grainMs = grainMs;
+            this.density = density;
             this.scatter = scatter;
             this.pitch = pitch;
-            scale = 1 / Math.Sqrt(Math.Max(1, grain / (double)spacing));
             this.channels = channels;
-            ahead = Math.Min(grain / 2, rate / 20);
-            span = (rate * 4) + (grain * 2) + 4;
-            hann = new float[grain];
-            for (int i = 0; i < grain; i++) hann[i] = (float)(0.5 - (0.5 * EngineMath.Cos(2 * Math.PI * i / grain)));
+            ahead = rate / 20;
+            span = (rate * 6) + 4;   // four seconds to scatter in and the longest grain twice
             ring = [new double[span], new double[span]];
         }
 
@@ -390,14 +447,15 @@ public static partial class StreamingEffects
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
         {
+            if (takeFrame >= 0) at = takeFrame;
             for (int f = 0; f < frames; f++)
             {
                 int slot = (int)(written % span);
                 for (int ch = 0; ch < channels; ch++) ring[ch][slot] = interleaved[(f * channels) + ch] * 32768.0;
                 written++;
+                at++;
                 if (sinceGrain-- <= 0)
                 {
-                    sinceGrain = spacing - 1;
                     Start();
                 }
 
@@ -407,24 +465,48 @@ public static partial class StreamingEffects
                     for (int g = 0; g < MaxGrains; g++)
                     {
                         if (!on[g]) continue;
-                        y += Read(ring[ch], from[g] + (age[g] * speed[g])) * hann[age[g]];
+                        y += Read(ring[ch], from[g] + (age[g] * speed[g])) * Window(g);
                     }
 
-                    interleaved[(f * channels) + ch] = (float)(y * scale / 32768.0);
+                    interleaved[(f * channels) + ch] = (float)(y / 32768.0);
                 }
 
                 for (int g = 0; g < MaxGrains; g++)
                 {
-                    if (on[g] && ++age[g] >= grain) on[g] = false;
+                    if (on[g] && ++age[g] >= length[g]) on[g] = false;
                 }
             }
         }
 
         public string BlockType => "granular";
 
+        public StreamTiming? Timing { get; init; }
+
+        public FollowedValue? GrainCurve { get; set; }
+
+        public FollowedValue? DensityCurve { get; set; }
+
+        public FollowedValue? ScatterCurve { get; set; }
+
+        // new values from the next grain on: the grains that sound finish as they were, so nothing clicks and the window of the input stays
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not GranularApproxStream o || o.channels != channels || o.rate != rate || o.Floats != Floats) return false;
+            (grainMs, density, scatter, pitch) = (o.grainMs, o.density, o.scatter, o.pitch);
+            (GrainCurve, DensityCurve, ScatterCurve) = (o.GrainCurve, o.DensityCurve, o.ScatterCurve);
+            sinceGrain = Math.Min(sinceGrain, Math.Max(1, (int)(rate / density)));   // a denser cloud does not wait for the thin one
+            return true;
+        }
+
         public bool Exact => false;
 
         public int LatencyFrames => ahead;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame >= 0) at = takeFrame;
+            Process(interleaved, frames);
+        }
 
         public void Process(Span<int> interleaved, int frames)
         {
@@ -433,9 +515,9 @@ public static partial class StreamingEffects
                 int slot = (int)(written % span);
                 for (int ch = 0; ch < channels; ch++) ring[ch][slot] = interleaved[(f * channels) + ch];
                 written++;
+                at++;
                 if (sinceGrain-- <= 0)
                 {
-                    sinceGrain = spacing - 1;
                     Start();
                 }
 
@@ -445,15 +527,15 @@ public static partial class StreamingEffects
                     for (int g = 0; g < MaxGrains; g++)
                     {
                         if (!on[g]) continue;
-                        y += Read(ring[ch], from[g] + (age[g] * speed[g])) * hann[age[g]];
+                        y += Read(ring[ch], from[g] + (age[g] * speed[g])) * Window(g);
                     }
 
-                    interleaved[(f * channels) + ch] = FixedAudio.Clip((long)Math.Round(y * scale));
+                    interleaved[(f * channels) + ch] = FixedAudio.Clip((long)Math.Round(y));
                 }
 
                 for (int g = 0; g < MaxGrains; g++)
                 {
-                    if (on[g] && ++age[g] >= grain) on[g] = false;
+                    if (on[g] && ++age[g] >= length[g]) on[g] = false;
                 }
             }
         }
@@ -462,7 +544,7 @@ public static partial class StreamingEffects
         {
             foreach (double[] r in ring) Array.Clear(r);
             Array.Clear(on);
-            written = 0;
+            written = at = 0;
             sinceGrain = 0;
             state = 0x9E3779B97F4A7C15UL;
         }
@@ -471,17 +553,33 @@ public static partial class StreamingEffects
         // into the window; a grain at a faster speed starts early enough not to read past the newest frame
         private void Start()
         {
+            // the values at the place that is heard now, read at the start of each grain as Build does
+            long song = Timing is { } timing ? timing.SongSample(Math.Max(0, at - ahead)) : 0;
+            int grain = Math.Max(64, (int)((GrainCurve?.At(song) ?? grainMs) * rate / 1000));
+            int spacing = Math.Max(1, (int)(rate / (DensityCurve?.At(song) ?? density)));
+            double spread = ScatterCurve is { } follows ? follows.At(song) / 100 : scatter;
+            sinceGrain = spacing - 1;
             int g = Array.IndexOf(on, false);
             if (g < 0) return;   // more grains at once than the most: the gain of the others keeps the level
             double s = pitch == 0 ? 1 : EngineMath.Exp2(((Next() * 2) - 1) * pitch / 12);
-            double window = Math.Min(written, span - (grain * 2) - 4);
-            double back = Next() * scatter * window;
-            double first = written - 1 - (grain * s) - back;
+            double window = Math.Min(written, rate * 4);
+            double back = Next() * spread * window;
+            double first = written - 1 - (grain * s) - back - Math.Max(0, ahead - (grain / 2));   // a short grain waits in the look-ahead
             if (first < written - span + 2) first = written - span + 2;
             from[g] = Math.Max(0, first);
             speed[g] = s;
             age[g] = 0;
+            length[g] = grain;
+            gain[g] = 1 / Math.Sqrt(Math.Max(1, grain / (double)spacing));
             on[g] = true;
+        }
+
+        // the Hann window of a grain times its level
+        private double Window(int g)
+        {
+            double place = age[g] * (double)WindowSteps / length[g];
+            int step = (int)place;
+            return (Hann[step] + ((Hann[step + 1] - Hann[step]) * (place - step))) * gain[g];
         }
 
         private double Next()
@@ -501,6 +599,7 @@ public static partial class StreamingEffects
             return a + ((b - a) * frac);
         }
     }
+
     /// <summary>
     /// The real-time stretch of Pulse (PULSE2): another speed, or a speed curve, as Build lays its grains (50 ms triangles, half a grain apart, each read at
     /// the speed of its place), but the reading is anchored to the song once per bar: slower reads from the bar's start (behind the song), faster ends on

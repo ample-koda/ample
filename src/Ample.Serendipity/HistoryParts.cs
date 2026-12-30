@@ -202,7 +202,7 @@ public sealed class RevisionCell : HistoryDrawing
         if (Slot is not { } slot) return;
         foreach (RevisionLink link in slot.Links)
         {
-            Pen pen = new(Row ? Of(link.Branch) : Line, 2);
+            Pen pen = new(Row || link.Merge ? Of(link.Branch) : Line, link.Merge ? 1.2 : 2);
             if (link.Dashed) pen.DashStyle = new DashStyle([2, 2], 0);
             pen.Freeze();
             Point from = Place(link.From), to = Place(link.To);

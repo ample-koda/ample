@@ -5,6 +5,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Steering a parameter with a control from the Properties window (plan C1, spec control-lanes).</summary>
+[StudioCloses]
 public sealed class ControlSteeringUiTests
 {
     private const string Song = "composition \"controls\" { ample 1  tempo 120  master-seed 5 }\n\n"

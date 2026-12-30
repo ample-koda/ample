@@ -17,6 +17,7 @@ public static class TimelineEdits
     /// <summary>Sets the start and length (in bars) of part <paramref name="partIndex"/> of a block; returns the new text or why it was refused.</summary>
     public static (string? Text, string? Error) WithPart(AmpleDocument doc, string text, string block, int partIndex, int at, int length)
     {
+        if (Edits.OnLines(doc, text, null, (d, t) => WithPart(d, t, block, partIndex, at, length)) is { } spread) return spread;
         BlockNode? b = doc.Blocks.FirstOrDefault(x => string.Equals(x.Name, block, StringComparison.Ordinal));
         if (b is null) return (null, $"There is no block named \"{block}\".");
         if (partIndex < 0 || partIndex >= b.Parts.Count) return (null, $"Block \"{block}\" has no part {partIndex + 1}.");
@@ -62,6 +63,7 @@ public static class TimelineEdits
     /// </summary>
     public static (string? Text, string? Error) WithoutPart(AmpleDocument doc, string text, string block, int partIndex)
     {
+        if (Edits.OnLines(doc, text, null, (d, t) => WithoutPart(d, t, block, partIndex)) is { } spread) return spread;
         BlockNode? b = doc.Blocks.FirstOrDefault(x => string.Equals(x.Name, block, StringComparison.Ordinal));
         if (b is null) return (null, $"There is no block named \"{block}\".");
         if (partIndex < 0 || partIndex >= b.Parts.Count) return (null, $"Block \"{block}\" has no part {partIndex + 1}.");

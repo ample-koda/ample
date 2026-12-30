@@ -76,8 +76,8 @@ internal sealed partial class SegmentPlanner
             // the voices of a drums block that come from drum-voice blocks of the song or from a file are made from their text: it is part of the key, whatever take it plays
             if (block.Type is "drums" or "drum-voice") key.Append(DrumVoiceIdentity(block));
 
-            // the notes that cut a sampler 2.0 reach every hit before them: any of them is a change of the whole take
-            if (block.Type == "sampler") key.Append(ChokeIdentity(block));
+            // what cuts a sampler 2.0 or a voice of a drum block reaches every hit before it: any of them is a change of the whole take
+            if (block.Type is "sampler" or "drums" or "drum-voice") key.Append(ChokeIdentity(block));
 
             // a free LFO or oscillator counts from the song: where the block starts decides its sound (and only then, so the key of an older song stays)
             if (FreePhase.OriginIn(block, doc.Blocks) is int freeFrom) key.Append(CultureInfo.InvariantCulture, $";freePhaseFrom={freeFrom}");
@@ -101,19 +101,22 @@ internal sealed partial class SegmentPlanner
         return Hash(key.ToString());
     }
 
+    // the parameters of a synth whose curve is read at every sample of the song
+    private static readonly string[] SongTimeCurves = ["gain", "cutoff", "detune"];
+
     // the levels of the clip an instrument plays; none for a block that plays its take, which has them in it
     private ClipLevelCurve? LevelsOf(BlockNode block) => shared.Levels.GetOrCompute(block.Name, () =>
         !ClipLevelCurve.AppliesTo(block.Type) || (Takes is not null && Takes.ContainsKey(block.Name)) || NotesBytes(block) is not { } own ? null
             : ClipLevelCurve.Read(own, Bar, Rate));
 
-    // The cuts of a sampler 2.0 (its choke input and the notes of the samplers of its group), by input name and content
+    // The cuts of a block in a choke group (its choke input, the notes of the samplers and the hits of the drum blocks that cut it), by input name and content
     private string ChokeIdentity(BlockNode block)
     {
         StringBuilder s = new();
         foreach (FromLine feed in StreamingInstruments.ChokeFeeds(block, doc.Blocks).OrderBy(f => f.Input, StringComparer.Ordinal))
         {
-            bool known = notes.TryGetValue(feed.Block, out byte[]? bytes);
-            s.Append(";cut.").Append(feed.Input).Append('=').Append(known ? Hash(Convert.ToHexString(SHA256.HashData(bytes!))) : feed.Block + "." + feed.Output);
+            byte[]? bytes = CutBytes(feed);
+            s.Append(";cut.").Append(feed.Input).Append('=').Append(bytes is not null ? Hash(Convert.ToHexString(SHA256.HashData(bytes))) : feed.Block + "." + feed.Output);
         }
 
         return s.ToString();
@@ -380,14 +383,34 @@ internal sealed partial class SegmentPlanner
     /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="exact">Whether the session plays exact.</param>
+    /// <param name="song">The blocks of the song, or null: a clip that bends is then not seen.</param>
     /// <returns>The reason, or null.</returns>
-    internal static string? PluginTakeReason(BlockNode block, bool exact)
+    internal static string? PluginTakeReason(BlockNode block, bool exact, IReadOnlyCollection<BlockNode>? song = null)
     {
         ArgumentNullException.ThrowIfNull(block);
         if (block.Type is not ("plugin-instrument" or "plugin-effect")) return null;
         if (exact) return "a plugin plays its take in exact";
         IReadOnlyDictionary<string, string> live = block.Type == "plugin-effect" ? StreamingEffects.ExtendedLabels : StreamingInstruments.ExtendedLabels;
-        return live.ContainsKey(block.Type) ? null : "plugins do not run here";
+        if (!live.ContainsKey(block.Type)) return "plugins do not run here";
+        return song is null ? null : PluginBendReason(block, song);
+    }
+
+    // Build bends the sound of a plugin after it is rendered; the pieces the segments ask of a plugin are not bent (its live form in the Studio's Live mode bends by itself,
+    // PluginBend). The clip is found through the note blocks between
+    private static string? PluginBendReason(BlockNode block, IReadOnlyCollection<BlockNode> song)
+    {
+        if (block.Type != PluginSchema.BlockType) return null;
+        BlockNode? at = block;
+        for (int step = 0; step < 32 && at?.Froms.FirstOrDefault(f => !f.Disabled && f.Input == StreamingInstruments.NotesInput(at.Type)) is { } from; step++)
+        {
+            at = song.FirstOrDefault(b => b.Name == from.Block);
+            if (at?.Type != "midi-clip") continue;
+            bool bends = at.Parameters.Any(p => (p.Name == "bend" && p.Value.Trim().Trim('"').Length > 0)
+                || (p.Name == "notes" && p.Value.Contains("bend", StringComparison.Ordinal)));
+            return bends ? $"its clip {at.Name} bends the pitch, which is worked out on the whole take" : null;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -501,10 +524,10 @@ internal sealed partial class SegmentPlanner
         }
         else if (IsInstrument(name))
         {
-            // a curve on the gain or the cutoff is a function of the song's time: the same notes and state in another bar sound different, so the bar is part of the key
+            // a curve on the gain, the cutoff or the detune is a function of the song's time: the same notes and state in another bar sound different, so the bar is part of the key
             Func<string, string> t = Text(block);
-            bool curved = block.Type == "synth" && (Automation.Is((t("gain") ?? string.Empty).Trim().Trim('"')) || Automation.Is((t("cutoff") ?? string.Empty).Trim().Trim('"')));
-            curved |= LevelsOf(block) is { Moves: true };
+            bool curved = block.Type == "synth" && SongTimeCurves.Any(p => Automation.Is((t(p) ?? string.Empty).Trim().Trim('"')));
+            curved |= LevelsOf(block) is { Moves: true } || GainCurve.Has(block);
             // a bent sound is read ahead over the bar line and its curve belongs to the place in the song: every note and the bar are in the key
             string bent = NotesBytes(block) is { } heard && StreamingInstruments.BendsAfter(block.Type) && Ample.Audio.Engine.PitchBend.Has(heard)
                 ? "|bend|" + Convert.ToHexString(SHA256.HashData(heard)) + "|bar|" + bar.ToString(CultureInfo.InvariantCulture)

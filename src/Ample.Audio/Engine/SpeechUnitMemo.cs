@@ -1,3 +1,5 @@
+using Ample.Speech;
+
 namespace Ample.Audio.Engine;
 
 /// <summary>
@@ -7,10 +9,14 @@ namespace Ample.Audio.Engine;
 /// <param name="Samples">The samples; never changed after they are stored.</param>
 /// <param name="Warnings">The kinds of the warnings the word raised (fit-accelerated, pitch-folded).</param>
 /// <param name="Working">The working samples of the flite budget the word used.</param>
-internal sealed record SpeechUnit(short[] Samples, string[] Warnings, long Working);
+internal sealed record SpeechUnit(short[] Samples, string[] Warnings, long Working)
+{
+    /// <summary>Gets the utterance of text mode this unit is (the whole text, or one phrase of it), or null for a word of words mode.</summary>
+    public SpeechResult? Utterance { get; init; }
+}
 
 /// <summary>
-/// The words of the speech block that were made before (A4 of plan/live-all): a key that names every input of a word gives its samples again, so an edit of one word of a
+/// The words and utterances of the speech block that were made before (A4 of plan/live-all): a key that names every input of a word gives its samples again, so an edit of one word of a
 /// text makes that word only. The memory is bounded (oldest first out). A key is a text, never a hash, so two words cannot meet by chance. Safe from several threads.
 /// </summary>
 internal sealed class SpeechUnitMemo(long maxBytes = 96L * 1024 * 1024)

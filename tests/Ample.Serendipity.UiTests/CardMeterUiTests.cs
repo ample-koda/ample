@@ -8,6 +8,7 @@ namespace Ample.Serendipity.UiTests;
 /// F5.1: the meter on a block's card, through UI Automation only. The card of a compressor says nothing about a meter before the song plays, says "meter live" with
 /// its level while Pulse jam plays it live, and goes quiet again after Stop (never the last value).
 /// </summary>
+[StudioCloses]
 public sealed class CardMeterUiTests
 {
     private const string Song = """

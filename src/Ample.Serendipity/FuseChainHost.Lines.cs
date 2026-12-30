@@ -48,7 +48,7 @@ public sealed partial class FuseChainHost
     {
         ArgumentNullException.ThrowIfNull(plan);
         IEnumerable<string> under = (plan.Inputs?.Values ?? []).Concat(plan.Keys?.Values ?? []).SelectMany(LiveSums);
-        return plan.Inputs is { Count: > 0 } ? under.Prepend(plan.Source) : under;
+        return plan.LiveSum ? under.Prepend(plan.Source) : under;
     }
 
     // the marks of a song whose tree is made now; a block that is heard on its own has all its lines

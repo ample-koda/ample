@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, freshServerPerTest, openApp } from '../../web/tests/support';
+import { addTemplateBlock, freshServerPerTest, openApp, showBlock } from '../../web/tests/support';
 
 freshServerPerTest();
 
@@ -12,6 +12,7 @@ test('@audio a knob learns a controller, follows it, writes once, and its menu r
   });
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'eq', 'tone');
+  await showBlock(page, 'tone');
   await page.locator('.node[data-id="tone"]').getByRole('button', { name: 'Advanced', exact: true }).click();
   const dialog = page.locator('#studio');
   const knob = dialog.locator('svg[role="slider"][aria-label="High"]').first();

@@ -10,6 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// in a block without notes it opens nothing and the status bar says so. The keys are real key presses, each sent only after a check that the window in front
 /// belongs to the Studio (StudioApp.Keys).
 /// </summary>
+[StudioCloses]
 public sealed class RollFromCodeUiTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
@@ -98,7 +99,7 @@ public sealed class RollFromCodeUiTests
         studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Patience, Poll).Result);
         studio.Menu("File", "Save");
         studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet"), Patience, Poll).Result);
-        string saved = File.ReadAllText(Path.Combine(studio.ProjectFolder, "song.amplet"));
+        string saved = StudioApp.TextOf(Path.Combine(studio.ProjectFolder, "song.amplet"));
         UiAssert.True(!saved.Contains("melody", StringComparison.Ordinal) && saved.Contains("notes \"", StringComparison.Ordinal), saved);
         // the strip is gone: the roll edits the notes now
         UiAssert.True(Retry.WhileFalse(() => roll.FindFirstDescendant(studio.By.ByName("Write as notes")) is null, Patience, Poll).Result, "the strip stayed");

@@ -46,6 +46,8 @@ public sealed class ToastLookTests
     public void Without_a_usable_document_area_the_corner_of_the_window_is_kept()
     {
         Assert.Null(ToastLook.Margin(Rect.Empty, new Size(1280, 740)));
+        Assert.Null(ToastLook.WideMargin(Rect.Empty, new Size(1280, 740)));
+        Assert.Equal(new Thickness(284, 0, 332, 180), ToastLook.WideMargin(new Rect(270, 80, 692, 520), new Size(1280, 740)));
         Assert.Null(ToastLook.Margin(new Rect(0, 0, 150, 400), new Size(1280, 740)));   // too narrow for a notice
         Assert.Null(ToastLook.Margin(new Rect(0, 0, 600, 80), new Size(1280, 740)));    // too low
     }

@@ -42,7 +42,7 @@ const isMainAudio = (input, tpl) => {
   const port = (tpl?.inputs || []).find((p) => p.name === input);
   return !port || port.type === 'audio' || port.type === 'render' || port.type === 'region' ? !isKey(input) : false;
 };
-const STATUS_ORDER = ['failed', 'building', 'not built', 'stale', 'built', 'cache hit', 'frozen'];
+const STATUS_ORDER = ['failed', 'building', 'not built', 'stale', 'built', 'frozen'];
 
 /** Seconds per bar for a song: the beats of a bar follow the meter of the song, not a constant 4. */
 export const secondsPerBar = (tempo, beatsPerBar = 4) => (beatsPerBar * 60) / (tempo || 120);

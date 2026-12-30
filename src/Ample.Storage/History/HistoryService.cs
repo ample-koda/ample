@@ -19,7 +19,20 @@ namespace Ample.Storage.History;
 /// <param name="Files">Path to content id (data id in the takebank).</param>
 /// <param name="Reclaimed">True when cleanup removed the file content.</param>
 /// <param name="ReduxSequence">Sequence of the exact durable command, when this revision has one.</param>
-public sealed record NodeInfo(string NodeId, string? ParentId, string Kind, string Message, DateTimeOffset At, IReadOnlyDictionary<string, string> Files, bool Reclaimed, long? ReduxSequence);
+public sealed record NodeInfo(string NodeId, string? ParentId, string Kind, string Message, DateTimeOffset At, IReadOnlyDictionary<string, string> Files, bool Reclaimed, long? ReduxSequence)
+{
+    /// <summary>Gets the checkpoint of the other branch that a merge, or making a branch the main one, brought in; null for every other checkpoint.</summary>
+    public string? OtherId { get; init; }
+
+    /// <summary>Gets the checkpoint whose files this one put back (a restore); null for every other checkpoint.</summary>
+    public string? RestoredId { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether this merge counts no more: the files of its branch went back to a checkpoint from before it, so no open branch has it behind it.
+    /// The other branch can be merged again, and is not "merged into" this one.
+    /// </summary>
+    public bool Undone { get; init; }
+}
 
 /// <summary>A line of work. <c>studio</c> is the real version, <c>garage</c> is where work happens.</summary>
 /// <param name="Name">Line name.</param>
@@ -43,7 +56,7 @@ public sealed record FileChange(string Path, string Change);
 public sealed record CleanupPlan(IReadOnlyList<string> Nodes, IReadOnlyList<string> Blobs, long Bytes, IReadOnlyList<string>? ArchivedLines = null, IReadOnlyList<string>? ArchivedBlobs = null, long ArchiveBytes = 0);
 
 /// <summary>History: lines, checkpoints, tags, fork, go, peek, promote, drop and cleanup. Snapshots store file contents in the takebank (deduplicated); every change goes through the command bus, so the black box sees it. Nothing reachable from a tag or an active line is ever removed.</summary>
-public sealed class HistoryService
+public sealed partial class HistoryService
 {
     /// <summary>The triggers of the history; <see cref="SchemaGuard"/> knows them by this text.</summary>
     internal const string Triggers =
@@ -116,6 +129,8 @@ public sealed class HistoryService
             Exec(c, "CREATE TABLE IF NOT EXISTS h_nodes (node_id TEXT PRIMARY KEY, parent_id TEXT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, at TEXT NOT NULL, files_json TEXT NOT NULL, reclaimed INTEGER NOT NULL DEFAULT 0);" +
                 "CREATE TABLE IF NOT EXISTS h_node_redux (node_id TEXT PRIMARY KEY REFERENCES h_nodes(node_id), sequence INTEGER NOT NULL UNIQUE);" +
                 HistorySamples.Table +
+                MergeTable +
+                RestoreTable +
                 "CREATE TABLE IF NOT EXISTS h_lines (name TEXT PRIMARY KEY, kind TEXT NOT NULL, head TEXT NOT NULL REFERENCES h_nodes(node_id), archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_tags (name TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES h_nodes(node_id), reason TEXT NOT NULL, created_at TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
@@ -126,8 +141,9 @@ public sealed class HistoryService
 
         if (h.Lines().Count == 0)
         {
+            using IDisposable held = bank.HoldPuts();   // the files of the first snapshot are put before the row that names them
             NodeInfo start = await h.SnapshotAsync("start", firstMessage, null, cancellationToken).ConfigureAwait(false);
-            string samples = await h.SamplesOfAsync(start.Files, null, cancellationToken).ConfigureAwait(false);
+            HistorySamples.Known samples = await h.SamplesOfAsync(start.Files, null, cancellationToken).ConfigureAwait(false);
             h.Run(c =>
             {
                 Exec(c, "INSERT INTO h_nodes (node_id, parent_id, kind, message, at, files_json) VALUES ($id, NULL, $k, $m, $at, $f)", ("$id", start.NodeId), ("$k", start.Kind), ("$m", start.Message), ("$at", h.Now()), ("$f", JsonSerializer.Serialize(start.Files)));
@@ -203,7 +219,32 @@ public sealed class HistoryService
     public NodeInfo Node(string nodeId) => Run(c => Query(c, "SELECT n.node_id, n.parent_id, n.kind, n.message, n.at, n.files_json, n.reclaimed, r.sequence FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id WHERE n.node_id = $id", ReadNode, ("$id", nodeId)).FirstOrDefault()) ?? throw new AmpleException("AMP5243", $"There is no history node {nodeId}.");
 
     /// <summary>Lists every node of every line, oldest first (the history view draws the graph from this).</summary>
-    public IReadOnlyList<NodeInfo> AllNodes() => Run(c => Query(c, "SELECT n.node_id, n.parent_id, n.kind, n.message, n.at, n.files_json, n.reclaimed, r.sequence FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id ORDER BY n.rowid", ReadNode));
+    public IReadOnlyList<NodeInfo> AllNodes()
+    {
+        IReadOnlyList<NodeInfo> all = Run(c => Query(c, "SELECT n.node_id, n.parent_id, n.kind, n.message, n.at, n.files_json, n.reclaimed, r.sequence "
+            + "FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id ORDER BY n.rowid", ReadNode));
+        Dictionary<string, string> others = Others(all), restores = Restores(all);
+        if (others.Count == 0 && restores.Count == 0) return all;
+        // a merge that a restore took back: on the way to the newest checkpoint of an open branch, and behind none of them any more. (Without a restore the two walks
+        // are the same, so nothing is; a merge that only a dropped branch has behind it is not "taken back" in any history.)
+        HashSet<string> inForce = [], onTheWay = [];
+        if (restores.Count > 0)
+        {
+            Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+            foreach (LineInfo line in Lines().Where(l => !l.Archived))
+            {
+                inForce.UnionWith(Behind(byId, others, restores, line.Head));
+                onTheWay.UnionWith(Behind(byId, others, NoRestores, line.Head));
+            }
+        }
+
+        return [.. all.Select(n => n with
+        {
+            OtherId = others.GetValueOrDefault(n.NodeId),
+            RestoredId = restores.GetValueOrDefault(n.NodeId),
+            Undone = others.ContainsKey(n.NodeId) && onTheWay.Contains(n.NodeId) && !inForce.Contains(n.NodeId),
+        })];
+    }
 
     /// <summary>Lists the newest nodes of a line, newest first.</summary>
     public IReadOnlyList<NodeInfo> Log(string line, int max = 20)
@@ -338,6 +379,7 @@ public sealed class HistoryService
         List<FileChange> chosen = [.. (await WorkingChangesAsync(cancellationToken).ConfigureAwait(false)).Where(c => wanted.Contains(c.Path))];
         if (chosen.Count == 0) return null;
         NodeInfo? made = null;
+        using IDisposable held = bank.HoldPuts();   // until the checkpoint names what is put here
         await Bus.RunWithStartRecordAsync(
             "history.checkpoint",
             Json(new { message, line = CurrentLine, files = chosen.Select(c => c.Path) }),
@@ -393,8 +435,10 @@ public sealed class HistoryService
             Json(new { node = wanted.NodeId, line = CurrentLine }),
             async start =>
             {
-                await RestoreAsync(wanted.Files, cancellationToken).ConfigureAwait(false);
-                made = await AdvanceAsync(CurrentLine, "checkpoint", "Restored: " + shown, null, start.Seq, cancellationToken, wanted.NodeId).ConfigureAwait(false);
+                async ValueTask Advance() =>
+                    made = await AdvanceAsync(CurrentLine, "checkpoint", RestoredWord + shown, null, start.Seq, cancellationToken, wanted.NodeId, restores: true)
+                        .ConfigureAwait(false);
+                await RestoreAndAsync(wanted.Files, null, Advance, cancellationToken).ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);
         return made;
@@ -461,8 +505,15 @@ public sealed class HistoryService
         string head = LineOf(line).Head;
         await Bus.RunAsync("history.go", Json(new { line, head }), async () =>
         {
-            await RestoreAsync(Node(head).Files, cancellationToken).ConfigureAwait(false);
-            Run(c => Exec(c, "INSERT OR REPLACE INTO h_state (key, value) VALUES ('current', $l)", ("$l", line)));
+            await RestoreAndAsync(
+                Node(head).Files,
+                RemovedModules(head),
+                () =>
+                {
+                    Run(c => Exec(c, "INSERT OR REPLACE INTO h_state (key, value) VALUES ('current', $l)", ("$l", line)));
+                    return ValueTask.CompletedTask;
+                },
+                cancellationToken).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
         return kept;
     }
@@ -539,8 +590,11 @@ public sealed class HistoryService
     public IReadOnlyList<NodeInfo> OnlyOnPromoted(string from = "garage", string to = "studio")
     {
         LineInfo source = LineOf(from), target = LineOf(to);
-        Dictionary<string, NodeInfo> all = AllNodes().ToDictionary(n => n.NodeId, StringComparer.Ordinal);
-        HashSet<string> known = [.. Up(all, source.Head).Select(StateOf)];
+        IReadOnlyList<NodeInfo> nodes = AllNodes();
+        Dictionary<string, NodeInfo> all = nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        // the states the files of the source were made from, also what came in with a merge. The list is shown as "only on studio, so it leaves the song": work that the
+        // source merged and then restored away from is not in its files, so it leaves too and the walk stops at the restore (unlike RemovedModules)
+        HashSet<string> known = [.. Behind(all, Others(nodes), Restores(nodes), source.Head).Select(id => StateOf(all[id]))];
         return [.. Up(all, target.Head).TakeWhile(n => !known.Contains(StateOf(n)))];
     }
 
@@ -592,11 +646,11 @@ public sealed class HistoryService
         await Bus.RunWithStartRecordAsync("history.promote", Json(new { from, to, changes = PreviewPromote(from, to).Count }), async start =>
         {
             string message = target.Kind == "studio" ? $"Made {from} the main branch" : $"{to} got the files of {from}";
-            made = await AdvanceAsync(to, "promote", message, Node(source.Head).Files, start.Seq, cancellationToken, source.Head).ConfigureAwait(false);
-            if (CurrentLine == to)
-            {
-                await RestoreAsync(made.Files, cancellationToken).ConfigureAwait(false);
-            }
+            IReadOnlyDictionary<string, string> files = Node(source.Head).Files;
+            async ValueTask Advance() =>
+                made = await AdvanceAsync(to, "promote", message, files, start.Seq, cancellationToken, source.Head, source.Head).ConfigureAwait(false);
+            if (CurrentLine == to) await RestoreAndAsync(files, RemovedModules(source.Head), Advance, cancellationToken).ConfigureAwait(false);
+            else await Advance().ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
         return made!;
     }
@@ -812,19 +866,27 @@ public sealed class HistoryService
     }
 
     private async ValueTask<NodeInfo> AdvanceAsync(string line, string kind, string message, IReadOnlyDictionary<string, string>? files, long reduxSequence, CancellationToken cancellationToken,
-        string? samplesOf = null)
+        string? samplesOf = null, string? other = null, bool restores = false)
     {
+        using IDisposable held = bank.HoldPuts();   // the files of the snapshot are put before the row that names them
         LineInfo l = LineOf(line);
         NodeInfo node = await SnapshotAsync(kind, message, l.Head, cancellationToken, files).ConfigureAwait(false);
         // a promote and a restore take over what another checkpoint knows: the samples on the disk can be others by now
-        string? samples = Run(c => HistorySamples.Read(c, samplesOf ?? l.Head));
+        HistorySamples.Known? samples = Run(c => HistorySamples.Read(c, samplesOf ?? l.Head));
+        // a merge brings files of the other branch: what that one knows of its samples comes along, so one that is gone is still named
+        if (samplesOf is null && other is not null) samples = HistorySamples.Both(samples, Run(c => HistorySamples.Read(c, other)));
         if (samplesOf is null) samples = await SamplesOfAsync(node.Files, samples, cancellationToken).ConfigureAwait(false);
         Run(c =>
         {
+            using SqliteTransaction all = c.BeginTransaction();   // the checkpoint, what it was merged from and the head of the branch: all of it or nothing
             Exec(c, "INSERT OR IGNORE INTO h_nodes (node_id, parent_id, kind, message, at, files_json) VALUES ($id, $p, $k, $m, $at, $f)", ("$id", node.NodeId), ("$p", node.ParentId), ("$k", kind), ("$m", message), ("$at", Now()), ("$f", JsonSerializer.Serialize(node.Files)));
             Exec(c, "INSERT OR IGNORE INTO h_node_redux (node_id, sequence) VALUES ($id, $seq)", ("$id", node.NodeId), ("$seq", reduxSequence));
             if (samples is not null) HistorySamples.Write(c, node.NodeId, samples);
+            if (restores && samplesOf is null) throw new InvalidOperationException("A restore names the checkpoint it put back.");
+            if (restores) Exec(c, "INSERT OR IGNORE INTO h_node_restores (node_id, of_id) VALUES ($id, $o)", ("$id", node.NodeId), ("$o", samplesOf));
+            if (other is not null) Exec(c, "INSERT OR IGNORE INTO h_node_merges (node_id, other_id) VALUES ($id, $o)", ("$id", node.NodeId), ("$o", other));
             Exec(c, "UPDATE h_lines SET head = $id WHERE name = $n", ("$id", node.NodeId), ("$n", line));
+            all.Commit();
         });
         return node with { ReduxSequence = reduxSequence };
     }
@@ -839,10 +901,11 @@ public sealed class HistoryService
     public IReadOnlyList<FileChange>? SampleChanges(string reference, CancellationToken cancellationToken = default)
     {
         string node = Resolve(reference).NodeId;
-        return Run(c => HistorySamples.Read(c, node)) is { } known ? HistorySamples.Changes(fs, root, known, cancellationToken) : null;
+        return Run(c => HistorySamples.Read(c, node)) is { } known ? HistorySamples.Changes(fs, root, known.Samples, cancellationToken) : null;
     }
 
-    private async ValueTask<string> SamplesOfAsync(IReadOnlyDictionary<string, string> files, string? before, CancellationToken cancellationToken)
+    private async ValueTask<HistorySamples.Known> SamplesOfAsync(
+        IReadOnlyDictionary<string, string> files, HistorySamples.Known? before, CancellationToken cancellationToken)
     {
         Dictionary<string, string> texts = new(StringComparer.Ordinal);
         foreach ((string path, string id) in files.Where(f => HistorySamples.NamesSamples(f.Key) && bank.DataExists(f.Value)))
@@ -938,7 +1001,39 @@ public sealed class HistoryService
         return places;
     }
 
-    private async ValueTask RestoreAsync(IReadOnlyDictionary<string, string> target, CancellationToken cancellationToken)
+    // The files first, then the history that says that they are there: a branch whose head went on without its files would lose the work at its next checkpoint. When the
+    // history cannot be written, the files go back.
+    private async ValueTask RestoreAndAsync(
+        IReadOnlyDictionary<string, string> target, IReadOnlySet<string>? removed, Func<ValueTask> record, CancellationToken cancellationToken)
+    {
+        List<(string Path, string? Before)> changed = await RestoreAsync(target, cancellationToken, removed).ConfigureAwait(false);
+        try
+        {
+            await record().ConfigureAwait(false);
+        }
+        catch
+        {
+            await PutBackAsync(changed).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    // the modules that a branch held once and holds no more: it removed them. One that none of its checkpoints held says nothing: they may be from before modules were kept
+    private HashSet<string> RemovedModules(string head)
+    {
+        IReadOnlyList<NodeInfo> all = AllNodes();
+        Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        Dictionary<string, string> others = all.Where(n => n.OtherId is not null).ToDictionary(n => n.NodeId, n => n.OtherId!, StringComparer.Ordinal);
+        // by parents and merges, through every restore: "held once" asks for the past of the branch. What its files were made from (the walk of a merge) would forget a
+        // module that was made and removed between a restore and the checkpoint it put back
+        HashSet<string> held = [.. Behind(byId, others, NoRestores, head).SelectMany(id => byId[id].Files.Keys).Where(p => p.EndsWith(".module", StringComparison.OrdinalIgnoreCase))];
+        held.ExceptWith(byId[head].Files.Keys);
+        return held;
+    }
+
+    // removed: the files that were taken out on purpose. Any other module that the target does not hold stays, see below
+    private async ValueTask<List<(string Path, string? Before)>> RestoreAsync(
+        IReadOnlyDictionary<string, string> target, CancellationToken cancellationToken, IReadOnlySet<string>? removed = null)
     {
         Dictionary<string, (string Id, string Text)> working = await WorkingFilesAsync(cancellationToken).ConfigureAwait(false);
         target = Places(target);
@@ -972,12 +1067,14 @@ public sealed class HistoryService
             // a module is never deleted by going back: a revision made before modules were part of the history
             // cannot tell "no module" from "not recorded"
             IEnumerable<string> gone = working.Keys.Where(
-                p => !target.ContainsKey(p) && !p.EndsWith(".module", StringComparison.OrdinalIgnoreCase));
+                p => !target.ContainsKey(p) && (!p.EndsWith(".module", StringComparison.OrdinalIgnoreCase) || removed?.Contains(p) == true));
             foreach (string path in gone)
             {
                 changed.Add((path, working[path].Text));
                 await Bus.ExecuteAsync(new DeleteFileCommand(path), cancellationToken).ConfigureAwait(false);
             }
+
+            return changed;
         }
         catch
         {

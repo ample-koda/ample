@@ -10,6 +10,16 @@ public sealed partial class ParseOptions
     /// <summary>Gets or sets whether a project declaration is required (module bodies do not have one).</summary>
     public bool RequireProjectLine { get; set; } = true;
 
+    /// <summary>These options for a text made from the one that was read: what was found outside that text, and the cancellation of its parse, do not go along.</summary>
+    /// <param name="keepPreflight">Whether the checks of the host and the cancellation stay: the other text is read in the same parse.</param>
+    internal ParseOptions ForAnotherText(bool keepPreflight = false)
+    {
+        ParseOptions copy = (ParseOptions)MemberwiseClone();
+        copy.ExtraDiagnostics = [];
+        if (!keepPreflight) (copy.Preflight, copy.SongPreflight, copy.Cancel) = (null, null, default);
+        return copy;
+    }
+
     /// <summary>Gets or sets whether the text is a component file checked on its own: it must state its version on an <c>ample N</c> line (AMP1118, owner 2026-12-14).</summary>
     public bool ComponentFile { get; set; }
 
@@ -250,6 +260,11 @@ public static partial class Parser
         }
 
         SpecData effective = available.Count == 0 ? spec : spec.WithTemplates(available.GroupBy(c => c.Name, StringComparer.Ordinal).Select(g => ComponentChecker.TemplateOf(ComponentVersions.Default(g)!)));
+        // what is wrong with a song that has blocks on one line is found in the text with those blocks over several lines, so that every message and every fix (which writes
+        // lines) is the one that the song would have then. The blocks themselves are read as they are written
+        SpreadText? spread = SpreadText.Of(text, effective);
+        IReadOnlyList<Diagnostic> extra = options.ExtraDiagnostics;
+        if (spread is not null) options = options.ForAnotherText(keepPreflight: true);
         Run run = new(songLines, effective, options) { Docs = docs, Original = original, Components = components };
         run.Execute();
         run.AttachBlobsToBlocks();
@@ -264,7 +279,7 @@ public static partial class Parser
         }
         if (openComment >= 0) run.AddExternal([new Diagnostic("AMP1116", Severity.Error, openComment + 1, 1, original[openComment].Length + 1, "This block comment is never closed: it runs to the end of the file.", "Close it with */, or use # for a comment that ends with the line.", null, null)]);
         options.Cancel.ThrowIfCancellationRequested();
-        if (options.Preflight is not null) run.AddPreflight(options.Preflight(run.BlockList, lines));
+        if (options.Preflight is not null && spread is null) run.AddPreflight(options.Preflight(run.BlockList, lines));
         DateTime parsedAt = run.StartedValue;
         if (run.Project is { } song)
         {
@@ -289,9 +304,9 @@ public static partial class Parser
                 ImportedComponents = options.Components ?? [],
                 ParsedAt = parsedAt,
             };
-            if (options.SongPreflight is not null) run.AddExternal(options.SongPreflight(seen, effective));
+            if (options.SongPreflight is not null && spread is null) run.AddExternal(options.SongPreflight(seen, effective));
             // a parse inside a migration offers none (the check of the offer compares the songs without these)
-            if (!AmpleMigration.Running)
+            if (!AmpleMigration.Running && spread is null)
             {
                 List<Diagnostic> offered = VersionOffer(original, song, seen, spec, options);
                 run.AddExternal(offered);
@@ -307,6 +322,7 @@ public static partial class Parser
         {
             Text = text,
             Lines = original,
+            Again = t => Parse(t, spec, options.ForAnotherText()),
             Docs = docs,
             Components = components.Definitions,
             ComponentImports = components.Imports,
@@ -343,7 +359,8 @@ public static partial class Parser
             Stability = run.StabilityState,
             StabilityNotes = run.StabilityNotes,
             SettingsLine = run.SettingsLine,
-            Diagnostics = options.DeferCheckDirectives ? run.Sorted() : CheckDirectives.Apply(run.Sorted(), text, strict, effective, run.LintOverrides),
+            Diagnostics = spread is not null ? spread.Messages(ParseText(spread.Text, spec, options), extra)
+                : options.DeferCheckDirectives ? run.Sorted() : CheckDirectives.Apply(run.Sorted(), text, strict, effective, run.LintOverrides),
         };
     }
 
@@ -825,7 +842,8 @@ public static partial class Parser
 
                 if (cur is not null)
                 {
-                    if (cur.Type == "midi-clip" && StreamLine().Match(lines[i]) is { Success: true } streamMatch)
+                    bool single = queuedStatement && cur.Line == i;   // a setting of a block on one line: only this statement is its line
+                    if (cur.Type == "midi-clip" && StreamLine().Match(single ? line : lines[i]) is { Success: true } streamMatch)
                     {
                         string streamName = streamMatch.Groups[1].Value;
                         if (cur.Parameters.Any(p => p.Name == "random-stream:" + streamName)) Add(i, "AMP2040", Severity.Error, $"The random-stream \"{streamName}\" is declared twice in this clip.", new Opts { Needle = streamName });
@@ -833,7 +851,17 @@ public static partial class Parser
                         continue;
                     }
 
-                    if (cur.Type == "midi-clip" && NotesExpressionStart(lines[i], out int exprColumn))
+                    if (single && cur.Type == "midi-clip" && NotesExpressionStart(line, out int singleColumn))
+                    {
+                        Parameter? given = cur.Parameters.FirstOrDefault(p => p.Name == "notes");
+                        if (given is not null) Add(i, "AMP1109", Severity.Error, "Parameter \"notes\" is given twice.",
+                            new Opts { Needle = "notes", Related = new Related(given.Line + 1, "first given here") });
+                        cur.Parameters.RemoveAll(p => p.Name == "notes");
+                        cur.Parameters.Add(new Parameter("notes", line[singleColumn..], i) { EndLine = i, ValueColumn = stmtStart + singleColumn });
+                        continue;
+                    }
+
+                    if (!single && cur.Type == "midi-clip" && NotesExpressionStart(lines[i], out int exprColumn))
                     {
                         int exprStart = i, exprLast = i, exprDepth = Depth(lines[i][exprColumn..], 0);
                         StringBuilder exprText = new(lines[i][exprColumn..]);
@@ -978,6 +1006,18 @@ public static partial class Parser
                     }
 
                     helperSources.Add((declText.ToString(), declStart));
+                    continue;
+                }
+
+                // a block on one line: its header, then its settings and its closing brace as the statements of the line
+                if (!queuedStatement && OneLine(i, line, queued) is { } single1)
+                {
+                    if (single1.Header is { } oneHeader)
+                    {
+                        if (UseWord().IsMatch(oneHeader)) curUse = UseHeader(i, oneHeader);
+                        else cur = Header(i, oneHeader);
+                    }
+
                     continue;
                 }
 
@@ -1230,18 +1270,6 @@ public static partial class Parser
                 bool extra = false;
                 ExtraLine(i, line, ref extra);
                 if (extra) continue;
-
-                if (OneLineBlock.Spread(line, spec) is { } spread)
-                {
-                    Add(i, "AMP1100", Severity.Error, "A block does not go on one line.", new Opts
-                    {
-                        Hint = "End the first line with \"{\", and write each setting and the closing \"}\" on a line of its own.",
-                        FixLabel = "Write it over several lines",
-                        FixNeedle = line,
-                        FixText = string.Join("\n", spread),
-                    });
-                    continue;
-                }
 
                 Add(i, "AMP1100", Severity.Error, "Unexpected text.", new Opts { Hint = "Expected a composition, features, lint or layout line, a comment, or a block header ending with \"{\"." });
             }
@@ -1802,8 +1830,15 @@ public static partial class Parser
                 Add(i, "AMP1102", Severity.Error, "A block header takes no \";\".", new Opts { Needle = semicolon });
             if (!spec.Templates.ContainsKey(b.Type))
             {
-                string? near = Nearest(b.Type, spec.Templates.Keys);
-                Add(i, "AMP2001", Severity.Error, $"Unknown block type \"{b.Type}\".", new Opts { Needle = b.Type, Hint = DidYou(near) + "  Types: " + string.Join(", ", spec.Templates.Keys), FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
+                // a version stands behind the name of the block, not behind its type
+                int at = b.Type.IndexOf('@', StringComparison.Ordinal);
+                string? known = at > 0 && spec.Templates.ContainsKey(b.Type[..at]) ? b.Type[..at] : null;
+                string? near = known is null ? Nearest(b.Type, spec.Templates.Keys) : null;
+                string hint = known is null
+                    ? DidYou(near) + "  Types: " + string.Join(", ", spec.Templates.Keys)
+                    : $"The version comes after the name: {known} {b.RawName} pinned{b.Type[at..]}";
+                Add(i, "AMP2001", Severity.Error, $"Unknown block type \"{b.Type}\".",
+                    new Opts { Needle = b.Type, Hint = hint, FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
             }
 
             // v1: <type> <name> [pinned@<version>] [at ...] [flags] [freeze ...] {; the class comes from the definition of the block.
@@ -2052,6 +2087,29 @@ public static partial class Parser
 
         // the template of the block whose body is read (null in a use body): what the keyword default reads as
         private TemplateSpec? bodyTemplate;
+
+        // reads line i as a block on one line: its header, with the settings and the closing brace queued. Null when the line is something else; no header when it was refused
+        private (string? Header, bool Read)? OneLine(int i, string line, Queue<Statement> queued)
+        {
+            if (OneLineBlock.Read(lines[i]) is not { } form) return null;
+            string word = spec.TypeOf(OneLineBlock.FirstWord(line));
+            TemplateSpec? template = null;
+            // a known component with its version behind the type is no block over several lines either: Header says how the version is written
+            bool versioned = word.IndexOf('@', StringComparison.Ordinal) is > 0 and var at && spec.Templates.ContainsKey(word[..at]);
+            if (word != "use" && !spec.Templates.TryGetValue(word, out template) && !versioned) return null;
+            OneLineProblem? problem = form.Problem ?? (template is null ? null : OneLineBlock.Doubt(form, word, template));
+            if (problem is not null)
+            {
+                Add(i, "AMP1100", Severity.Error, problem.Message, new Opts { ColStart = problem.Column, ColEnd = problem.Column + problem.Text.Length, Hint = problem.Hint });
+                return (null, true);
+            }
+
+            foreach (Statement item in form.Items) queued.Enqueue(item);
+            queued.Enqueue(new Statement("}", form.Close));
+            int start = lines[i].Length - lines[i].TrimStart().Length;
+            (stmtLine, stmtStart, stmtEnd) = (i, start, form.Open + 1);
+            return (lines[i][start..(form.Open + 1)], true);
+        }
 
         // splits line i into its statements when it holds more than one: line becomes the first, the others are queued; false when nothing is left to read
         private bool SplitLine(int i, ref string line, Queue<Statement> queued, Func<string, bool>? prose)
@@ -3209,6 +3267,27 @@ public static partial class Parser
             foreach (SectionNode inner in section.Sections) SectionNumbers(strict, inner, spec.Sections);
         }
 
+        // no option inside a section follows a fade or a control: it is read, and the sound does not move
+        private void IgnoredInSection(BlockNode block, SectionNode section, IReadOnlyList<SectionSpec> specs)
+        {
+            if (specs.FirstOrDefault(x => x.Kind == section.Kind) is not { } spec) return;
+            foreach (Parameter p in section.Parameters.Where(p => CurveParameters.IsOption(block.Type, section.Kind, p.Name)))
+            {
+                string option = $"{section.Kind} {p.Name} of {block.Type} {block.Name}";
+                if (FadeTargets.IsFade(p.Value))
+                {
+                    Add(p.Line, "AMP2265", Severity.Warning, $"{option} does not follow a fade: the build plays none.", new Opts { Needle = p.Name, Hint = FadeTargets.Places });
+                }
+                else if (ReadsControl(p.Value, blocks) is { } control)
+                {
+                    Add(p.Line, "AMP2295", Severity.Warning, $"{option} does not follow {control}: an option inside a section follows no control.",
+                        new Opts { Needle = p.Name, Hint = "Write a plain number, or steer a parameter that stands outside a section." });
+                }
+            }
+
+            foreach (SectionNode inner in section.Sections) IgnoredInSection(block, inner, spec.Sections);
+        }
+
         // one number of a section option; after: the text on the line it stands after (the start of a range), so the fix finds the end and not the start
         private void SectionNumber(bool strict, Parameter p, SectionOption o, string? after = null)
         {
@@ -3227,7 +3306,7 @@ public static partial class Parser
                 Parameter? p = b.Parameters.LastOrDefault(x => x.Name == name);
                 if (p is null) continue;
                 string value = p.Value.Trim().Trim('"');
-                if (OldRanges.Cut(value, min, max) is null) continue;   // a plain value outside; a curve or a control is not refused
+                if (OldRanges.Cut(UnitValues.Of(b.Type, name, value), min, max) is null) continue;   // in the declared unit, as the build: 0.3 s is 300 ms. A curve is not refused
                 string range = $"{Fmt(min)} to {Fmt(max)}";
                 Add(p.Line, "AMP2291", Severity.Error,
                     $"{name} {value} is outside {range} for a {b.Type} without sections: the build refuses it (AMP5351).",
@@ -3597,6 +3676,7 @@ public static partial class Parser
                 }
 
                 if (b.Type == "eq") CheckEqFlatAndSection(b);
+                foreach (SectionNode section in b.Sections) IgnoredInSection(b, section, t.Sections);
                 foreach (Parameter p in b.Parameters)
                 {
                     if (t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? automatable) && automatable.Automatable && ControlExpression.LooksLike(p.Value)
@@ -3619,6 +3699,12 @@ public static partial class Parser
                     {
                         string advice = p.Name == "cutoff" ? "Put a filter block after this one and write the curve there." : "Write a plain value, or use a block whose parameter follows curves.";
                         Add(p.Line, "AMP2265", Severity.Warning, $"{p.Name} of {b.Type} {b.Name} does not follow a curve: the build ignores it.", new Opts { Needle = p.Name, Hint = advice });
+                    }
+
+                    if (CurveParameters.IsParameter(b.Type, p.Name) && !FadeTargets.Follows(b.Type, p.Name) && FadeTargets.IsFade(Curve(b, p.Name, p.Value)))
+                    {
+                        Add(p.Line, "AMP2265", Severity.Warning, $"{p.Name} of {b.Type} {b.Name} does not follow a fade: the build plays none.",
+                            new Opts { Needle = p.Name, Hint = FadeTargets.Places });
                     }
 
                     if (p.Name == "tint")

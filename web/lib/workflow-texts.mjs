@@ -25,6 +25,7 @@ export const BEHAVIOUR_TEXTS = Object.freeze({
   'transport.start': { title: 'Play starts with', values: { last: 'The mode that was used last', build: 'Build', fuse: 'Fuse', pulse: 'Pulse' },
     web: { last: 'The way that was used last', build: 'Exact: builds the song first and sounds like the export', pulse: 'Live: plays without a build, as far as the browser can' } },
   'notes.names': { title: 'Name of middle C', values: { c4: 'C4', c5: 'C5' } },
+  'panels.swipe': { title: 'Swipe for panels', values: { on: 'On', off: 'Off' }, only: 'web' },
   'keys.typing': { title: 'Play notes with the computer keyboard', values: { off: 'Off', on: 'On' }, only: 'web' },
   'take.connect': { title: 'Keep writes a take', values: { auto: 'With its sound', ask: 'After a question', off: 'As a clip only' } },
   'typing.layout': { title: 'Computer keyboard as a piano', values: { 'one-row': 'One row of keys', 'two-rows': 'Two rows of keys, two octaves' }, only: 'studio' },

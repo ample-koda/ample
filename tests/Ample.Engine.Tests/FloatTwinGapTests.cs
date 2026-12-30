@@ -273,6 +273,54 @@ public sealed class FloatTwinGapTests
     }
 
     [Theory]
+    [InlineData("mix=auto(0s:20, 1s:80)", 0)]
+    [InlineData("level=auto(1:-16.8, 2:4.8)", 0)]
+    [InlineData("mix=auto(1:90, 2:5);level=auto(0s:0, 0.5s:-20)", 0)]
+    [InlineData("mix=auto(1:90, 2:5);level=auto(0s:0, 0.5s:-20)", 256)]   // cut in pieces: an approximation, the same curves
+    public async Task The_convolution_with_values_that_move_is_the_build(string values, int partition)
+    {
+        BlockNode block = FloatEveryEffectTests.ExampleBlock("convolution");
+        foreach (string v in values.Split(';'))
+        {
+            block.Parameters.RemoveAll(p => p.Name == v[..v.IndexOf('=')]);
+            block.Parameters.Add(new Parameter(v[..v.IndexOf('=')], v[(v.IndexOf('=') + 1)..], 0));
+        }
+
+        float[] left = Voice(LongFrames, 220.3, 0), right = Voice(LongFrames, 220.3, 1);
+        (float[] takeLeft, float[] takeRight) = Take(await BuildAsync(block, new() { ["in"] = FloatTake.Encode(left, right, LongRate) }, spectral: true), "out", "audio");
+        Func<string, string> written = Reader(block);
+        string Text(string name) => name == StreamingEffects.ConvolutionPartition && partition > 0
+            ? partition.ToString(System.Globalization.CultureInfo.InvariantCulture) : written(name);
+        ConvolutionImpulse impulse = ConvolutionImpulse.Load(FloatEveryEffectTests.ProjectFolder.Value, block, null, Text, LongRate, SampleMath.Of(Text));
+        IStreamingEffect twin = StreamingEffects.Convolution(Text, impulse, 2, LongTiming, worker: false)!;
+        SameAsTake(twin, (takeLeft, takeRight), Run(twin, left, right), "convolution " + values);
+    }
+
+    [Theory]
+    [InlineData("low=auto(1:80, 3:900)")]
+    [InlineData("high=auto(1:2000, 3:12000);width=auto(1:60, 3:280)")]
+    [InlineData("shift=lfo(2, -12, 12);sibilance=auto(1:0, 3:100)")]
+    [InlineData("mix=auto(1:100, 3:10)")]
+    [InlineData("gain=auto(1:-30, 3:6);mix=55")]
+    [InlineData("low=auto(1:80, 3:900);shift=auto(1:-5, 3:5);mix=auto(1:20, 3:90);gain=auto(1:0, 3:-12);bands=11")]
+    public async Task The_vocoder_with_values_that_move_is_the_build(string values)
+    {
+        BlockNode block = Block("vocoder", [.. values.Split(';').Select(v => (v[..v.IndexOf('=')], v[(v.IndexOf('=') + 1)..]))]);
+        float[] voiceLeft = Voice(LongFrames, 140.7, 0), voiceRight = Voice(LongFrames, 140.7, 2), carrierLeft = Voice(LongFrames, 220.3, 1), carrierRight = Voice(LongFrames, 220.3, 3);
+        (float[] takeLeft, float[] takeRight) = Take(
+            await BuildAsync(block, new()
+            {
+                ["modulator"] = FloatTake.Encode(voiceLeft, voiceRight, LongRate),
+                ["carrier"] = FloatTake.Encode(carrierLeft, carrierRight, LongRate),
+            }, spectral: true), "out", "audio");
+        Func<string, string> text = Reader(block);
+        VocoderInput measured = VocoderInput.Measure([voiceLeft, voiceRight], [carrierLeft, carrierRight], LongRate, text, 0, LongTiming);
+        IStreamingEffect twin = StreamingEffects.Vocoder(text, measured, 2, LongTiming)!;
+        Assert.True(twin.Exact);
+        SameAsTake(twin, (takeLeft, takeRight), Run(twin, carrierLeft, carrierRight, voiceLeft, voiceRight), "vocoder " + values);
+    }
+
+    [Theory]
     [InlineData("peak", "")]
     [InlineData("loudness", "loudness -20")]
     public async Task The_normalize_with_its_measured_gain_gives_the_float_take_of_the_build(string mode, string extra)

@@ -64,6 +64,36 @@ test('the control has a lane with its curve in the arrangement', async ({ page }
   await expect(page.locator('.control-lane canvas.control-curve').first()).toHaveCount(1);
 });
 
+test('a limiter has one lane, and no empty one for the control it can give', async ({ page }) => {
+  const doc = await api('/api/doc?path=song.amplet');
+  const text = `composition "limited" { ample 1  tempo 120  master-seed 5 }
+
+drums beat at 1 for 4 {
+  pattern kick:x...x...x...x... snare:....x.......x...
+}
+
+limiter safe {
+  ceiling -12 dB
+  from beat.audio -> audio
+}
+
+master out {
+  from safe.audio -> audio
+}
+`;
+  await api('/api/doc', { method: 'PUT', body: { path: 'song.amplet', text, baseVersion: doc.version } });
+  await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } });
+  const refused: string[] = [];
+  page.on('response', (r) => { if (/\/api\/takes\/.*\/control/.test(r.url()) && r.status() >= 400) refused.push(`${r.status()} ${r.url()}`); });
+  await openApp(page, { reset: false });
+  await page.getByRole('button', { name: 'Build', exact: true }).first().click();
+  await bottomTab(page, 'arr');
+  await expect.poll(() => page.evaluate(async () => { const store = '/app/store.js'; return Object.keys((await import(store)).S.build.takes || {}).length; }), { timeout: 25000 }).toBe(3);
+  await expect(page.locator('.tlabel', { hasText: 'safe' })).toHaveCount(1);
+  await expect(page.locator('.control-lane')).toHaveCount(0);
+  expect(refused).toEqual([]);
+});
+
 test('the control API gives the curve of a take', async () => {
   await useSong();
   const build = await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });

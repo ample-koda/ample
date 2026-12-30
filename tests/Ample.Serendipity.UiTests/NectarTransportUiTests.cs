@@ -5,6 +5,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The transport bar and the mixer menu with a real mouse and keyboard (issues 1, 71, 72, 77). They need a desktop session.</summary>
+[StudioCloses]
 public sealed class NectarTransportUiTests
 {
     [RealInputUiFact]
@@ -49,14 +50,14 @@ public sealed class NectarTransportUiTests
             string written = System.IO.Path.Combine(first.ScratchFolder, "settings.json");
             Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(
                 // the whole line: every settings file has a "Pulse": false of something else, so the word alone was there before the choice
-                () => System.IO.File.Exists(written) && System.IO.File.ReadAllText(written).Contains("\"LastMode\": \"pulse\"", StringComparison.Ordinal),
+                () => System.IO.File.Exists(written) && StudioApp.TextOf(written).Contains("\"LastMode\": \"pulse\"", StringComparison.Ordinal),
                     TimeSpan.FromSeconds(10)).Result, "the mode is not in the settings");
             System.IO.File.Copy(written, kept);   // closing the first one removes its folder
         }
 
         using StudioApp second = StudioApp.Start(scratch);
         second.WaitForTab("song.amplet");
-        string saved = System.IO.File.ReadAllText(kept);
+        string saved = StudioApp.TextOf(kept);
         second.Menu("Play", "Play or pause");
         Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => second.StatusText().Contains("Pulse", StringComparison.Ordinal), TimeSpan.FromSeconds(30)).Result, second.StatusText() + "\n" + saved);
     }
@@ -137,7 +138,7 @@ public sealed class NectarTransportUiTests
     public void A_click_on_the_ruler_while_nothing_plays_sets_where_the_song_starts()
     {
         using StudioApp studio = In("nectar");
-        string file = System.IO.Path.Combine(studio.ProjectFolder, "song.amplet"), before = System.IO.File.ReadAllText(file);
+        string file = System.IO.Path.Combine(studio.ProjectFolder, "song.amplet"), before = StudioApp.TextOf(file);
         studio.ViewTab("Arrangement").Select();
         AutomationElement view = studio.Need(FlaUI.Core.Tools.Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByClassName("TimelineView")), TimeSpan.FromSeconds(10)).Result);
         Assert.True(studio.BringToFront());
@@ -147,7 +148,7 @@ public sealed class NectarTransportUiTests
         studio.Click(new System.Drawing.Point(at.Left + 180 + ((at.Width - 180) / 3), at.Top + 34), MouseButton.Left);   // behind the names, on the ruler under the strip of the sections
         Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.StatusText().StartsWith("Space starts at bar ", StringComparison.Ordinal), TimeSpan.FromSeconds(5)).Result, studio.StatusText());
         Assert.NotEqual("Space starts at bar 1.", studio.StatusText());
-        Assert.Equal(before, System.IO.File.ReadAllText(file));
+        Assert.Equal(before, StudioApp.TextOf(file));
     }
 
     [RealInputUiFact]

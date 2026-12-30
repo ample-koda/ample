@@ -98,6 +98,11 @@ internal static class HistoryMenus
         menu.Items.Add(new Separator());
         Add(menu, "New branch from tip...", () => host.Act(a => a.ForkFromAsync(line.Head, andGo: false)));
         if (host.Has(SourceControlFeatures.Tags)) Add(menu, "Tag tip...", () => host.Act(a => a.TagAsync(line.Head)));
+        if (host.Has(SourceControlFeatures.Merge) && !line.Archived && line.Name != model.History.Current)
+        {
+            Add(menu, $"Merge into {model.History.Current}...", () => host.Act(a => a.MergeAsync(line.Name)));
+        }
+
         if (host.Has(SourceControlFeatures.Promote) && line is { Archived: false, Name: not "studio" })
         {
             Add(menu, "Make this the main branch...", () => host.Act(a => a.PromoteAsync(line.Name)));

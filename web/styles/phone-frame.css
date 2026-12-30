@@ -1,0 +1,356 @@
+/* The frame of a phone (plan/web-serendipity.md, "The phone"): one row at the top, the places at the left (lying down) or at the bottom (standing up), one view at
+   a time and nothing else. app/phone-frame.js says in body[data-frame] which screen this is; there is no media query here. @ample:mobile-ui */
+
+/* what exists only on a phone */
+#phone-nav,.more-menu,#sheet-handle{display:none}
+
+body[data-frame]{--top-h:44px;--rail-w:56px;--nav-h:52px;grid-template-rows:auto auto auto minmax(0,1fr) auto 0;
+  padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+body[data-frame="rail"]{grid-template-columns:var(--rail-w) minmax(0,1fr)}
+body[data-frame="rail"]>*{grid-column:1/-1}
+body[data-frame="rail"]>#work{grid-column:2;grid-row:4}
+body[data-frame="bar"]{grid-template-rows:auto auto auto minmax(0,1fr) auto auto}
+
+/* ---- the top row ---- */
+body[data-frame]>header{position:relative;display:flex!important;flex-wrap:nowrap;align-items:center;gap:4px;box-sizing:border-box;min-height:var(--top-h);overflow:visible;
+  padding:env(safe-area-inset-top,0px) 4px 0}
+body[data-frame]>header>:not(#menubar,#h-project,.hgroup,.transport-bar,.more-menu,#main-status,.transport-volume){display:none}
+body[data-frame]>header :is(.hgroup.panel-toggles,#btn-cp,#btn-save,#btn-redo,#b-dirty,#save-ctl-top,#b-playing,#btn-play-options,#play-options){display:none}
+body[data-frame]>header .transport-bar>:not(#btn-preview,#btn-stop,#tb-record,#tb-place,#tb-tempo,.transport-combo){display:none}
+body[data-frame="rail"]>header #tb-record{display:inline-flex}
+body[data-frame="bar"]>header :is(#tb-record,#tb-place,#tb-tempo){display:none}
+body[data-frame]>header button{min-width:44px;min-height:44px;padding:0 8px;white-space:nowrap;flex:none}
+body[data-frame]>header #menubar .mb-item{display:none}
+body[data-frame]>header #menubar .mb-all{display:inline-block}
+body[data-frame]>header #h-project{display:block;flex:0 1 auto;min-width:44px;max-width:none;overflow:hidden;text-overflow:ellipsis;background:transparent;border:0;box-shadow:none;
+  text-align:left}
+body[data-frame]>header #h-project[hidden]{display:none}
+body[data-frame]>header .hgroup:not(.panel-toggles){display:flex;margin-left:auto}
+body[data-frame]>header .hgroup .lab{display:none}
+body[data-frame]>header .transport-bar{display:flex;align-items:center;gap:4px;flex:none;margin:0;padding:0;border:0;background:transparent}
+body[data-frame]>header .transport-combo{display:flex;flex:none}
+/* Play is a picture: what it will do is its name for a screen reader, and a ring says that the song has to be built first */
+body[data-frame]>header .transport-combo>#btn-preview{display:grid;place-items:center;width:52px;padding:0;border-radius:6px;font-size:0}
+body[data-frame]>header .transport-combo>#btn-preview::before{content:'▶';font-size:18px}
+body[data-frame]>header #btn-preview .glyph{display:none}
+body[data-frame]>header #btn-preview[aria-label^="Build"]{box-shadow:inset 0 0 0 2px var(--warn)}
+body[data-frame]>header .transport-combo>#btn-preview.as-stop::before{content:none}
+body[data-frame]>header .transport-combo>#btn-preview.as-stop::after{content:'■';font-size:18px}
+body[data-frame]>header .transport-combo>#btn-preview.as-stop[data-stop-mode="build"]::after{content:'✕'}
+body[data-frame]>header #tb-record{place-items:center;justify-content:center;align-items:center}
+/* the build: a thin line along the bottom of the row while something is made; its words are for a screen reader */
+body[data-frame]>header #main-status{display:contents}
+body[data-frame]>header #bprog{position:absolute;left:0;right:0;bottom:0;height:3px;width:auto;min-width:0;max-width:none;border:0;border-radius:0}
+body[data-frame]>header #bprog[aria-valuetext="idle"],body[data-frame]>header #bprog:not([aria-valuetext]){opacity:0}
+body[data-frame]>header #btxt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+body[data-frame]>header #h-project::after{content:' ▾';color:var(--dim)}
+body[data-frame] .lip.t,body[data-frame] #tabbar{display:none!important}
+body[data-frame="rail"]>header :is(#tb-place,#tb-tempo){display:inline-flex;align-items:center;justify-content:center;gap:3px;box-sizing:border-box;min-height:44px}
+body[data-frame]>header .transport-volume:not(.phone-open){display:none}
+body[data-frame]>header .transport-volume.phone-open{display:block!important;position:fixed;top:calc(var(--top-h) + env(safe-area-inset-top,0px) + 4px);right:8px;z-index:60}
+body[data-frame] .transport-volume.phone-open>#btn-volume{display:none}
+body[data-frame] .transport-volume.phone-open>.volume-popup{position:relative;left:auto;right:auto;top:auto;transform:none;min-height:0}
+body[data-frame] .volume-popup input[type=range]{min-height:44px}
+
+/* ---- the "more" menu: everything the frame does not show ---- */
+body[data-frame] .more-menu{display:inline-flex;position:relative;flex:none}
+body[data-frame] .more-menu .transport-popup{position:fixed;left:auto;right:8px;top:calc(var(--top-h) + env(safe-area-inset-top,0px) + 2px);z-index:70;
+  width:min(360px,calc(100vw - 16px));display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:calc(100dvh - var(--top-h) - 16px);overflow:auto;
+  /* a shade at the edge where there is more to scroll to */
+  background:linear-gradient(var(--panel2) 30%,transparent) 0 0/100% 40px local no-repeat,linear-gradient(transparent,var(--panel2) 70%) 0 100%/100% 40px local no-repeat,
+    radial-gradient(farthest-side at 50% 0,rgba(0,0,0,.55),transparent) 0 0/100% 14px scroll no-repeat,
+    radial-gradient(farthest-side at 50% 100%,rgba(0,0,0,.55),transparent) 0 100%/100% 14px scroll no-repeat,var(--panel2)}
+body[data-frame] .more-menu .transport-popup[hidden]{display:none}
+body[data-frame] .more-menu .mm-h{grid-column:1/-1;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);padding:6px 4px 0}
+body[data-frame] .more-menu .transport-popup>.wide{grid-column:1/-1}
+body[data-frame] .more-menu [role^="menuitem"]{display:block;width:100%;min-height:44px;text-align:left;white-space:nowrap;padding:9px 10px;border-color:transparent;
+  background:transparent;overflow:hidden;text-overflow:ellipsis}
+body[data-frame] .more-menu [role^="menuitem"]:hover,body[data-frame] .more-menu [role^="menuitem"]:focus-visible{border-color:var(--acc);background:var(--panel2)}
+body[data-frame] .more-menu [role=menuitemcheckbox][aria-checked=true]::after{content:' \2713'}
+
+/* ---- the places: rail or bar ---- */
+body[data-frame] #phone-nav{display:flex;background:var(--bar-bg,var(--panel));overflow:auto}
+body[data-frame="rail"] #phone-nav{grid-column:1;grid-row:4;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+body[data-frame="bar"] #phone-nav{grid-row:6;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+body[data-frame] #phone-nav button{display:flex;flex:1 0 44px;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:44px;padding:2px;
+  border:0;border-radius:0;box-shadow:none;background:transparent;color:var(--text);font-size:10px;white-space:nowrap}
+body[data-frame] #phone-nav button[hidden]{display:none}
+body[data-frame] #phone-nav .ico{font-size:17px;line-height:1.1}
+body[data-frame="rail"] #phone-nav button{border-left:3px solid transparent}
+body[data-frame="bar"] #phone-nav button{min-height:var(--nav-h);border-top:3px solid transparent}
+body[data-frame="rail"] #phone-nav button[aria-current="page"]{border-left-color:var(--acc);background:var(--bg);color:var(--acc)}
+body[data-frame="bar"] #phone-nav button[aria-current="page"]{border-top-color:var(--acc);background:var(--bg);color:var(--acc)}
+body[data-frame] #phone-nav button:focus-visible{outline:2px solid var(--link,var(--acc));outline-offset:-3px}
+
+/* ---- one view at a time: no status line, no second switch of views, no panel tabs, no part titles ---- */
+body[data-frame] :is(#statusbar,#vswitch,#btabs,#bgrip,.nectar-choose,.nectar-title,.nectar-grip){display:none!important}
+
+/* ---- the panels at the sides are drawers ---- */
+body[data-frame] #work{grid-template-columns:0 1fr 0}
+body[data-frame] :is(#left,#right){display:none}
+body[data-frame] #work.dr-L #left,body[data-frame] #work.dr-R #right{display:block!important;position:fixed;top:var(--top-h);bottom:0;width:min(45vw,360px);min-width:260px;
+  z-index:60;overflow:auto;background:var(--panel);box-shadow:0 0 24px rgba(0,0,0,.5)}
+body[data-frame] #work.dr-L #left{left:var(--rail-w)}
+body[data-frame] #work.dr-R #right{right:0;left:auto}
+body[data-frame="bar"] #work.dr-L #left,body[data-frame="bar"] #work.dr-R #right{width:min(88vw,360px);bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px))}
+body[data-frame="bar"] #work.dr-L #left{left:0}
+body[data-frame] #work.dr-L #drawer-back,body[data-frame] #work.dr-R #drawer-back{display:block;position:fixed;inset:var(--top-h) 0 0 0;z-index:55;background:rgba(0,0,0,.45)}
+body[data-frame] #work #drawer-back[hidden]{display:none}
+
+/* ---- a panel of the bottom area is a sheet over the view ---- */
+body[data-frame] #bottom{grid-row:5;height:auto!important;min-height:0;position:relative;overflow:visible;border:0}
+body[data-frame] #bbody{position:fixed;left:0;right:0;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px));z-index:30;height:var(--sheet-h,58dvh);
+  max-height:calc(100dvh - var(--top-h) - var(--nav-h));display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(0,0,0,.4)}
+body[data-frame="rail"] #bbody{left:var(--rail-w);bottom:0;height:var(--sheet-h,calc(100dvh - var(--top-h)));max-height:calc(100dvh - var(--top-h))}
+body[data-frame] #bottom.min #bbody{display:none}
+body[data-frame] #bbody>.bsec{flex:1 1 auto;min-height:0;overflow:auto}
+body[data-frame] #sheet-handle{display:flex;flex:none;align-items:center;justify-content:center;height:26px;cursor:grab;touch-action:none}
+body[data-frame] #sheet-handle>i{display:block;width:44px;height:5px;border-radius:3px;background:var(--dim);opacity:.7}
+body[data-frame] #sheet-handle:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+body[data-frame="bar"] #toast,body[data-frame="bar"] #toast[popover]{bottom:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom,0px))}
+
+/* ---- AMPLE Jam fills a phone that lies down, as it does a narrow one (mobile.css) ---- */
+body[data-frame="rail"] dialog.mls-panel[open]{inset:0!important;width:100%!important;height:100dvh!important;min-width:0!important;min-height:0!important;max-width:100%!important;
+  max-height:100dvh!important;resize:none;border-radius:0;z-index:65}
+
+/* ---- the part of the lanes in view takes the whole place: no room for edge arrows, no card around it ---- */
+body[data-frame] #canvaswrap #nectar-work{padding:0}
+body[data-frame] #canvaswrap #nectar-work.one[style*="flex"]{grid-template-rows:0 minmax(0,1fr)}
+/* the lanes place a part by its id; one part alone stands in the one column */
+body[data-frame] #nectar-work.one .nectar-part{grid-column:1!important;grid-row:2!important}
+body[data-frame] #nectar-work .nectar-part,:root[data-native] body[data-frame] #nectar-work .nectar-part{margin:0;border:0;border-radius:0}
+
+/* ---- the channel rack: rows a finger can hit. Standing up a row is two parts; lying down the heads are narrow and the sixteen steps are in view ---- */
+body[data-frame] .rack-head{display:none}
+body[data-frame] .rack-space{min-width:0}
+body[data-frame] .rack-light{display:grid;place-items:center;flex:0 0 32px;width:32px;height:44px;min-width:32px;border:0;background:none;box-shadow:none}
+body[data-frame] .rack-light::before{content:'';width:16px;height:16px;border-radius:50%;border:1px solid var(--line);background:var(--panel2)}
+body[data-frame] .rack-row .rack-light,body[data-frame] .rack-row .rack-light.on{border:0;background:none;box-shadow:none}
+body[data-frame] .rack-light.on::before{background:var(--ok)}
+body[data-frame] :is(.rack-strip,.rack-pad){flex:0 0 auto}
+body[data-frame] .rack-knob{flex:0 0 32px;width:32px;height:32px}
+body[data-frame] .rack-name{height:44px}
+body[data-frame] .rack-steps .seqc{margin:0;height:40px;min-width:0;width:auto;font-size:12px}
+body[data-frame] .rack-notes{height:44px}
+body[data-frame] :is(.rack-pattern select,.rack-new-pattern,.rack-loop,.rack-clear,.rack-mix){height:44px;min-width:44px}
+
+body[data-frame="bar"] .rack-row{flex-wrap:wrap;align-content:flex-start;gap:4px;padding:2px 6px}
+body[data-frame="bar"] .rack-light{order:0}
+body[data-frame="bar"] .rack-row .rack-name{order:1;flex:1 1 0;min-width:0}
+body[data-frame="bar"] :is(.rack-strip,.rack-pad){order:2}
+body[data-frame="bar"] :is(.rack-steps,.rack-notes,.rack-pattern,.rack-why){order:3;flex:0 0 100%}
+body[data-frame="bar"] .rack-steps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+
+body[data-frame="rail"] .rack-row{padding:0 6px}
+body[data-frame="rail"] .rack-row .rack-name{flex:0 0 64px;padding:0 6px}
+body[data-frame="rail"] .rack-strip>:not(:nth-child(2)){display:none}
+body[data-frame="rail"] .rack-pad{flex:0 0 32px}
+body[data-frame="rail"] .rack-steps{flex:1 1 0;min-width:0;gap:2px}
+body[data-frame="rail"] .rack-steps .seqc{flex:1 1 0;min-width:0;height:42px}   /* the sixteen share the width that is left */
+body[data-frame="rail"] .rack-steps .seqc.beat{margin-left:2px}
+body[data-frame="rail"] .rack-steps .seqc.newbar{margin-left:4px}
+body[data-frame="rail"] .rack-row .rack-notes{flex:1 1 0}
+body[data-frame] .rack-foot{padding:2px 8px}
+body[data-frame] .rack-foot button{min-height:44px}
+body[data-frame] .rack-foot.read .note{display:none}
+
+/* ---- the list of open files, opened from the name of the song ---- */
+body[data-frame] .tabs-popup{max-height:calc(100dvh - var(--top-h) - 8px);overflow:auto}
+body[data-frame] .tabs-popup :is(button,.tabs-row,input){min-height:44px}
+body[data-frame] .tabs-popup .tabs-row-x{min-width:44px}
+body[data-frame] .tabs-sheet-actions{display:flex;gap:4px;padding:4px}
+
+/* ---- the Playlist: one row of tools, a narrow column of names, and clips a finger can move ---- */
+body[data-frame] #b-playlist .pl-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;flex:0 0 auto}
+body[data-frame] #b-playlist .pl-toolbar>*{flex:0 0 auto}
+body[data-frame] #b-playlist .pl-toolbar :is(button,select,input){min-height:44px;min-width:44px}
+body[data-frame] #b-playlist .pl-toolbar input{width:130px}
+body[data-frame] #b-playlist .pl-label{flex:0 0 160px;width:160px;gap:2px;padding:0 2px}
+body[data-frame] #b-playlist .pl-gutter{left:160px}
+body[data-frame] #b-playlist :is(.pl-line,.pl-group){min-height:44px}
+body[data-frame] #b-playlist .pl-label :is(.pl-ms,.pl-fold){min-width:32px;min-height:44px}
+body[data-frame] #b-playlist .pl-label .pl-badge{display:none}
+body[data-frame="rail"] #b-playlist .pl-minimap{display:none}
+body[data-frame="rail"] #b-playlist .pl-ruler{height:28px}
+/* the chosen clip is the one a finger drags; any other lets the timeline scroll */
+body[data-frame] #b-playlist .pl-clip.picked{touch-action:none}
+body[data-frame] #b-playlist .pl-clip.picked .pl-grip{
+  position:absolute;top:0;bottom:0;right:0;width:14px;background:repeating-linear-gradient(to right,currentColor 0 2px,transparent 2px 5px);opacity:.7}
+
+/* ---- the mixer: the fader and its meter take the free height; sends and effects change places with them ---- */
+body[data-frame] .mixextra{display:block}
+body[data-frame] .mixview{align-items:stretch;gap:4px;padding:2px 4px}
+body[data-frame] .mixview .mixstrip{padding:2px 3px;gap:2px}
+body[data-frame] .mixview .mixchan{display:grid;grid-template:auto auto minmax(0,1fr) auto auto/1fr 1fr;justify-items:center;align-content:stretch;
+  width:96px;gap:2px;padding:2px}
+body[data-frame] .mixview .mixchan>*{grid-column:1/-1}
+body[data-frame] .mixview .mixchan>.mixhead{justify-self:stretch;flex-direction:row;justify-content:center}
+body[data-frame] .mixview .mixchan>.mixpan{grid-column:1;grid-row:2;align-self:center}
+body[data-frame] .mixview .mixchan>.mixextra{grid-column:2;grid-row:2;width:44px;min-width:44px;min-height:44px;padding:0}
+body[data-frame] .mixview .mixchan>.mixfw{grid-row:3;justify-self:center;min-height:0}
+body[data-frame] .mixview .mixchan>output{grid-row:4}
+body[data-frame] .mixview .mixchan>.mixms{grid-row:5;gap:4px}
+body[data-frame] .mixview .mixms :is(.mixmute,.mixsolo){width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;
+  font-size:13px}
+body[data-frame] .mixview .mixchan>:is(.mixsends,.mixfx){display:none}
+body[data-frame] .mixview .mixchan.extra>:is(.mixfw,output){display:none}
+body[data-frame] .mixview .mixchan.extra>.mixsends{display:flex;grid-row:3;align-self:start}
+body[data-frame] .mixview .mixchan.extra>.mixfx{display:flex;grid-row:4}
+body[data-frame] .mixview .mixfader,body[data-frame] .mixview .mixsingle .mixfader{height:auto;min-height:0;width:28px}
+body[data-frame] .mix-host .mixfaders .mixfw,body[data-frame] .mixview .mixfaders .mixfw,
+body[data-frame] .mixview .mixsingle .mixfw{max-height:none;min-height:0}
+body[data-frame] .mixview .mixfoldstrip .mixfw{flex:1 1 auto}
+body[data-frame] .mixview .mixmeterbody{height:auto;flex:1 1 auto;min-height:0}
+body[data-frame="rail"] .mixview .mixstrip>.note{display:none}
+
+/* ---- the top row: what a button shows stands in its middle ---- */
+body[data-frame]>header button{display:inline-flex;align-items:center;justify-content:center;line-height:1}
+body[data-frame]>header .transport-combo>#btn-preview{display:inline-flex}
+body[data-frame]>header [hidden]{display:none!important}
+/* standing up the column of names is narrow: M and S stand under the name */
+body[data-frame="bar"] #b-playlist .pl-label{flex:0 0 110px;width:110px;flex-wrap:wrap;align-content:center;white-space:normal}
+body[data-frame="bar"] #b-playlist .pl-label .pl-name{flex:1 1 60px;min-width:0;white-space:nowrap}
+body[data-frame="bar"] #b-playlist .pl-label .pl-ms{flex:0 0 44px;min-height:40px;margin-left:8px}
+body[data-frame="bar"] #b-playlist .pl-label :is(.pl-type,.pl-count,.pl-indent){display:none}
+body[data-frame="bar"] #b-playlist .pl-gutter{left:110px}
+body[data-frame="rail"] #b-playlist .pl-group.pl-only{display:none}
+/* the row of tools goes on past the edge: it fades there; the space at its end keeps the last tool clear of the fade */
+body[data-frame] #b-playlist .pl-toolbar{padding-right:32px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);
+  mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+
+/* ---- the source: one row of tools (More shows them all), the text under it, the help of the canvas clear of its buttons ---- */
+body[data-frame] #se{padding-top:0}
+body[data-frame] #se-moretools{display:inline-flex;align-items:center;margin-left:auto}
+body[data-frame] .seedit{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;align-content:stretch}
+body[data-frame] .seedit>*{grid-column:1/-1;min-width:0}
+body[data-frame] .seedit:not(.all)>#se-listen{grid-column:1;grid-row:1;border-right:0}
+body[data-frame] .seedit:not(.all)>#se-bar{grid-column:2;grid-row:1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+body[data-frame] .seedit:not(.all)>#se-listen>:not(#lp-play){display:none}
+body[data-frame] .seedit:not(.all)>#se-bar>:not(#se-check,#se-apply,#se-suggest,#se-moretools){display:none!important}
+body[data-frame] .seedit:not(.all)>#se-bar>#se-apply:disabled{display:none!important}
+body[data-frame] .seedit.all{grid-template-rows:auto auto minmax(0,1fr) auto auto auto}
+body[data-frame] .seedit :is(#se-bar,#se-listen) :is(button,select,input){min-height:44px}
+body[data-frame] #se-bar>.se-suggest{position:static;width:44px;height:44px;flex:0 0 44px}
+body[data-frame] #hint{bottom:64px}
+/* lying down, a line that only says something gives its height to the view */
+body[data-frame="rail"] #b-playlist .pl-dock:has(>.note:only-child){display:none}
+body[data-frame="rail"] .seprob-grip,body[data-frame="rail"] .seedit:not(.all)>.seprob:not(:has(.seerr.error)){display:none}
+body[data-frame="rail"] .seedit:not(.all)>.seprob{max-height:44px}
+body[data-frame="rail"] #se-bar,body[data-frame="rail"] #se-listen{padding-top:0;padding-bottom:0}
+
+/* ---- the mixer strips stretch their fader: a grid item does not take the centring of the old column ---- */
+body[data-frame] .mixview .mixchan{align-items:stretch}
+body[data-frame] .mixview .mixchan>:is(.mixpan,output,.mixms){align-self:center}
+/* standing up: M and S side by side under the name */
+body[data-frame="bar"] #b-playlist .pl-label .pl-ms{flex:0 0 44px;margin-left:4px}
+body[data-frame="bar"] #b-playlist .pl-label .pl-name{flex-basis:70px}
+body[data-frame="bar"] #b-playlist .pl-label .pl-fold{flex:0 0 24px;min-width:24px}
+/* ---- the piano roll lying down: its name and its tools share one row, so that the notes have the height ---- */
+body[data-frame="rail"] dialog.mls-panel[open]>.mls-title{position:absolute;left:0;top:0;width:min(300px,40%);height:48px;min-height:48px;z-index:3;
+  box-sizing:border-box;cursor:default}
+body[data-frame="rail"] dialog.mls-panel[open] .mls-title>:is(svg,strong,.mls-badge,.mls-collapse,.mls-max){display:none}
+body[data-frame="rail"] dialog.mls-panel[open]>.mls-toolbar{margin-left:min(300px,40%);min-height:48px;box-sizing:border-box;padding-top:1px;
+  padding-bottom:1px}
+body[data-frame="rail"] dialog.mls-panel[open]>.mls-dynamic-banner{flex:0 0 auto;flex-wrap:nowrap;padding:1px 8px;gap:8px;overflow:hidden}
+body[data-frame="rail"] dialog.mls-panel[open]>.mls-dynamic-banner>span{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-frame="rail"] dialog.mls-panel[open]>.mls-dynamic-banner button{flex:0 0 auto;min-height:40px}
+body[data-frame="rail"] dialog.mls-panel[open]>.mls-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;min-height:0}
+body[data-frame="rail"] #b-playlist .pl-toolbar{padding-top:0;padding-bottom:0}
+/* no rim and no gaps lying down: every pixel of height goes to what is worked on */
+body[data-frame="rail"] dialog.mls-panel[open]{padding:0!important;border-width:0!important}
+body[data-frame="rail"] #b-playlist{padding-top:0;padding-bottom:0;gap:0;row-gap:0}
+body[data-frame="rail"] #b-playlist>*{margin-top:0;margin-bottom:0}
+/* the clip of the piano roll is chosen in its title */
+body[data-frame] .mls-title>select.mls-clip{flex:1;min-width:0;max-width:100%;height:40px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px}
+/* lying down the title shares its row with the tools: the name of the clip keeps a readable width, the icon and the long words give way */
+body[data-frame="rail"] .mls-title>:is(.metal-icon,.jam-icon,.mls-icon){display:none}
+body[data-frame="rail"] .mls-title>select.mls-clip{flex:1 0 110px}
+body[data-frame="rail"] .mls-title .mls-context-full{display:none}
+body[data-frame="rail"] .mls-title .mls-context-short{display:inline}
+/* a finger has no hover: what is pressed says so while it is held, and the keyboard shows where it stands (phone-feedback.phone.spec.ts) */
+body[data-frame] button:active:not(:disabled){filter:brightness(1.45)!important;box-shadow:inset 0 0 0 3px var(--link,var(--acc))!important}
+body[data-frame] button:focus-visible{outline:3px solid var(--link,var(--acc))!important;outline-offset:-3px!important}
+/* ---- a tablet has the layout of the desktop and a finger: what is tapped there is big enough for one (tablet.spec.ts) ---- */
+@media (pointer:coarse){
+  body:not([data-frame]) :is(header,#tabbar,#btabs,#ltabs,#vswitch,#zoomctl,.pl-toolbar) :is(button,select,[role=tab]){min-height:44px;min-width:44px}
+  body:not([data-frame]) #left>#ltabs button{min-width:0}
+  body:not([data-frame]) #menubar button.mb-item{min-height:44px}
+  body:not([data-frame]) :is(.panel-close,.tab-x){min-width:44px;min-height:44px}
+  body:not([data-frame]) .tabs-list .tab{min-height:44px}
+  body:not([data-frame]) .tplitem{min-height:44px}
+  body:not([data-frame]) .tplitem>.tplstar{top:0;right:0;width:44px;height:44px}
+  body:not([data-frame]) .tplitem:has(>.tplstar){padding-right:48px}
+  body:not([data-frame]) #b-playlist :is(.pl-line,.pl-group){min-height:44px}
+  body:not([data-frame]) #b-playlist .pl-label :is(.pl-ms,.pl-fold){min-width:40px;min-height:44px}
+  body:not([data-frame]) #b-playlist .pl-label .pl-badge{display:none}
+  body:not([data-frame]) .mixview .mixms button{min-width:32px!important;width:32px!important;min-height:44px!important}   /* two side by side in a strip */
+}
+/* a tablet: search and the connection are their icons and the branch stands in the status bar only, so the buttons of a full song keep their rows */
+@media (pointer:coarse) and (max-width:1300px){
+  body:not([data-frame]) header #h-search{flex:0 0 44px;justify-content:center}
+  body:not([data-frame]) header :is(#h-search span,#h-search kbd,#h-conn span,#b-line){display:none}
+  body:not([data-frame]) header,body:not([data-frame]) header :is(.hgroup,.transport-bar){column-gap:4px}
+  body:not([data-frame]) header #bprog{min-width:36px;width:36px;flex:0 1 36px;padding-inline:3px}   /* the last button of the row keeps its place beside the transport */
+  body:not([data-frame]) header #main-status{flex:1 1 36px;overflow:hidden}
+  body:not([data-frame]) header #btxt{padding-inline:1px}
+}
+/* standing up, the buttons that have an icon show the icon alone */
+@media (pointer:coarse) and (max-width:900px){
+  body:not([data-frame]) header :is(#btn-save,#btn-undo,#btn-redo,#btn-projects){font-size:0!important;gap:0}
+  body:not([data-frame]) header #bprog{min-width:80px;width:80px;flex:0 1 80px}
+  body:not([data-frame]) header #main-status{order:9!important;flex:1 1 60px}   /* after the transport, so that Build stands on its row */
+}
+
+/* ---- a tablet: the rack, the mixer and the panels take a finger (finger.spec.ts) ---- */
+@media (pointer:coarse){
+  body:not([data-frame]) .rack-row{height:40px}
+  body:not([data-frame]) .rack-space{min-width:0}
+  body:not([data-frame]) .rack-head{grid-template-columns:32px 32px 32px 32px 1fr}
+  body:not([data-frame]) .rack-light{flex:0 0 32px;width:32px;height:32px;min-width:32px;border:9px solid transparent;background-clip:padding-box}
+  body:not([data-frame]) :is(.rack-strip,.rack-pad){flex-basis:104px}
+  body:not([data-frame]) .rack-row :is([role=slider]){width:32px;height:32px}
+  body:not([data-frame]) .rack-mix{flex-basis:32px;width:32px;height:36px}
+  body:not([data-frame]) .rack-row .rack-name{height:36px}
+  body:not([data-frame]) .rack-row.block .rack-name{flex-basis:88px}
+  body:not([data-frame]) .rack-row:not(.block) .rack-name{flex-basis:88px}
+  body:not([data-frame]) .rack-steps{flex:1 1 auto;min-width:0}
+  body:not([data-frame]) .rack-steps .seqc{flex:1 0 40px;width:auto;max-width:56px;height:40px}
+  body:not([data-frame]) .rack-row.two{flex-wrap:wrap;align-content:center}
+  body:not([data-frame]) .rack-row.two .rack-steps{flex-basis:100%}
+  body:not([data-frame]) .rack-notes{flex-basis:auto;flex-grow:1;height:36px}
+  body:not([data-frame]) .rack-row :is(.rack-pick,.rack-new-pattern,.rack-length,.rack-swing,.rack-loop,.rack-clear){height:36px;min-width:32px}
+  body:not([data-frame]) #rack-add{min-height:40px}
+  body:not([data-frame]) .panel-title{min-height:44px}
+  body:not([data-frame]) #lib-q{min-height:36px}
+}
+@media (pointer:coarse){
+  body:not([data-frame]) .rack-row .studio-knob{flex:0 0 32px;width:32px;height:32px}
+  body:not([data-frame]) svg[role=slider],body:not([data-frame]) .rack-row .studio-knob{pointer-events:bounding-box}
+  body:not([data-frame]) .rack-window .seqx{min-width:40px;min-height:40px}
+  /* as high as its rows ask, under the row of open files */
+  body:not([data-frame]) .rack-window{top:calc(var(--hh,100px) + 60px);height:auto;max-height:calc(100dvh - var(--hh,100px) - 90px)}
+  body:not([data-frame]) #left{box-sizing:border-box;padding-right:10px}   /* the handle of the column lies over its edge */
+}
+/* the mixer, on a tablet and on a phone */
+@media (pointer:coarse){
+  body select.mixscope{height:32px!important;min-height:32px}
+  body .mixview :is(.mixclear,.mixlive,.mixempties,.mixlufs-reset),body .mixview .mixstrip button:not(.studio-knob-value,.mixmute,.mixsolo){min-height:32px}
+  body .mixview .mixfxadd{min-width:32px!important;width:32px!important;min-height:32px!important}
+  body .mixview .mixchan{min-width:72px}
+  body .mixview .studio-knob{min-width:32px;pointer-events:bounding-box}
+  body .mixview svg[role=slider]{width:32px;height:32px;pointer-events:bounding-box}
+  body:not([data-frame]) .mixview .studio-knob-value{width:32px!important;min-height:32px!important}
+  body:not([data-frame]) .mixview :is(.mixsends,.mixfx){flex:0 0 auto}
+  body .mixview .mixfader{width:32px!important}
+}
+/* a tablet with a side panel open: a message goes to the free side at the bottom, not over the buttons of the header (toast-tablet.spec.ts) */
+@media (pointer:coarse){
+  body[data-sides]:not([data-frame]):has(#work.dr-L) :is(#toast,#toast[popover]){top:auto;bottom:28px;left:auto;right:8px;transform:none;
+    max-width:calc(100vw - 390px)}
+  body[data-sides]:not([data-frame]):has(#work.dr-R) :is(#toast,#toast[popover]){top:auto;bottom:28px;left:8px;transform:none;
+    max-width:calc(100vw - 390px)}
+}
+/* the star of a block on a phone: the same target as on a tablet */
+body[data-frame] .tplitem{min-height:44px}
+body[data-frame] .tplitem>.tplstar{top:0;right:0;width:44px;height:44px}
+body[data-frame] .tplitem:has(>.tplstar){padding-right:48px}

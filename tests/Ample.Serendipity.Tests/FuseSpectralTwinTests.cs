@@ -227,7 +227,7 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
     [InlineData("afterroom", "lead", 3)]   // the host reads the impulse response and plays the convolution live (a stereo input: a pan before it)
     [InlineData("afterrobot", "pad", 3)]   // the host measures the voice and the carrier (both stereo), the voice runs as a key
     [InlineData("afterswap", "lead", 2)]   // b beside the chain
-    [InlineData("afterpart", "lead", 2)]   // the cut's look-ahead under a volume
+    [InlineData("afterpart", "part", 1)]   // a cut that begins later plays its sound ahead, in a chain of its own
     public async Task A_branch_with_a_spectral_twin_gives_the_builds_samples(string target, string source, int live)
     {
         AmpleDocument parsed = Parse();
@@ -306,10 +306,6 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
     [Theory]
     [InlineData("hall", "0.74 s")]   // the default length of 3 s: a block of up to six seconds
     [InlineData("mute", "no voice on its modulator")]
-    [InlineData("again", "repeats its stretch")]
-    [InlineData("tail", "the last seconds")]
-    [InlineData("back", "needs the whole future")]
-    [InlineData("spin", "a jump forward needs the future")]
     [InlineData("slow", "drifts from the song")]
     [InlineData("grains", "anywhere in the whole input")]
     public void A_block_that_stays_on_its_take_says_why(string block, string reason)
@@ -319,11 +315,25 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
         Assert.Contains(reason, plan.Why, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("again", "cut")]
+    [InlineData("tail", "cut")]
+    [InlineData("part", "cut")]
+    [InlineData("back", "reverse")]
+    [InlineData("spin", "rewind")]
+    public void A_block_that_plays_its_input_in_another_order_is_live_with_a_chain_of_its_own_under_it(string block, string type)
+    {
+        FusePlan plan = FusePlan.For(Parse(), session!.Spec, block)!;
+        Assert.Equal((block, type), (plan.Source, plan.Timed));
+        Assert.Empty(plan.Why);
+        Assert.Single(plan.Inputs!);
+    }
+
     [Fact]
     public void The_plan_runs_the_spectral_blocks_live_and_counts_their_look_ahead()
     {
         AmpleDocument doc = Parse();
-        foreach (string block in new[] { "room", "robot", "swap", "part", "alone" })
+        foreach (string block in new[] { "room", "robot", "swap", "alone" })
         {
             FusePlan plan = FusePlan.For(doc, session!.Spec, block)!;
             Assert.Equal(block, plan.Live[^1]);   // the room and the robot hear a live pan first

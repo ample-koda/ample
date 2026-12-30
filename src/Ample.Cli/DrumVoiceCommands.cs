@@ -42,6 +42,14 @@ internal static class DrumVoiceCommands
                 return 1;
             }
 
+            // a block on one line is written over several lines first: the edits below work with whole lines
+            SpreadText? spread = node.CloseLine == node.Line ? SpreadText.Of(text, spec) : null;
+            if (spread is not null)
+            {
+                text = spread.Text;
+                using (SyntaxGate.Use(SyntaxGate.Enabled | SyntaxFeatures.Sections)) node = Parser.Parse(text, spec).Blocks.First(b => b.Name == name);
+            }
+
             string? next, error;
             if (extract)
             {
@@ -73,7 +81,7 @@ internal static class DrumVoiceCommands
             }
 
             if (next is null) { output.WriteLine(error); return 1; }
-            File.WriteAllText(path, next);
+            File.WriteAllText(path, spread?.Back(next) ?? next);
             return 0;
         });
         return command;

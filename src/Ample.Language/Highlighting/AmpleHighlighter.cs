@@ -97,6 +97,7 @@ public sealed class AmpleHighlighter
     private bool first = true;      // nothing but space and comments yet on this line
     private bool statement = true;  // the next word starts a statement
     private int inline;             // braces opened on this line in a block
+    private int body;               // what inline is right in a block that opened on this line; 0: there is none
     private int header;             // 1: a block header before the name, 2: after it
     private string top = "";        // the top word of the line (composition, features ...)
     private string parameter = "";  // the parameter the values belong to
@@ -123,6 +124,9 @@ public sealed class AmpleHighlighter
 
     /// <summary>The line without its strings and comments, made when something looks ahead: the data of a blob never does.</summary>
     private string Code => blanked ??= Blanked(text, inComment);
+
+    /// <summary>Right in a block on one line, not in a section of it: there two spaces end a setting.</summary>
+    private bool InBody => body > 0 && inline == body;
 
     /// <summary>What the next name of a declaration is.</summary>
     private enum Declares
@@ -411,15 +415,18 @@ public sealed class AmpleHighlighter
         return StartsHeader(code, 0) && (HighlightTable.BlockTypes.Contains(type) || type.IndexOf('.') > 0) && !IsDigit(CharAt(code, SkipSpace(code, type.Length)));
     }
 
+    /// <summary>Whether a setting of a block on one line starts here: two spaces, and a letter (<see cref="OneLineBlock"/>).</summary>
+    private static bool IsSetting(string text, int at) => at > 1 && IsLetter(CharAt(text, at)) && IsSpace(text[at - 1]) && IsSpace(text[at - 2]);
+
     /// <summary>Whether the value of a parameter is an expression: a pipe, a call, a bracket, or a field of another block (lfo.level). In a section on one line it ends at the next option.</summary>
-    private static bool IsExpression(string code, int at, bool inline)
+    private static bool IsExpression(string code, int at, bool inline, bool body)
     {
         at = SkipSpace(code, at);
         if (CharAt(code, at) is '(' or '[' || (StartsWith(code, at, "bake") && IsSpace(CharAt(code, at + 4)))) return true;
         for (int line = at; line < code.Length; line++)
         {
             char c = code[line];
-            if (c is '{' or '}' || IsStop(code, line)) return false;
+            if (c is '{' or '}' || IsStop(code, line) || (body && line > at && IsSetting(code, line))) return false;
             if (c == '|' && CharAt(code, line + 1) == '>') return true;
             if (!IsNameStart(c) || (line > 0 && (IsWord(code[line - 1]) || Has("-./:", code[line - 1])))) continue;
             int end = IdentifierEnd(code, line);
@@ -473,6 +480,7 @@ public sealed class AmpleHighlighter
         {
             char c = text[at];
             if (IsSpace(c)) { at++; continue; }
+            if (InBody && !statement && state.Depth == 0 && IsSetting(text, at)) NewStatement();
             if (StartsBlockComment(text, at)) { BlockComment(); continue; }
             if (first && c == '#' && CharAt(text, at + 1) == '[') { Attributes(); continue; }
             if (isCode) CodePiece(c); else PlainPiece(c);
@@ -610,14 +618,19 @@ public sealed class AmpleHighlighter
     /// <summary>A ; in a line of a block: what follows is a new statement.</summary>
     private void EndStatement()
     {
+        NewStatement();
+        Put(at + 1, HighlightKind.Punctuation);
+    }
+
+    private void NewStatement()
+    {
         isCode = false;
         componentLine = false;
         statement = true;
         grid = gridOption = noteLine = false;
         parameter = "";
-        values = 0;
-        operand = false;
-        Put(at + 1, HighlightKind.Punctuation);
+        values = from = 0;
+        operand = afterPipe = afterDot = afterType = false;
     }
 
     private void CodeWord()
@@ -632,7 +645,7 @@ public sealed class AmpleHighlighter
         string word = text.Substring(start, end - start);
         int after = SkipSpace(Code, end);
         char next = CharAt(Code, after);
-        if (inline > 0 && state.Depth == 0 && wasOperand && !dotted && HighlightTable.OptionNames.Contains(word))
+        if (inline > 0 && !InBody && state.Depth == 0 && wasOperand && !dotted && HighlightTable.OptionNames.Contains(word))
         {
             // filter 1 { cutoff auto(1:400, 5:6000)  q 2 }: the next option of the section
             isCode = false;
@@ -797,6 +810,7 @@ public sealed class AmpleHighlighter
     {
         state.Block++;
         inline++;
+        if (inline == 1 && (header > 0 ? top.Length == 0 : top == "use")) body = 1;
         if (top is "component" or "embedded" or "module" && state.Block == state.Base + 1) state.Base = state.Block;
         if (state.Mode == HighlightMode.None)
         {
@@ -884,7 +898,7 @@ public sealed class AmpleHighlighter
     /// <summary>Whether the rest of the statement has an arrow: from beats.audio -> audio, not the from of a modulation.</summary>
     private bool IsConnection(int start)
     {
-        for (; start < Code.Length && !IsStop(Code, start); start++)
+        for (; start < Code.Length && !IsStop(Code, start) && !(InBody && IsSetting(Code, start)); start++)
         {
             if (Code[start] == '-' && CharAt(Code, start + 1) == '>') return true;
         }
@@ -923,7 +937,7 @@ public sealed class AmpleHighlighter
         char next = CharAt(Code, SkipSpace(Code, end));
         grid = !gridOption && (state.Mode == HighlightMode.Grid || HighlightTable.GridSections.Contains(word));
         Put(end, HighlightKind.Parameter);
-        if (next != '{' && IsExpression(Code, end, inline > 0)) isCode = true;
+        if (next != '{' && IsExpression(Code, end, inline > 0 && !InBody, InBody)) isCode = true;
     }
 
     private void PlainWord()
@@ -988,7 +1002,7 @@ public sealed class AmpleHighlighter
 
         if ((start > 0 && !IsSpace(text[start - 1])) || (end < text.Length && !IsSpace(text[end]))) return false;
         if (parameter == "note") noteLine = true;
-        return noteLine || (inline > 0 && HighlightTable.OptionNames.Contains(word));
+        return noteLine || (inline > 0 && !InBody && HighlightTable.OptionNames.Contains(word));
     }
 
     private HighlightKind? TopWord(string word, int start)

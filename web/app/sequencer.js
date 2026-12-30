@@ -6,6 +6,7 @@
 import { api } from './api.js';
 import { $, ask, el, openThingMenu, toast, wireThingMenu } from './ui.js';
 import { markThing, wireOnce } from '../lib/view-menu.mjs';
+import { primaryDrag } from '../lib/pointer-drag.mjs';
 import { withJamIcon } from './window-chrome.js';
 import { songBarNow } from './play-fx.js';
 import { openSoundBox } from './sound-box.js';
@@ -164,9 +165,10 @@ export function leaveSequencerDiscarding() {
 /**
  * F6: the channel rack. In the Nectar layout that is the rack of the whole song, made when the song has none; once more closes it. Otherwise it is the sequencer of the chosen block, or the
  * first one, as before; without one the message offers to add a rack, so a key never adds something on its own.
+ * `show`: a rack that is open stays open.
  */
-export async function openRack() {
-  const { hasRack, makeRack, toggleRackWindow } = await import('./rack.js');
+export async function openRack({ show = false } = {}) {
+  const { hasRack, makeRack, toggleRackWindow, rackWindowOpen } = await import('./rack.js');
   const make = behaviour('rack.open') === 'make';
   const nodes = flat().nodes, node = nodes.find((n) => n.tpl === 'sequencer' && (n.id === S.sel || S.selSet?.has?.(n.id))) ?? nodes.find((n) => n.tpl === 'sequencer');
   if (!make && node) { await openSequencer(node.id); return; }
@@ -179,7 +181,7 @@ export async function openRack() {
     return;
   }
   // the layout has a place for the rack: the key goes there; else it has a window of its own
-  if (document.querySelector('#nectar-rack .rack')) focusRack(); else toggleRackWindow();
+  if (document.querySelector('#nectar-rack .rack')) focusRack(); else if (!show || !rackWindowOpen()) toggleRackWindow();
 }
 const focusRack = () => document.querySelector('#nectar-rack .rack .seqc, #nectar-rack .rack .rack-name, #nectar-rack #rack-add')?.focus();
 export { mountRack } from './rack.js';
@@ -1641,31 +1643,29 @@ function paintPlaylist(host, locked) {
     ruler.append(tick);
   }
   ruler.title = 'Drag over some bars to repeat them; click a bar to start from there';
-  ruler.onpointerdown = (event) => {
-    event.preventDefault();
-    const rect = ruler.getBoundingClientRect(), x0 = event.clientX - rect.left;
-    ruler.setPointerCapture(event.pointerId);
-    const prior = Q.range;
-    let dragged = null;
-    ruler.onpointermove = (move) => {
-      const now = rangeWhileDragging(x0, move.clientX - rect.left, axis, prior);
+  let rulerLeft = 0, x0 = 0, prior = null, dragged = null;
+  primaryDrag(ruler, {
+    start: (event) => {
+      event.preventDefault();
+      rulerLeft = ruler.getBoundingClientRect().left;
+      x0 = event.clientX - rulerLeft;
+      prior = Q.range;
+      dragged = null;
+    },
+    move: (move) => {
+      const now = rangeWhileDragging(x0, move.clientX - rulerLeft, axis, prior);
       dragged = now.dragging ? now.range : null;
       Q.range = now.range;
       paintRangeBand(scroll);
-    };
-    ruler.onpointercancel = () => {
-      ruler.onpointermove = null; ruler.onpointerup = null; ruler.onpointercancel = null;
-      Q.range = prior;
-      paintRangeBand(scroll);
-    };
-    ruler.onpointerup = (up) => {
-      ruler.onpointermove = null; ruler.onpointerup = null; ruler.onpointercancel = null;
+    },
+    end: (up, cancelled) => {
+      if (cancelled) { Q.range = prior; paintRangeBand(scroll); return; }
       if (dragged) { chooseRange(dragged).catch(() => {}); return; }
       Q.cursor = barOfClick(x0, axis);
       if (loopState().playing) seekLoopPlayer(secondsOfBar(Q.cursor, places()));
       render();
-    };
-  };
+    },
+  });
   // the wheel scrolls the playlist sideways, Ctrl + wheel zooms (around the left edge)
   scroll.addEventListener('wheel', (event) => {
     if (event.ctrlKey) { event.preventDefault(); Q.barPx = Math.round(Math.min(80, Math.max(4, Q.barPx * (event.deltaY < 0 ? 1.15 : 0.87)))); render(); }

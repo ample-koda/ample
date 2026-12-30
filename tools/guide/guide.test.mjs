@@ -102,6 +102,14 @@ test('the code of the guide uses the v1 block header: no stable@ or live@ tag (a
   assert.deepEqual(old, []);
 });
 
+test('the guide does not say that a release lacks Pulse while no build flag leaves it out', () => {
+  const flags = fs.readFileSync(new URL('../../src/Ample.Serendipity/Experimental.cs', import.meta.url), 'utf8');
+  assert.doesNotMatch(flags, /static bool Pulse\b/, 'Pulse has a build flag again: the guide says which build has it, and this test changes with it');
+  for (const page of loadSources().pages) {
+    assert.doesNotMatch(JSON.stringify(page), /no Pulse button|standard release (of Serendipity[^.]*has no|does not have it)/i);
+  }
+});
+
 test('the check finds a built guide that is missing, extra, changed or stale, and ignores CRLF', () => {
   const built = buildGuide(loadSources());
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-out-'));

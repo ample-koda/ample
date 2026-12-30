@@ -4,7 +4,7 @@ const loaded = new WeakMap();
 /** { noteOn({ pitch, duration, exact (the block's maths, #2515) }, at), allOff(), connect(destination) } for an audio context (a promise; the first call loads the worklet). */
 export function pianoLive(ctx) {
   if (!loaded.has(ctx)) {
-    loaded.set(ctx, ctx.audioWorklet.addModule('/lib/piano-worklet.mjs').then(() => {
+    loaded.set(ctx, ctx.audioWorklet.addModule(new URL('../lib/piano-worklet.mjs', import.meta.url)).then(() => {
       const node = new AudioWorkletNode(ctx, 'ample-piano', { numberOfInputs: 0, outputChannelCount: [2] });
       let current = null;
       return {

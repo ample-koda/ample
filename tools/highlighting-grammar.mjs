@@ -24,6 +24,10 @@ const INNER = ';(?![\\s;}]|$)';
 const START = `(?:^|(?<=[{}])|(?<=;)${AFTER_STOP})\\s*`;
 /** The end of a statement; a bracket that is still open goes on over the line. */
 const LINE_END = `$|(?=\\}|;${AFTER_STOP})`;
+/** In a block on one line a setting also starts and ends at two spaces before a letter (web/lib/one-line-block.mjs). */
+const SETTING = `(?:(?<=[{}])|(?<=;)${AFTER_STOP}|(?<=\\s\\s)(?=[A-Za-z]))\\s*`;
+const SETTING_END = `(?=\\}|;${AFTER_STOP}|\\s\\s+[A-Za-z])`;
+const SAME_SETTING = '(?!\\s\\s+[A-Za-z])';
 
 /** Every pattern that starts at the start of a line also starts after the end of a block comment on that line, as in the lexers. */
 function startsAfterComments(node) {
@@ -66,6 +70,27 @@ export function grammar(table) {
     ...span(open, [], '[)\\]}]', include('codeLine', 'code'), 'punctuation'), beginCaptures: { 0: { name: scopes.punctuation } },
   });
   const statement = (begin, kinds, patterns, end = LINE_END, endKind) => span(START + begin, kinds, end, patterns, endKind);
+
+  // from a.notes -> notes, and the lines of a block, by where a line starts and ends: over several lines, or in a block on one line
+  const from = (start, end, same = '') => span(`${start}(from)(?=\\s(?:${same}[^;]|${INNER})*->)`, ['keyword'], end, [
+    ...include('comment'),
+    split(`(?<=from)\\s+(?:(${NAME})|(${STRING}))`, 'name', 'text'),
+    split(`(\\.)(?:(${NAME})|(${STRING}))`, 'punctuation', 'property', 'text'),
+    split(`(->)\\s*(?:(${NAME})|(${STRING}))?`, 'operator', 'port', 'text'),
+    token('keyword', oneOf(words.headerWords)),
+  ]);
+  const note = (start, end) => span(`${start}(note)(?=\\s)`, ['parameter'], end, [
+    ...include('comment', 'string'),
+    split(`(?<=note)\\s+(${NOTE})`, 'constant'),
+    token('parameter', `(?<=\\s)${IDENT}(?=[\\s=])`),
+    ...include('value'),
+  ]);
+  const settings = (start, end, value) => [
+    span(`${start}(${NAME})${value}(?:\\s+([-+]${NUMBER})(?:\\s*(${unit}))?)?`, ['parameter', 'number', 'unit'], end, include('code')),
+    span(`${start}(${words.gridSections.join('|')})(?![\\w-])`, ['parameter'], end, include('grid')),
+    span(`${start}(${NAME})(?!\\s*=)`, ['parameter'], end, include('section', 'value')),
+    ...include('section', 'value', 'punctuation'),
+  ];
 
   const repository = {
     comment: { patterns: [...include('attributes'), token('comment', '(?<![A-Za-z0-9])#.*$'), { name: 'comment.block.amplet', begin: '(?<![A-Za-z0-9])/\\*', end: '\\*/' }] },
@@ -137,13 +162,7 @@ export function grammar(table) {
     },
 
     // ---- blocks ----
-    from: statement(`(from)(?=\\s(?:[^;]|${INNER})*->)`, ['keyword'], [
-      ...include('comment'),
-      split(`(?<=from)\\s+(?:(${NAME})|(${STRING}))`, 'name', 'text'),
-      split(`(\\.)(?:(${NAME})|(${STRING}))`, 'punctuation', 'property', 'text'),
-      split(`(->)\\s*(?:(${NAME})|(${STRING}))?`, 'operator', 'port', 'text'),
-      token('keyword', oneOf(words.headerWords)),
-    ]),
+    from: from(START, LINE_END),
     value: {
       patterns: [
         ...include('comment', 'string'),
@@ -173,6 +192,14 @@ export function grammar(table) {
       ], 'punctuation'),
       beginCaptures: { 0: { name: scopes.punctuation } },
     },
+    // synth lead { release 200 ms; attack 5 ms  from a.notes -> notes }: a block on one line
+    inlineBlock: {
+      ...span('\\{(?=(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\\})', [], '\\}', [
+        ...include('comment'), from(SETTING, SETTING_END, SAME_SETTING), note(SETTING, SETTING_END),
+        ...settings(SETTING, SETTING_END, expression.replaceAll('[^"#;{}]', `${SAME_SETTING}[^"#;{}]`)),
+      ], 'punctuation'),
+      beginCaptures: { 0: { name: scopes.punctuation } },
+    },
     section: { patterns: [{ include: '#inlineSection' }, block('body')] },
     grid: {
       patterns: [
@@ -184,12 +211,7 @@ export function grammar(table) {
         ...include('value'),
       ],
     },
-    note: statement('(note)(?=\\s)', ['parameter'], [
-      ...include('comment', 'string'),
-      split(`(?<=note)\\s+(${NOTE})`, 'constant'),
-      token('parameter', `(?<=\\s)${IDENT}(?=[\\s=])`),
-      ...include('value'),
-    ]),
+    note: note(START, LINE_END),
     body: {
       patterns: [
         ...include('comment', 'from', 'codeStatement', 'note'),
@@ -199,10 +221,7 @@ export function grammar(table) {
           statement(`(${NAME})(?!:)`, ['parameter'], include('grid')),
           ...include('grid', 'punctuation'),
         ], '\\}', 'punctuation'),
-        statement(`(${NAME})${expression}(?:\\s+([-+]${NUMBER})(?:\\s*(${unit}))?)?`, ['parameter', 'number', 'unit'], include('code')),
-        statement(`(${words.gridSections.join('|')})(?![\\w-])`, ['parameter'], include('grid')),
-        statement(`(${NAME})(?!\\s*=)`, ['parameter'], include('section', 'value')),
-        ...include('section', 'value', 'punctuation'),
+        ...settings(START, LINE_END, expression),
       ],
     },
     header: {
@@ -218,14 +237,14 @@ export function grammar(table) {
     },
     blob: span(`^\\s*(blob)\\s+(${STRING})([^{]*)(\\{)`, ['blockType', 'text', ['header'], 'punctuation'], '\\}', [token('text', '[^}\\s][^}]*')], 'punctuation'),
     block: span(`^\\s*(?!${notBlock})(${DOTTED})(?:(@)([^\\s{]*))?\\s+(?:(${STRING})|(${NAME}))(?=[^{#]*\\{)`,
-      ['blockType', 'punctuation', 'version', 'text', 'name'], `(?<=\\})|$`, [block('body'), ...include('header')]),
+      ['blockType', 'punctuation', 'version', 'text', 'name'], `(?<=\\})|$`, [...include('inlineBlock'), block('body'), ...include('header')]),
     // a tracker block: the text of a module between source { and its brace has rules of its own (tools/tracker-grammar.mjs)
     trackerBlock: span(`^\\s*(tracker)\\s+(?:(${STRING})|(${NAME}))(?=[^{#]*\\{)`,
-      ['blockType', 'text', 'name'], `(?<=\\})|$`, [block('trackerSource', 'body'), ...include('header')]),
+      ['blockType', 'text', 'name'], `(?<=\\})|$`, [...include('inlineBlock'), block('trackerSource', 'body'), ...include('header')]),
     trackerSource,
     // a header that is still typed: no name yet, or no brace
     openHeader: span(`^\\s*(${words.blockTypes.map(escaped).sort((a, b) => b.length - a.length).join('|')})(?![\\w./-])(?:\\s+(${NAME}))?`, ['blockType', 'name'], '(?<=\\})|$',
-      [block('body'), ...include('header')]),
+      [...include('inlineBlock'), block('body'), ...include('header')]),
 
     // ---- the lines outside every block ----
     song: {
@@ -246,7 +265,7 @@ export function grammar(table) {
         ], 'punctuation'),
         span('^\\s*(view)\\s*(\\{)', ['keyword', 'punctuation'], '\\}', include('viewLine'), 'punctuation'),
         span(`^\\s*(layout)\\s+(?:(${STRING})|(${NAME}))`, ['keyword', 'text', 'name'], '$', include('value')),
-        span(`^\\s*(use)\\s+(${DOTTED})(?:(@)([\\w.^]*))?`, ['keyword', 'blockType', 'punctuation', 'version'], '(?<=\\})|$', [block('body'), ...include('header')]),
+        span(`^\\s*(use)\\s+(${DOTTED})(?:(@)([\\w.^]*))?`, ['keyword', 'blockType', 'punctuation', 'version'], '(?<=\\})|$', [...include('inlineBlock'), block('body'), ...include('header')]),
       ],
     },
     songWords: {

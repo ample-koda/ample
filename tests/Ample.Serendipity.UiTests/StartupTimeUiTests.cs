@@ -10,6 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// development PC settled in about 3 s with its longest step near 0.3 s), so a slow test machine does not fail them; a start that waits on a thread below normal
 /// priority (5 to 6 s in one step on a busy CPU) does.
 /// </summary>
+[StudioCloses]
 public sealed partial class StartupTimeUiTests
 {
     // milliseconds since the process started; about five times the measured Debug start
@@ -43,7 +44,7 @@ public sealed partial class StartupTimeUiTests
             string[] Approvals() => [.. File.ReadAllLines(trace).Where(l => l.Contains("phase", StringComparison.Ordinal) && l.Contains("plugin approvals", StringComparison.Ordinal))];
             string[] approvals = [];
             FlaUI.Core.Tools.Retry.WhileFalse(() => (approvals = Approvals()).Length > 0, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(200));
-            Assert.True(approvals.Length == 1, $"expected one plugin approvals phase, found {approvals.Length}:{Environment.NewLine}{File.ReadAllText(trace)}");
+            Assert.True(approvals.Length == 1, $"expected one plugin approvals phase, found {approvals.Length}:{Environment.NewLine}{StudioApp.TextOf(trace)}");
             Assert.EndsWith("bg)", approvals[0]);
         }
         finally

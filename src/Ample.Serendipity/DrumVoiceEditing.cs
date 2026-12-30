@@ -56,6 +56,7 @@ public static class DrumVoiceEditing
     public static (string? Text, string? Error) AddNested(AmpleDocument doc, string text, string block, string voice, string kind)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        if (Edits.OnLines(doc, text, block, (d, t) => AddNested(d, t, block, voice, kind)) is { } spread) return spread;
         if (!NewSections.TryGetValue(kind, out string? body)) return (null, $"{kind} cannot be added.");
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node
             || node.Sections.FirstOrDefault(s => s.Kind == "voice" && s.Label == voice) is not { } section) return (null, $"{voice} is not a voice of {block}.");
@@ -86,6 +87,7 @@ public static class DrumVoiceEditing
     public static (string? Text, string? Error) RemoveNested(AmpleDocument doc, string text, string block, string voice, string path)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        if (Edits.OnLines(doc, text, block, (d, t) => RemoveNested(d, t, block, voice, path)) is { } spread) return spread;
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node
             || node.Sections.FirstOrDefault(s => s.Kind == "voice" && s.Label == voice) is not { } section
             || section.Sections.FirstOrDefault(s => s.Path == path) is not { } nested) return (null, $"{path} is not a section of {voice}.");

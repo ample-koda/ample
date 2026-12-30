@@ -19,18 +19,10 @@ public sealed partial class StudioSession
     /// <returns>The block names.</returns>
     public IReadOnlySet<string> SongBlockNames(string text, bool withImported)
     {
-        HashSet<string> names = new(StringComparer.Ordinal);
-        foreach (BlockNode node in Parse(text).Blocks) names.Add(node.Name);
         using Ample.Engine.Modules.ModuleService modules = Modules();
         IReadOnlyList<BlockNode> expanded = modules.ParseExpanded(text, Spec).Blocks;
-        foreach (BlockNode node in expanded) names.Add(node.Name);
-        if (!withImported) return names;
-        foreach ((_, string song) in Ample.Engine.Engine.ImportAmpletRecipes.ImportedSongs(ProjectRoot, Spec, expanded))
-        {
-            foreach (BlockNode node in Parse(song).Blocks) names.Add(node.Name);   // the imported text is expanded already
-        }
-
-        return names;
+        return Ample.Engine.Engine.SongBlockNames.Of(
+            Parse(text).Blocks, expanded, withImported ? Ample.Engine.Engine.ImportAmpletRecipes.ImportedSongs(ProjectRoot, Spec, expanded) : [], song => Parse(song).Blocks);
     }
 
     /// <summary>The songs the import-amplet blocks of a song import (every level), as project paths.</summary>

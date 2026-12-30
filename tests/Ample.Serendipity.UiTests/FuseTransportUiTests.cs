@@ -5,6 +5,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The Fuse controls of the transport (W38, W63, W65), through UI Automation only: Rec needs no Fuse playback, Loop and Live are kept, Fuse play logs its run.</summary>
+[StudioCloses]
 public sealed class FuseTransportUiTests
 {
     [UiFact]
@@ -27,10 +28,10 @@ public sealed class FuseTransportUiTests
         studio.Menu("Play", "Live");   // Live starts on
         string file = System.IO.Path.Combine(studio.ScratchFolder, "settings.json");
         bool kept = Retry.WhileFalse(
-            () => System.IO.File.Exists(file) && Has(System.IO.File.ReadAllText(file), "loopSong", "true") && Has(System.IO.File.ReadAllText(file), "liveRebuild", "false"),
+            () => System.IO.File.Exists(file) && Has(StudioApp.TextOf(file), "loopSong", "true") && Has(StudioApp.TextOf(file), "liveRebuild", "false"),
             TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result;
-        UiAssert.True(kept, System.IO.File.Exists(file) ? System.IO.File.ReadAllText(file) : "no settings file");
+        UiAssert.True(kept, System.IO.File.Exists(file) ? StudioApp.TextOf(file) : "no settings file");
     }
 
     private static bool Has(string json, string name, string value) =>

@@ -1,4 +1,5 @@
 import { isQuoted, quoteLiteral, unquoteLiteral } from '../lib/string-literal.mjs';
+import { blockColour, groupColour, setBlockColour } from './block-colour.js';
 import { keySources } from '../lib/mixer-lanes.mjs';
 import { offeredTemplates } from '../lib/hidden-blocks.mjs';
 import { SEED_LINE } from '../lib/seed-line.mjs';
@@ -325,7 +326,24 @@ export function propertyChip(block, name, binding, disabled) {
   return chip;
 }
 
+let propsOf = null, propsRoom = 0;
+
+/** Draws the properties again. The panel stays where it was scrolled to while it shows the same thing: every edit draws it anew. */
 export function renderProps() {
+  const panel = $('#right'), box = $('#props'), shown = `${S.path}\n${S.sel ?? ''}`, top = shown === propsOf ? panel?.scrollTop ?? 0 : 0;
+  const high = box.offsetHeight;
+  propsOf = shown;
+  clearTimeout(propsRoom);
+  box.style.minHeight = '';
+  drawProps();
+  if (!top) return;
+  // the kit and the patterns of a drums block come a moment later: until then the room they had is kept, or there is nothing to scroll to
+  box.style.minHeight = `${high}px`;
+  panel.scrollTop = top;
+  propsRoom = setTimeout(() => { box.style.minHeight = ''; }, 1000);
+}
+
+function drawProps() {
   const box = $('#props');
   box.innerHTML = '';
   const v = current();
@@ -662,7 +680,7 @@ export function renderProps() {
   let remembered = n.tpl === 'drums' || n.tpl === 'guitar' ? 'steps' : 'parameters';
   try { remembered = localStorage.getItem(`ample.props.${n.tpl}`) || remembered; } catch { /* storage may be blocked */ }
   const active = available.some(([key]) => key === remembered) ? remembered : available[0][0];
-  const choose = (key) => {
+  const show = (key) => {
     tabs.querySelectorAll('[role=tab]').forEach((button) => {
       const on = button.dataset.key === key;
       button.classList.toggle('active', on);
@@ -670,6 +688,10 @@ export function renderProps() {
       button.tabIndex = on ? 0 : -1;
     });
     Object.entries(panes).forEach(([name, section]) => section.classList.toggle('active', name === key));
+  };
+  // only what a person chooses is kept: a block can be drawn before its parameters are known, and then shows another tab for a moment
+  const choose = (key) => {
+    show(key);
     try { localStorage.setItem(`ample.props.${n.tpl}`, key); } catch { /* storage may be blocked */ }
   };
   available.forEach(([key, label]) => {
@@ -685,7 +707,7 @@ export function renderProps() {
   });
   Object.values(panes).forEach((section) => deck.append(section));
   box.append(tabs, deck);
-  choose(active);
+  show(active);
   box.append(el('h4', { textContent: 'Management', className: 'prop-management', style: 'padding-left:0;margin:8px 0 2px' }));
   pad = el('div', { className: 'prop-actions row' });
   r2.append(el('button', { textContent: 'Build this block', title: 'Build this block with what is in the fields now', onmousedown: (event) => event.preventDefault(), onclick: async () => { document.activeElement?.blur?.(); await editsDone(); await build(n.id); } }), ...(['ace-music', 'ai-voice'].includes(n.tpl) ? [el('button', { textContent: 'Force full render', title: 'Run ACE now, even when this exact render is cached', onmousedown: (event) => event.preventDefault(), onclick: async () => { document.activeElement?.blur?.(); await editsDone(); await build(n.id, null, null, true); } })] : []), el('button', { textContent: 'Source', onclick: () => gotoSource(n) }), el('button', { textContent: 'Delete', onclick: deleteSelected, disabled: ro }));
@@ -828,6 +850,7 @@ export function renderStructure() {
   const v = current();
   v.nodes.filter((n) => !n.proxy).forEach((n) => {
     const r = el('div', { className: `blk${S.selSet.has(n.id) ? ' sel' : ''}` });
+    setBlockColour(r, n.isGroup ? groupColour(n.id) : blockColour(n.id, n.params));
     rowOf.set(r, { name: n.id, title: n.title, type: n.tpl, class: n.cls });
     r.append(el('span', { textContent: n.isGroup ? '▣' : '▫' }), el('span', { textContent: n.title }), el('span', { className: `cls ${n.cls}`, textContent: n.tpl }));
     r.onclick = () => { select(n.id); notify(); focusNode(n); };

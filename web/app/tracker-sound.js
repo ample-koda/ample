@@ -11,7 +11,7 @@ const BIG = 50_000;
 /** Loads the audio side of the tracker into a context; every caller waits for the same load. */
 export function prepareTrackerSound(context) {
   if (!ready.has(context)) {
-    const loading = context.audioWorklet.addModule('/lib/tracker-host/sound-worklet.mjs');
+    const loading = context.audioWorklet.addModule(new URL('../lib/tracker-host/sound-worklet.mjs', import.meta.url));
     loading.catch(() => ready.delete(context));
     ready.set(context, loading);
   }

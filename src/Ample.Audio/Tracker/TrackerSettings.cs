@@ -59,6 +59,9 @@ public sealed record TrackerSettingsResult(
     IReadOnlyList<TrackerRoutingProblem> Problems,
     IReadOnlyList<TrackerRoutingProblem> Warnings)
 {
+    /// <summary>Gets the points when the gain follows a control, or null.</summary>
+    public TrackerPoints? GainPoints { get; init; } = TrackerPoints.Of(GainText);
+
     /// <summary>
     /// Gets the options of every placement when each begins the module again and the tempo of the song changes: the first tempo and the later ones at its own place. Empty when
     /// <see cref="Options"/> hold for all of them. The notes of the notes input are not in them.
@@ -444,7 +447,7 @@ public static class TrackerSettings
             if (text.Length == 0) return;
             if (Automation.Is(text))
             {
-                values.Add(new TrackerControlValue(channel, what, UnitValues.Normalize(text, unit), 0, min, max));
+                values.Add(new TrackerControlValue(channel, what, UnitValues.Normalize(text, unit), 0, min, max) { Points = TrackerPoints.Of(text) });
             }
             else if (Hundredths(text, unit) is not { } number)
             {

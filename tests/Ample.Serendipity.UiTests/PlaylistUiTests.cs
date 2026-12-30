@@ -7,6 +7,7 @@ namespace Ample.Serendipity.UiTests;
 /// The Playlist of a song through UI Automation only (plan/native-studio-gaps.md L1): the tab is chosen with its selection pattern, the drawn view is found by its peer,
 /// and what it shows is read from its item status. No key or mouse input is sent.
 /// </summary>
+[StudioCloses]
 public sealed class PlaylistUiTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
@@ -38,7 +39,7 @@ public sealed class PlaylistUiTests
         first.CloseApp();   // the settings are written on closing
 
         string file = System.IO.Path.Combine(scratch, "settings.json");
-        System.Text.Json.Nodes.JsonObject settings = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(file))!.AsObject();
+        System.Text.Json.Nodes.JsonObject settings = System.Text.Json.Nodes.JsonNode.Parse(StudioApp.TextOf(file))!.AsObject();
         string appearanceKey = settings.Select(p => p.Key).First(k => k.Equals("Appearance", StringComparison.OrdinalIgnoreCase));
         System.Text.Json.Nodes.JsonObject appearance = settings[appearanceKey]!.AsObject();
         string tabKey = appearance.Select(p => p.Key).FirstOrDefault(k => k.Equals("PlaylistTab", StringComparison.OrdinalIgnoreCase)) ?? "playlistTab";

@@ -127,10 +127,11 @@ public sealed class SettingsCatalogTests
         "audio.start-buffer", "audio.start-mode", "audio.too-slow", "board.minimap", "board.play-lights", "board.waveforms", "board.zoom-in",
         "board.zoom-out", "build.memory", "build.threads", "editor.expand-ask-above", "editor.fold-wide-notes", "editor.font-size",
         "editor.hover-delay", "editor.indentation-size", "editor.note-hints", "editor.tab-writes-spaces", "editor.word-wrap", "fuse.approximations",
-        "fuse.badges", "fuse.exact-blocks", "fuse.log", "fuse.look-ahead", "input.key-profile", "input.mouse", "input.reset-keys",
+        "fuse.badges", "fuse.exact-blocks", "fuse.log", "fuse.look-ahead", "fuse.song-look-ahead", "input.key-profile", "input.mouse",
+        "input.reset-keys",
         "look.clip-waveforms", "look.floating-header", "look.labels", "look.player-follows-block", "look.player-waveform", "look.playlist-tab",
         "look.plugin-windows", "look.position-format", "look.preview-tab", "look.tab-icons", "look.theme", "midi.key-pressure", "midi.pad-pressure",
-        "midi.plugins-on-keys", "plugins.folders", "plugins.support", "redux.level", "redux.typing-pause", "roll.quantize-strength", "roll.snap",
+        "midi.plugins-on-keys", "plugins.folders", "plugins.spares", "plugins.support", "redux.level", "redux.typing-pause", "roll.quantize-strength", "roll.snap",
         "start.new-song-view", "start.reopen-last", "start.splash", "tracker.chord-channels", "tracker.font-size", "tracker.hear", "tracker.keep-timing",
         "tracker.record-off", "tracker.scheme", "tracker.wrap-orders", "workflow", "workflow.projects-choose",
     ];

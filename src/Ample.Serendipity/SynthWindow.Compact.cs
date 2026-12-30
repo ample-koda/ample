@@ -23,6 +23,8 @@ public sealed partial class SynthWindow
     private bool? compact;
     private int strikes;
     private int? sounding;
+    private bool waited;   // the sound of the block did not come (the keys play a sound set): the next key does not wait for it
+    private IDisposable? sound;   // the live sound of the chosen block, while the window is open
 
     /// <summary>Gets or sets what plays the keys; the router of the Studio, as the Keyboard panel (a test listens here).</summary>
     internal Action<LiveMidiMessage> Hear { get; set; } = message => LiveMidi.Router.Hear(message);
@@ -41,7 +43,12 @@ public sealed partial class SynthWindow
         keys.Released += LetGo;
         keysRow.Child = keys;
         keysRow.SetResourceReference(Border.BorderBrushProperty, "Line");
-        Closed += (_, _) => keys.ReleaseHeld();
+        Loaded += (_, _) => sound ??= LiveMidi.Want();   // read before the first key, so that one sounds too
+        Closed += (_, _) =>
+        {
+            keys.ReleaseHeld();
+            sound?.Dispose();
+        };
     }
 
     // small for a synth without sections; the size of before when it gets them
@@ -120,8 +127,7 @@ public sealed partial class SynthWindow
             VerticalAlignment = VerticalAlignment.Center,
         };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-        Button play = Act("▶ Play", "Play only this block, as it is in the song", () => song.PlayBlockAlone(block));
-        AutomationProperties.SetName(play, "Play this block");
+        Button play = HearButton();
         play.Margin = new Thickness(0, 0, 6, 0);
         Button more = Act("⋯", "Undo and Redo", () => { });
         AutomationProperties.SetName(more, "More");
@@ -170,20 +176,22 @@ public sealed partial class SynthWindow
     {
         int strike = ++strikes;
         keys.Light(pitch, true);
-        if (song.ChosenBlock == block)
+        sound ??= LiveMidi.Want();   // with MIDI in off nobody had asked for a sound: the keys were silent
+        if (song.ChosenBlock == block && (!LiveMidi.Answers || waited || LiveMidi.Router.MelodyBlock == block))
         {
             Sound(pitch, velocity);
             return;
         }
 
         // the keys play the chosen block: choose this one, and wait until its sound is the one that plays
-        song.SelectBlock(block);
-        int tries = 40;
+        if (song.ChosenBlock != block) song.SelectBlock(block);
+        int tries = 120;
         DispatcherTimer wait = UiTurn.Rest(TimeSpan.FromMilliseconds(25));
         wait.Tick += (_, _) =>
         {
             if (strike == strikes && LiveMidi.Router.MelodyBlock != block && --tries > 0) return;
             wait.Stop();
+            waited |= tries <= 0;
             if (strike == strikes) Sound(pitch, velocity);
         };
         wait.Start();

@@ -127,6 +127,42 @@ public sealed class HistoryLayoutTests
         Assert.Same(graph.Slots[^1], Assert.Single(graph.Slots, s => s.Last));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_merge_has_a_line_of_its_own_from_the_other_branch(bool newestFirst)
+    {
+        // c of idea is brought into garage at f, after two more revisions of garage
+        HistoryModel model = new(new OutlineHistory(
+            "garage",
+            [new("studio", "a", false), new("garage", "f", false), new("idea", "c", false)],
+            [],
+            [
+                Node("a", null, "start"), Node("b", "a", "drums"), Node("c", "a", "bass"), Node("d", "b", "mine"), Node("e", "d", "more"),
+                Node("f", "e", "Merged idea into garage") with { OtherId = "c" },
+            ]));
+        HistoryGraph graph = HistoryGraph.Of(model, advanced: true, newestFirst);
+        List<GraphSlot> slots = [.. graph.Slots];
+        GraphSlot merge = Assert.Single(slots, s => s.Merged is not null);
+        Assert.Equal(("f", "c", "e"), (merge.Node.NodeId, merge.Merged, merge.Parent));
+        int at = slots.IndexOf(merge), other = slots.FindIndex(s => s.Node.NodeId == "c");
+        int lane = slots[Math.Min(at, other)].Lane;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (i < Math.Min(at, other) || i >= Math.Max(at, other))
+            {
+                Assert.DoesNotContain(slots[i].Links, l => l.Merge);
+                continue;
+            }
+
+            RevisionLink link = Assert.Single(slots[i].Links, l => l.Merge);   // without a gap, in the colour of idea
+            Assert.Equal((lane, "idea", false), (link.From, link.Branch, link.Dashed));
+            lane = link.To;
+        }
+
+        Assert.Equal(slots[Math.Max(at, other)].Lane, lane);
+    }
+
     [Fact]
     public void A_place_says_what_its_revision_is()
     {

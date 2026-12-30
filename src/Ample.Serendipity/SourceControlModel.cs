@@ -82,6 +82,7 @@ public static class SourceControlModel
         ["checkpoint"] = SourceControlFeatures.None,
         ["new-branch"] = SourceControlFeatures.None,
         ["tag-here"] = SourceControlFeatures.Tags,
+        ["merge"] = SourceControlFeatures.Merge,
         ["promote"] = SourceControlFeatures.Promote,
         ["clean-history"] = SourceControlFeatures.CleanUp,
         ["look-only"] = SourceControlFeatures.LookOnly,
@@ -108,12 +109,15 @@ public static class SourceControlModel
     /// <summary>The changed files: what differs on the disk, and the open files with changes that are not saved.</summary>
     /// <param name="changes">The files on the disk that differ from the newest revision.</param>
     /// <param name="unsaved">The project paths of the open files with changes that are not saved.</param>
+    /// <param name="justSaved">The files that were saved after the files on the disk were read: they stay in the list until the next read.</param>
     /// <returns>The rows, by path.</returns>
-    public static IReadOnlyList<ChangeRow> Rows(IEnumerable<WorkingChange> changes, IEnumerable<string> unsaved)
+    public static IReadOnlyList<ChangeRow> Rows(IEnumerable<WorkingChange> changes, IEnumerable<string> unsaved, IEnumerable<string>? justSaved = null)
     {
         HashSet<string> open = new(unsaved ?? [], StringComparer.OrdinalIgnoreCase);
         List<ChangeRow> rows = [.. (changes ?? []).Select(c => new ChangeRow(c.Path, c.Kind, open.Remove(c.Path)))];
         rows.AddRange(open.Select(path => new ChangeRow(path, null, true)));
+        HashSet<string> listed = new(rows.Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
+        rows.AddRange((justSaved ?? []).Where(listed.Add).Select(path => new ChangeRow(path, WorkingChangeKind.Modified, false)));
         return [.. rows.OrderBy(r => r.Path, StringComparer.OrdinalIgnoreCase)];
     }
 

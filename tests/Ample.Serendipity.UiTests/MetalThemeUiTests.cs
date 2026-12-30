@@ -4,6 +4,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>AMPLE Metal, the default theme, through its real window: its own arrangement has the panels, the views and the mixer, and a song plays in it.</summary>
+[StudioCloses]
 public sealed class MetalThemeUiTests
 {
     private static StudioApp Start() => StudioApp.Start(environment: new Dictionary<string, string> { ["AMPLE_STUDIO_UITEST_THEME"] = "metal" });

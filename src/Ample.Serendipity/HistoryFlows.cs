@@ -1,5 +1,6 @@
 using System.IO;
 using Ample.Core.Abstractions;
+using Ample.Language;
 using Ample.Storage.History;
 
 namespace Ample.Serendipity;
@@ -64,6 +65,10 @@ public interface IHistoryDesk
     /// <param name="undo">Undoes it.</param>
     void SayWithUndo(string text, Func<Task> undo);
 
+    /// <summary>Lets History show where the project is, once it has moved on from a checkpoint.</summary>
+    /// <param name="from">The checkpoint the project was at.</param>
+    void ShowWhereItIs(string? from);
+
     /// <summary>Keeps the window busy until the result is disposed.</summary>
     /// <param name="text">What it is waiting for.</param>
     /// <returns>The scope.</returns>
@@ -127,6 +132,23 @@ public interface IHistoryDesk
     /// <param name="names">The branches.</param>
     /// <returns>The branch, or null.</returns>
     string? AskBranch(IReadOnlyList<string> names);
+
+    /// <summary>Asks which branch is merged.</summary>
+    /// <param name="names">The branches.</param>
+    /// <param name="into">The open branch.</param>
+    /// <returns>The branch, or null.</returns>
+    string? AskMergeBranch(IReadOnlyList<string> names, string into);
+
+    /// <summary>Shows a merge, and asks which side is taken where both changed the same.</summary>
+    /// <param name="merge">The merge.</param>
+    /// <returns>The choices for which the other branch is taken, or null to stop.</returns>
+    IReadOnlySet<MergeChoice>? AskMerge(ProjectMerge merge);
+
+    /// <summary>Reads a song of a state of the project, with the settings of the project.</summary>
+    /// <param name="text">The song.</param>
+    /// <param name="files">The text files of that state.</param>
+    /// <returns>The song.</returns>
+    AmpleDocument Parse(string text, IReadOnlyDictionary<string, string> files);
 
     /// <summary>Asks which branch becomes the main branch.</summary>
     /// <param name="names">The branches.</param>
@@ -360,6 +382,34 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         desk.Say($"studio is now what {branch} was." + closed + await SamplesAsync("line:studio"));
     });
 
+    /// <inheritdoc/>
+    public Task MergeAsync(string? line = null) => WriteAsync(async () =>
+    {
+        if ((line ?? await MergeBranchAsync()) is not { } branch || !desk.Current) return;
+
+        // the files on the disk are the ones that are merged, so the open work is dealt with first
+        if (await UnsavedAsync($"The merge of {branch} uses the saved files.") is not { } left) return;
+        MergeSides sides = await store.ReadMergeAsync(branch);
+        ProjectMerge merge = await Task.Run(() => ProjectMerge.Of(sides, desk.Parse));
+        if (merge.ChangesNothing)
+        {
+            desk.Say($"{sides.To} has everything of {branch} already.");
+            return;
+        }
+
+        if (!desk.Current || desk.AskMerge(merge) is not { } theirs || !desk.Current) return;
+        string closed = await ReplaceAsync($"Merging {branch} into {sides.To}…", left, () => store.MergeAsync(sides, merge.Files(theirs)), $"Merged {branch} into {sides.To}.");
+        desk.Say($"{branch} is merged into {sides.To}." + closed + await SamplesAsync("line:" + sides.To));
+    });
+
+    private async Task<string?> MergeBranchAsync()
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        string[] others = [.. history.Lines.Where(l => !l.Archived && l.Name != history.Current).Select(l => l.Name)];
+        if (others.Length == 0) desk.Say($"{history.Current} is the only branch.");
+        return others.Length == 0 ? null : desk.AskMergeBranch(others, history.Current);
+    }
+
     // saving first does not keep the work in the song, so the question says where it goes
     private static string PromoteLeavesThem(string branch) =>
         $"Making {branch} the main branch takes them out of the song. Save first keeps them in an automatic checkpoint in the history.";
@@ -386,6 +436,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         string closed = await ReplaceAsync(
             "Restoring the checkpoint…", left, async () => made = await store.RestoreRevisionAsync(nodeId), $"Restored the checkpoint \"{shown}\" (Undo brings the text before it back).",
             "Not in that checkpoint");
+        if (made) desk.ShowWhereItIs(history.Lines.FirstOrDefault(l => l.Name == history.Current)?.Head);
         desk.Say((made ? $"Restored \"{shown}\" as a new checkpoint on {history.Current}." : $"The files are as in \"{shown}\" already.") + closed + await SamplesAsync(nodeId));
     });
 

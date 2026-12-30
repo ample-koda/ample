@@ -394,6 +394,7 @@ public static partial class Queries
     /// <param name="settingHints">What the installed plugins accept in a <c>settings</c> line; null when it is not known.</param>
     public static string? HoverAt(AmpleDocument doc, SpecData spec, int line, int col, IReadOnlyList<SettingHint>? settingHints = null)
     {
+        if (InOneLine(doc, line, col) is { } there) return HoverAt(there.Doc, spec, there.Line, there.Col, settingHints);
         if (TrackerLanguage.InSource(doc, line)) return TrackerLanguage.HoverAt(doc, line, col);
         if (MarkHover(Line(doc, line), col) is { } markText) return markText;
         spec = doc.Spec ?? spec;   // the templates of the components of this song are block types too
@@ -459,6 +460,16 @@ public static partial class Queries
     public static IReadOnlyList<CompletionItem> CompletionAt(
         AmpleDocument doc, SpecData spec, int line, int col, IReadOnlyList<SettingHint>? settingHints = null, IReadOnlyList<string>? projectFiles = null)
     {
+        if (InOneLine(doc, line, col, write: true) is { } there)
+        {
+            int moved = col - there.Col;   // the columns of the line as it is written
+            return
+            [
+                .. CompletionAt(there.Doc, spec, there.Line, there.Col, settingHints, projectFiles)
+                    .Select(c => c.Replace is { } at ? c with { Replace = new ReplacedColumns(at.From + moved, at.To + moved) } : c),
+            ];
+        }
+
         if (TrackerLanguage.CompletionAt(doc, line, col) is { } inTracker) return inTracker;
         spec = doc.Spec ?? spec;
         string raw = Line(doc, line);
@@ -1157,6 +1168,16 @@ public static partial class Queries
         return new BlockCard(t.Id, t.Title, t.Version, t.Category, t.Description,
             [.. t.Inputs.Select(Port).DistinctBy(p => p[0] + ":" + p[1])], [.. t.Outputs.Select(Port).DistinctBy(p => p[0] + ":" + p[1])],
             [.. t.Parameters.Select(p => new[] { p.Key, p.Value })], [.. block.Parameters.GroupBy(p => p.Name, StringComparer.Ordinal).Select(g => new[] { g.Key, g.Last().Value })]);
+    }
+
+    // a place between the braces of a block on one line: the same place in the song with that block over several lines, where the answer is made
+    private static (AmpleDocument Doc, int Line, int Col)? InOneLine(AmpleDocument doc, int line, int col, bool write = false)
+    {
+        if (!doc.Blocks.Any(b => b.Line == line - 1 && b.CloseLine == b.Line)) return null;
+        if (OneLineBlock.Read(doc.Lines[line - 1]) is not { Problem: null } form || col - 1 <= form.Open || col - 1 > form.Close) return null;
+        if (doc.Again is null || SpreadText.Of(doc.Text) is not { } spread) return null;
+        (string text, int there, int column) = write ? spread.ToWrite(line - 1, col - 1) : (spread.Text, spread.There(line - 1, col - 1).Line, spread.There(line - 1, col - 1).Column);
+        return (doc.Again(text), there + 1, column + 1);
     }
 
     private static string Line(AmpleDocument doc, int line) => line >= 1 && line <= doc.Lines.Count ? doc.Lines[line - 1] : string.Empty;

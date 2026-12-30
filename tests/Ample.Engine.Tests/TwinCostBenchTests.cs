@@ -191,6 +191,74 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
+    [TwinBenchFact("moving")]
+    [Trait("Category", "Benchmark")]
+    public void Effect_twins_with_a_value_that_stands_still_and_the_same_with_values_that_move()
+    {
+        (string Type, string Moving)[] rows =
+        [
+            ("vocoder", ""), ("vocoder", "low=auto(1:80, 5:900);shift=auto(1:-5, 5:5);mix=auto(1:20, 5:90)"),
+            ("convolution", ""), ("convolution", "mix=auto(1:20, 5:80);level=auto(1:-16, 5:4)"),
+            ("ringmod", ""), ("ringmod", "frequency=auto(1:80, 5:900)"),
+            ("compressor", ""), ("compressor", "threshold=auto(1:-30, 5:-6);ratio=auto(1:2, 5:10);attack=auto(1:1, 5:60)"),
+            ("reverb", ""), ("reverb", "size=auto(1:20, 5:90);mix=auto(1:10, 5:60)"),
+            ("delay", ""), ("delay", "time=auto(1:120, 5:480);feedback=auto(1:10, 5:70)"),
+            ("chorus", ""), ("chorus", "rate=auto(1:0.2, 5:4);depth=auto(1:2, 5:9)"),
+            ("phaser", ""), ("phaser", "rate=auto(1:0.2, 5:4);feedback=auto(1:10, 5:70)"),
+            ("distortion", ""), ("distortion", "drive=auto(1:0, 5:24);mix=auto(1:20, 5:90)"),
+        ];
+        const int Rate = 44100;
+        StreamTiming timing = new(1, 2 * Rate, Rate, Rate, 4, 4, true, true);
+        int[] input = Signal(Rate, Rate * Seconds), voice = Signal(Rate, Rate * Seconds);
+        foreach ((string type, string moving) in rows)
+        {
+            Dictionary<string, string> values = new(EngineRig.Spec.Templates[type].Parameters);
+            foreach (string v in moving.Split(';', StringSplitOptions.RemoveEmptyEntries)) values[v[..v.IndexOf('=')]] = v[(v.IndexOf('=') + 1)..];
+            string Text(string name) => values.GetValueOrDefault(name) ?? string.Empty;
+            double[] left = [.. Enumerable.Range(0, input.Length / 2).Select(i => (double)input[2 * i])];
+            float[] single = [.. left.Select(v => (float)(v / 32768))];
+            VocoderInput? measured = type == "vocoder" ? VocoderInput.Measure([single, single], [single, single], Rate, Text, 0, timing) : null;
+            ConvolutionImpulse? impulse = type == "convolution"
+                ? ConvolutionImpulse.Of([.. left.Take(Rate).Select((v, i) => v / 32768 * Math.Exp(-5.0 * i / Rate))], 0.3, 1, 0, SampleMath.Of(Text))
+                : null;
+            IStreamingEffect? New() => measured is not null ? StreamingEffects.Vocoder(Text, measured, 2, timing)
+                : impulse is not null ? StreamingEffects.Convolution(Text, impulse, 2, timing, worker: false, anyBlock: true)
+                : StreamingEffects.Create(type, Text, Rate, 2, timing: timing);
+            string name = type + (moving.Length > 0 ? " moving" : " still");
+            if (New() is null)
+            {
+                Row("effect", name, "44100 Hz, buffer 480, stereo", [0], null, 0, "no twin");
+                continue;
+            }
+
+            List<double> per = [], shares = [];
+            long bytes = 0;
+            float[] work = new float[480 * 2], key = [.. voice.Select(v => v / 32768f)], sound = [.. input.Select(v => v / 32768f)];
+            for (int run = -1; run < Runs; run++)
+            {
+                IFloatStreamingEffect fx = (IFloatStreamingEffect)New()!;
+                long ticks = 0, allocated = GC.GetAllocatedBytesForCurrentThread();
+                for (int at = 0; at + 480 <= sound.Length / 2; at += 480)
+                {
+                    sound.AsSpan(at * 2, 960).CopyTo(work);
+                    long start = Stopwatch.GetTimestamp();
+                    if (fx is IFloatKeyedStreamingEffect keyed && type == "vocoder") keyed.ProcessFloat(work, key.AsSpan(at * 2, 960), 480, at);
+                    else fx.ProcessFloat(work, 480, at);
+                    long took = Stopwatch.GetTimestamp() - start;
+                    ticks += took;
+                    if (run >= 0) shares.Add(took / (Stopwatch.Frequency * 480.0 / Rate));
+                }
+
+                if (run < 0) continue;
+                per.Add(ticks / (double)Stopwatch.Frequency / Seconds);
+                bytes = (GC.GetAllocatedBytesForCurrentThread() - allocated) / Seconds;
+            }
+
+            shares.Sort();
+            Row("effect", name, "44100 Hz, buffer 480, stereo", [.. per], shares[(int)(shares.Count * 0.99)], bytes, "slowest buffer " + F(shares[^1]));
+        }
+    }
+
     private static IStreamingEffect? Make(string type, Dictionary<string, string> defaults, int rate)
     {
         try

@@ -257,6 +257,15 @@ function paintPresence(animate) {
   if (btn) { btn.setAttribute('aria-pressed', String(me.enabled && s !== 'hidden' && s !== 'hiding')); btn.classList.toggle('on', me.enabled && s !== 'hidden' && s !== 'hiding'); }
   void animate;
 }
+/** Puts Koda back in the bottom right corner, where it first stood. */
+export function homeKoda() {
+  if (!me.ready) return;
+  showKoda();
+  const size = SIZE();
+  setSpot({ left: innerWidth - size.width - 30, top: innerHeight - size.height - (innerWidth <= 700 ? 168 : 36) });
+  save();
+}
+
 export function hideKoda(force = false) {
   if (!me.ready || me.p.presence === 'hidden') return;
   // busy: ask whether it may go on out of sight (yes: it hides and works on; no: the work stops and it hides)

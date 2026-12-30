@@ -19,10 +19,12 @@ public static class FuseParameters
         {
             foreach ((string n, string v) in drafts)
             {
-                if (n == name) return v;
+                if (n == name) return UnitValues.Of(block.Type, name, v);
             }
 
-            return own(name);
+            // a preset that is being tried sets what the block does not write
+            string? preset = drafts.FirstOrDefault(d => d.Name == "preset").Value?.Trim().Trim('"');
+            return (preset is null ? null : Ample.Audio.Streaming.StreamingEffects.PresetText(block, name, preset)) ?? own(name);
         };
     }
 
@@ -40,15 +42,20 @@ public static class FuseParameters
         spec.Templates.TryGetValue(block.Type, out TemplateSpec? template);
         return name =>
         {
-            if (draft is { } d && d.Name == name) return d.Value;
+            if (draft is { } d && d.Name == name) return UnitValues.Of(block.Type, name, d.Value);   // in the declared unit, as the build reads it
+            // whether a tone that follows notes plays live is asked without its notes; the host gives them to the twin it makes (FuseChainHost.RingNotesOfAsync)
+            if (name == Ample.Audio.Streaming.StreamingEffects.RingNotes) return Ample.Audio.Streaming.StreamingEffects.NoHeldNotes;
             if (name == "envelope" && block.Type is "compressor" or "gate" or "deesser") return Envelopes.Of(block);   // also a pin
             if (name == "rounding" && block.Type is "eq" or "filter" or "reverb") return Rounding.Of(block);   // also a pin
             if (name == "model" && block.Type == "filter") return FilterVersions.ModelOf(block);   // also a pin: a filter kept at 1.x ignores its model
+            if (CompressorKnee.NotWritten(block, name)) return string.Empty;   // mode nectar has a knee of its own
             // a distortion's oversample: the block's word, else its block's version (a component file's own), never the template's word
             if (name == "oversample" && block.Type == "distortion") return DistortionVersions.OversampleOf(block, songVersion);
+            if (name == "curves" && RoomCurves.Types.Contains(block.Type)) return RoomCurves.WordOf(block, songVersion);   // as math: never the template's
             if (name == "math") return MathReading.WordOf(block, songVersion);   // the block's word, else its version's: never the template's
             string? own = block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
-            return own is { Length: > 0 } ? own : template?.Parameters.GetValueOrDefault(name) ?? string.Empty;
+            return own is { Length: > 0 } ? UnitValues.Of(block.Type, name, own)
+                : Ample.Audio.Streaming.StreamingEffects.PresetText(block, name) ?? template?.Parameters.GetValueOrDefault(name) ?? string.Empty;
         };
     }
 }

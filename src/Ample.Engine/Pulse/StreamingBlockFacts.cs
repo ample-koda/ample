@@ -31,13 +31,17 @@ public sealed class StreamingBlockFacts(int sampleRate = 44100, double tempo = 1
         // a distortion's oversample: the block's word, else its block's version (the planner hands stepped blocks), never the template's word
         string Text(string name) => name == "oversample" && block.Type == "distortion" ? Ample.Language.DistortionVersions.OversampleOf(block, Ample.Language.AmpleVersions.Current)
             : name == "model" && block.Type == "filter" ? Ample.Language.FilterVersions.ModelOf(block)
+            : Ample.Language.CompressorKnee.NotWritten(block, name) ? string.Empty
+            : name == "curves" && Ample.Language.RoomCurves.Types.Contains(block.Type)
+                ? Ample.Language.RoomCurves.WordOf(block, Ample.Language.AmpleVersions.Current)
             : name == "math" ? Ample.Language.MathReading.WordOf(block, Ample.Language.AmpleVersions.Current)
-            : block.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? blockSpec.Parameters.GetValueOrDefault(name) ?? string.Empty;
+            : block.Parameters.LastOrDefault(p => p.Name == name) is { } own ? Ample.Language.UnitValues.Of(block.Type, name, own.Value)
+            : StreamingEffects.PresetText(block, name) ?? blockSpec.Parameters.GetValueOrDefault(name) ?? string.Empty;
         int samplesPerBar = (int)Math.Round(sampleRate * 60.0 * beatsPerBar / Math.Max(1, tempo));
         // the facts of a song of the current version with 16-bit takes, as Text above reads it (no caller hands a song)
         StreamTiming timing = new(1, samplesPerBar, sampleRate, sampleRate, beatsPerBar, Ample.Language.AmpleVersions.Current, false, false);
         bool keyed = block.Froms.Any(f => blockSpec.Inputs.FirstOrDefault(p => p.Name == f.Input || p.Stream == f.Input || p.Stream == f.RawInput)?.Pulse?.Role == "key");
-        int Memory() => StreamingEffects.MemoryOf(block.Type, Text, sampleRate);
+        int Memory() => StreamingEffects.MemoryOf(block.Type, Text, sampleRate, sections);
         EffectHost? host = projectRoot is { Length: > 0 } ? new EffectHost(projectRoot, block) : null;
         IStreamingEffect? twin = StreamingEffects.Create(block.Type, Text, sampleRate, 2, false, timing, keyed, sections: sections, host: host);
         if (twin is not null) return new TwinFact(true, twin.Exact, twin.LatencyFrames, Memory());

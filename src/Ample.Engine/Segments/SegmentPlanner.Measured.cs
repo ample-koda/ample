@@ -25,8 +25,6 @@ internal sealed partial class SegmentPlanner
         bool shape = ctx is null || IsOff(block);
         if (block.Type == "normalize")
         {
-            // limit on has no live form (a look-ahead limiter over the whole take): no twin, and Pulse says so when it opens the song
-            if (StreamingEffects.MeasuredReason(block.Type, text, false, Rate) is not null) return null;
             return StreamingEffects.Normalize(text, shape ? NormalizeAnalysis.Provisional(new NormalizeLater()) : NormalizeOf(ctx!, block, text, timing), 2, timing);
         }
 
@@ -43,7 +41,7 @@ internal sealed partial class SegmentPlanner
     private NormalizeAnalysis NormalizeOf(PlanContext ctx, BlockNode block, Func<string, string> text, StreamTiming timing)
     {
         SampleMath math = SampleMath.Of(text);
-        return Measure(ctx, block, () => AnalysisOver(ctx, block, 0, Length(block.Name), math, timing), (from, to) => AnalysisOver(ctx, block, from, to, math, timing), shared.Analyses);
+        return Measure(ctx, block, () => AnalysisOver(ctx, block, 0, Length(block.Name), text, math, timing), (from, to) => AnalysisOver(ctx, block, from, to, text, math, timing), shared.Analyses);
     }
 
     private DenoiseInput DenoiseOf(PlanContext ctx, BlockNode block, StreamTiming timing) =>
@@ -63,17 +61,17 @@ internal sealed partial class SegmentPlanner
     }
 
     // the input as the block's twin reads it over [from, to) of its own frames: floats when the twin gives floats, as Build's float path reads its input; one channel for a mono input
-    private NormalizeAnalysis AnalysisOver(PlanContext ctx, BlockNode block, long from, long to, SampleMath math, StreamTiming timing)
+    private NormalizeAnalysis AnalysisOver(PlanContext ctx, BlockNode block, long from, long to, Func<string, string> text, SampleMath math, StreamTiming timing)
     {
         bool mono = TwinInputMono(block);
         if (FloatTake.Makes(block.Type, false, timing.FloatMode))
         {
             float[][] floats = HeardFloat(ctx, block, from, to);
-            return StreamingEffects.Analyse(mono ? [floats[0]] : floats, Rate, math);
+            return StreamingEffects.Analyse(mono ? [floats[0]] : floats, Rate, math, text);
         }
 
         short[][] steps = Heard(ctx, block, from, to);
-        return StreamingEffects.Analyse(mono ? [steps[0]] : steps, Rate, math);
+        return StreamingEffects.Analyse(mono ? [steps[0]] : steps, Rate, math, text);
     }
 
     private DenoiseInput LearnOver(PlanContext ctx, BlockNode block, long from, long to, StreamTiming timing)

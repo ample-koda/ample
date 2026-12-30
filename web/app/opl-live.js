@@ -32,7 +32,7 @@ export async function readOplBlock(node, params = node.params, signal = null) {
 export function oplLive(ctx) {
   if (!loaded.has(ctx)) {
     loaded.set(ctx, (async () => {
-      await ctx.audioWorklet.addModule('/lib/tracker-host/opl-worklet.mjs');
+      await ctx.audioWorklet.addModule(new URL('../lib/tracker-host/opl-worklet.mjs', import.meta.url));
       const node = new AudioWorkletNode(ctx, 'ample-opl', { numberOfInputs: 0, outputChannelCount: [2] });
       const send = (message) => node.port.postMessage(message);
       const wired = new Set();

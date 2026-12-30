@@ -15,12 +15,13 @@ namespace Ample.Audio.Engine;
 internal sealed class MdaLeslieCore
 {
     private const int Block = 64;
+    private const int Line = 201;   // the frames of the horn's line
     private const float TwoPi = 6.2831853f;
     private const float K0 = 0.03125f;
     private const float K1 = 32f;
 
     /// <summary>The number of state values <see cref="Save"/> writes.</summary>
-    internal const int StateLength = 256 + 24;
+    internal const int StateLength = 256 + 28;
 
     private readonly float rate;
     private readonly float[] hbuf = new float[256];
@@ -29,6 +30,15 @@ internal sealed class MdaLeslieCore
     private float chp, dchp, clp, dclp, shp, dshp, slp, dslp;
     private float lspd, hspd, lphi, hphi = 1.6f;
     private int hpos;
+
+    // after a new lap: how far the waves were from their new place, and the frames in which that goes away
+    private const int Glide = 441;
+    private float gchp, gclp, gshp, gslp;
+    private int glide;
+
+    // the last place that was worked out, in whole host blocks, so a lap of a loop costs nothing: the speeds and the phases (low, high) of the rotors
+    private (float, float, float, float) placed, placedSpeeds;
+    private long placedBlocks = long.MaxValue;
 
     // the place inside the host block: frames left, the running phases, the step counter and the target speeds of the block
     private int left;
@@ -121,26 +131,66 @@ internal sealed class MdaLeslieCore
     }
 
     /// <summary>
-    /// Moves a fresh effect to a frame of the take (a twin made in the middle of it, after a seek): the rotors, their phases and the delay's write position
-    /// run on without sound to that frame, as they would have in the build (they follow the time, not the input), and the grid of host blocks stays the
-    /// build's. The delay and the crossover are empty there; they hold 200 frames and a few ms, which the warm-up of the chain fills (StreamingEffects.MemoryOf).
+    /// Puts the rotors and the crossing of the horn's line where they are after <paramref name="frame"/> frames of these speeds (they depend on nothing
+    /// else, and the host blocks of 64 frames count from the start of the take); the sound in the line and the crossover goes on.
     /// </summary>
-    /// <param name="takeFrame">The frame of the take the next frame is.</param>
-    public void StartAt(long takeFrame)
+    /// <param name="frame">The frame of the take that comes next.</param>
+    /// <param name="rang">True at a new lap: what sounds goes over to the new place of the rotors in 10 ms, without a click.</param>
+    public void PlaceAt(long frame, bool rang)
     {
-        for (long f = 0; f < takeFrame; f++)
+        (float c, float d, float s, float t) = (chp, clp, shp, slp);
+        Place(frame);
+        glide = rang ? Glide : 0;
+        if (!rang) return;
+        if (left == 0) Begin();   // the waves the next frame starts with
+        (gchp, gclp, gshp, gslp) = (c - chp, d - clp, s - shp, t - slp);
+    }
+
+    private void Place(long frame)
+    {
+        long blocks = frame / Block;
+        (float, float, float, float) speeds = (hset, lset, hmom, lmom);
+        if (blocks < placedBlocks || speeds != placedSpeeds) (placed, placedBlocks, placedSpeeds) = ((0f, 0f, 0f, 1.6f), 0, speeds);
+        ht = hset * (1.0f - hmom);
+        lt = lset * (1.0f - lmom);
+        (lspd, hspd, lphi, hphi) = placed;
+        for (; placedBlocks < blocks; placedBlocks++)
+        {
+            // a whole block: the rotors move twice, at its frames 0 and 33, and 30 of the frames of the second time are played
+            lp = lphi;
+            hp = hphi;
+            for (int turn = 0; turn < 2; turn++)
+            {
+                lspd = (lmom * lspd) + lt;
+                hspd = (hmom * hspd) + ht;
+                lp += K1 * lspd;
+                hp += K1 * hspd;
+            }
+
+            lphi = (lp + (30f * lspd)) % TwoPi;
+            hphi = (hp + (30f * hspd)) % TwoPi;
+        }
+
+        placed = (lspd, hspd, lphi, hphi);
+        left = 0;
+        for (int rest = (int)(frame % Block); rest > 0; rest--)
         {
             if (left == 0) Begin();
             Rotors();
-            if (hpos > 0) hpos--;
-            else hpos = 200;
             chp += dchp;
             clp += dclp;
             shp += dshp;
             slp += dslp;
             left--;
-            if (left == 0) End();
         }
+
+        // the line turns with its place, so the delay is read between the same samples as in the build
+        int to = (int)((Line - (frame % Line)) % Line), by = (to - hpos + Line) % Line;
+        hpos = to;
+        if (by == 0) return;
+        Span<float> old = stackalloc float[Line];
+        hbuf.AsSpan(0, Line).CopyTo(old);
+        for (int i = 0; i < Line; i++) hbuf[(i + by) % Line] = old[i];
     }
 
     // the end of a host block (also of a shorter last one): the phases are kept, small crossover memories become 0
@@ -180,6 +230,16 @@ internal sealed class MdaLeslieCore
     {
         float a = x1 + x2;   // mono input
         Rotors();
+        (float chp, float clp, float shp, float slp) = (this.chp, this.clp, this.shp, this.slp);
+        if (glide > 0)
+        {
+            float part = (float)glide-- / Glide;
+            chp += gchp * part;
+            clp += gclp * part;
+            shp += gshp * part;
+            slp += gslp * part;
+        }
+
         fbuf1 = (filo * (fbuf1 - a)) + a;   // crossover
         fbuf2 = (filo * (fbuf2 - fbuf1)) + fbuf1;
         float h = (gain - (hlev * chp)) * (a - fbuf2);   // volume
@@ -205,10 +265,10 @@ internal sealed class MdaLeslieCore
         l *= lwid * slp;
         dd += l - h;
         c += h - l;
-        chp += dchp;
-        clp += dclp;
-        shp += dshp;
-        slp += dslp;
+        this.chp += dchp;
+        this.clp += dclp;
+        this.shp += dshp;
+        this.slp += dslp;
         return (c, dd);
     }
 
@@ -222,6 +282,11 @@ internal sealed class MdaLeslieCore
         state[274] = hpos;
         state[275] = left;
         state[276] = k;
+        state[277] = glide;
+        state[278] = BitConverter.SingleToInt32Bits(gchp);
+        state[279] = BitConverter.SingleToInt32Bits(gclp);
+        state[280] = BitConverter.SingleToInt32Bits(gshp);
+        state[281] = BitConverter.SingleToInt32Bits(gslp);
     }
 
     /// <summary>Puts back what <see cref="Save"/> wrote.</summary>
@@ -236,6 +301,9 @@ internal sealed class MdaLeslieCore
         hpos = (int)state[274];
         left = (int)state[275];
         k = (int)state[276];
+        glide = (int)state[277];
+        (gchp, gclp) = (BitConverter.Int32BitsToSingle((int)state[278]), BitConverter.Int32BitsToSingle((int)state[279]));
+        (gshp, gslp) = (BitConverter.Int32BitsToSingle((int)state[280]), BitConverter.Int32BitsToSingle((int)state[281]));
     }
 }
 

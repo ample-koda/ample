@@ -220,7 +220,24 @@ public sealed partial class ForeignPluginRealTests
     [DllImport("ntdll.dll")]
     private static extern int NtSuspendProcess(nint process);
 
-    private static Process[] Glues() => Process.GetProcessesByName("ample-plugin-glue");
+    // the plugin programs this test program started: those of another run, or of a Studio, are not counted and not stopped
+    private static Process[] Glues() => [.. Process.GetProcessesByName("ample-plugin-glue").Where(p => ParentOf(p) == Environment.ProcessId)];
+
+    private static long ParentOf(Process process)
+    {
+        try
+        {
+            nint[] facts = new nint[6];   // PROCESS_BASIC_INFORMATION: the last one is the program that started it
+            return NtQueryInformationProcess(process.Handle, 0, facts, facts.Length * nint.Size, out _) == 0 ? facts[5] : 0;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return 0;   // it has ended, or it belongs to somebody else
+        }
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(nint process, int kind, [Out] nint[] facts, int length, out int got);
 
     private void Say(string text)
     {

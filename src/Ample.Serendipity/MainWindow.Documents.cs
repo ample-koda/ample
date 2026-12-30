@@ -570,6 +570,7 @@ public partial class MainWindow
         {
             if (doc.Dirty) KeepPreview(doc);   // an edit keeps a preview tab open (H1)
             if (ItemOf(doc) is { } item) item.Title = TabTitle(doc);
+            if (!doc.Dirty && !loadingFiles) KeepJustSaved(doc);
             ShowChanges();
             ReadChangesSoon();
         };

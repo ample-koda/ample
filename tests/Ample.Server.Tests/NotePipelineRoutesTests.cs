@@ -145,6 +145,36 @@ public sealed class NotePipelineRoutesTests : IAsyncLifetime, IDisposable
         Assert.Contains("1:0:1:62:100", text, StringComparison.Ordinal);
     }
 
+    // a clip on one line: what stands after its notes on that line stays, and the song still loads
+    [Theory]
+    [InlineData("bake")]
+    [InlineData("detach")]
+    [InlineData("editable")]
+    [InlineData("duplicate")]
+    public async Task A_clip_on_one_line_keeps_what_stands_after_its_notes(string what)
+    {
+        const string line = "composition \"demo\" { ample 4  tempo 100  master-seed 1 }\nmidi-clip a at 1 for 1 { notes 1:0:1:60:100 1:1:1:62:100 }\n" +
+            "midi-clip b { notes a.notes |> transpose(+2) |> concat(editable { notes 1:0:1:70:100 }); bars 1; sustain 64 }\n";
+        await File.WriteAllTextAsync(Path.Combine(folder, "line.amplet"), line);
+        JsonElement result = what switch
+        {
+            "bake" => await Post("/api/notes/bake", new { path = "line.amplet", block = "b" }),
+            "detach" => await Post("/api/notes/bake", new { path = "line.amplet", block = "b", detach = true }),
+            "editable" => await Post("/api/notes/editable", new { path = "line.amplet", block = "b", index = 0, notes = "1:0:1:80:100" }),
+            _ => await Post("/api/notes/duplicate", new { path = "line.amplet", block = "b", name = "b-2", mode = "independent" }),
+        };
+        string text = result.GetProperty("text").GetString()!;
+        Ample.Language.AmpleDocument doc = Ample.Language.Parser.Parse(text, Ample.Docs.SpecRoot.At(FindAmpleRoot()).LoadSpecData());
+        Assert.Empty(doc.Diagnostics.Where(d => d.Severity == Ample.Language.Severity.Error).Select(d => $"{d.Code} {d.Message}"));
+        foreach (Ample.Language.BlockNode b in doc.Blocks.Where(b => b.Name.StartsWith('b')))
+        {
+            Assert.Equal("1", b.Parameters.Single(p => p.Name == "bars").Value);
+            Assert.Equal("64", b.Parameters.Single(p => p.Name == "sustain").Value);
+        }
+
+        Assert.Equal(what == "duplicate" ? 3 : 2, doc.Blocks.Count);
+    }
+
     [Fact]
     public async Task The_editable_piece_is_rewritten_and_a_missing_piece_is_refused()
     {

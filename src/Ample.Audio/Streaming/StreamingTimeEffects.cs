@@ -110,21 +110,59 @@ public static partial class StreamingEffects
         return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
     }
 
+    /// <summary>
+    /// The denoise while the take of its input is still being made (Pulse): the sound passes with the look-ahead of the denoise, and once the noise floor is learnt the
+    /// noise fades out over the frames that follow.
+    /// </summary>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="later">Where the measured input lands.</param>
+    /// <param name="rate">The rate of the input.</param>
+    /// <param name="channels">The channels.</param>
+    /// <param name="timing">Where the take sits, or null.</param>
+    /// <returns>The effect.</returns>
+    public static IStreamingEffect DenoiseLater(Func<string, string> text, NormalizeLater later, int rate, int channels, StreamTiming? timing = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(later);
+        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return Pass("denoise", timing);
+        DenoiseSettings s = DenoiseRenderer.SettingsOf(text, rate);
+        bool floats = FloatsOf("denoise", timing);
+        DenoiseStream made = new(null, Dsp.DbToLinear(-s.Reduction, s.Maths), s.Alpha, Math.Clamp(channels, 1, 2), s.Exact) { Floats = floats };
+        later.When(measured =>
+        {
+            if (measured.Denoise is not { } input) return;
+            DenoiseProfile?[] profiles = input.Profiles(s, floats && input.IsFloat);
+            if (profiles.Length > 0 && profiles.All(p => p is not null)) made.Learnt(profiles!);   // off the audio thread
+        });
+        return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
+    }
+
     // the scratch: the engine's steps on the take's bar grid; null without the song's clock
     private static ScratchStream? Scratch(Func<string, string> T, int sampleRate, int c, StreamTiming? timing)
     {
         if (timing is null) return null;
-        if (Automation.Is(T("depth")) || Automation.Is(T("mix"))) return null;   // the engine follows these curves; the steps here read one depth and one mix
+        // the mix is followed per sample, the depth is read at the start of each step
+        if (!Following(T("mix"), timing, 0, 100, out LiveCurve? mixCurve) || !Following(T("depth"), timing, 10, 600, out LiveCurve? depthCurve)) return null;
         string[] groups = [.. T("pattern").Split('|').Select(g => g.Replace(" ", string.Empty, StringComparison.Ordinal)).Where(g => g.Length > 0)];
         if (groups.Length == 0) groups = ["x.x.b...x.x.r..."];
         HashSet<int> bars = [.. T("bars").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).Select(b => AudioEffects.Read(b, 0)).Where(b => b > 0)];
-        int depth = Ample.Language.Fine.Samples(Math.Clamp(Ample.Language.Decibels.Hundredths(T("depth"), 12000), 1000, 60000), sampleRate);
+        int depth = Ample.Language.Fine.Samples(depthCurve?.Highest ?? Math.Clamp(Ample.Language.Decibels.Hundredths(T("depth"), 12000), 1000, 60000), sampleRate);
         int mix = Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 10000), 0, 10000);
         long spb = timing.DeviceRate == timing.SongRate ? timing.SamplesPerBar : (long)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate;
-        return new ScratchStream(groups, bars, depth, mix, Math.Max(1, spb), timing.FirstBar, Math.Max(1, sampleRate / 500), c) { Floats = FloatsOf("scratch", timing) };
+        return new ScratchStream(groups, bars, depth, mix, Math.Max(1, spb), timing.FirstBar, Math.Max(1, sampleRate / 500), c)
+        {
+            Floats = FloatsOf("scratch", timing),
+            MixCurve = mixCurve,
+            DepthCurve = depthCurve,
+            Timing = timing,
+        };
     }
 
-    // the shift: a delay line when it moves the sound later by at most MaxShiftSeconds; earlier (a look-ahead of any length) or further plays from its take
+    // how far a live shift reads ahead: the largest look-ahead a live tree can be given; FuseBudget holds it under the limit of the settings
+    private const double MaxEarlierSeconds = 4;
+
+    // the shift: a delay line when it moves the sound later by at most MaxShiftSeconds, the sound read ahead when it moves it earlier by at most
+    // MaxEarlierSeconds; further plays from its take
     private static IStreamingEffect? Shift(Func<string, string> T, int sampleRate, int c, StreamTiming? timing)
     {
         if (timing is null) return null;
@@ -138,7 +176,9 @@ public static partial class StreamingEffects
         double barFrames = timing.DeviceRate == timing.SongRate ? timing.SamplesPerBar : (double)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate;
         long shift = (long)Math.Round((Signed(T("seconds")) * sampleRate) + (beats * barFrames / timing.BeatsPerBar));
         if (shift == 0) return Pass("shift", timing);
-        return shift < 0 || shift > MaxShiftSeconds * sampleRate ? null : new ShiftStream((int)shift, c) { Floats = FloatsOf("shift", timing) };
+        // earlier: the sound as it is, read ahead
+        if (shift < 0) return -shift <= MaxEarlierSeconds * sampleRate ? new EarlierStream((int)-shift) { Floats = FloatsOf("shift", timing) } : null;
+        return shift > MaxShiftSeconds * sampleRate ? null : new ShiftStream((int)shift, c) { Floats = FloatsOf("shift", timing) };
     }
 
     // the frames the scratch reads ahead of the frame it makes: a spin back (r) starts at four times the depth, a pull back (b) at the depth, and a push and
@@ -189,6 +229,15 @@ public static partial class StreamingEffects
             frameOf = new long[size];
             Reset();
         }
+
+        /// <summary>Gets the curve of the mix in hundredths of a percent, or null for a fixed one.</summary>
+        public LiveCurve? MixCurve { get; init; }
+
+        /// <summary>Gets the curve of the depth in hundredths of a millisecond, or null for a fixed one (the depth given is then the deepest it gets).</summary>
+        public LiveCurve? DepthCurve { get; init; }
+
+        /// <summary>Gets where the take sits in the song, for the curves.</summary>
+        public StreamTiming? Timing { get; init; }
 
         public string BlockType => "scratch";
 
@@ -275,7 +324,8 @@ public static partial class StreamingEffects
             double scratched = open ? (((a * (256 - fraction)) + (b * fraction)) / 256.0) * amount / 256.0 : 0;
             int ramp = Math.Min(256, Math.Min(rampIn ? i : edge, rampOut ? length - 1 - i : edge) * 256 / edge);
             double wet = ((scratched * ramp) + (here * (double)(256 - ramp))) / 256.0;
-            return (float)(((wet * mix) + (here * (double)(10000 - mix))) / 10000.0);
+            int amountOfWet = MixAt(o);
+            return (float)(((wet * amountOfWet) + (here * (double)(10000 - amountOfWet))) / 10000.0);
         }
 
         // the step of the pattern that take frame o falls in; false when the frame is not moved (a bar outside bars, a step that does not move)
@@ -307,14 +357,15 @@ public static partial class StreamingEffects
         // where the platter reads (in 1/256 of a frame), whether the fader is open and how much of the move sounds
         private (long Read, bool Open, int Amount) Read(char move, int length, int i, long start)
         {
+            int deep = DepthCurve is { } curve ? Ample.Language.Fine.Samples(curve.At(Timing!.SongSample(start)), Timing.DeviceRate) : depth;
             int half = Math.Max(1, length / 2);
-            long triangle = i < half ? (long)depth * 256 * i / half : (long)depth * 256 * (length - i) / Math.Max(1, length - half);
+            long triangle = i < half ? (long)deep * 256 * i / half : (long)deep * 256 * (length - i) / Math.Max(1, length - half);
             long position = move switch
             {
                 'x' or 'c' => triangle,
-                'b' => (long)depth * 256 * (length - i) / Math.Max(1, length),
-                'f' => (long)depth * 256 * i / Math.Max(1, length),
-                'r' => (long)depth * 4 * 256 * ((long)(length - i) * (length - i)) / Math.Max(1L, (long)length * length),
+                'b' => (long)deep * 256 * (length - i) / Math.Max(1, length),
+                'f' => (long)deep * 256 * i / Math.Max(1, length),
+                'r' => (long)deep * 4 * 256 * ((long)(length - i) * (length - i)) / Math.Max(1L, (long)length * length),
                 _ => 0,
             };
             bool open = move != '-' && (move != 'c' || Math.Abs(i - half) > length / 8);
@@ -322,41 +373,16 @@ public static partial class StreamingEffects
             return ((start * 256) + position, open, amount);
         }
 
+        private int MixAt(long o) => MixCurve is { } curve ? curve.At(Timing!.SongSample(o)) : mix;
+
         private static bool Moves(char c) => c is 'x' or 'c' or 'b' or 'f' or 'r' or '-';
 
         // the engine's sample at take frame o (Effects.Scratch.Apply), one channel
         private int Out(long m, long o, int ch)
         {
             int here = At(m, o, o, ch);
-            long ob = o / spb;
-            int songBar = firstBar + (int)ob;
-            if (bars.Count > 0 && !bars.Contains(songBar)) return here;
-            string grid = groups[(songBar - 1) % groups.Length];
-            int steps = grid.Length is 12 or 24 or 32 ? grid.Length : 16;
-            long barStart = ob * spb;
-            int st = (int)Math.Clamp((o - barStart) * steps / spb, 0, steps - 1);
-            while (st + 1 < steps && barStart + ((st + 1) * spb / steps) <= o) st++;
-            while (st > 0 && barStart + (st * spb / steps) > o) st--;
-            char move = grid[st % grid.Length];
-            if (!Moves(move)) return here;
-            long start = barStart + (st * spb / steps);
-            int length = (int)(barStart + ((st + 1) * spb / steps) - start);
-            int half = Math.Max(1, length / 2);
-            bool rampIn = st == 0 || !Moves(grid[(st - 1) % grid.Length]);
-            bool rampOut = st == steps - 1 || !Moves(grid[(st + 1) % grid.Length]);
-            int i = (int)(o - start);
-            long triangle = i < half ? (long)depth * 256 * i / half : (long)depth * 256 * (length - i) / Math.Max(1, length - half);
-            long position = move switch
-            {
-                'x' or 'c' => triangle,
-                'b' => (long)depth * 256 * (length - i) / Math.Max(1, length),
-                'f' => (long)depth * 256 * i / Math.Max(1, length),
-                'r' => (long)depth * 4 * 256 * ((long)(length - i) * (length - i)) / Math.Max(1L, (long)length * length),
-                _ => 0,
-            };
-            bool open = move != '-' && (move != 'c' || Math.Abs(i - half) > length / 8);
-            int amount = move == 'r' ? 256 * (length - i) / Math.Max(1, length) : 256;
-            long read = (start * 256) + position;
+            if (!Step(o, out int length, out int i, out long start, out char move, out bool rampIn, out bool rampOut)) return here;
+            (long read, bool open, int amount) = Read(move, length, i, start);
             long whole = read >> 8;
             int fraction = (int)(read & 255);
             int a = At(m, o, whole, ch);
@@ -364,7 +390,8 @@ public static partial class StreamingEffects
             int scratched = open ? ((((a * (256 - fraction)) + (b * fraction)) >> 8) * amount) >> 8 : 0;
             int ramp = Math.Min(256, Math.Min(rampIn ? i : edge, rampOut ? length - 1 - i : edge) * 256 / edge);
             int wet = ((scratched * ramp) + (here * (256 - ramp))) >> 8;
-            return FixedAudio.Clip((int)((((long)wet * mix) + ((long)here * (10000 - mix))) / 10000));
+            int amountOfWet = MixAt(o);
+            return FixedAudio.Clip((int)((((long)wet * amountOfWet) + ((long)here * (10000 - amountOfWet))) / 10000));
         }
     }
 
@@ -435,7 +462,7 @@ public static partial class StreamingEffects
     {
         private readonly double[] inputD;
         private const int N = DenoiseRenderer.N, Hop = DenoiseRenderer.Hop;
-        private readonly DenoiseProfile[] profiles;
+        private DenoiseProfile[]? profiles;   // null while the input is not measured yet: the frames pass unchanged
         private readonly double floor;
         private readonly double alpha;
         private readonly bool exact;
@@ -448,7 +475,7 @@ public static partial class StreamingEffects
         private long n;
         private long take;
 
-        public DenoiseStream(DenoiseProfile[] profiles, double floor, double alpha, int channels, bool exact)
+        public DenoiseStream(DenoiseProfile[]? profiles, double floor, double alpha, int channels, bool exact)
         {
             this.exact = exact;
             this.profiles = profiles;
@@ -461,6 +488,9 @@ public static partial class StreamingEffects
             previous = [.. Enumerable.Range(0, channels).Select(_ => new double[DenoiseRenderer.Bins])];
             Reset();
         }
+
+        /// <summary>The noise floor is learnt (any thread): from the next frame on the noise goes down.</summary>
+        public void Learnt(DenoiseProfile[] made) => Volatile.Write(ref profiles, made);
 
         public string BlockType => "denoise";
 
@@ -475,6 +505,7 @@ public static partial class StreamingEffects
         {
             if (takeFrame >= 0) take = takeFrame;
             double[] window = DenoiseRenderer.WindowOf(exact);
+            DenoiseProfile[]? learnt = Volatile.Read(ref profiles);
             for (int f = 0; f < frames; f++, n++, take++)
             {
                 int slot = (int)(n % N);
@@ -492,7 +523,7 @@ public static partial class StreamingEffects
                         }
 
                         Dsp.Fft(buffer, false, new SampleMath(exact));
-                        DenoiseRenderer.CleanFrame(buffer, profiles[Math.Min(ch, profiles.Length - 1)], floor, alpha, previous[ch]);
+                        if (learnt is not null) DenoiseRenderer.CleanFrame(buffer, learnt[Math.Min(ch, learnt.Length - 1)], floor, alpha, previous[ch]);
                         Dsp.Fft(buffer, true, new SampleMath(exact));
                         for (int i = 0; i < N; i++) sums[((int)((n + 1 + i) % N) * channels) + ch] += buffer[i].Real * window[i];
                     }
@@ -508,7 +539,7 @@ public static partial class StreamingEffects
             }
         }
 
-        public bool Exact => true;
+        public bool Exact => Volatile.Read(ref profiles) is not null;
 
         public int LatencyFrames => N - 1;
 
@@ -521,6 +552,7 @@ public static partial class StreamingEffects
         public void Process(Span<int> interleaved, int frames)
         {
             double[] window = DenoiseRenderer.WindowOf(exact);
+            DenoiseProfile[]? learnt = Volatile.Read(ref profiles);
             for (int f = 0; f < frames; f++, n++, take++)
             {
                 int slot = (int)(n % N);
@@ -539,7 +571,7 @@ public static partial class StreamingEffects
                         }
 
                         Dsp.Fft(buffer, false, new SampleMath(exact));   // the block's maths, as the build (#2707)
-                        DenoiseRenderer.CleanFrame(buffer, profiles[Math.Min(ch, profiles.Length - 1)], floor, alpha, previous[ch]);
+                        if (learnt is not null) DenoiseRenderer.CleanFrame(buffer, learnt[Math.Min(ch, learnt.Length - 1)], floor, alpha, previous[ch]);
                         Dsp.Fft(buffer, true, new SampleMath(exact));
                         for (int i = 0; i < N; i++) sums[((int)((n + 1 + i) % N) * channels) + ch] += buffer[i].Real * window[i];
                     }

@@ -732,6 +732,9 @@ public static class Routes
         add("GET", "/api/packs/missing", "project", "The sound packs that blocks of a song (path) play and that are not on this computer: name, title, size, the blocks, and whether the "
             + "pack is on AMPLE's own list (known), so that it can be fetched.",
             false, s is null ? null : async (HttpContext c) => await PacksApi.Missing(s, c));
+        add("GET", "/api/samples/missing", "project", "The sample files and folders that blocks of a song (path) name and that are not there: the block and the name as written. "
+            + "Sound packs are /api/packs/missing.",
+            false, s is null ? null : async (HttpContext c) => await PacksApi.MissingFiles(s, c));
         add("POST", "/api/packs/without", "project", "The text of a song (path) with the blocks whose sound pack is missing switched off, to build as a draft (/api/build/text) and hear the "
             + "rest. The song is not changed.",
             false, s is null ? null : async (HttpContext c) => await PacksApi.Without(s, c));
@@ -1145,11 +1148,13 @@ public static class Routes
             + "A value that is not valid for its option is refused.";
         add("PUT", "/api/diagnostics/session", "documents", sessionPut, true, s is null ? null : async (HttpContext c) => await DocumentsApi.PutDiagnosticsSession(s, c));
         add("PUT", "/api/wc", "documents", "Sets the working copy of a text file that is not a song (path, text, baseVersion): it is not saved, but builds of songs "
-            + "that use the file read it. The baseVersion is the version of the working copy that the text was made for (GET /api/wc); a write for an older one is refused with AMP5280.", true,
+            + "that use the file read it. The baseVersion is the version of the working copy that the text was made for (GET /api/wc); a write for an older one is refused with AMP5280. "
+            + "With a fileText (the text of the file that the new text was made from) it is refused the same way when the file holds another text by now.", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.SetWorkingCopy(s, c));
         add("POST", "/api/wc/save", "documents", "Writes the working copy of a text file to the file through the command bus (path).", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.SaveWorkingCopy(s, c));
-        add("POST", "/api/wc/revert", "documents", "Throws the unsaved changes of a text file away (path): the working copy is the file again.", true,
+        add("POST", "/api/wc/revert", "documents", "Throws the unsaved changes of a text file away (path): the working copy is the file again. "
+            + "With a baseVersion (GET /api/wc) only that version goes; a newer one stays and is refused with AMP5280.", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.RevertWorkingCopy(s, c));
         add("GET", "/api/tabs/state", "documents", "The state of open files for the tab row (repeated paths parameters): whether each exists, has unsaved changes, "
             + "and for a song its errors, warnings and whether the text can be read into blocks.", false,
@@ -1191,6 +1196,9 @@ public static class Routes
         add("POST", "/api/text/song-edits", "documents", "Makes a list of editor edits of a text that the page holds itself (a sequence before it is applied) and gives "
             + "the new text; nothing of the project changes.", false,
             s is null ? null : async (HttpContext c) => await SongEditsApi.Text(s, c));
+        add("POST", "/api/text/blocks", "documents", "Copy, cut and paste of blocks with the rules of the block clipboard, on texts the page holds; "
+            + "a paste from another project of this computer also copies the sound files the blocks name.", true,
+            s is null ? null : async (HttpContext c) => await BlockClipApi.Run(s, c));
         add("POST", "/api/text/take-plan", "documents", "What take.connect (docs/song-edits.md) would do for the parts of a take in a text that the page holds: how each "
             + "clip gets its sound, in words; nothing changes.", false,
             s is null ? null : async (HttpContext c) => await SongEditsApi.TakePlans(s, c));
@@ -1589,9 +1597,11 @@ public static class Routes
         // --- storage: overview, clean-up with dry run and progress, soft limit and options ---
         add("GET", "/api/storage", "storage", "What the takebank and the working folders use, what is protected and what could be given back, the options and the state of a clean-up.",
             false, s is null ? null : () => StorageApi.GetOverview(s));
-        add("POST", "/api/storage/plan", "storage", "The dry run of a clean-up: takes and data that would go, per reason and per block, what stays protected, free space before and after.",
+        add("POST", "/api/storage/plan", "storage", "The dry run of a clean-up: takes and data that would go, per reason and per block, what stays protected, free space before and after. "
+            + "With song (and withImported) the dry run of Clear the takes of this song.",
             false, s is null ? null : async (HttpContext c) => await StorageApi.PlanClean(s, c));
-        add("POST", "/api/storage/clean", "storage", "Starts the clean-up of a dry run in the background (its fingerprint must still match); progress goes to the event stream.",
+        add("POST", "/api/storage/clean", "storage", "Starts the clean-up of a dry run in the background (its fingerprint must still match); progress goes to the event stream. "
+            + "With song (and withImported) it clears the takes of that song; no build runs meanwhile.",
             true, s is null ? null : async (HttpContext c) => await StorageApi.StartClean(s, c, events!));
         add("POST", "/api/storage/compress", "storage", "Compresses the plain WAV takes of the project in place, losslessly (the takes and their ids do not change), in the background with progress.",
             true, s is null ? null : () => StorageApi.Compress(s, events!));

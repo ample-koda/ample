@@ -32,7 +32,7 @@ export async function saveEverything() {
   await save();
 }
 
-async function saveAs() {
+export async function saveAs() {
   if (!S.path) return;
   const input = el('input', { value: S.path.replace(/^.*\//, '').replace(/\.amplet$/, '') + '-copy', 'aria-label': 'Name of the new song' });
   if (!(await ask('Save as', 'Writes the working copy to a new song of the project. The song that is open stays as it is.', [{ label: 'Save a copy', value: true, primary: true }, { label: 'Cancel', value: false }], [input]))) return;
@@ -47,7 +47,7 @@ const revertHandlers = new Set();
 export function onRevert(handler) { revertHandlers.add(handler); return () => revertHandlers.delete(handler); }
 const ownRevert = () => [...revertHandlers].find((h) => h.can());
 
-async function revert() {
+export async function revert() {
   const own = ownRevert();
   if (own) {
     const choices = [{ label: 'Revert', value: true, primary: true }, { label: 'Keep', value: false }];

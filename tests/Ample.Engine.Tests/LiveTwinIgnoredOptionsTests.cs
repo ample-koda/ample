@@ -69,16 +69,9 @@ public sealed class LiveTwinIgnoredOptionsTests
     }
 
     [Fact]
-    public void A_loudness_normalize_with_limit_on_is_no_live_twin_in_the_facts_and_in_the_plan()
+    public void A_loudness_normalize_is_a_live_twin_with_and_without_its_limiter()
     {
-        BlockNode limited = Block("normalize", "mode=loudness;limit=on;loudness=-10");
-        TwinFact fact = new StreamingBlockFacts(Rate, hasAnalysis: _ => true).TwinOf(limited, EngineRig.Spec.Templates["normalize"])!;
-        Assert.False(fact.Exists);
-        Assert.Contains("limit", fact.Why, StringComparison.Ordinal);
-        Assert.NotNull(StreamingEffects.MeasuredReason("normalize", Reader(limited, "normalize"), false, Rate));
-
-        // without the limiter (or in the peak mode) the measured gain is the build's: a twin
-        foreach (string plain in new[] { "mode=loudness;limit=off;loudness=-10", "mode=peak;limit=on" })
+        foreach (string plain in new[] { "mode=loudness;limit=on;loudness=-10", "mode=loudness;limit=off;loudness=-10", "mode=peak;limit=on" })
         {
             BlockNode block = Block("normalize", plain);
             Assert.True(new StreamingBlockFacts(Rate, hasAnalysis: _ => true).TwinOf(block, EngineRig.Spec.Templates["normalize"])!.Exists, plain);

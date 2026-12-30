@@ -1,7 +1,7 @@
 // The denoise panel: the waveform of the input, and a stretch to drag over the part that holds only noise (a pause between phrases).
 // The stretch is written as noise start, learn_from and learn; reduction and sensitivity are two sliders.
 
-import { el } from '../../ui.js';
+import { el, redrawOnTheme } from '../../ui.js';
 import { registerStudioPanel } from './registry.js';
 import { fitRegion } from '../../../lib/denoise-region.mjs';
 import { liveAudioContext } from '../../live-play.js';
@@ -34,6 +34,7 @@ function denoisePanel(context) {
     readout.textContent = learnsFromStart() ? `Noise: ${from.toFixed(1)} s to ${(from + length).toFixed(1)} s` : 'Noise: found by itself (the quietest moments). Drag over a pause to choose it yourself.';
   };
 
+  redrawOnTheme(canvas, () => draw());
   const draw = () => {
     const g = canvas.getContext('2d');
     g.clearRect(0, 0, WIDTH, HEIGHT);

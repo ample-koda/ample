@@ -5,7 +5,7 @@ const loaded = new WeakMap();
 /** { noteOn({ pitch, velocity, duration, pan, fine }, at), set(params, stereo), allOff(), connect(destination) } for an audio context (a promise; the first call loads the worklet). */
 export function synthLive(ctx) {
   if (!loaded.has(ctx)) {
-    loaded.set(ctx, ctx.audioWorklet.addModule('/lib/synth-worklet.mjs').then(() => {
+    loaded.set(ctx, ctx.audioWorklet.addModule(new URL('../lib/synth-worklet.mjs', import.meta.url)).then(() => {
       const node = new AudioWorkletNode(ctx, 'ample-synth', { numberOfInputs: 0, outputChannelCount: [2] });
       const wired = new Set();
       let last = '';

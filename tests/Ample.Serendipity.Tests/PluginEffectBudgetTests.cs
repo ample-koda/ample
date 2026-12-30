@@ -184,8 +184,8 @@ public sealed class PluginEffectBudgetTests
             StreamTiming timing = FusePlan.TimingOf(doc, Rate);
             Dictionary<string, NormalizeAnalysis> none = [];
 
-            IStreamingEffect? with = FuseChainHost.MakeEffect(node, values, Rate, 2, false, timing, false, plan, none, "auto", root);
-            IStreamingEffect? without = FuseChainHost.MakeEffect(node, values, Rate, 2, false, timing, false, plan, none);
+            IStreamingEffect? with = FuseChainHost.MakeEffect(Spec, node, values, Rate, 2, false, timing, false, plan, none, "auto", root);
+            IStreamingEffect? without = FuseChainHost.MakeEffect(Spec, node, values, Rate, 2, false, timing, false, plan, none);
 
             Assert.IsType<PluginLiveEffect>(with);
             Assert.Null(without);

@@ -66,7 +66,7 @@ const floatingNode = (version, params) => {
 const worklets = new WeakMap();
 const WORKLET_NAMES = ['reverb', 'freeverb', 'kcybercity', 'alien', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'filter-model', 'fx', 'basskit', 'orbitkick', 'nectar',
   'galactic', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'tape', 'ensemble', 'talkbox'];
-const WORKLET_MODULES = WORKLET_NAMES.map((name) => `/lib/${name}-worklet.mjs`);
+const WORKLET_MODULES = WORKLET_NAMES.map((name) => new URL(`../../../lib/${name}-worklet.mjs`, import.meta.url).href);
 /** Loads the worklets of the live effects into an audio context (resolves true when they are ready; callers await it before building a chain). */
 export function prepareWorklets(context) {
   if (!context?.audioWorklet) return Promise.resolve(false);

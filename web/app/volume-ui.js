@@ -44,6 +44,7 @@ export function initVolumeUi() {
       if (pos >= c.hold) { c.hold = pos; c.holdUntil = now + 1000; } else if (now > c.holdUntil) c.hold = Math.max(pos, c.hold - 0.02);
       if (amplitude >= 0.995) c.clipUntil = now + 1500;
       c.mini.style.transform = `scaleY(${Math.max(0.06, c.shown)})`;
+      button.classList.toggle('sounding', cols.some((other) => other.shown > 0));
       if (popup.hidden) return;
       c.meter.style.setProperty('--level', String(c.shown));
       c.peak.style.bottom = `${c.hold * 100}%`;

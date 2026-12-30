@@ -115,6 +115,9 @@ public sealed class PluginHost(ISecretProvider? secrets = null, long maxMessageB
     /// <summary>Gets or sets how often the device totals are looked at while a plugin process is kept (five seconds by default).</summary>
     public TimeSpan PressureInterval { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>Gets or sets how long a plugin may take to describe itself; one that hangs is stopped then.</summary>
+    public TimeSpan DescribeWithin { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Gets or sets the reader of the device totals (the NVML/nvidia-smi reader by default; tests replace it).</summary>
     public Func<GpuTotals?> ReadGpu { get; set; } = GpuMemory.Read;
 
@@ -335,7 +338,7 @@ public sealed class PluginHost(ISecretProvider? secrets = null, long maxMessageB
     public async Task<JsonElement> DescribeAsync(DiscoveredPlugin plugin, CancellationToken cancellationToken = default)
     {
         await using JsonRpcProcess p = await StartAsync(plugin, cancellationToken).ConfigureAwait(false);
-        return (await p.RequestAsync("describe", new { }, TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false)).Clone();
+        return (await p.RequestAsync("describe", new { }, DescribeWithin, cancellationToken).ConfigureAwait(false)).Clone();
     }
 
     /// <summary>

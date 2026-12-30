@@ -83,6 +83,7 @@ internal static class StorageCommands
                 }
             }), token);
             output.WriteLine($"Done: {Format(result.Bytes)} given back.");
+            if (result.Left > 0) output.WriteLine($"{result.Left.ToString(CultureInfo.InvariantCulture)} file(s) were in use and stay for the next clean-up.");
             return 0;
         }, readOnly: parse.GetValue(accept) is null));
 

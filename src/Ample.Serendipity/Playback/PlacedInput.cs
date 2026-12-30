@@ -28,6 +28,14 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length, long lap
     /// <summary>Gets the frames of the song after which it begins again, or 0: a lap that would cut the sound off is none.</summary>
     public long Lap { get; } = lap > 0 && length <= lap - at ? lap : 0;
 
+    /// <summary>The same sound at the same place in a longer song.</summary>
+    /// <param name="longer">The frames after which it begins again.</param>
+    /// <returns>The input.</returns>
+    internal PlacedInput Until(long longer) => new(inner, at, length, longer) { RingsTo = RingsTo };
+
+    /// <summary>Gets the end of the take of the last block of the chain when that is longer than what it reads (it rings on in the silence after it), or 0.</summary>
+    public long RingsTo { get; init; }
+
     /// <inheritdoc/>
     public int Channels => inner.Channels;
 
@@ -42,7 +50,8 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length, long lap
 
     private long ToLap => Lap > 0 ? Lap - frame : long.MaxValue;   // never 0: the lap starts as soon as it is reached
 
-    private long End => length >= long.MaxValue - at ? long.MaxValue : at + length;
+    /// <summary>Gets the song frame after its last one, or <see cref="long.MaxValue"/>.</summary>
+    public long End => length >= long.MaxValue - at ? long.MaxValue : at + length;
 
     /// <inheritdoc/>
     public int Contiguous()

@@ -137,10 +137,25 @@ export function rackDrop(rows, row, path) {
   return { kind: 'add', block: (row && isSequencer(row) ? row : rows.find(isSequencer))?.block ?? null };
 }
 
-/** The rows that are drawn for a scroll place: a song with hundreds of instruments makes only the rows in view, with some above and below. */
-export function visibleRows(count, height, top, room, spare = 8) {
-  const first = Math.max(0, Math.floor(top / height) - spare), last = Math.min(count, Math.ceil((top + room) / height) + spare);
-  return { first, last: Math.max(first, last) };
+/**
+ * How high a row of the rack is, by the frame of the page (lib/screens.mjs): a mouse has rows of 30; a phone lying down has rows a finger can hit; standing
+ * up a row has two parts, the name with its knobs and under it the steps in lines of eight (or the notes, or the tools of a pattern) over the whole width.
+ */
+export function rowHeightIn(frame, row) {
+  if (frame === 'rail') return 46;
+  if (frame === 'touch') return 40;
+  if (frame === 'narrow') return row.steps ? 84 : 40;
+  if (frame !== 'bar') return 30;
+  return 48 + (row.steps ? Math.ceil(row.steps.length / 8) * 44 : 48) + 4;
+}
+
+/** visibleRows for rows of their own heights: tops[i] is where row i starts, total is where the last one ends. */
+export function visibleByTop(tops, total, top, room, spare = 8) {
+  let first = 0;
+  while (first < tops.length - 1 && tops[first + 1] <= top) first++;
+  let last = first;
+  while (last < tops.length && tops[last] < Math.min(total, top + room)) last++;
+  return { first: Math.max(0, first - spare), last: Math.min(tops.length, last + spare) };
 }
 
 /** What the row of a sound without a clip of its own says: short, for the width of the row (twin of ChannelRackSong.WithoutClip). */

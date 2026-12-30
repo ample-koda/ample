@@ -53,6 +53,14 @@ export function lineParent(m, name) {
   return pl && pl !== name ? pl : null;
 }
 
+/** The branch that the newest checkpoint of a branch was merged into (of several, the newest merge), or null when it has something no merge brought anywhere. */
+export function mergedInto(m, name) {
+  const head = m.headOf(name);
+  if (!head) return null;
+  const into = m.h.nodes.filter((n) => n.kind === 'merge' && n.otherId === head && !n.undone).map((n) => m.lineOf.get(n.nodeId));
+  return into.filter((line) => line && line !== name && !m.archived.has(line)).at(-1) ?? null;
+}
+
 /** From the root line down to the given line. */
 export function lineChain(m, name) {
   const chain = [name];

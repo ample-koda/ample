@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { bottomTab, node, openApp } from '../../web/tests/support';
+import { atRest, bottomTab, node, openApp } from '../../web/tests/support';
 
 // the waveforms in the FL look (owner, 2026-12-14): audio clips show their sound in the arrangement and the playlist, and the song's
 // waveform has a played part that follows the play position and a scrub handle
@@ -40,6 +40,7 @@ test('the song waveform shows the played part up to the head and has a scrub han
   await expect.poll(() => inked(page, '#tp-played')).toBeGreaterThan(100);
   await expect(page.locator('#tp-head .tp-handle')).toBeAttached();
   const cut = () => page.locator('#tp-played').evaluate((c) => (c as HTMLElement).style.clipPath);
+  await atRest(page.locator('#tp-wave'));   // it is drawn again when the build is in
   const box = (await page.locator('#tp-wave').boundingBox())!;
   // a press in the middle of the strip scrubs there: the played part reaches the head
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2);

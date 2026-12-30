@@ -127,14 +127,33 @@ public sealed class Filters
     /// <returns>The cutoff in Hz.</returns>
     public static double CutoffFor(FilterSpec spec, double writtenCutoff, double note, int velocity, double envelope, int sampleRate)
     {
+        CutoffBefore none = new();
+        return CutoffFor(spec, writtenCutoff, note, velocity, envelope, sampleRate, ref none);
+    }
+
+    /// <summary>What the last frame of a filter was worked out from: a cutoff, a knob or a key that did not change is not worked out again.</summary>
+    internal struct CutoffBefore
+    {
+        public double Written = double.NaN, WrittenKnob = 0, Knob = double.NaN, KnobHz = 0, Octaves = double.NaN, Factor = 1;
+
+        public CutoffBefore()
+        {
+        }
+    }
+
+    internal static double CutoffFor(FilterSpec spec, double writtenCutoff, double note, int velocity, double envelope, int sampleRate, ref CutoffBefore before)
+    {
         ArgumentNullException.ThrowIfNull(spec);
         bool nectar = spec.EnvelopeLaw == "nectar";
         double octaves = ((note - 60) / 12 * Math.Clamp(spec.KeyTracking, 0, 100) / 100)
             + (Math.Clamp(velocity, 0, 127) / 127.0 * 4 * Math.Clamp(spec.Velocity, 0, 100) / 100)
             + (nectar ? 0 : envelope * 4 * Math.Clamp(spec.EnvelopeAmount, -100, 100) / 100);
-        double knob = nectar ? Math.Clamp(HzToNectarKnob(writtenCutoff, sampleRate) + (2 * 128 * envelope * Math.Clamp(spec.EnvelopeAmount, -100, 100) / 100), 0, 256) : 0;
-        double cutoff = nectar ? NectarKnobToHz(knob, sampleRate) : writtenCutoff;
-        return Math.Clamp(cutoff * EngineMath.Exp2(octaves), 10, 0.45 * sampleRate);
+        if (nectar && before.Written != writtenCutoff) (before.Written, before.WrittenKnob) = (writtenCutoff, HzToNectarKnob(writtenCutoff, sampleRate));
+        double knob = nectar ? Math.Clamp(before.WrittenKnob + (2 * 128 * envelope * Math.Clamp(spec.EnvelopeAmount, -100, 100) / 100), 0, 256) : 0;
+        if (nectar && before.Knob != knob) (before.Knob, before.KnobHz) = (knob, NectarKnobToHz(knob, sampleRate));
+        if (before.Octaves != octaves) (before.Octaves, before.Factor) = (octaves, EngineMath.Exp2(octaves));
+        double cutoff = nectar ? before.KnobHz : writtenCutoff;
+        return Math.Clamp(cutoff * before.Factor, 10, 0.45 * sampleRate);
     }
 
     /// <summary>the nectar channel filter knob (0..256) for a cutoff: f = 2 sin(pi fc / rate), c = 256 ln(25 f + 1) / ln 26.</summary>
@@ -152,7 +171,7 @@ public sealed class Filters
         double half = Math.Min(1, (EngineMath.Exp(EngineMath.LogOf26 * c / 256) - 1) / 50), x = half;
         for (int i = 0; i < 40; i++)
         {
-            (double s, double co) = (EngineMath.Sin(x), EngineMath.Cos(x));
+            (double s, double co) = EngineMath.SinCos(x);
             if (co <= 1e-12) break;
             double step = (s - half) / co;
             x -= step;

@@ -109,6 +109,9 @@ if [[ -f "$repository_root/tools/slow-tests.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/slow-tests.test.mjs"
 fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/issue-sync/sync.test.mjs"
+if [[ -d "$repository_root/tools/code-stats" ]]; then   # internal, not in a public tree
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/code-stats/rules.test.mjs" "$repository_root/tools/code-stats/figures.test.mjs"
+fi
 # finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)
 if [[ -f "$repository_root/tools/remote/nginx-routes.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/remote/nginx-routes.test.mjs"
@@ -127,6 +130,11 @@ fi
 if [[ -f "$repository_root/tools/check-test-patterns.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-test-patterns.test.mjs"
   node "$repository_root/tools/check-test-patterns.mjs"
+fi
+# two rules on the source of the Studio that only its Windows tests check, read without Windows
+if [[ -f "$repository_root/tools/check-studio-source.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-studio-source.test.mjs"
+  node "$repository_root/tools/check-studio-source.mjs"
 fi
 # a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
 if [[ -f "$repository_root/tools/check-sample-asserts.mjs" ]]; then

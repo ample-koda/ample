@@ -33,7 +33,7 @@ test('the hint talks about touch and does not overlap the zoom pill', async ({ p
   // the pill floats in the bottom right corner of the canvas
   const cv = (await page.locator('#cv').boundingBox())!;
   expect(z.y + z.height).toBeGreaterThan(cv.y + cv.height - 20);
-  expect(z.x + z.width).toBeGreaterThan(380 - 4);
+  expect(z.x + z.width).toBeGreaterThan(cv.x + cv.width - 14);   // the canvas ends at the strip of the handle
 });
 
 test('the minimap is hidden at first and the Map button brings it back', async ({ page }) => {

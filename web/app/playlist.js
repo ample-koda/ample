@@ -2,10 +2,13 @@
 // master, a routing gutter, lanes and the transport. It reads the parsed song through web/lib/playlist-model.mjs and writes only through the commands every view uses
 // (playlist-actions.js). Switching it off, or never opening it, changes nothing. Plan: plan/playlist-view/. @ample:playlist
 import { $, el, showMenu, toast } from './ui.js';
+import { registerEditor } from './edit-acts.js';
 import { markThing, wireOnce } from '../lib/view-menu.mjs';
 import { api } from './api.js';
+import { clipColour, groupColour, lineColour, setBlockColour } from './block-colour.js';
 import { barsFromStart, songBarAt, takeSecondsOf } from '../lib/take-bars.mjs';
-import { S, activeDoc, enterModule, flat, notify, readOnly, select, setModuleLevel, viewOf, sectionsOf } from './store.js';
+import { frame } from './phone-frame.js';
+import { S, activeDoc, enterModule, flat, notify, readOnly, select, setModuleLevel, viewOf, sectionsOf, blockById as nodeOf } from './store.js';
 import { statOf, focusNode } from './canvas.js';
 import { gotoSource } from './panels.js';
 import { onStartBar, startMark } from './start-place.js';
@@ -59,13 +62,16 @@ export function setPlaylistEnabled(on) {
 }
 
 // lengths: how long the clip of a line was that was touched last
-const view = { bw: 24, open: new Set(), groups: new FoldState(), known: new Set(), search: '', soundingAt: null, routing: false, snap: 1, picked: new Set(), focus: null, clipboard: null, lengths: new Map() };
+const view = {
+  tempo: false, finding: false, bw: 24, open: new Set(), groups: new FoldState(), known: new Set(), search: '', soundingAt: null, routing: false, snap: 1,
+  picked: new Set(), focus: null, clipboard: null, lengths: new Map(),
+};
 let silent = new Map();   // the clips without a note (L015), by block and first bar
 let model = null, songBars = 16, axis = new BarAxis(null, 24), built = false, unlisten = null;
-const phone = () => matchMedia('(max-width: 700px)').matches;
-const editable = () => !readOnly() && !phone();
+const editable = () => !readOnly();
+// a finger needs a wider edge than a mouse to take hold of the end of a clip
+const finger = () => matchMedia('(pointer: coarse)').matches;
 const clipKey = (c) => `${c.block}:${c.index}`;
-const nodeOf = (id) => flat().nodes.find((n) => n.id === id);
 const lineOfId = (id) => model?.lines.find((l) => l.id === id);
 
 /** The tab exists only while the setting is on; off means no button, no section and no code running. */
@@ -94,13 +100,16 @@ export function syncTab() {
  * F5: the timeline of the song. That is the Playlist when it is on (the Nectar layout has it on), also from the sequencer, and the Arrangement otherwise.
  */
 export async function openPlaylist() {
-  if (!playlistEnabled()) {
+  const place = frame();   // a phone shows the Playlist where the button of its bar does, in every workflow
+  if (!place) document.dispatchEvent(new CustomEvent('ample:place'));   // a panel over the work goes, also on a tablet
+  if (!place && !playlistEnabled()) {
     const tab = $('#btabs button[data-t="arr"]');
-    if (tab) tab.click(); else toast('That view is not available here.');
+    if (!tab) toast('That view is not available here.');
+    else if (!tab.classList.contains('on') || $('#bottom').classList.contains('min')) tab.click();   // a second click on the tab would fold it away
     return;
   }
   syncTab();
-  if (behaviour('layout') === 'nectar') {   // the Playlist is a part of the lanes there: the bottom panel would open empty
+  if (place || behaviour('layout') === 'nectar') {   // the Playlist is a part of the lanes there: the bottom panel would open empty
     document.dispatchEvent(new CustomEvent('ample:show-part', { detail: 'playlist' }));
     // the lanes take their parts in one after the other: who asked goes on when the Playlist is on the screen
     for (let i = 0; i < 120 && !$('#b-playlist')?.offsetParent; i++) await new Promise((done) => requestAnimationFrame(done));
@@ -149,7 +158,7 @@ const mapStatus = (n) => {
   if (s.cls === 'run') return 'building';
   if (s.txt === 'not built') return 'not built';
   if (s.cls === 'ok') return 'built';
-  if (s.cls === 'hit') return 'cache hit';
+  if (s.cls === 'hit') return 'built';   // taken from the cache: for a line that is built
   return null;
 };
 
@@ -204,11 +213,13 @@ export function renderPlaylist() {
   box.append(toolbar());
   if (gs.hasScore() && gs.scoreState.show) box.append(statesMatrix());
   const scrollEl = el('div', { className: 'pl-scroll', tabIndex: -1 });
-  const rows = el('div', { className: 'pl-rows', style: `width:${W + LABEL + (view.routing ? GUTTER : 0)}px` });
+  const rows = el('div', { className: 'pl-rows', style: `width:${W + labelWidth() + (view.routing ? GUTTER : 0)}px` });
   scrollEl.append(rows);
   rows.addEventListener('pointerdown', wipe, true);
   rows.addEventListener('contextmenu', (e) => { if (wiped) { e.preventDefault(); e.stopPropagation(); } }, true);
-  rows.append(tempoRow(), rulerRow(W));
+  // lying down there is no height for the tempo lane: it is asked for under More
+  if (frame() !== 'rail' || view.tempo) rows.append(tempoRow());
+  rows.append(rulerRow(W));
   followMany();
   for (const g of shownGroups()) {
     const seen = g.lines.map(lineOfId).filter((line) => line && showsLine(g.title, line));
@@ -237,9 +248,12 @@ export function renderPlaylist() {
   box.dataset.renderMs = String(Math.round(performance.now() - startedAt));   // read by the performance spec
 }
 
-const LABEL = 210, GUTTER = 150;
+// the column of names is narrower on a phone, so that eight bars stay in sight
+const labelWidth = () => ({ bar: 110, rail: 160 }[frame()] ?? 210);
+const GUTTER = 150;
 
 // ------------------------------------------------------------------------------------------------ minimap
+
 
 /** A thin overview of the whole song above the rows: the sections, one thin band for each line, and the window that is shown. A click or a drag moves the window; the arrow keys scroll it by four bars. */
 function minimap(scrollEl) {
@@ -248,6 +262,7 @@ function minimap(scrollEl) {
   wrap.append(canvas);
   const sections = sectionsOf(), lines = model.lines;
   const colours = ['#5b8def', '#e0833a', '#4fae8b', '#b565d9', '#d9a441', '#d95f7a'];
+  const own = () => document.documentElement.hasAttribute('data-native');   // the themes of Serendipity: a line in the colour of its block
   const draw = () => {
     const width = Math.max(120, wrap.clientWidth || 600), h = 34;
     canvas.width = width; canvas.height = h; canvas.style.width = width + 'px';
@@ -255,12 +270,17 @@ function minimap(scrollEl) {
     g.fillStyle = css.getPropertyValue('--panel2') || '#222'; g.fillRect(0, 0, width, h);
     sections.forEach((s, i) => { g.fillStyle = colours[i % colours.length]; g.globalAlpha = 0.25; g.fillRect((s.at - 1) * k, 0, s.length * k, h); g.globalAlpha = 1; });
     const rowH = Math.max(1, Math.min(4, (h - 4) / Math.max(1, lines.length)));
-    lines.forEach((line, i) => { g.fillStyle = css.getPropertyValue('--acc') || '#5b8def'; for (const c of line.clips) g.fillRect((c.at - 1) * k, 2 + i * rowH, Math.max(1, (c.length || songBars - c.at + 1) * k), Math.max(1, rowH - 0.5)); });
-    const seen = scrollEl.clientWidth - LABEL - (view.routing ? GUTTER : 0), from = axis.barAt(scrollEl.scrollLeft);
+    lines.forEach((line, i) => {
+      for (const c of line.clips) {
+        g.fillStyle = (own() && clipColour(c, line)) || css.getPropertyValue('--acc') || '#5b8def';
+        g.fillRect((c.at - 1) * k, 2 + i * rowH, Math.max(1, (c.length || songBars - c.at + 1) * k), Math.max(1, rowH - 0.5));
+      }
+    });
+    const seen = scrollEl.clientWidth - labelWidth() - (view.routing ? GUTTER : 0), from = axis.barAt(scrollEl.scrollLeft);
     const left = (from - 1) * k, size = Math.max(6, (axis.barAt(scrollEl.scrollLeft + seen) - from) * k);
     g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(left + 0.75, 0.75, Math.min(size, width - left) - 1.5, h - 1.5);
   };
-  const go = (x) => { const k = canvas.clientWidth / songBars; scrollEl.scrollLeft = Math.max(0, axis.x(1 + x / k) - (scrollEl.clientWidth - LABEL) / 2); };
+  const go = (x) => { const k = canvas.clientWidth / songBars; scrollEl.scrollLeft = Math.max(0, axis.x(1 + x / k) - (scrollEl.clientWidth - labelWidth()) / 2); };
   wrap.onpointerdown = (e) => { wrap.setPointerCapture(e.pointerId); go(e.clientX - wrap.getBoundingClientRect().left); wrap.onpointermove = (m) => go(m.clientX - wrap.getBoundingClientRect().left); wrap.onpointerup = () => { wrap.onpointermove = wrap.onpointerup = null; }; };
   wrap.onkeydown = (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); scrollEl.scrollLeft += (e.key === 'ArrowRight' ? 4 : -4) * view.bw; } };
   scrollEl.addEventListener('scroll', draw, { passive: true });
@@ -274,13 +294,19 @@ function toolbar() {
   const bar = el('div', { className: 'pl-toolbar row' });
   const button = (text, title, fn, extra = {}) => el('button', { type: 'button', textContent: text, title, 'aria-label': title, onclick: fn, ...extra });
   if (S.moduleStack.length) bar.append(button('← Song', 'Leave the module and show the song again', () => setModuleLevel(0)), el('b', { textContent: `Module ${S.moduleStack.at(-1).instance}` }));
-  bar.append(
+  // on a phone Play and Stop are in the top row, and the tools that are used less stand behind More: the row stays one line
+  const rest = frame() ? el('div', { hidden: true }) : bar;
+  if (!frame()) bar.append(
     button('▶ Play', 'Build if needed, then play the song', () => previewSong()),
     button('■', 'Stop', () => { stop(); stopMix(); }),
+  );
+  bar.append(
     button('Play bars', 'Play only the bars chosen on the ruler', () => (S.range ? previewSong(S.range) : toast('Drag over the ruler to choose bars first.'))),
     button('+ Line', 'Add a line: a new source on its own bus', (e) => newLineMenu(e)),
     button('-', 'Narrower bars', () => { view.bw = Math.max(8, view.bw - 4); renderPlaylist(); }),
     button('+', 'Wider bars', () => { view.bw = Math.min(96, view.bw + 4); renderPlaylist(); }),
+  );
+  rest.append(
     button(view.routing ? 'Routing: on' : 'Routing: off', 'Show how the lines connect: cables to their bus, sends and sidechain keys', () => { view.routing = !view.routing; renderPlaylist(); }, { 'aria-pressed': String(view.routing) }),
     button('Open all', 'Open every line to show its chain', () => { for (const l of model.lines) view.open.add(l.id); renderPlaylist(); }),
     button('Close all', 'Close every line', () => { view.open.clear(); renderPlaylist(); }),
@@ -295,6 +321,8 @@ function toolbar() {
       button('Hear state', 'Play the built stems of the chosen state (the score has to be built; nothing is rendered here)', () => (gs.scoreState.overlay ? gs.auditionState(gs.scoreState.overlay) : toast('Choose a state in the overlay first.'))),
       button('Stop state', 'Stop the state audition', () => gs.stopAudition()),
     ] : []),
+  );
+  bar.append(
     el('label', { className: 'pl-snap' }, [document.createTextNode('Snap '), (() => {
       const words = { beat: 'beat', half: '1/2 beat', quarter: '1/4 beat' };
       const s = el('select', { 'aria-label': 'Snap to bars' }, [...(act.finePlaces() ? Object.keys(words) : []), 1, 2, 4, 8].map((n) =>
@@ -303,9 +331,20 @@ function toolbar() {
       return s;
     })()]),
   );
-  bar.append(searchField());
-  if (behaviour('layout') === 'nectar') bar.append(button('Arrangement', 'Open the Arrangement view of the same song', async () => (await import('./panels.js')).setBottomTab('arr')));
-  if (phone()) bar.append(el('span', { className: 'note', textContent: 'Read-only on a phone; edit in the Arrangement.' }));
+  // on a phone the search takes a third of the row: it is shown once it is asked for
+  if (!frame() || view.finding || view.search) bar.append(searchField());
+  else rest.append(button('Find a line…', 'Show only the lines with a name', () => {
+    view.finding = true; renderPlaylist(); document.querySelector('#b-playlist .pl-find')?.focus();
+  }));
+  if (frame() === 'rail') rest.append(button(view.tempo ? 'Hide the tempo lane' : 'Tempo and meter', 'The tempo and the meter of the song', () => {
+    view.tempo = !view.tempo; renderPlaylist();
+  }));
+  if (behaviour('layout') === 'nectar') rest.append(button('Arrangement', 'Open the Arrangement view of the same song', async () => (await import('./panels.js')).setBottomTab('arr')));
+  if (rest !== bar) bar.append(button('More ▾', 'More tools of the Playlist', (e) => {
+    e.stopPropagation();   // the click would reach the window, which closes a menu
+    const r = e.currentTarget.getBoundingClientRect(), tools = [...rest.querySelectorAll('button')];
+    showMenu(r.left, r.bottom, tools.map((b) => ({ label: b.textContent, fn: () => b.click() })));
+  }));
   if (view.routing) bar.append(el('span', { className: 'note', textContent: 'Cables: solid is the route into a bus, dashed is a send or a sidechain key.' }));
   if (previewActive()) {
     const banner = el('div', { className: 'pl-banner', role: 'status' }, [
@@ -390,7 +429,9 @@ function rulerRow(W) {
   drawBarLines(ruler, axis, songBars);
   for (const bar of labelledBars(axis, songBars, view.bw < 28 ? 4 : 2)) {
     const meter = !axis.even && axis.places.meterAt(bar).join('/'), changed = meter && (bar === 1 || meter !== axis.places.meterAt(bar - 1).join('/'));
-    const text = `bar ${bar} | ${Math.round(axis.places.secondsAt(bar))}s${changed ? ` | ${meter}` : ''}`;
+    // about 6px a letter at this size: the seconds only where the whole line fits between two labels
+    const room = (axis.x(bar + 2) - axis.x(bar)) / 6, long = `bar ${bar} | ${Math.round(axis.places.secondsAt(bar))}s${changed ? ` | ${meter}` : ''}`;
+    const text = long.length <= room ? long : `bar ${bar}${changed ? ` | ${meter}` : ''}`;
     ruler.append(el('span', { textContent: text, style: `left:${leftOf(bar)};width:${widthOf(bar, 2)}`, 'data-bar': bar }));
   }
   const strip = el('div', { className: 'arr-sections', 'aria-label': 'Sections of the song' });
@@ -520,7 +561,9 @@ function searchField() {
 
 function groupRow(g, W) {
   const folded = !view.groups.isOpen(g.title), lines = g.lines.map(lineOfId).filter(Boolean);
-  const row = el('div', { className: 'pl-row pl-group' });
+  // one open group over all the lines says nothing: the frame of a phone lying down leaves its row out (phone-frame.css)
+  const row = el('div', { className: `pl-row pl-group${!folded && shownGroups().length === 1 ? ' pl-only' : ''}` });
+  if (g.custom) setBlockColour(row, groupColour(g.id));
   const label = el('div', { className: 'pl-label', title: g.custom ? 'A group of the song (the same group as in Nodes)' : 'A group computed from the song' });
   const tg = el('button', { type: 'button', className: 'pl-fold', textContent: folded ? '▸' : '▾', 'aria-expanded': String(!folded), 'aria-label': `${g.title}: ${folded ? 'show' : 'hide'} its lines`, onclick: () => { view.groups.set(g.title, folded); renderPlaylist(); } });
   tg.dataset.focusName = `group ${g.title}`;
@@ -606,6 +649,7 @@ function autoRows(block, W) {
 function lineRow(line, W) {
   const open = view.open.has(line.id);
   const row = el('div', { className: `pl-row pl-line ${line.status ? `st-${line.status.replace(/\s/g, '-')}` : ''}${view.focus === line.id ? ' sel' : ''}`, 'data-line': line.id });
+  setBlockColour(row, lineColour(line));
   const label = el('div', { className: 'pl-label' });
   const tg = el('button', { type: 'button', className: 'pl-fold', textContent: open ? '▾' : '▸', 'aria-expanded': String(open), 'aria-label': `${line.name}: ${open ? 'close' : 'open'} its chain`, onclick: (e) => { e.stopPropagation(); if (open) view.open.delete(line.id); else view.open.add(line.id); renderPlaylist(); } });
   tg.dataset.focusName = `chain ${line.id}`;
@@ -652,8 +696,8 @@ function placeOf(e, hit) {
   const r = hit?.getBoundingClientRect?.();
   return { clientX: r ? r.left : 40, clientY: r ? r.bottom : 40 };
 }
-/** A row that changes the song is grey when the song cannot be edited (read-only, or the small screen of a phone), with the reason. */
-const ed = (item) => (editable() ? item : { ...item, disabled: true, reason: readOnly() ? 'The song is read-only' : 'The Playlist is not edited on a small screen' });
+/** A row that changes the song is grey when the song cannot be edited, with the reason. */
+const ed = (item) => (editable() ? item : { ...item, disabled: true, reason: 'The song is read-only' });
 const toggleChain = (line) => { if (view.open.has(line.id)) view.open.delete(line.id); else view.open.add(line.id); renderPlaylist(); };
 
 /** The items of the menu of a line of the Playlist, in any order: the plan `playlist-line` puts them in place. */
@@ -804,6 +848,11 @@ function extraRows(block, W) {
 const readFiles = new Map();   // the text of a sequence file, read once and again when it changed
 document.addEventListener('ample:sequence-file', ({ detail }) => { readFiles.set(detail.path, detail.text); renderPlaylist(); });
 document.addEventListener('ample:files-changed', () => readFiles.clear());
+// a block that is shown from elsewhere (the command palette): its clip, else its row, scrolls into view when the Playlist is open
+document.addEventListener('ample:reveal', ({ detail }) => requestAnimationFrame(() => {
+  const rows = $('#b-playlist.on .pl-rows'), id = CSS.escape(detail);
+  (rows?.querySelector(`.pl-clip[data-key^="${id}:"]`) ?? rows?.querySelector(`[data-block="${id}"]`))?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}));
 /** The text of the sequence file of a block; null when the block keeps its sequence in the song. While it is read there is none, and the Playlist is drawn again when it is there. */
 function sequenceText(n) {
   const path = act.sequenceFile(n);
@@ -905,6 +954,7 @@ function wipe(event) {
     },
   });
 }
+addEventListener('ample:frame', () => renderPlaylist());
 let touched = false;   // whether the last press was a finger: a long press opens the menu, it never deletes
 let used = false;   // whether the last press was in the Playlist: a clip that is chosen is drawn again, and then no element has the focus
 addEventListener('pointerdown', (e) => { touched = e.pointerType === 'touch'; used = !!e.target.closest?.('#b-playlist'); }, true);
@@ -1075,7 +1125,7 @@ function masterRow(W) {
   row.append(track);
   const take = masterTake();
   // the peaks route gives { peaks: [...] }; the list itself was passed before, which drew nothing
-  if (take) peaksOf(take, Math.min(W, 4000)).then((p) => drawPeaks(canvas, p.peaks, '#7fb7ff')).catch(() => {});
+  if (take) peaksOf(take, Math.min(W, 4000)).then((p) => drawPeaks(canvas, p.peaks, getComputedStyle(document.documentElement).getPropertyValue('--acc').trim())).catch(() => {});
   return row;
 }
 
@@ -1189,6 +1239,7 @@ function clipEl(clip, line, role = 'source') {
   });
   b.style.left = leftOf(clip.at);
   b.style.width = widthOf(clip.at, length);
+  setBlockColour(b, clipColour(clip, line));
   b.append(el('span', { className: 'pl-clip-name', textContent: clip.name || clip.block }), el('span', { className: 'pl-grip', 'aria-hidden': 'true' }));
   if (empty) b.append(el('span', { className: 'pl-silent', textContent: 'no notes here' }));
   else drawNotes(b, line, clip.at, length, clip.fine ? clip.at - clip.from : Math.min(...partsAt(clip.block)));
@@ -1209,6 +1260,7 @@ function clipEl(clip, line, role = 'source') {
     if (line && clipRightClick(e, b, !editable(), touched) === 'delete') { e.preventDefault(); e.stopPropagation(); act.deleteClip(clip, line, songBars); }
   };
   b.onkeydown = (e) => clipKeys(e, clip, line, length);
+  b.editClip = { clip, line, length };
   b.onpointerdown = (e) => clipDrag(e, b, clip, line, length);
   return b;
 }
@@ -1242,7 +1294,7 @@ function drawNotes(clipEl2, line, at, length, origin = at) {
 function clipDrag(e, b, clip, line, length) {
   if (e.button !== 0 || !editable()) return;
   e.stopPropagation();
-  const edge = e.offsetX > b.clientWidth - 8;
+  const edge = e.offsetX > b.clientWidth - (finger() ? Math.min(28, b.clientWidth / 2) : 8);
   const x0 = e.clientX, picked = view.picked.has(clipKey(clip)) && view.picked.size > 1 ? [...view.picked].map((k) => ({ block: k.slice(0, k.lastIndexOf(':')), index: Number(k.slice(k.lastIndexOf(':') + 1)) })) : [clip];
   let delta = 0, changed = false, copy = false;
   const sizeOf = (d) => Math.max(freeStep(), length + d);   // a clip does not get shorter than the smallest step
@@ -1403,6 +1455,24 @@ function pasteHere(fallbackBar) {
   act.pasteClip(view.clipboard, S.range?.firstBar || fallbackBar, songBars);
 }
 
+/** The Playlist as an editor of edit-acts.js: the same copy, paste and delete as the keys of a clip. */
+const clipAt = (node) => node.closest?.('.pl-clip')?.editClip;
+function clipWhy(what, node) {
+  if (what === 'undo' || what === 'redo') return null;
+  if (what === 'selectAll') return 'The Playlist has no Select all: drag over the clips to choose them.';
+  if (what !== 'copy' && !editable()) return 'This song cannot be changed now.';
+  if (what === 'paste') return view.clipboard ? null : 'Nothing copied yet: pick a clip and copy it first.';
+  return clipAt(node) ? null : 'Choose a clip first.';
+}
+async function clipRun(what, node) {
+  if (what === 'undo' || what === 'redo') { const store = await import('./store.js'); await store[what](); return; }
+  if (what === 'paste') { const at = clipAt(node); pasteHere(at ? at.clip.at + at.length : 1); return; }
+  const { clip, line, length } = clipAt(node);
+  if (what !== 'delete') copyClip(clip, length);
+  if (what !== 'copy') act.deleteClip(clip, line, songBars);
+}
+registerEditor({ rank: 2, owns: (node) => Boolean(node.closest?.('#b-playlist, .pl-scroll')), why: clipWhy, run: clipRun });
+
 function splitHere(clip) {
   const st = playerState();
   const bar = st.duration && st.take === masterTake() ? songBarAt(st.time, songPlaces(), firstBarOf(st.take)) : (S.range?.firstBar || null);
@@ -1465,7 +1535,7 @@ function routeDrag(e, line) {
   e.preventDefault();
   const rows = $('#b-playlist .pl-rows');
   const rail = el('div', { className: 'pl-rail' }, busTargets(line).map((b) => el('button', { type: 'button', className: 'pl-bus', 'data-bus': b, textContent: b })));
-  rail.style.left = `${LABEL + GUTTER}px`;
+  rail.style.left = `${labelWidth() + GUTTER}px`;
   rows.append(rail);
   const move = () => {};
   const up = async (ev) => {
@@ -1492,14 +1562,20 @@ function drawCables() {
   const rows = $('#b-playlist .pl-rows');
   if (!svg || !rows || !model) return;
   const base = rows.getBoundingClientRect();
-  svg.setAttribute('width', String(LABEL + GUTTER));
+  svg.setAttribute('width', String(labelWidth() + GUTTER));
   svg.setAttribute('height', String(rows.scrollHeight));
   svg.style.left = ($('#b-playlist .pl-scroll')?.scrollLeft || 0) + 'px';
   const portOf = (lineId) => { const p = rows.querySelector(`.pl-port[data-line="${lineId}"]`); if (!p) return null; const r = p.getBoundingClientRect(); return { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2 }; };
-  const busRow = (name) => { const r = rows.querySelector(`.pl-row[data-block="${CSS.escape(name)}"]`); if (!r) return null; const b = r.getBoundingClientRect(); return { x: LABEL + GUTTER - 6, y: b.top - base.top + b.height / 2 }; };
+  const busRow = (name) => {
+    const r = rows.querySelector(`.pl-row[data-block="${CSS.escape(name)}"]`);
+    if (!r) return null;
+    const b = r.getBoundingClientRect();
+    return { x: labelWidth() + GUTTER - 6, y: b.top - base.top + b.height / 2 };
+  };
   let html = '';
   const path = (a, b, cls) => `<path class="${cls}" d="M${a.x},${a.y} C${a.x + 60},${a.y} ${b.x - 60},${b.y} ${b.x},${b.y}"/>`;
   const colours = ['#5b8def', '#e0833a', '#4fae8b', '#b565d9', '#d9a441', '#d95f7a'];
+  const own = () => document.documentElement.hasAttribute('data-native');   // the themes of Serendipity: a line in the colour of its block
   model.lines.forEach((line, i) => {
     const a = portOf(line.id), route = act.routeOf(line);
     const b = route ? busRow(route.to) : null;
@@ -1528,7 +1604,8 @@ function dock() {
   const id = S.sel;
   const n = id ? nodeOf(id) : null;
   const edits = editsList();
-  if (!n) { d.append(el('span', { className: 'note', textContent: 'Select a line, a clip or a block to see it here. Parameters, takes and variants are edited in the panel on the right.' }), ...(edits ? [edits] : [])); return d; }
+  if (!n) { d.append(el('span', { className: 'note', textContent: frame() ? 'Tap a clip to choose it, then drag it or its end. Long press it for its menu.'
+    : 'Select a line, a clip or a block to see it here. Parameters, takes and variants are edited in Properties.' }), ...(edits ? [edits] : [])); return d; }
   const line = model.lines.find((l) => l.chain.includes(id) || l.sources.some((s) => s.block === id) || l.lanes.includes(id));
   const keys = model.links.keys.filter((k) => k.toBlock === id || k.fromBlock === id);
   d.append(

@@ -5,6 +5,7 @@ import { blockText, blocksFor, formatValue, freeBlockName, kindOf, paramAccepts 
 import { braceBalance, sectionStart } from './sections.mjs';
 
 import { HEADER_TAIL } from './block-header.mjs';
+import { songOverLines, spreadSong } from './one-line-block.mjs';
 
 const HEADER = new RegExp(String.raw`^([A-Za-z][\w-]*)\s+([A-Za-z0-9_/-]+)` + HEADER_TAIL + String.raw`[^{]*\{\s*$`);
 const USE = /^use\s+([A-Za-z0-9_-]+)(?:@\S+)?\s+as\s+([A-Za-z0-9_-]+)\s*\{\s*$/;
@@ -12,7 +13,7 @@ const PARAM = /^(\s+)([A-Za-z][\w-]*)\s+(\S.*?)\s*$/;
 
 /** The blocks of a song with their header, body and parameter lines (0-based line numbers). Text it does not understand is skipped. */
 export function scanBlocks(text) {
-  const lines = String(text).split(/\r?\n/);
+  const lines = songOverLines(text).split(/\r?\n/);   // the lines of a block on one line; dropTargets says where they are in the text
   const blocks = [];
   for (let i = 0; i < lines.length; i++) {
     const h = HEADER.exec(lines[i]) || null;
@@ -59,6 +60,19 @@ export function dropTargets(text, templates, kind) {
     for (const b of blocks) inserts.push({ line: b.end + 1, after: b.name });
     if (!inserts.length) inserts.push({ line: lines.length, after: null });
   }
+  // blocks on one line: the editor lights the line as it is written, and `spread` keeps the place that applyDrop works with
+  const spread = spreadSong(text);
+  if (spread) {
+    const starts = [0], written = [0];
+    for (const l of spread.text.split('\n')) starts.push(starts.at(-1) + l.length + 1);
+    for (const l of String(text).split('\n')) written.push(written.at(-1) + l.length + 1);
+    for (const t of [...fields, ...inserts]) {
+      t.spread = { line: t.line, valueStart: t.valueStart, valueEnd: t.valueEnd };
+      const line = spread.line(t.line);
+      if (t.valueStart !== undefined && !t.add) for (const k of ['valueStart', 'valueEnd']) t[k] = spread.offset(starts[t.line] + t[k]) - written[line];
+      t.line = line;
+    }
+  }
   return { fields, inserts };
 }
 
@@ -81,6 +95,13 @@ export function nearestTarget(targets, line, reach = 2) {
  * Returns { text, line } (the line to put the caret on) or { error }. A field that already has a value is only replaced when `replace` is set.
  */
 export function applyDrop(text, target, path, templates, { replace = false, isDir = false } = {}) {
+  if (target?.spread) {
+    const song = spreadSong(text), { spread, ...rest } = target;
+    const made = applyDrop(song.text, { ...rest, ...spread }, path, templates, { replace, isDir });
+    if (made.text === undefined) return made;
+    // the blocks that the drop left alone go back on their line, and the caret goes along
+    return { ...made, text: song.back(made.text), line: song.back(`${made.text.split('\n').slice(0, made.line).join('\n')}\n`).split('\n').length - 1 };
+  }
   const kind = kindOf(path, isDir);
   const { lines, blocks } = scanBlocks(text);
   const crlf = /\r\n/.test(text);

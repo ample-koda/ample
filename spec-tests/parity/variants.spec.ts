@@ -110,8 +110,15 @@ test('field choices are previewed before rendering and recorded in the take plan
 });
 
 test('making variants without selected fields refuses before rendering', async ({ page }) => {
-  await page.locator('#v-target').selectOption('master');
+  // The list of fields is drawn again when the answer for the chosen target is in; until then the boxes of the list before it are on screen, and unticking
+  // those does nothing for the new list. So: the first list is there, it is marked, master is chosen, and the test goes on with a list that is not marked.
   await expect(page.locator('.variant-field').first()).toBeVisible();
+  await page.locator('#v-target').evaluate((select: HTMLSelectElement) => {
+    document.querySelector('.variant-fields')!.setAttribute('data-before-choice', '');
+    select.value = 'master';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.locator('.variant-fields:not([data-before-choice]) .variant-field').filter({ hasText: 'target' })).toBeVisible();
   await page.locator('.variant-field input').evaluateAll((boxes) => boxes.forEach((box) => { const input = box as HTMLInputElement; if (input.checked) { input.checked = false; input.dispatchEvent(new Event('change', { bubbles: true })); } }));   // a field can be ticked from the start: this test is about none
   await expect(page.locator('.variant-field input:checked')).toHaveCount(0);
   await page.click('#v-make');

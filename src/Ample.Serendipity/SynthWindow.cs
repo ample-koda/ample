@@ -70,7 +70,8 @@ public sealed partial class SynthWindow : Window
         list.Checked += (_, _) => { listView = true; Refresh(); };
         list.Unchecked += (_, _) => { listView = false; Refresh(); };
         Button undo = Act("Undo", "Undo" + KeyMap.Hint("undo"), song.Undo), redo = Act("Redo", "Redo" + KeyMap.Hint("redo"), song.Redo);
-        foreach (UIElement e in type == "sampler" ? new UIElement[] { add, undo, redo, list, advanced } : [display, apply, add, undo, redo, list, advanced]) bar.Children.Add(e);
+        Button play = HearButton();
+        foreach (UIElement e in type == "sampler" ? new UIElement[] { play, add, undo, redo, list, advanced } : [play, display, apply, add, undo, redo, list, advanced]) bar.Children.Add(e);
         sectionPresets.AddRange([display, apply]);
         DockPanel root = new();
         // the bar as a panel strip: a gradient with a dark edge under it, like the head of a rack
@@ -161,6 +162,17 @@ public sealed partial class SynthWindow : Window
         AutomationProperties.SetName(b, text);
         b.Click += (_, _) => run();
         return b;
+    }
+
+    // the block live on its own, as in Properties
+    private Button HearButton()
+    {
+        HearSwitch made = new(words: true);
+        made.Button.Margin = new Thickness(0, 0, 6, 6);
+        made.Button.Padding = new Thickness(10, 3, 10, 3);
+        made.Button.MinWidth = 72;   // the same width with either word
+        made.Show(song, block);
+        return made.Button;
     }
 
     private BlockNode? Node => song.Parsed?.Blocks.FirstOrDefault(b => b.Name == block && b.Type == type);

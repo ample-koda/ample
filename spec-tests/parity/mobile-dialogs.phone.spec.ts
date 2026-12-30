@@ -86,7 +86,8 @@ test('the checkpoint dialog and the about dialog fit 390 px', async ({ page }) =
 });
 
 test('the projects view (settings and storage pages) fits 390 px and keeps its Back button', async ({ page }) => {
-  await page.locator('#btn-projects').tap();
+  await page.locator('#btn-more').tap();
+  await page.locator('#more-popup').getByRole('menuitem', { name: 'Projects…' }).tap();
   for (const p of ['recent', 'settings', 'storage', 'health', 'finals', 'backup', 'new']) {
     await page.evaluate((k) => (document.querySelector(`#pm [data-page="${k}"]`) as HTMLElement).click(), p);
     await expect(page.locator('#pm-body')).toBeVisible();
@@ -113,13 +114,15 @@ test('the Studio (advanced effect panel) is a full-screen page with a scrolling 
 });
 
 test('the history compare dialog and AMPLE Jam fit 390 px', async ({ page }) => {
-  await page.locator('#btabs button[data-t="hist"]').tap();
+  await page.locator('#btn-more').tap();
+  await page.locator('#more-popup [data-panel="hist"]').tap();
   await page.locator('#h-compare').evaluate((e) => (e as HTMLElement).click());
   await expect(page.locator('#dlg')).toHaveJSProperty('open', true);
   await fullScreen(page, '#dlg');
   await page.keyboard.press('Escape');
   await expect(page.locator('#dlg')).toHaveJSProperty('open', false);
-  await page.locator('#btabs button[data-t="hist"]').tap();
+  await page.locator('#btn-more').tap();
+  await page.locator('#more-popup [data-panel="hist"]').tap();
 
   await addTemplateBlock(page, 'midi-clip', 'adv');
   await page.evaluate(async () => { const s = await import('/app/store.js'); await s.edit([{ type: 'setParameter', block: 'adv', name: 'notes', value: '"1:0:1:60:100 1:1:1:64:100 1:2:1:67:100 1:3:1:72:100"' }]); });

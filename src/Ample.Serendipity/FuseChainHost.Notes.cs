@@ -18,6 +18,9 @@ public sealed partial class FuseChainHost
     {
         List<(string Instrument, (string Block, string Output) Notes)> readers = [.. ReadersOf(plan).Where(r => clips.Contains(r.Notes.Block)).Distinct()];
         if (clips.Any(c => readers.All(r => r.Notes.Block != c))) return (false, "a changed block feeds no live instrument");
+        if (OtherReader(parsed, plan.Target, clips, [.. readers.Select(r => r.Instrument)]) is { } other) return (false, other + " reads the changed notes too");
+        // the cuts an instrument was made with come from the old notes
+        if (parsed.Blocks.Any(b => FuseInstruments.ChokeFeedsOf(parsed, b).Any(f => clips.Contains(f.Block)))) return (false, "a changed clip cuts an instrument");
         foreach ((string instrument, (string Block, string Output) notes) in readers)
         {
             if (parsed.Blocks.FirstOrDefault(b => b.Name == instrument) is not { } node) return (false, instrument + " is gone");
@@ -26,7 +29,8 @@ public sealed partial class FuseChainHost
             // a SoundFont keeps the level it has: learning it again takes seconds on a long song and makes the whole instrument jump in volume
             bool done = await Task.Run(() => voice.Renote(instrument, place => FuseInstruments.Create(
                 current.Spec, current.ProjectRoot, parsed, node, data, rate,
-                place.Instrument is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures, place.Key), data));
+                place.Instrument is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures, place.Key, place.Cuts,
+                steered: place.Steered), data));
             if (!done) return (false, instrument + " cannot take new notes while it plays");
             RenderTrace.Line("notes taken by " + instrument + ": " + data.Length + " bytes");
         }
@@ -35,8 +39,8 @@ public sealed partial class FuseChainHost
     }
 
     /// <summary>
-    /// The notes that cut a sampler 2.0 (the clips under its choke inputs and its choke group), built as the notes of the instrument are. Null with no reason when
-    /// nothing cuts it; a reason when a cut is not the notes of a clip (the hits of a drum block are in its take) or cannot be made: the sampler plays its take then.
+    /// What cuts a sampler 2.0 or a drum block: the notes of clips, built as the notes of the instrument are, and the hits of drum blocks, worked out from their patterns.
+    /// Null with no reason when nothing cuts it; a reason when a cut cannot be made: the block plays its take then.
     /// </summary>
     /// <param name="current">The project.</param>
     /// <param name="path">The song's path.</param>
@@ -45,20 +49,91 @@ public sealed partial class FuseChainHost
     /// <param name="instrument">The instrument.</param>
     /// <returns>The notes by input name, and the reason there are none (empty when there are or none are needed).</returns>
     internal static async Task<(IReadOnlyDictionary<string, byte[]>? Cuts, string Why)> ChokeNotesAsync(
-        IFuseProject current, string path, string text, AmpleDocument parsed, BlockNode instrument)
+        IFuseProject current, string path, string text, AmpleDocument parsed, BlockNode instrument, int rate)
     {
         IReadOnlyList<FromLine> feeds = FuseInstruments.ChokeFeedsOf(parsed, instrument);
         if (feeds.Count == 0) return (null, string.Empty);
-        if (feeds.Any(f => f.Output != "notes")) return (null, "a drum block cuts it: its hits are in its take");
+        if (StreamingInstruments.ChokeReason(instrument, parsed.Blocks, current.ProjectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(parsed.Blocks)) is { } reason)
+        {
+            return (null, reason);
+        }
+
         Dictionary<string, byte[]> cuts = new(StringComparer.Ordinal);
         foreach (FromLine feed in feeds)
         {
+            if (feed.Output != "notes")
+            {
+                if (await Task.Run(() => FuseInstruments.DrumCutsOf(current.Spec, current.ProjectRoot, parsed, feed, rate)) is not { } hits)
+                {
+                    return (null, $"the hits of {feed.Block} that cut it could not be made");
+                }
+
+                cuts[feed.Input] = hits;
+                continue;
+            }
+
             (byte[]? data, _, string why) = await Task.Run(() => current.BuildBlockDataAsync(path, text, feed.Block, feed.Output));
             if (data is null) return (null, $"the notes of {feed.Block} that cut it could not be made ({why.TrimEnd('.')})");
             cuts[feed.Input] = data;
         }
 
         return (cuts, string.Empty);
+    }
+
+    // a block of what plays, other than these instruments, that reads one of the clips (a ring mod that follows notes, an arpeggio on the way to another instrument)
+    private static string? OtherReader(AmpleDocument parsed, string target, IReadOnlyCollection<string> clips, HashSet<string> instruments)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<string> open = new([target]);
+        while (open.TryPop(out string? name))
+        {
+            if (!seen.Add(name) || parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
+            foreach (FromLine from in node.Froms.Where(f => !f.Disabled))
+            {
+                if (clips.Contains(from.Block) && !instruments.Contains(name)) return name;
+                open.Push(from.Block);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The notes a ring mod with <c>follow notes</c> follows, as its twin reads them (made from the data the build reads), or null: its take plays.</summary>
+    /// <param name="current">The project.</param>
+    /// <param name="path">The song's path.</param>
+    /// <param name="text">The song's text.</param>
+    /// <param name="parsed">The parsed song.</param>
+    /// <param name="ring">The ring mod.</param>
+    /// <returns>The notes, or null.</returns>
+    internal static async Task<string?> RingNotesOfAsync(IFuseProject current, string path, string text, AmpleDocument parsed, BlockNode ring)
+    {
+        if (LiveTwins.NotesOf(ring, out bool many) is not { } from) return StreamingEffects.NoHeldNotes;
+        if (many) return null;
+        (byte[]? data, _, _) = await Task.Run(() => current.BuildBlockDataAsync(path, text, from.Block, from.Output)).ConfigureAwait(false);
+        return data is null ? null : LiveTwins.HeldNotes(current.Spec, current.ProjectRoot, parsed, ring, data);
+    }
+
+    /// <summary>Whether new values of a drum block move the hits that cut a live instrument of the tree: that instrument then has to be made again too.</summary>
+    /// <param name="spec">The templates.</param>
+    /// <param name="projectRoot">The project.</param>
+    /// <param name="song">The song with the new values.</param>
+    /// <param name="block">The drum block that changes.</param>
+    /// <param name="voice">The tree that plays.</param>
+    /// <returns>True when a cut lands on another sample.</returns>
+    internal static bool MovesCuts(SpecData spec, string projectRoot, AmpleDocument song, BlockNode block, FuseChainVoice voice)
+    {
+        if (block.Type is not ("drums" or "drum-voice")) return false;
+        foreach ((string name, InstrumentInput played) in voice.InstrumentInputs())
+        {
+            if (played.Cuts is not { } had || song.Blocks.FirstOrDefault(b => b.Name == name) is not { } cut) continue;
+            foreach (FromLine feed in FuseInstruments.ChokeFeedsOf(song, cut).Where(f => f.Block == block.Name))
+            {
+                byte[]? now = FuseInstruments.DrumCutsOf(spec, projectRoot, song, feed, voice.Input.SampleRate);
+                if (now is null || !had.TryGetValue(feed.Input, out byte[]? old) || !now.AsSpan().SequenceEqual(old)) return true;
+            }
+        }
+
+        return false;
     }
 
     // every instrument of a plan that plays live from notes, with where they come from
@@ -91,14 +166,19 @@ public sealed partial class FuseChainHost
     }
 
     // a clip's notes are the lines of its body, between the line of its header and the line of its closing brace (the parser's CloseLine, not a search for a brace);
-    // the header (where it is placed, how long it is) is outside. A clip written on one line has no body: it is never notes only
+    // the header (where it is placed, how long it is) is outside. A clip on one line is read as the same clip over several lines: the Studio writes it so at the first edit
     private static string Notes(AmpleDocument doc, string name)
     {
         BlockNode node = doc.Blocks.First(b => b.Name == name);
         if (node.Type != "midi-clip") return string.Empty;
+        if (OnOneLine(doc, node) is { } lines) return string.Join('\n', lines.Skip(1).SkipLast(1));
         (int first, int last) = Body(doc, node);
         return string.Join('\n', doc.Lines.Skip(first).Take(Math.Max(0, last - first + 1)));
     }
+
+    // the lines a clip on one line has over several lines; null for every other block
+    private static IReadOnlyList<string>? OnOneLine(AmpleDocument doc, BlockNode node) =>
+        node.CloseLine == node.Line && OneLineBlock.Read(doc.Lines[node.Line]) is { Problem: null } form ? OneLineBlock.Lines(doc.Lines[node.Line], form) : null;
 
     private static (int First, int Last) Body(AmpleDocument doc, BlockNode node) =>
         node.CloseLine > node.Line && node.CloseLine < doc.Lines.Count ? (node.Line + 1, node.CloseLine - 1) : (node.Line + 1, node.Line);
@@ -107,13 +187,15 @@ public sealed partial class FuseChainHost
     private static string OutsideClips(AmpleDocument doc)
     {
         bool[] clip = new bool[doc.Lines.Count];
+        Dictionary<int, string> oneLine = [];
         foreach (BlockNode node in doc.Blocks.Where(b => b.Type == "midi-clip"))
         {
+            if (OnOneLine(doc, node) is { } lines) oneLine[node.Line] = lines[0] + "\n" + lines[^1];
             (int first, int last) = Body(doc, node);
             for (int i = first; i <= Math.Min(last, doc.Lines.Count - 1); i++) clip[i] = true;
         }
 
-        return string.Join('\n', doc.Lines.Where((_, i) => !clip[i]));
+        return string.Join('\n', doc.Lines.Select((l, i) => clip[i] ? null : oneLine.GetValueOrDefault(i, l)).Where(l => l is not null));
     }
 
     private readonly SemaphoreSlim renoting = new(1, 1);   // two quick edits take their notes in the order they were made

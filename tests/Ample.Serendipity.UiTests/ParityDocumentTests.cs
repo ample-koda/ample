@@ -4,6 +4,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Native counterparts of the browser specs about documents, tabs and the transport keys (plan/native-studio-parity.md, task P).</summary>
+[StudioCloses]
 public sealed class ParityDocumentTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);

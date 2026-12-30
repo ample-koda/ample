@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import { addTemplateBlock, api, dialog, freshServer, node, openApp, srcText } from '../../web/tests/support';
+import { addTemplateBlock, api, dialog, freshServer, node, openApp, showBlock, srcText } from '../../web/tests/support';
 
 // The lanes of Nectar are the first view there; the cards stand in Blocks.
 async function openCard(page: Page, id: string) {
   await page.locator('#vs-blocks').click();
+  await showBlock(page, id);   // the blocks of the tests before it stand on the board too: far out a double click on the name changes the name
   await node(page, id).dblclick();
 }
 

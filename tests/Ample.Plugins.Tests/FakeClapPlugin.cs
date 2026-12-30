@@ -82,6 +82,9 @@ internal static unsafe class FakeClapPlugin
     /// <summary>Gets the events of every block: the type, the note or the parameter, and the value.</summary>
     public static ConcurrentQueue<(int Type, int Number, double Value)[]> Blocks { get; } = new();
 
+    /// <summary>Gets every value that reached the plugin in a block, in order: the parameter, the frame and the value.</summary>
+    public static ConcurrentQueue<(int Id, int Frame, double Value)> Points { get; } = new();
+
     /// <summary>Gets the threads that rendered.</summary>
     public static ConcurrentDictionary<int, int> Renderers { get; } = new();
 
@@ -147,6 +150,7 @@ internal static unsafe class FakeClapPlugin
     {
         Moves.Clear();
         Blocks.Clear();
+        Points.Clear();
         Renderers.Clear();
         Flushers.Clear();
         Mains.Clear();
@@ -359,6 +363,7 @@ internal static unsafe class FakeClapPlugin
                 ParamValue => (type, (int)*(uint*)(header + 16), *(double*)(header + 48)),
                 _ => (type, 0, 0),
             };
+            if (type == ParamValue) Points.Enqueue((got[i].Item2, (int)*(uint*)(header + 4), got[i].Item3));
         }
 
         foreach ((int type, int number, _) in got) if (type is NoteOn or NoteOff) Voice.Note(number, type == NoteOn);

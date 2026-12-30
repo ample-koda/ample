@@ -15,6 +15,17 @@ public sealed partial class DrumVoiceRenderer
     /// </param>
     internal sealed record TwinHits(ToneHit[][] Channels, Func<int, int, ulong, ToneHit[]?>? Live, double[]? WideNotes);
 
+    /// <summary>The hits of the pattern of a drum-voice block, as Build's <see cref="SampledInstruments.KitHitsOf"/> makes them.</summary>
+    /// <param name="request">The request as Build makes it.</param>
+    /// <returns>The hits, with the outputs of the choke groups they cut.</returns>
+    internal static SampledInstruments.KitHits PatternHitsOf(RenderRequest request)
+    {
+        (IReadOnlyDictionary<string, DrumVoiceSpec> voices, _) = DrumKitSources.VoicesOfBlock(request.Block, request.ProjectRoot, request.Blocks);
+        SampleSet set = SampleSet.FromSounds("drum-voice " + request.Block.Name, SoundsOf(request, voices, CancellationToken.None),
+            DrumKitSources.GainDbOf(DrumKitSources.KitOf(request.Block), request.Blocks));
+        return SampledInstruments.KitHitsOf(request.Block.Parameters.Any(p => p.Name == "map") ? request with { Block = WithoutMap(request.Block) } : request, set.Folder, set);
+    }
+
     /// <summary>
     /// The hits of a drum-voice block as <see cref="RenderVoicesAsync"/> adds them, made once off the audio thread (the voices, the pattern's hits and the note sum).
     /// The pattern's hits are Build's <see cref="SampledInstruments.KitHitsOf"/>; the notes are one hit that gives their sum, added after the pattern (Build sums the

@@ -2,7 +2,7 @@
 import { getContext } from '../lib/audio-engine.mjs';
 import { getToken } from './api.js';
 import { S, build, edit } from './store.js';
-import { el, toast } from './ui.js';
+import { el, toast, redrawOnTheme } from './ui.js';
 import { seamWindows, sumChannels } from '../lib/seam-windows.mjs';
 import { regionChain } from '../lib/region-chain.mjs';
 
@@ -122,6 +122,7 @@ export async function openPortPreview(anchor, what) {
       return { src: around, from: Math.max(0, w.from - pad), to: Math.min(around.channels[0].length, w.to + pad) };
     };
     // the waveform of what is looped (the join lit when it sits in the sound around it) and a playhead that runs along it
+    redrawOnTheme(canvas, () => draw());
     const draw = () => {
       const { src, from, to } = slice();
       const g = canvas.getContext('2d');

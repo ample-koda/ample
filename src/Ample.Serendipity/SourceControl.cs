@@ -45,6 +45,9 @@ public enum SourceControlFeatures
 
     /// <summary>A checkpoint knows the samples it was made with (<see cref="ISourceControlSamples"/>).</summary>
     Samples = 2048,
+
+    /// <summary>The changes of a branch can be merged into the open one (<see cref="ISourceControlMerge"/>).</summary>
+    Merge = 4096,
 }
 
 /// <summary>How a file on the disk differs from the newest revision of the current branch.</summary>
@@ -224,6 +227,16 @@ public interface ISourceControlRename
     Task RenameLineAsync(string line, string name, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Merging a branch into the open one (<see cref="SourceControlFeatures.Merge"/>).</summary>
+public interface ISourceControlMerge
+{
+    /// <summary>Reads the files where the two parted, those on the disk and those of the branch; nothing changes.</summary>
+    Task<MergeSides> ReadMergeAsync(string line, CancellationToken cancellationToken = default);
+
+    /// <summary>Writes the files after the merge, as a new checkpoint of the open branch. Refuses when something changed since the read.</summary>
+    Task<NodeInfo> MergeAsync(MergeSides sides, IReadOnlyDictionary<string, string> files, CancellationToken cancellationToken = default);
+}
+
 /// <summary>The samples a checkpoint was made with (<see cref="SourceControlFeatures.Samples"/>).</summary>
 public interface ISourceControlSamples
 {
@@ -259,7 +272,8 @@ public interface ISourceControlPartial
 
 /// <summary>The history of a project as the flows of the window use it: the session, which refuses what the chosen system cannot do.</summary>
 public interface IHistoryStore
-    : ISourceControlActs, ISourceControlTags, ISourceControlPromote, ISourceControlKeeping, ISourceControlPartial, ISourceControlRestore, ISourceControlSamples, ISourceControlRename
+    : ISourceControlActs, ISourceControlTags, ISourceControlPromote, ISourceControlKeeping, ISourceControlPartial, ISourceControlRestore, ISourceControlSamples, ISourceControlRename,
+      ISourceControlMerge
 {
 }
 

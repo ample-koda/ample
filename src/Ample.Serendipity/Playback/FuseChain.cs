@@ -38,6 +38,24 @@ public sealed record FusePlan(
     /// </summary>
     public int PlacedBar { get; init; }
 
+    /// <summary>
+    /// Gets the bars of the source that the chain reads, when its lowest block is an effect placed at another bar than its sound or one with at/for after a mixer
+    /// (BuildEngine.InputCut): the source is then its own chain, the only one of <see cref="Inputs"/> (<see cref="CutPort"/>), read through a <see cref="CutSource"/>.
+    /// </summary>
+    public (int InputStart, int First, int Bars)? Cut { get; init; }
+
+    /// <summary>The name of the one input of a chain that reads some bars of its source (<see cref="Cut"/>).</summary>
+    public const string CutPort = "cut";
+
+    /// <summary>Gets whether the source is a sum (a mixer, a bus, a send or a join) that runs live.</summary>
+    public bool LiveSum => Inputs is { Count: > 0 } && Cut is null && Timed is null;
+
+    /// <summary>
+    /// Gets the type of the source when it is a block that plays its input in another order (a reverse, a rewind, a chop, a trim, a cut that loops) and runs live: the sound it
+    /// reads is a chain of its own in <see cref="Inputs"/>, read through a <see cref="TimeSource"/>.
+    /// </summary>
+    public string? Timed { get; init; }
+
     /// <summary>Gets the sections of the live 2.0 effects of this chain (their twins read them), by block name.</summary>
     public IReadOnlyDictionary<string, EffectSections>? Sections { get; init; }
 
@@ -75,7 +93,12 @@ public sealed record FusePlan(
     /// <returns>The plan; null when the block is not in the song.</returns>
     /// <param name="rate">The device rate the twins are checked at (Z42).</param>
     public static FusePlan? For(
-        AmpleDocument doc, SpecData spec, string target, (string Block, string Name, string Value)? draft = null, int rate = 48000, FusePolicy? policy = null)
+        AmpleDocument doc, SpecData spec, string target, (string Block, string Name, string Value)? draft = null, int rate = 48000, FusePolicy? policy = null) =>
+        For(doc, spec, target, null, draft, rate, policy);
+
+    // read: the output of the target that is read (a splitter's left), or null for its main sound
+    private static FusePlan? For(
+        AmpleDocument doc, SpecData spec, string target, string? read, (string Block, string Name, string Value)? draft, int rate, FusePolicy? policy)
     {
         policy ??= FusePolicy.Default;
         ArgumentNullException.ThrowIfNull(doc);
@@ -89,13 +112,15 @@ public sealed record FusePlan(
         StreamTiming timing = TimingOf(doc, rate);
         Dictionary<string, FusePlan> keys = new(StringComparer.Ordinal);
         Dictionary<string, FusePlan>? inputs = null;
-        string? via = null;   // the output of the block below that the chain reads
+        string? via = read;   // the output of the block below that the chain reads
+        (int InputStart, int First, int Bars)? cut = null;
         Dictionary<string, string> reads = new(StringComparer.Ordinal);   // Z87: the same for every live block
         Dictionary<string, EffectSections> sections = new(StringComparer.Ordinal);   // the 2.0 effects: their twins read the sections
         (string Block, string Output)? notesFrom = null;
         (string Block, string Output)? keyFrom = null;
         bool playsOwn = false;
         ImportedPlan? imported = null;
+        string? timed = null;
         while (seen.Add(at) && doc.Blocks.FirstOrDefault(b => b.Name == at && !b.Skipped) is { } node)
         {
             if (policy.Takes is { } takes && takes.Contains(at))
@@ -112,6 +137,13 @@ public sealed record FusePlan(
                 break;
             }
 
+            IReadOnlyList<ControlLines.Line> steering = ControlLines.Of(node, spec);
+            if (timing.Song is not null && steering.Count > 0)
+            {
+                why = $"The tempo or the meter of this song changes later, and {at} reads a control: it plays from its take, which follows the change.";
+                break;
+            }
+
             if (timing.Song is not null && !Ample.Audio.Engine.RenderClock.PlaysLive(node))
             {
                 why = $"The tempo or the meter of this song changes later, and {at} counts in bars or beats: it plays from its take, which follows the change.";
@@ -125,17 +157,23 @@ public sealed record FusePlan(
                 break;
             }
 
-            // a value read from a control (cutoff 110 Hz + 1100 * env.level): the build works the control out over the block's span (ControlBinding.Resolve),
+            // a value that a control steers (cutoff 110 Hz + 1100 * env.level, or from env.level -> cutoff): the build works the control out over the block's span (ControlBinding.Resolve),
             // and so does the host from the controls' takes (FuseChainHost.ControlsOfAsync); the twin follows the points as an automation. A twin that read the
-            // text's first number stood shut at 110 Hz in Pulse (Transcendence, 2026-12-16). An instrument, a sum and the blocks the segment planner refuses
-            // too play from their take
-            if (node.ControlRefs.Count > 0 && !ControlsLive(node))
+            // text's first number stood shut at 110 Hz in Pulse (Transcendence, 2026-12-16). A sum follows them per sample (MixMotion); a block whose twin
+            // does not read them plays from its take
+            if (steering.Count > 0 && !ControlsLive(node))
             {
-                why = $"{at} reads the control {string.Join(", ", node.ControlRefs.Select(r => r.Block).Distinct())}: it plays from its take.";
+                why = $"{at} reads the control {string.Join(", ", steering.Select(r => r.Block).Distinct())}: it plays from its take.";
                 break;
             }
 
-            if (StreamingInstruments.Types.Contains(node.Type))
+            if (policy.Lacks(node, steering.Count > 0, values: Reader(node, spec, draft, AmpleVersions.Of(doc))) is { } lacks)
+            {
+                why = $"{at} {lacks}: it plays from its take.";
+                break;
+            }
+
+            if (StreamingInstruments.PlaysInRealTime(node.Type))
             {
                 // an instrument plays live from its notes when they come from one block and it is not placed in the song; else its take plays
                 // (W18); drums and the sources play live from their own text (W20, W23); a sample set plays through the sample-set player (W21)
@@ -165,8 +203,12 @@ public sealed record FusePlan(
                 // a synth 2.0 also reads its key (the follow source): its twin gets the key's take, as the build reads it when it is not placed or shifted
                 bool KeyIn(FromLine f) => node.Type == "synth" && node.Sections.Count > 0 && f.Input == "key";
                 FromLine[] keyed = [.. node.Froms.Where(f => !f.Disabled && KeyIn(f))];
-                // one part that starts where its notes do plays live on its own time (the mixer above places it, PlacedInput); more parts play the take
-                bool alone = OnePlace(doc, node, notes) && !node.Froms.Any(f => !f.Disabled && !NotesIn(f) && !KeyIn(f));
+                // notes that cut a sampler come in as its own notes do; the host makes them, or lets the take play (ChokeNotesAsync)
+                bool CutIn(FromLine f) => node.Type == "sampler" && f.Input == "choke";
+                // its take and its twin are made on its own time, from its first part to the end of its last, and the mixer above places them (PlacedInput). The notes come
+                // in on theirs, wherever their clip lies, and the twin sounds in the bars of the parts, as the build does (RenderClock.PlayedBars)
+                bool SteersIt(FromLine f) => steering.Any(s => s.Parameter == f.Input);   // a control that is connected
+                bool alone = !node.Froms.Any(f => !f.Disabled && !NotesIn(f) && !KeyIn(f) && !CutIn(f) && !SteersIt(f));
                 FromLine? movedKey = keyed.FirstOrDefault(f => Ample.Engine.Engine.BuildEngine.PlacedAt(doc, spec, node, f) > 0
                     || Ample.Engine.Engine.BuildEngine.InputShift(doc, spec, node, f) != 0);
                 if (notes.Length == 1 && alone && keyed.Length <= 1 && movedKey is null)
@@ -181,22 +223,18 @@ public sealed record FusePlan(
                         : $"{node.Name} gets its key from more than one block: it plays from its take.";
                 }
                 else if (notes.Length == 0 && alone && StreamingInstruments.OwnText.Contains(node.Type)) playsOwn = true;
-                else why = InstrumentWhy(node, notes.Length, NotesIn);   // Z51: the take plays, and the board and the log say why
+                else why = InstrumentWhy(node, notes.Length, f => NotesIn(f) || CutIn(f) || SteersIt(f));   // Z51: the take plays, and the board and the log say why
                 break;
             }
 
-            // an effect with at/for after a mixer is a placed effect from ample 3 (EffectWindow): the build cuts its input to its own bars, so its take plays
-            if (EffectWindow.Of(node, doc.Blocks, AmpleVersions.Of(doc)) is not null)
+            // a block placed at another bar than its sound, or an effect with at/for after a mixer (EffectWindow, from ample 3), reads its own bars of that sound in the
+            // build (BuildEngine.InputCut): the sound is then a chain of its own, and this block reads those bars of it (CutSource). A sum has no such form, and what is
+            // measured first would be measured on bars it does not read
+            bool cuts = node.Froms.Any(f => !f.Disabled && Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, f) is not null);
+            if (cuts && (node.Type is "send" or "join" || (StreamingEffects.Measured(node.Type) && node.Type != "convolution")))
             {
-                why = $"{at} has at/for after a mixer: it plays only its own bars of the sound it reads, so its take plays.";
-                break;
-            }
-
-            // a block placed at another bar than its sound reads that sound from its own bar and over its own bars in the build
-            // (BuildEngine.InputShift); the chain would play it from the input's first frame, so its take plays
-            if (node.Froms.Any(f => !f.Disabled && Ample.Engine.Engine.BuildEngine.InputShift(doc, spec, node, f) != 0))
-            {
-                why = $"{at} is placed at another bar than the sound it reads: it plays from its take.";
+                why = node.Type is "send" or "join" ? $"{at} is placed at another bar than the sound it reads: it plays from its take."
+                    : $"{at} plays only its own bars of the sound it reads and measures them first: it plays from its take.";
                 break;
             }
 
@@ -215,13 +253,21 @@ public sealed record FusePlan(
                 break;   // a sum is the bottom of this chain: live, or its take
             }
 
+            // a block that plays its input in another order: the bottom of this chain, with the chain of its sound under it
+            if (FusePlanTime.Plays(node, Reader(node, spec, draft, AmpleVersions.Of(doc)), via, From(timing, node, doc, spec)))
+            {
+                inputs = TimedInputs(doc, spec, node, draft, rate, policy, out why);
+                if (inputs is not null) timed = node.Type;
+                break;
+            }
+
             // W5: a second sound input (a compressor's key, a vocoder's voice, a crossfade's b) runs beside the chain at the same take frames
             string? second = StreamingEffects.SecondInput(node.Type);
             FromLine[] key = [.. node.Froms.Where(f => !f.Disabled && f.Input == second && SoundInput(spec, node.Type, f.Input))];
             Func<string, string> reader = Reader(node, spec, draft, AmpleVersions.Of(doc));
             // a parameter that reads a control is the twin's automation `ctl:name`; asked here with stand-in points (whether a twin exists, not its values)
-            if (node.ControlRefs.Count > 0) reader = ControlReader(node, reader);
-            using IDisposable controlled = Ample.Audio.Engine.ControlBinding.Use(node.ControlRefs.Count > 0 ? StandInPoints(node) : NoPoints);
+            if (steering.Count > 0) reader = ControlReader(steering, reader);
+            using IDisposable controlled = Ample.Audio.Engine.ControlBinding.Use(StandInPoints(steering));
             // a plugin's extra output bus (out2 to out5) is read from a ring the one running plugin fills (a reader twin never runs the plugin); the twin is made
             // below with output: via, and a plugin that lacks the bus gives none, so the link plays its take with the reason from WhyNot
             // what the host measures or reads first: a normalize's one gain (W30), a denoise's noise floor (Z63), a vocoder's scales (W29), the impulse
@@ -251,7 +297,8 @@ public sealed record FusePlan(
                 if (near is null || !policy.Allows(at))
                 {
                     string? sectionedWhy = StreamingEffects.SectionedReason(node.Type, reader, rate, 2, sectioned, From(timing, node, doc, spec));
-                    why = sectionedWhy is not null ? $"{at} {sectionedWhy}" : WhyNot(node, AmpleVersions.Of(doc), reader, near is not null, via, policy.ProjectRoot);
+                    why = sectionedWhy is not null ? $"{at} {sectionedWhy}"
+                        : FusePlanTime.WhyNot(node) ?? WhyNot(node, AmpleVersions.Of(doc), reader, near is not null, via, policy.ProjectRoot);
                     break;
                 }
 
@@ -262,14 +309,16 @@ public sealed record FusePlan(
             if (key.Length == 1)
             {
                 // the sidechain: the key has its own plan (its take and its live blocks) that runs beside the main chain at the same take frames
-                if (For(doc, spec, key[0].Block, draft, rate, policy) is not { } keyPlan)
+                (int InputStart, int First, int Bars)? keyCut = Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, key[0]);
+                if ((keyCut is null ? For(doc, spec, key[0].Block, draft, rate, policy) : For(doc, spec, key[0].Block, key[0].Output, draft, rate, policy)) is not { } keyPlan)
                 {
                     why = $"the key of {at} is not in the song: {at} plays from its take.";
                     break;
                 }
 
                 // the output that the key line names (drums.kick -> key): a source has no block above it to say so, as with the inputs of a mixer
-                keys[at] = keyPlan.Live.Count == 0 ? keyPlan with { SourceOutput = key[0].Output } : keyPlan;
+                keys[at] = keyCut is not null ? OfCut(key[0].Block, keyPlan, keyCut.Value)
+                    : keyPlan.Live.Count == 0 ? keyPlan with { SourceOutput = key[0].Output } : keyPlan;
             }
 
             if (sound.Length != 1)
@@ -279,10 +328,23 @@ public sealed record FusePlan(
                 break;
             }
 
+            if (Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, sound[0]) is { } own)
+            {
+                // the bottom of this chain: its own bars of the sound, which is a chain of its own
+                if (For(doc, spec, sound[0].Block, sound[0].Output, draft, rate, policy) is not { } under)
+                {
+                    why = $"the sound of {at} is not in the song: {at} plays from its take.";
+                    break;
+                }
+
+                (cut, inputs) = (own, new Dictionary<string, FusePlan>(StringComparer.Ordinal) { [CutPort] = under });
+            }
+
             live.Add(at);   // it runs live, fed by the block before it
-            if (via is { } read) reads[at] = read;
+            if (via is { } heard) reads[at] = heard;
             via = sound[0].Output;
             at = sound[0].Block;
+            if (cut is not null) break;
         }
 
         live.Reverse();
@@ -293,8 +355,41 @@ public sealed record FusePlan(
         {
             Sections = sections.Where(s => live.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal) is { Count: > 0 } kept ? kept : null,
             Imported = imported,
+            Cut = cut,
+            Timed = timed,
         };
     }
+
+    // the sounds a block reads that plays them in another order, each as a chain on its own time; null with the reason when its take plays
+    private static Dictionary<string, FusePlan>? TimedInputs(
+        AmpleDocument doc, SpecData spec, BlockNode node, (string Block, string Name, string Value)? draft, int rate, FusePolicy policy, out string why)
+    {
+        why = string.Empty;
+        Dictionary<string, FusePlan> plans = new(StringComparer.Ordinal);
+        foreach (FromLine f in node.Froms.Where(f => !f.Disabled))
+        {
+            (int InputStart, int First, int Bars)? own = Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, f);
+            if (own is not null && Ample.Audio.Streaming.TimeMap.NeedsTake(node.Type, Reader(node, spec, draft, AmpleVersions.Of(doc))))
+            {
+                why = $"{node.Name} plays only its own bars of the sound it reads and measures them first: it plays from its take.";
+                return null;
+            }
+
+            if (For(doc, spec, f.Block, f.Output, draft, rate, policy) is not { } under)
+            {
+                why = $"the sound of {node.Name} is not in the song: {node.Name} plays from its take.";
+                return null;
+            }
+
+            plans[f.Input] = own is not null ? OfCut(f.Block, under, own.Value) : under;
+        }
+
+        return plans;
+    }
+
+    // the plan of a sound of which only some bars are read, without a block of its own above it (a key)
+    private static FusePlan OfCut(string block, FusePlan under, (int InputStart, int First, int Bars) cut) =>
+        new(block, block, [], string.Empty, Inputs: new Dictionary<string, FusePlan>(StringComparer.Ordinal) { [CutPort] = under }) { Cut = cut };
 
     /// <summary>The most songs deep an import plays live (as the build: ImportAmplet.MaxDepth).</summary>
     public const int MaxImportDepth = 4;
@@ -363,6 +458,7 @@ public sealed record FusePlan(
         s.Append(Target).Append('|').Append(Source).Append('|').Append(SourceOutput).Append('|').Append(string.Join(",", Live));
         s.Append("|n=").Append(NotesFrom is { } n ? n.Block + "." + n.Output : string.Empty);
         s.Append("|key=").Append(KeyFrom is { } kf ? kf.Block + "." + kf.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar);
+        if (Cut is { } c) s.Append(System.Globalization.CultureInfo.InvariantCulture, $"|cut={c.InputStart}>{c.First}+{c.Bars}");
         s.Append("|a=").Append(string.Join(",", Approximate ?? []));
         Map("st", Stepped, v => v.Name + ":" + v.Value);
         Map("r", Reads, v => v);
@@ -406,27 +502,9 @@ public sealed record FusePlan(
         return StreamingEffects.Types.Contains(type) ? $"{block} uses a value that changes over time: it plays from its take." : string.Empty;
     }
 
-    // a twin that plays all the parts of its block itself, on its own time from the first one: a tracker (TrackerPlaces) and a sound file (ImportAudio.StretchesOf)
-    private static bool PlaysAllParts(BlockNode node) => node.Type is "tracker" or "import-audio";
-
-    // an instrument that is not placed, or placed once where its notes start (its notes are on its own time then, as its take is)
-    private static bool OnePlace(AmpleDocument doc, BlockNode node, FromLine[] notes)
-    {
-        if (node.Parts.Count == 0) return true;
-        if (notes.Length == 0 && PlaysAllParts(node)) return true;
-        if (node.Parts.Count > 1) return false;
-        if (notes.Length == 0) return true;   // drums from their own text: its bars are its own
-        if (notes.Length != 1) return false;
-        BlockNode? from = doc.Blocks.FirstOrDefault(b => b.Name == notes[0].Block);
-        return from is not null && (from.Parts.Count == 0 || (from.Parts.Count == 1 && from.Parts[0].At == node.Parts[0].At));
-    }
-
-    // why an instrument with a twin plays from its take (Z51): it is placed in the song more than once (or apart from its notes), it has an input other
-    // than its notes (the drums' trigger), or its notes do not come from exactly one block
+    // why an instrument with a twin plays from its take (Z51): it has an input other than its notes (the drums' trigger), or its notes do not come from exactly one block
     private static string InstrumentWhy(BlockNode node, int notes, Func<FromLine, bool> notesIn)
     {
-        if (node.Parts.Count > 1) return $"{node.Name} is placed in the song more than once: it plays from its take.";
-        if (node.Parts.Count == 1 && notes == 1) return $"{node.Name} is placed where its notes do not start: it plays from its take.";
         if (node.Froms.FirstOrDefault(f => !f.Disabled && !notesIn(f)) is { } other)
         {
             return $"{node.Name} gets its {other.Input} from {other.Block}: only notes feed a live instrument, its take plays.";
@@ -435,6 +513,27 @@ public sealed record FusePlan(
         return notes == 0
             ? $"{node.Name} has no notes coming in: its take plays."
             : $"{node.Name} gets notes from more than one block: its take plays.";
+    }
+
+    // a mixer or bus written once from bar 1 to the end of the song (`mixer x at 1 for 104`): it plays on the time of the song and cuts nothing off, as one without a place
+    private static bool WholeSong(AmpleDocument doc, BlockNode mixer) =>
+        mixer.Type is "mixer" or "bus" && mixer.Parts is [{ At: 1 } only] && only.Length >= SongBars(doc);
+
+    /// <summary>The song's length in bars: the end of the last placement, else a bars value, else 8. Here because the phone links this file and not the host.</summary>
+    /// <param name="parsed">The song.</param>
+    /// <returns>The bars.</returns>
+    internal static int SongBars(AmpleDocument parsed)
+    {
+        ArgumentNullException.ThrowIfNull(parsed);
+        int bars = 0;
+        foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped))
+        {
+            int end = b.Parts.Count > 0 ? b.Parts.Max(p => p.At + p.Length - 1)
+                : b.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double n } ? (int)n : 0;
+            bars = Math.Max(bars, end);
+        }
+
+        return bars == 0 ? 8 : bars;
     }
 
     // the inputs of a mixer or bus as live chains, by the engine's input name; null (with the reason) when the mix must play from its take: an input placed in
@@ -451,21 +550,17 @@ public sealed record FusePlan(
             return null;
         }
 
-        // the curves of a mixer, a bus and a send are read per sample by the live sum, as the build reads them (MixMotion); a control is not, and a text the build refuses has no sound
+        // the curves and the controls of a mixer, a bus and a send are read per sample by the live sum, as the build reads them (MixMotion); a text the build refuses has no sound.
+        // The host works the points of a control out (FuseChainHost.SteeredAsync); here one point stands for them
         string? unread = null;
-        if (mixer.Type is "mixer" or "bus")
+        IReadOnlyList<ControlLines.Line> steering = ControlLines.Of(mixer, spec);
+        Func<string, string> values = steering.Count > 0 ? ControlReader(steering, Drafted) : Drafted;
+        using (Ample.Audio.Engine.ControlBinding.Use(StandInPoints(steering)))
         {
-            _ = Ample.Audio.Streaming.MixMotion.Of(mixer.Type, Drafted, TimingOf(doc, rate), out unread, MixChannels.Top(mixer));
-            if (mixer.Froms.Any(f => !f.Disabled && f.Input == "fader")) unread = "a control moves its fader";
-        }
-        else if (mixer.Type == "send")
-        {
-            _ = Ample.Audio.Streaming.SendMotion.Of(Drafted, TimingOf(doc, rate), out unread);
+            if (mixer.Type is "mixer" or "bus") _ = Ample.Audio.Streaming.MixMotion.Of(mixer.Type, values, TimingOf(doc, rate), out unread, MixChannels.Top(mixer));
+            else if (mixer.Type == "send") _ = Ample.Audio.Streaming.SendMotion.Of(values, TimingOf(doc, rate), out unread);
         }
 
-        // a control that is connected to the level or the pan of one input (from sweep.level -> gain2)
-        HashSet<string> steered = [.. MixChannels.NamesOf(mixer)];
-        if (mixer.Froms.FirstOrDefault(f => !f.Disabled && steered.Contains(f.Input)) is { } steering) unread = $"a control moves its {steering.Input}";
         if (unread is not null)
         {
             why = $"{mixer.Name}: {unread}. Its take plays.";
@@ -474,9 +569,10 @@ public sealed record FusePlan(
 
         // the lane of an input through the one rule the Studio has for it (LaneLevels.LaneOf reads in3 and audio3 alike; the model carries in3)
         FromLine[] ins = [.. mixer.Froms.Where(f => !f.Disabled && SoundInput(spec, mixer, f.Input) && LaneLevels.LaneOf(f.Input) >= 0)];
-        if (ins.Length == 0 || mixer.Parts.Count > 0)
+        bool placed = mixer.Parts.Count > 0 && !WholeSong(doc, mixer);
+        if (ins.Length == 0 || placed)
         {
-            why = mixer.Parts.Count > 0 ? $"{mixer.Name} is placed in the song: its take plays." : string.Empty;
+            why = placed ? $"{mixer.Name} is placed in the song: its take plays." : string.Empty;
             return null;
         }
 
@@ -485,16 +581,8 @@ public sealed record FusePlan(
         {
             int k = LaneLevels.LaneOf(f.Input) + 1;
             if (k < 1 || k > most) return null;
-            // a block is placed by the live sum as the build places it (PlacedBar). One with several parts has one take too, from its first part to its last, with the parts in it: that
-            // take is placed, or its twin when that plays them all (a sound file). Its other forms would play one part, so the mix then plays from its take
-            BlockNode? feeds = doc.Blocks.FirstOrDefault(b => b.Name == f.Block);
-            if (feeds is null || For(doc, spec, f.Block, draft, rate, policy) is not { } sub) return null;
-            if (feeds.Parts.Count > 1 && !(sub.Source == f.Block && sub.Live.Count == 0 && sub.Inputs is null && (!sub.PlaysOwn || PlaysAllParts(feeds))))
-            {
-                why = $"an input of {mixer.Name} is placed in the song more than once: {mixer.Name} plays from its take.";
-                return null;
-            }
-
+            // a block is placed by the live sum as the build places it (PlacedBar). One with several parts has one take too, from its first part to its last, with the parts in it
+            if (doc.Blocks.All(b => b.Name != f.Block) || For(doc, spec, f.Block, draft, rate, policy) is not { } sub) return null;
             // the build places it there; a block that is its own source (a send) is read at the output the sum names (feed.send): its plan has no block above it to say so
             plans["in" + k] = sub with
             {
@@ -506,31 +594,28 @@ public sealed record FusePlan(
         return plans;
     }
 
-    private static readonly IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>> NoPoints =
-        new Dictionary<string, IReadOnlyList<(long Sample, int Value)>>(StringComparer.Ordinal);
-
     /// <summary>
-    /// Whether the controls a block reads can be followed live: an effect that plays its one input through its twin. An instrument's twin, a sum, the master, a
-    /// reverse and a vocoder read no control points (as in the segment planner).
+    /// Whether the controls a block reads can be followed live: an effect that plays its one input through its twin, a mixer, a bus and a send,
+    /// and the instruments with a value that a control can steer. The master, a reverse and a vocoder read no control points (as in the segment planner).
     /// </summary>
     /// <param name="node">The block.</param>
     /// <returns>True when the host may work its controls out and play it live.</returns>
     internal static bool ControlsLive(BlockNode node) =>
-        !StreamingInstruments.Types.Contains(node.Type) && node.Type is not ("master" or "reverse" or "vocoder" or "mixer" or "bus" or "send" or "join");
+        (!StreamingInstruments.PlaysInRealTime(node.Type) || node.Type is "delay-llama" or "tracker") && node.Type is not ("master" or "reverse" or "vocoder" or "join");
 
     /// <summary>The reader of a block whose parameters read controls: each such parameter is the automation <c>ctl:name</c> its twin follows.</summary>
-    /// <param name="node">The block.</param>
+    /// <param name="steering">Its controls (<see cref="ControlLines.Of"/>).</param>
     /// <param name="reader">The reader of its text.</param>
     /// <returns>The reader.</returns>
-    internal static Func<string, string> ControlReader(BlockNode node, Func<string, string> reader)
+    internal static Func<string, string> ControlReader(IReadOnlyList<ControlLines.Line> steering, Func<string, string> reader)
     {
-        HashSet<string> bound = new(node.ControlRefs.Select(r => r.Parameter), StringComparer.Ordinal);
+        HashSet<string> bound = new(steering.Select(r => r.Parameter), StringComparer.Ordinal);
         return name => bound.Contains(name) ? Ample.Audio.Engine.ControlBinding.Prefix + name : reader(name);
     }
 
     // one point per control, for asking whether a twin exists (an automation with no points is not followed)
-    private static Dictionary<string, IReadOnlyList<(long Sample, int Value)>> StandInPoints(BlockNode node) =>
-        node.ControlRefs.Select(r => Ample.Audio.Engine.ControlBinding.Prefix + r.Parameter).Distinct()
+    private static Dictionary<string, IReadOnlyList<(long Sample, int Value)>> StandInPoints(IReadOnlyList<ControlLines.Line> steering) =>
+        steering.Select(r => Ample.Audio.Engine.ControlBinding.Prefix + r.Parameter).Distinct()
             .ToDictionary(n => n, _ => (IReadOnlyList<(long Sample, int Value)>)[(0L, 0)], StringComparer.Ordinal);
 
     /// <summary>Where the take of a Fuse source sits in the song: a block take is built from bar 1 at the bake rate (no range), with the build's own clock (W59).</summary>
@@ -587,6 +672,26 @@ public sealed record FusePlan(
         spec.Templates.TryGetValue(type, out TemplateSpec? t) && t.Inputs.Any(i => i.Name == input && i.Type == "audio");
 }
 
+/// <summary>What a host works out for a live tree, beside the values that a block says itself (<see cref="FusePolicy.Gives"/>).</summary>
+[Flags]
+public enum HostGives
+{
+    /// <summary>Nothing: only what a block says itself.</summary>
+    None = 0,
+
+    /// <summary>The points of the controls a block reads (<see cref="LiveTwins.Steered"/>).</summary>
+    Controls = 1,
+
+    /// <summary>The notes that the tone of a ring mod follows (<see cref="LiveTwins.HeldNotes"/>).</summary>
+    HeldNotes = 2,
+
+    /// <summary>The inputs of a join, one after the other (<see cref="JoinSource"/>).</summary>
+    Joins = 4,
+
+    /// <summary>Everything.</summary>
+    All = Controls | HeldNotes | Joins,
+}
+
 /// <summary>
 /// Which blocks may run as an approximation in Fuse (W11): all of them by default; the Fuse settings can switch approximations off for every block or
 /// for named blocks (<see cref="FuseSettings.Approximations"/>, <see cref="FuseSettings.ExactBlocks"/>). Such a block then plays from its take.
@@ -613,6 +718,25 @@ public sealed record FusePolicy(
 
     /// <summary>Gets the blocks that play their take, with all below them: the PC was too slow for them live (the setting "When the PC is too slow").</summary>
     public IReadOnlyCollection<string>? Takes { get; init; }
+
+    /// <summary>
+    /// Gets what the host gives the twins and the sums beside their values. A block that needs something else plays its take: a plan that learns to play more live never switches it on
+    /// in a host that does not name it. The Studio gives everything.
+    /// </summary>
+    public HostGives Gives { get; init; } = HostGives.All;
+
+    /// <summary>Why a block plays its take in a host that does not give what its live form needs, or null when it does.</summary>
+    /// <param name="node">The block.</param>
+    /// <param name="controlled">Whether it reads a control.</param>
+    /// <param name="values">Its values.</param>
+    /// <returns>The rest of a sentence that begins with the block.</returns>
+    internal string? Lacks(BlockNode node, bool controlled, Func<string, string> values)
+    {
+        if (controlled && !Gives.HasFlag(HostGives.Controls)) return "reads a control, which is not followed live here";
+        if (node.Type == "ringmod" && !Gives.HasFlag(HostGives.HeldNotes) && values("follow").Trim().Trim('"') == "notes") return "follows notes, which are not given live here";
+        if (node.Type == "join" && !Gives.HasFlag(HostGives.Joins)) return "is a join, which has no live form here";
+        return null;
+    }
 
     /// <summary>Gets how many imported songs deep this plan is (0: the song itself).</summary>
     public int Depth { get; init; }

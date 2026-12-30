@@ -21,6 +21,7 @@ public sealed class SamplerWaveView : FrameworkElement
     private double dragMs;
     private Geometry? wave;
     private double waveWidth;
+    private (int Pitch, double From, double To)? held;   // the part that is heard while the button is down
 
     /// <summary>Initializes a new instance of the <see cref="SamplerWaveView"/> class.</summary>
     public SamplerWaveView()
@@ -34,6 +35,18 @@ public sealed class SamplerWaveView : FrameworkElement
 
     /// <summary>Gets or sets what is done with a moved marker: the option path and its new text.</summary>
     public Action<string, string>? Commit { get; set; }
+
+    /// <summary>Gets or sets what gives the part of the file under a place in milliseconds and its key, or null where a click plays nothing.</summary>
+    internal Func<double, (int Pitch, double From, double To)?>? PartAt { get; set; }
+
+    /// <summary>Gets the length of the file in milliseconds, or null while it is not read.</summary>
+    internal double? FileMs => peaks is { } read ? read.Seconds * 1000 : null;
+
+    /// <summary>Gets or sets what plays a key.</summary>
+    internal Action<int>? Strike { get; set; }
+
+    /// <summary>Gets or sets what lets go of a key.</summary>
+    internal Action<int>? LetGo { get; set; }
 
     /// <summary>Sets the peaks of the file (null with a reason when there is none to show).</summary>
     /// <param name="newPeaks">The peaks, or null.</param>
@@ -72,6 +85,12 @@ public sealed class SamplerWaveView : FrameworkElement
         waveWidth = ActualWidth;
         dc.DrawGeometry(null, ScreenPaint.Trace, wave);
         double fileMs = peaks.Seconds * 1000;
+        if (held is { } part)
+        {
+            double left = SamplerMarkers.X(part.From, fileMs, ActualWidth), right = SamplerMarkers.X(part.To, fileMs, ActualWidth);
+            dc.DrawRectangle(HeldFill, null, new Rect(left, 0, Math.Max(1, right - left), ActualHeight));
+        }
+
         foreach (SamplerMarker m in markers)
         {
             double ms = ReferenceEquals(m, dragging) ? dragMs : m.Ms;
@@ -98,14 +117,21 @@ public sealed class SamplerWaveView : FrameworkElement
             return;
         }
 
-        Cursor = Grab(x, fileMs) is null ? Cursors.Arrow : Cursors.SizeWE;
+        Cursor = Grab(x, fileMs) is not null ? Cursors.SizeWE : PartAt?.Invoke(SamplerMarkers.Ms(x, fileMs, ActualWidth)) is null ? Cursors.Arrow : Cursors.Hand;
     }
 
     /// <inheritdoc />
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (peaks is null || Grab(e.GetPosition(this).X, peaks.Seconds * 1000) is not { } hit) return;
+        if (peaks is null) return;
+        double x = e.GetPosition(this).X;
+        if (Grab(x, peaks.Seconds * 1000) is not { } hit)
+        {
+            if (Press(x)) CaptureMouse();
+            return;
+        }
+
         dragging = hit;
         dragMs = hit.Ms;
         CaptureMouse();
@@ -115,6 +141,8 @@ public sealed class SamplerWaveView : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        if (held is not null) ReleaseMouseCapture();
+        Release();
         if (dragging is null) return;
         SamplerMarker moved = dragging;
         dragging = null;
@@ -122,6 +150,44 @@ public sealed class SamplerWaveView : FrameworkElement
         (string path, string text) = SamplerMarkers.Write(moved.Path, dragMs, markers);
         InvalidateVisual();
         Commit?.Invoke(path, text);
+    }
+
+    /// <inheritdoc />
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        Release();   // no note goes on without a button that ends it
+    }
+
+    /// <summary>Plays the part under a place, until <see cref="Release"/>.</summary>
+    /// <param name="x">The place.</param>
+    /// <returns>Whether something plays.</returns>
+    internal bool Press(double x)
+    {
+        Release();
+        if (peaks is null || PartAt?.Invoke(SamplerMarkers.Ms(x, peaks.Seconds * 1000, ActualWidth)) is not { } part) return false;
+        held = part;
+        Strike?.Invoke(part.Pitch);
+        InvalidateVisual();
+        return true;
+    }
+
+    /// <summary>Lets go of the part that plays.</summary>
+    internal void Release()
+    {
+        if (held is not { } part) return;
+        held = null;
+        LetGo?.Invoke(part.Pitch);
+        InvalidateVisual();
+    }
+
+    private static readonly Brush HeldFill = Frozen(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        SolidColorBrush brush = new(color);
+        brush.Freeze();
+        return brush;
     }
 
     private static Brush ColorOf(string path) =>

@@ -648,6 +648,174 @@
         }
       }
     },
+    "inlineBlock": {
+      "begin": "\\{(?=(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\\})",
+      "end": "\\}|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.separator.amplet"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "begin": "(?:(?<=[{}])|(?<=;)(?=[\\s;}]|$)|(?<=\\s\\s)(?=[A-Za-z]))\\s*(from)(?=\\s(?:(?!\\s\\s+[A-Za-z])[^;]|;(?![\\s;}]|$))*->)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.word.amplet"
+            }
+          },
+          "end": "(?=\\}|;(?=[\\s;}]|$)|\\s\\s+[A-Za-z])|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "match": "(?<=from)\\s+(?:(\\w(?:\\w|-(?!>))*)|(\"(?:[^\"\\\\]|\\\\.)*(?:\"|$)))",
+              "captures": {
+                "1": {
+                  "name": "variable.other.readwrite.amplet"
+                },
+                "2": {
+                  "name": "string.quoted.double.amplet"
+                }
+              }
+            },
+            {
+              "match": "(\\.)(?:(\\w(?:\\w|-(?!>))*)|(\"(?:[^\"\\\\]|\\\\.)*(?:\"|$)))",
+              "captures": {
+                "1": {
+                  "name": "punctuation.separator.amplet"
+                },
+                "2": {
+                  "name": "variable.other.property.amplet"
+                },
+                "3": {
+                  "name": "string.quoted.double.amplet"
+                }
+              }
+            },
+            {
+              "match": "(->)\\s*(?:(\\w(?:\\w|-(?!>))*)|(\"(?:[^\"\\\\]|\\\\.)*(?:\"|$)))?",
+              "captures": {
+                "1": {
+                  "name": "keyword.operator.amplet"
+                },
+                "2": {
+                  "name": "variable.other.property.port.amplet"
+                },
+                "3": {
+                  "name": "string.quoted.double.amplet"
+                }
+              }
+            },
+            {
+              "name": "keyword.control.word.amplet",
+              "match": "(?<![\\w-])(?:disabled|refresh|freeze|seeds|auto|bake|lock|plan|for|as|at)(?![\\w-])"
+            }
+          ]
+        },
+        {
+          "begin": "(?:(?<=[{}])|(?<=;)(?=[\\s;}]|$)|(?<=\\s\\s)(?=[A-Za-z]))\\s*(note)(?=\\s)",
+          "beginCaptures": {
+            "1": {
+              "name": "variable.other.property.parameter.amplet"
+            }
+          },
+          "end": "(?=\\}|;(?=[\\s;}]|$)|\\s\\s+[A-Za-z])|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#string"
+            },
+            {
+              "match": "(?<=note)\\s+([A-G](?:[#b]?-?\\d|[#b])(?!\\w))",
+              "captures": {
+                "1": {
+                  "name": "variable.other.enummember.amplet"
+                }
+              }
+            },
+            {
+              "name": "variable.other.property.parameter.amplet",
+              "match": "(?<=\\s)[A-Za-z_]\\w*(?:-[A-Za-z]\\w*)*(?=[\\s=])"
+            },
+            {
+              "include": "#value"
+            }
+          ]
+        },
+        {
+          "begin": "(?:(?<=[{}])|(?<=;)(?=[\\s;}]|$)|(?<=\\s\\s)(?=[A-Za-z]))\\s*(\\w(?:\\w|-(?!>))*)(?=\\s*(?:[(\\[]|bake\\s|(?:/\\*.*?\\*/|(?!/\\*)(?!\\s\\s+[A-Za-z])[^\"#;{}]|;(?![\\s;}]|$)|\"(?:[^\"\\\\]|\\\\.)*(?:\"|$)|(?<=[A-Za-z0-9])#)*?(?:\\|>|(?<![\\w\\-./:])[A-Za-z_]\\w*(?:-[A-Za-z]\\w*)*(?:(?=(?:\\s|(?<=[\\s/])/\\*.*?\\*/)*\\()|\\.(?!(?:aif|aiff|amplec|ampledrum|ampleseq|amplet|ampletracker|flac|it|json|mid|midi|mod|mp3|mptm|ogg|s3i|s3m|sbi|scl|sf2|sfz|txt|wav|xm)(?![\\w-]))[A-Za-z_]\\w*(?:-[A-Za-z]\\w*)*(?![\\w-]*[/.])))))(?:\\s+([-+]\\d+(?:\\.\\d+)?)(?:\\s*((?:%|(?:beats|cents|ticks|LUFS|bars|beat|dBFS|tick|bar|deg|kHz|oct|\\/s|Hz|dB|ms|st|s)(?![\\w\\-(=:]))))?)?",
+          "beginCaptures": {
+            "1": {
+              "name": "variable.other.property.parameter.amplet"
+            },
+            "2": {
+              "name": "constant.numeric.amplet"
+            },
+            "3": {
+              "name": "constant.numeric.unit.amplet"
+            }
+          },
+          "end": "(?=\\}|;(?=[\\s;}]|$)|\\s\\s+[A-Za-z])|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "(?:(?<=[{}])|(?<=;)(?=[\\s;}]|$)|(?<=\\s\\s)(?=[A-Za-z]))\\s*(pattern|patterns|sequence)(?![\\w-])",
+          "beginCaptures": {
+            "1": {
+              "name": "variable.other.property.parameter.amplet"
+            }
+          },
+          "end": "(?=\\}|;(?=[\\s;}]|$)|\\s\\s+[A-Za-z])|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
+          "patterns": [
+            {
+              "include": "#grid"
+            }
+          ]
+        },
+        {
+          "begin": "(?:(?<=[{}])|(?<=;)(?=[\\s;}]|$)|(?<=\\s\\s)(?=[A-Za-z]))\\s*(\\w(?:\\w|-(?!>))*)(?!\\s*=)",
+          "beginCaptures": {
+            "1": {
+              "name": "variable.other.property.parameter.amplet"
+            }
+          },
+          "end": "(?=\\}|;(?=[\\s;}]|$)|\\s\\s+[A-Za-z])|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
+          "patterns": [
+            {
+              "include": "#section"
+            },
+            {
+              "include": "#value"
+            }
+          ]
+        },
+        {
+          "include": "#section"
+        },
+        {
+          "include": "#value"
+        },
+        {
+          "include": "#punctuation"
+        }
+      ],
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.separator.amplet"
+        }
+      }
+    },
     "section": {
       "patterns": [
         {
@@ -979,6 +1147,9 @@
       "end": "(?<=\\})|$|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
       "patterns": [
         {
+          "include": "#inlineBlock"
+        },
+        {
           "begin": "\\{",
           "end": "\\}|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
           "endCaptures": {
@@ -1017,6 +1188,9 @@
       },
       "end": "(?<=\\})|$|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
       "patterns": [
+        {
+          "include": "#inlineBlock"
+        },
         {
           "begin": "\\{",
           "end": "\\}|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
@@ -1079,6 +1253,9 @@
       },
       "end": "(?<=\\})|$|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
       "patterns": [
+        {
+          "include": "#inlineBlock"
+        },
         {
           "begin": "\\{",
           "end": "\\}|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
@@ -1312,6 +1489,9 @@
           },
           "end": "(?<=\\})|$|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",
           "patterns": [
+            {
+              "include": "#inlineBlock"
+            },
             {
               "begin": "\\{",
               "end": "\\}|(?=^(?:(?:dynamic\\s+)?helper\\s|(?:type|error)\\s+[A-Z]|(?:import|reexport)\\s+\"|component\\s|embedded\\s+module|(?:composition|project)\\b[^{]*\\{|(?:features|settings|view|lint)\\s*\\{|layout[ \\t]|use\\s[^{]*\\{|(?:ace\\-music|ai\\-voice|ambience|arpeggiator|autotune|bass|basskit|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|crossfade|curve|cut|deesser|delay|delay\\-llama|denoise|distortion|drum\\-voice|drums|duck|eq|fade|filter|fire|flanger|follow|galactic|gate|gm|granular|group|guitar|import\\-amplet|import\\-audio|join|limiter|lyrics|macro|map|marbles|master|mda\\-dx10|mda\\-epiano|mda\\-leslie|mda\\-loudness|mda\\-piano|mda\\-subsynth|meow|meter|miauw|midi|midi\\-clip|midi\\-humanize|midi\\-render|mixer|modal|mood\\-scene|normalize|opl|orbitkick|pan|peq|phaser|physical|piano|pitch|plugin\\-effect|plugin\\-instrument|quantize|region\\-merge|reverb|reverse|rewind|ringmod|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|strum|synth|talkbox|tape|tracker|transpose|tremolo|trim|variants|vocoder|voice\\-clone|volume|width|[A-Za-z0-9][\\w-]*(?:\\.[\\w-]+)+)\\s+(?:\"|[A-Za-z_])[^{]*\\{))",

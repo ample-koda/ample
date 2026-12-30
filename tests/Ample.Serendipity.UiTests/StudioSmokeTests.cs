@@ -11,6 +11,7 @@ namespace Ample.Serendipity.UiTests;
 /// opens the settings window and resets the layout. They run only with AMPLE_STUDIO_UITESTS=1. Playback is not driven here (it would play through
 /// the speakers); the build of a song is checked by --selftest and by the unit tests.
 /// </summary>
+[StudioCloses]
 public sealed class StudioSmokeTests
 {
     [UiFact]

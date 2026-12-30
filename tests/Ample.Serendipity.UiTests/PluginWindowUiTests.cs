@@ -9,6 +9,7 @@ namespace Ample.Serendipity.UiTests;
 /// generated editor, the search tab of a plugin with hundreds of parameters, the window of the plugin itself. Runs only with AMPLE_PLUGIN_TEST_DIR (plugins/ and
 /// glue/ inside); pictures with AMPLE_STUDIO_UITEST_SHOTS (PrintWindow of the Studio's own windows and of the windows of its glues).
 /// </summary>
+[StudioCloses]
 public sealed class PluginWindowUiTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -131,7 +132,7 @@ public sealed class PluginWindowUiTests
             () =>
             {
                 studio.Keys(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_S);
-                return (text = File.ReadAllText(songFile)) != Song;
+                return (text = StudioApp.TextOf(songFile)) != Song;
             },
             TimeSpan.FromSeconds(15),
             TimeSpan.FromSeconds(3));

@@ -498,13 +498,29 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         return made;
     }
 
-    // the notes that cut a sampler 2.0: what Build reads under its choke inputs (a clip written to choke, the notes of the samplers of its group), from the clips' notes;
-    // a cut that is the hits of a drum block is not here (TakeReason says the sampler plays its take then)
+    // what cuts a sampler 2.0 or a drum block: what Build reads under its choke inputs (a clip written to choke, the notes of the samplers of its group, the hits of the drum
+    // blocks that cut it); null when nothing cuts it or when one of them is missing
     private Dictionary<string, byte[]>? ChokeInputs(BlockNode block)
     {
         IReadOnlyList<FromLine> feeds = StreamingInstruments.ChokeFeeds(block, doc.Blocks);
-        if (feeds.Count == 0 || !feeds.All(f => f.Output == "notes" && notes.ContainsKey(f.Block))) return null;
-        return feeds.ToDictionary(f => f.Input, f => notes[f.Block], StringComparer.Ordinal);
+        if (feeds.Count == 0) return null;
+        Dictionary<string, byte[]> cuts = new(StringComparer.Ordinal);
+        foreach (FromLine feed in feeds)
+        {
+            if (CutBytes(feed) is not { } bytes) return null;
+            cuts[feed.Input] = bytes;
+        }
+
+        return cuts;
+    }
+
+    // the notes of a clip, or the hits of a drum block that cut a group (worked out once from its pattern)
+    private byte[]? CutBytes(FromLine feed)
+    {
+        if (feed.Output == "notes") return notes.TryGetValue(feed.Block, out byte[]? clip) ? clip : null;
+        return shared.Cuts.GetOrCompute(feed.Block + "." + feed.Output, () => doc.Blocks.FirstOrDefault(b => b.Name == feed.Block) is not { } drum ? null
+            : StreamingInstruments.CutsOf(drum, spec.Templates[drum.Type], feed.Output, Timing(1, songBars) with { ClockStart = BuildEngine.ClockStartOf(doc, drum, Rate) },
+                BuiltBars(drum), BuildEngine.RenderSeed(doc, drum), ProjectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks)));
     }
 
     internal IStreamingInstrument Make(BlockNode block)
@@ -522,7 +538,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     {
         RefusePlay(block);
         // bar 1 as the live chain (FusePlan.TimingOf), not the placement
-        // a sampler 2.0 whose cuts the planner cannot give (the hits of a drum block are in its take) has no twin: Create would leave the cuts of its group out
+        // a block whose cuts the planner cannot give has no twin: Create would leave the cuts of its group out
         // and a plugin that has its take plays it: its live form is the one of Jam, a plugin of its own that runs in real time
         if ((StreamingInstruments.RendersOnOpen(block.Type) || IsPluginBlock(block.Type)) && Takes is not null && Takes.TryGetValue(block.Name, out short[][]? rendered))
         {
@@ -773,11 +789,13 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             if (name == "envelope" && block.Type is "compressor" or "gate" or "deesser") return Envelopes.Of(block);
             if (name == "rounding" && block.Type is "eq" or "filter" or "reverb") return Rounding.Of(block);
             if (name == "model" && block.Type == "filter") return FilterVersions.ModelOf(block);
+            if (CompressorKnee.NotWritten(block, name)) return string.Empty;   // mode nectar has a knee of its own
             // a distortion's oversample: the block's word, else its block's version (a component file's own), never the template's word
             if (name == "oversample" && block.Type == "distortion") return DistortionVersions.OversampleOf(block, AmpleVersions.Of(doc));
+            if (name == "curves" && RoomCurves.Types.Contains(block.Type)) return RoomCurves.WordOf(block, AmpleVersions.Of(doc));   // as math: never the template's
             if (name == "math") return MathReading.WordOf(block, AmpleVersions.Of(doc));   // the block's word, else its version's: never the template's
             string? own = block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
-            return own is { Length: > 0 } ? own : template?.Parameters.GetValueOrDefault(name) ?? string.Empty;
+            return own is { Length: > 0 } ? own : StreamingEffects.PresetText(block, name) ?? template?.Parameters.GetValueOrDefault(name) ?? string.Empty;
         };
     }
 

@@ -1,5 +1,6 @@
 // Opening a block (issues 7, 21): the one function behind a double click or Enter on a card, a clip, a channel and a row of the structure. What it opens is the choice of the person
 // (block.open): its editor, or its line in the source. The </> of a card always goes to the source. Nothing is written in the song.
+import { frame } from './phone-frame.js';
 import { S, current, flat, notify, select, tplOf } from './store.js';
 import { behaviour } from './workflow.js';
 import { $, toast } from './ui.js';
@@ -39,7 +40,11 @@ export async function openBlockEditor(block) {
       else await (await import('./melody-editor.js')).openMelodyEditor(node.id); break;
       case 'steps': (await import('./patternview.js')).openPatternView(node.id); break;
       case 'lyrics': await (await import('./lyrics.js')).openLyrics(node); break;
-      case 'mixer': document.querySelector('#btabs button[data-t="mixer"]:not(.on)')?.click(); (await import('./mixer-view.js')).showStrip(node.id); break;
+      case 'mixer':
+        if (frame()) (await import('./nectar-layout.js')).showPart('mixer');   // the place of the mixer on a phone
+        else { document.dispatchEvent(new CustomEvent('ample:place')); document.querySelector('#btabs button[data-t="mixer"]:not(.on)')?.click(); }
+        (await import('./mixer-view.js')).showStrip(node.id);
+        break;
       case 'window':
         (await import('./canvas.js')).openAdvancedFor(node);   // a block that has its window open gets that one in front, never a second one
         break;
@@ -48,9 +53,30 @@ export async function openBlockEditor(block) {
   } catch (error) { toast(error.message || String(error)); }
 }
 
-function showProperties() {
+/**
+ * Chooses a block and brings it into view: its line when the source is open, else its card on the board with its values beside it, and its row in the list
+ * that is open at the bottom (Playlist, rack). Where the panels lie over the board (a phone, a narrow window) the values stay closed: they would hide the block.
+ */
+export async function revealBlock(block) {
+  const node = nodeOf(block);
+  if (!node) return;
+  const { V, setView } = await import('./views.js');
+  select(node.id);
+  notify();
+  if (V.mode === 'src') { showBlockSource(node); return; }
+  if (V.mode !== 'blocks' && !setView('blocks')) return;
+  if (!('sides' in document.body.dataset)) openProperties();
+  (await import('./canvas.js')).focusNode(node);
+  document.dispatchEvent(new CustomEvent('ample:reveal', { detail: node.id }));
+}
+
+function openProperties() {
   const toggle = $('#tg-right');
   if (toggle?.getAttribute('aria-pressed') === 'false') toggle.click();
+}
+
+function showProperties() {
+  openProperties();
   const panel = $('#right');
   if (!panel) return;
   panel.scrollTop = 0;

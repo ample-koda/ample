@@ -24,6 +24,7 @@ export const BEHAVIOURS = Object.freeze({
   'roll.scale': { values: ['off', 'on'], ample: 'off', nectar: 'on' },
   'knob.wheel': { values: ['focus', 'hover'], ample: 'focus', nectar: 'hover' },
   'remix.start': { values: ['code', 'rack'], ample: 'code', nectar: 'rack' },
+  'panels.swipe': { values: ['on', 'off'], ample: 'on', nectar: 'on' },
   'keys.typing': { values: ['off', 'on'], ample: 'off', nectar: 'on' },
   'take.connect': { values: ['auto', 'ask', 'off'], ample: 'auto', nectar: 'auto' },
   'roll.letters': { values: ['all', 'selection'], ample: 'all', nectar: 'selection' },

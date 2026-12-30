@@ -63,7 +63,7 @@ public static partial class TemplateEdits
             [.. op.Objects("switches").Select(v => (v.Text("block"), v.Text("name")))])),
         new("template.fill", (text, op, _) => SongLineEnds.Keep(
             text, plain => Fill(plain, Settings(op), Values(op)) is { } filled ? SongEditResult.Of(InSong(op.TextOrNull("song"), filled)) : TooLong())),
-        new("template.insert", (text, op, ctx) => Insert(text, ctx, op.Text("source"), Settings(op), Values(op), op.Whole("at"), Master(op))),
+        new("template.insert", (text, op, ctx) => Insert(text, ctx, SpreadText.Of(op.Text("source"), ctx.Spec)?.Text ?? op.Text("source"), Settings(op), Values(op), op.Whole("at"), Master(op))),
     ];
 
     /// <summary>The blocks of a text: type, name, first and last line (0 first; a block ends where its braces close). The source of a template is no whole song, so this is no parse.</summary>
@@ -113,7 +113,7 @@ public static partial class TemplateEdits
     /// <returns>The block, the parameter and what is written for it.</returns>
     public static IReadOnlyList<(string Block, string Parameter, string Value)> Values(string source)
     {
-        string text = SongLineEnds.Plain(source);
+        string text = OverLines(SongLineEnds.Plain(source));
         string[] lines = text.Split('\n');
         List<(string Block, string Parameter, string Value)> found = [];
         foreach (var (_, name, start, end) in Blocks(text))
@@ -134,7 +134,7 @@ public static partial class TemplateEdits
     /// <returns>The blocks.</returns>
     public static IReadOnlyList<(string Block, bool On)> Switches(string source)
     {
-        string text = SongLineEnds.Plain(source);
+        string text = OverLines(SongLineEnds.Plain(source));
         string[] lines = text.Split('\n');
         return [.. Blocks(text).Select(b => (b.Name, Head: lines[b.Start].TrimEnd())).Where(b => b.Head.EndsWith('{')).Select(b => (b.Name, !DisabledFlag().IsMatch(b.Head[..^1])))];
     }
@@ -153,7 +153,8 @@ public static partial class TemplateEdits
     public static SongEditResult Extract(string text, SongEditContext context, IReadOnlyList<string> blocks)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return SongLineEnds.Keep(text, song => Taken(song, context, blocks));
+        // the cables that lead out are left out by their lines: a block on one line is written over several lines for that, and one that keeps all it has stays on its line
+        return SongLineEnds.Keep(text, song => SpreadText.Around(song, context.Spec, lines => Taken(lines, context, blocks)));
     }
 
     private static SongEditResult Taken(string song, SongEditContext context, IReadOnlyList<string> blocks)
@@ -185,8 +186,16 @@ public static partial class TemplateEdits
             return SongEditResult.Refuse("The name of a setting has letters, digits, _ and - only.");
         }
 
-        return SongLineEnds.Keep(source, text => SongEditResult.Of(WithSettings(text, values, switches)));
+        return SongLineEnds.Keep(source, text =>
+        {
+            SpreadText? spread = SpreadText.Of(text);   // a block on one line that gets no setting stays on its line
+            string made = WithSettings(spread?.Text ?? text, values, switches);
+            return SongEditResult.Of(spread?.Back(made) ?? made);
+        });
     }
+
+    // a source is read line by line: its blocks on one line are written over several lines first
+    private static string OverLines(string text) => SpreadText.Of(text)?.Text ?? text;
 
     private static string WithSettings(
         string text, IReadOnlyList<(string Block, string Parameter, string Name)> values, IReadOnlyList<(string Block, string Name)> switches)

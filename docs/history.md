@@ -2,7 +2,7 @@
 
 # History v1: branches and promote (mock)
 
-Keep it simple for now: you can branch, but you never merge content. You **promote** one branch to be the main line and continue from there.
+The first design had no merge; since then a branch can be [merged block by block](history-management.md). You **promote** one branch to be the main line and continue from there.
 
 ## Model
 - Revisions form a graph with `parents[]` (so multiple parents are *representable*, e.g. when importing from git), but the tool only creates single-parent revisions.

@@ -35,6 +35,9 @@ It reads one line at a time with a small state (an open block comment, open brac
 coloured by its place. A change is made in both files, function by function. A line of plugin state (a `blob`) is one piece and is not read further. The language server adds what only the parser knows: `declaration`, `dynamic`,
 `baked` and `seeded`.
 
+In a block on one line ([syntax](03-syntax.md)) a `;` or two spaces before a letter start the next setting, as the parser reads it: `gains` in
+`mixer m { inputs 4  gains "0 0" }` has the colour of a parameter. In a section on one line only the options of a section have it.
+
 AMPLE Studio and Visual Studio keep what each line starts in (`HighlightStates.cs`): a key reads its own line again, and the lines below it only when they start in
 another state than before (an opened comment).
 

@@ -111,6 +111,17 @@ public sealed partial class StudioSession : IHistoryStore
         return await Part<ISourceControlPromote>(SourceControlFeatures.Promote).PromoteAsync(line, expectedHead, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc/>
+    public Task<MergeSides> ReadMergeAsync(string line, CancellationToken cancellationToken = default) =>
+        Part<ISourceControlMerge>(SourceControlFeatures.Merge).ReadMergeAsync(line, cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<NodeInfo> MergeAsync(MergeSides sides, IReadOnlyDictionary<string, string> files, CancellationToken cancellationToken = default)
+    {
+        await FlushReduxAsync().ConfigureAwait(false);
+        return await Part<ISourceControlMerge>(SourceControlFeatures.Merge).MergeAsync(sides, files, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Puts all files back as in a revision, as a new checkpoint of the current branch.</summary>
     /// <param name="reference">The branch, tag or revision.</param>
     /// <param name="cancellationToken">Stops it.</param>

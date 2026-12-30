@@ -47,6 +47,10 @@ async function caretIn(page: Page, needle: string, plus = 2) {
 
 const status = (page: Page) => page.locator('#lp-status');
 
+// The typed text is applied and the pause of the session waits: the status line says so, as a person reads it. It waits for that, not for a time: with slow
+// answers a fixed 500 ms was over before the pause had started, and Ctrl+Shift+Enter then found no pause to end (#3622).
+const applied = (page: Page) => expect(status(page)).toContainText('waiting for a typing pause', { timeout: 15000 });
+
 test('the block at the cursor plays after Ctrl+Shift+Space, built alone at preview quality, and its code lights up', async ({ page }) => {
   const builds = await openSource(page);
   await caretIn(page, 'synth lead', 8);
@@ -60,7 +64,7 @@ test('the block at the cursor plays after Ctrl+Shift+Space, built alone at previ
   await expect(status(page)).toHaveText('Stopped');
 });
 
-test('Space types in the editor; typing builds once after the pause; Ctrl+Shift+Enter does not wait @quarantine', async ({ page }) => {
+test('Space types in the editor; typing builds once after the pause; Ctrl+Shift+Enter does not wait', async ({ page }) => {
   const builds = await openSource(page);
   await caretIn(page, 'synth lead', 8);
   await page.locator('#se-cm .cm-content').press('Control+Shift+Space');
@@ -75,7 +79,7 @@ test('Space types in the editor; typing builds once after the pause; Ctrl+Shift+
   expect(builds.length, 'one build for the whole burst of typing').toBe(2);
   // a change, then Ctrl+Shift+Enter: the build starts without the pause, and only one runs
   await page.locator('#se-cm .cm-content').press('x');
-  await page.waitForTimeout(500);   // the text is applied (450 ms), the pause of the session is still waiting
+  await applied(page);   // the pause of the session is waiting now
   await page.locator('#se-cm .cm-content').press('Control+Shift+Enter');
   await expect.poll(() => builds.length, { timeout: 2000 }).toBe(3);
   await page.waitForTimeout(1500);
@@ -91,7 +95,7 @@ test('a failed build keeps the last good build playing and says so', async ({ pa
   await page.route('**/api/build', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'AMP5000 the test made this build fail' }) }));
   await caretIn(page, 'gain -12 dB', 6);
   await page.locator('#se-cm .cm-content').press('4');
-  await page.waitForTimeout(500);
+  await applied(page);
   await page.locator('#se-cm .cm-content').press('Control+Shift+Enter');
   await expect(status(page)).toContainText('build failed', { timeout: 30000 });
   await expect(status(page)).toContainText('still hearing build #1');
@@ -114,7 +118,7 @@ test('Stop while a build runs stops the sound and cancels the build', async ({ p
   expect(builds.length).toBeGreaterThanOrEqual(2);
 });
 
-test('bars are built from bar 1 (one bar past), only the chosen bars are downloaded, and the route is said; a fast draft is marked as not exact @quarantine', async ({ page }) => {
+test('bars are built from bar 1 (one bar past), only the chosen bars are downloaded, and the route is said; a fast draft is marked as not exact', async ({ page }) => {
   const builds = await openSource(page);
   const ranges: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/download?format=wav') && request.headers().range) ranges.push(request.headers().range); });
@@ -154,7 +158,7 @@ const normalState = (page: Page) => page.evaluate(() => import('/app/store.js').
   clockAt: s.S.build.clockAt ?? null,
 }))));
 
-test('a listening build does not replace the takes of the normal build, and Live Preview plays its own preview take @quarantine', async ({ page }) => {
+test('a listening build does not replace the takes of the normal build, and Live Preview plays its own preview take', async ({ page }) => {
   await openSource(page);
   const listened: string[] = [];
   page.on('response', async (response) => {
@@ -170,7 +174,8 @@ test('a listening build does not replace the takes of the normal build, and Live
   await caretIn(page, 'synth lead', 8);
   await page.locator('#se-cm .cm-content').press('Control+Shift+Space');
   await expect(status(page)).toContainText('hearing build #1 of lead', { timeout: 30000 });
-  expect(listened.length).toBe(1);
+  // the page can say that it plays before this test has read the answer of the same build
+  await expect.poll(() => listened.length).toBe(1);
   expect(listened[0], 'the preview take is another take than the full-quality one').not.toBe(before.takes.lead);
   expect(await normalState(page), 'takes, status, master and clock of the normal build are untouched').toEqual(before);
   const playing = await page.evaluate(() => import('/app/listen-player.js').then((p) => p.listenPlayerState().entry?.take ?? null));
@@ -182,7 +187,7 @@ test('a listening build does not replace the takes of the normal build, and Live
   await page.locator('#se-cm .cm-content').press('Control+Shift+Space');
 });
 
-test('a block with several audio outputs gets an output choice, and the chosen output plays @quarantine', async ({ page }) => {
+test('a block with several audio outputs gets an output choice, and the chosen output plays', async ({ page }) => {
   await openApp(page, { reset: false });
   const split = song.replace(
     'master out {\n  from lead.audio -> audio\n}',
@@ -270,7 +275,7 @@ master out {
 });
 
 // plan 6.3: a listening build never writes ample.lock; a component that is not pinned yet is said in the status, a normal build pins it
-test('a component that is not pinned is said in the status, and listening does not write ample.lock @quarantine', async ({ page }) => {
+test('a component that is not pinned is said in the status, and listening does not write ample.lock', async ({ page }) => {
   const folder = ownServer()!.folder, lock = path.join(folder, 'ample.lock');
   fs.mkdirSync(path.join(folder, 'components'), { recursive: true });
   const twice = [

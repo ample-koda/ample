@@ -55,6 +55,15 @@ public static class RoomCurves
         return version >= FollowsFrom;
     }
 
+    /// <summary>
+    /// The curves word of a block as a reader of its values gives it: its own line, else the word of its version. The template's default is the word of ample 4,
+    /// so a reader never gives that one.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="version">The version the block is read as.</param>
+    /// <returns><see cref="Follow"/> or <see cref="Legacy"/>.</returns>
+    public static string WordOf(BlockNode block, int version) => Follows(block, version) ? Follow : Legacy;
+
     /// <summary>Whether a block has a curve (auto, lfo, env, a fade on a mix, or a control) on one of its <see cref="Parameters(string)"/>.</summary>
     /// <param name="block">The block.</param>
     public static bool HasCurve(BlockNode block)

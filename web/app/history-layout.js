@@ -1,7 +1,7 @@
 // The drawings and texts of the history views, worked out without a page: the tree of the branch manager, the graph and the list of revisions, and
 // what the detail pane says. The twin of src/Ample.Serendipity/HistoryLayout.cs; spec-tests/twins/history-layout.json holds the two together.
 
-import { fmtTime, lineChain, lineParent, shortId, startingAt, visibleNodes } from './history-model.js';
+import { fmtTime, lineChain, lineParent, mergedInto, shortId, startingAt, visibleNodes } from './history-model.js';
 
 const MARGIN = 20, LEVEL_WIDTH = 260, ROW_HEIGHT = 130, MAX_DOTS = 8;
 
@@ -37,6 +37,7 @@ export function branchTree(m, { chosen = null, folded = new Set(), withDropped =
       line, parent, x: MARGIN + depth * LEVEL_WIDTH, y: MARGIN + boxes.length * ROW_HEIGHT, tip,
       dots: m.h.nodes.filter((n) => m.lineOf.get(n.nodeId) === line.name).slice(-MAX_DOTS),
       hasChildren: children.length > 0, folded: shut, onPath: path.has(line.name), match: needle ? has(line.name) || has(tip?.message) : null,
+      mergedInto: mergedInto(m, line.name),
     });
     if (!shut) children.forEach((child) => walk(child, line.name, depth + 1));
   };
@@ -54,14 +55,20 @@ export function revisionGraph(m, advanced, newestFirst) {
   if (newestFirst) nodes.reverse();
   const branchOf = (n) => m.lineOf.get(n.nodeId) ?? null, used = new Set(nodes.map((n) => branchOf(n) ?? ''));
   const lanes = [...m.lines.map((l) => l.name), ''].filter((name) => used.has(name)), shown = new Set(nodes.map((n) => n.nodeId));
+  const drawn = (id) => {
+    let node = m.byId.get(id), skipped = false;
+    while (node && !shown.has(node.nodeId)) { node = m.byId.get(node.parentId); skipped = true; }
+    return [node?.nodeId ?? null, !!node && skipped];
+  };
   const slots = nodes.map((n, i) => {
-    let parent = m.byId.get(n.parentId), dashed = false;
-    while (parent && !shown.has(parent.nodeId)) { parent = m.byId.get(parent.parentId); dashed = true; }
+    const [parent, dashed] = drawn(n.parentId), [other, otherDashed] = drawn(n.otherId);
+    const merges = other !== null && other !== parent && other !== n.nodeId;
     const branch = branchOf(n), tags = m.tagsAt.get(n.nodeId) ?? [], starts = startingAt(m, n.nodeId);
     const here = n.nodeId === m.hereId, studio = n.nodeId === m.studioId, name = branch ?? 'no branch';
     const marks = [name, ...starts.map((b) => `branch: ${b}`), here && 'here', studio && '★ studio', n.reduxRef, ...tags.map((t) => `tag: ${t}`)].filter(Boolean);
     return {
-      node: n, branch, lane: lanes.indexOf(branch ?? ''), parent: parent?.nodeId ?? null, dashed: !!parent && dashed, here, studio, dropped: m.archived.has(branch),
+      node: n, branch, lane: lanes.indexOf(branch ?? ''), parent, dashed, here, studio, dropped: m.archived.has(branch),
+      merged: merges ? other : null, mergedDashed: (merges && otherDashed) || null,   // the revision of the other branch that a merge brought in
       above: i % 2 === 1,   // the labels alternate: one below the dot, the next above it, so a label has two columns of room instead of one
       labels: [n.message.length > 21 ? `${n.message.slice(0, 20)}…` : n.message, ...starts.map((b) => `branch ${b}`), ...tags.map((t) => `tag ${t}`)],
       name: `Checkpoint ${shortId(n.nodeId)}: ${n.message} (${name})`,

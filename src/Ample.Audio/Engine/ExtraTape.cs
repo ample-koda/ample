@@ -28,6 +28,12 @@ internal sealed class ToTape9Core
     private readonly double[][] d = [new double[1002], new double[1002]];
     private readonly double[] sweep = [Math.PI, Math.PI], nextmax = [0.5, 0.5];
     private readonly long[] fpd = [SeedLeft, SeedRight];   // uint values, kept as long so the Pulse twin can save them
+    [Streaming.NotState]
+    private readonly FlutterPlace place = new();   // worked out from the frame alone
+    private const int Glide = 441;   // the frames in which the flutter goes over to another place
+    private readonly double[] leaving = new double[2];   // the delay it had there
+    private long marked;   // the frame from which the flutter is where the build has it, or -1
+    private int fade;
     private int gcount;
     private readonly double[] hysteresis = new double[2], headBump = new double[2], lastDark = new double[2];
     private readonly double[][] hdbStateA = [new double[2], new double[2]], hdbStateB = [new double[2], new double[2]];
@@ -109,6 +115,7 @@ internal sealed class ToTape9Core
     {
         ArgumentNullException.ThrowIfNull(fresh);
         if (fresh.overallscale != overallscale) return false;
+        if (fresh.flutFrequency != flutFrequency || fresh.flutDepth > 0.0 != flutDepth > 0.0) marked = -1;   // its place is no longer that of the build
         (inputGain, dublyAmount, outlyAmount, iirEncFreq, iirDecFreq) = (fresh.inputGain, fresh.dublyAmount, fresh.outlyAmount, fresh.iirEncFreq, fresh.iirDecFreq);
         (flutDepth, flutFrequency, bias, underBias) = (fresh.flutDepth, fresh.flutFrequency, fresh.bias, fresh.underBias);
         (headBumpDrive, headBumpMix, outputGain) = (fresh.headBumpDrive, fresh.headBumpMix, fresh.outputGain);
@@ -158,6 +165,135 @@ internal sealed class ToTape9Core
         Array.Clear(wasNegClip);
         gcount = 0;
         avgPos = 0;
+        marked = 0;
+        fade = 0;
+    }
+
+    /// <summary>
+    /// Puts the flutter and the noise where they are after <paramref name="frame"/> frames of these knobs (they depend on nothing else), and keeps the sound.
+    /// </summary>
+    /// <param name="frame">The frame of the take that comes next.</param>
+    /// <param name="rang">True at a new lap: what sounds goes over to the new place of the flutter in 10 ms, without a click.</param>
+    internal void PlaceAt(long frame, bool rang)
+    {
+        if (rang && flutDepth > 0.0)
+        {
+            for (int c = 0; c < 2; c++) leaving[c] = flutDepth + (flutDepth * EngineMath.Sin(sweep[c]));
+            fade = Glide;
+        }
+
+        marked = frame;
+        place.To(frame, flutDepth > 0.0 ? flutFrequency : 0.0, flutDepth > 0.0);
+        for (int c = 0; c < 2; c++) (sweep[c], nextmax[c], fpd[c]) = (place.Sweep[c], place.Next[c], place.Noise[c]);
+
+        // the averages are sums in the order of their rings: the rings turn with the place, so the sums round as in the build
+        int at = (int)(frame % 32), turn = (at - avgPos) & 31;
+        avgPos = at;
+        if (turn == 0) return;
+        for (int c = 0; c < 2; c++)
+        {
+            for (int k = 0; k < Sizes.Length; k++)
+            {
+                Turn(avg[c][k].AsSpan(0, Sizes[k]), turn);
+                Turn(post[c][k].AsSpan(0, Sizes[k]), turn);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells the core where it is while it plays on, so it can keep the place now and then: a new lap then starts from a kept place, not from the start of
+    /// the song.
+    /// </summary>
+    /// <param name="frame">The frame of the take that comes next.</param>
+    internal void Playing(long frame)
+    {
+        if (marked >= 0 && frame >= marked) place.Keep(frame, flutDepth > 0.0 ? flutFrequency : 0.0, flutDepth > 0.0, sweep, nextmax, fpd);
+    }
+
+    private static void Turn(Span<double> ring, int by)
+    {
+        Span<double> old = stackalloc double[32];
+        ring.CopyTo(old);
+        for (int i = 0; i < ring.Length; i++) ring[(i + by) % ring.Length] = old[i];
+    }
+
+    // The sweep of the flutter and the two generators, from the start of the take to a frame: from one turn of a sweep to the next at once. It keeps a place
+    // about every six seconds (up to 25 minutes), also while the tape plays, so a new lap costs next to nothing.
+    private sealed class FlutterPlace
+    {
+        private const int Spacing = 18, Slots = 256;   // 2^18 frames
+        private readonly (long Frame, double SweepL, double SweepR, double NextL, double NextR, long NoiseL, long NoiseR)[] kept =
+            new (long, double, double, double, double, long, long)[Slots];
+
+        private double frequency = double.NaN;
+        private long at;
+        private bool flutters;
+
+        public double[] Sweep { get; } = new double[2];
+
+        public double[] Next { get; } = new double[2];
+
+        public long[] Noise { get; } = new long[2];
+
+        // the place of a frame, unless its stretch has one
+        public void Keep(long frame, double speed, bool on, double[] sweep, double[] next, long[] noise)
+        {
+            long slot = frame >> Spacing;
+            if (slot is <= 0 or >= Slots) return;
+            Of(speed, on);
+            if (kept[slot].Frame == 0) kept[slot] = (frame, sweep[0], sweep[1], next[0], next[1], noise[0], noise[1]);
+        }
+
+        // other knobs of the flutter: every place is another one
+        private void Of(double speed, bool on)
+        {
+            if (speed == frequency && on == flutters) return;
+            (frequency, flutters, at) = (speed, on, long.MaxValue);
+            Array.Clear(kept);
+        }
+
+        public void To(long frame, double speed, bool on)
+        {
+            Of(speed, on);
+            int slot = (int)Math.Min(Slots - 1, frame >> Spacing);
+            while (slot > 0 && (kept[slot].Frame == 0 || kept[slot].Frame > frame)) slot--;
+            if (frame < at || kept[slot].Frame > at)
+            {
+                (at, Sweep[0], Sweep[1], Next[0], Next[1], Noise[0], Noise[1]) = slot > 0 ? kept[slot] : (0, Math.PI, Math.PI, 0.5, 0.5, SeedLeft, SeedRight);
+            }
+
+            while (at < frame)
+            {
+                Keep(at, speed, on, Sweep, Next, Noise);
+                long run = frame - at;
+                if (flutters)
+                {
+                    for (int c = 0; c < 2; c++) ExactRun.Add(Sweep[c], Next[c] * frequency, run, TwoPi, out run);
+                    for (int c = 0; c < 2; c++) Sweep[c] = ExactRun.Add(Sweep[c], Next[c] * frequency, run, TwoPi, out _);
+                }
+
+                for (int c = 0; c < 2; c++) Noise[c] = ExactRun.XorShift((uint)Noise[c], run);
+                at += run;
+                if (at == frame) return;
+                for (int c = 0; c < 2; c++) Sway(c, Sweep, Next, Noise, frequency);
+                for (int c = 0; c < 2; c++) Noise[c] = XorShift((uint)Noise[c]);
+                at++;
+            }
+        }
+    }
+
+    // one frame of the sweep of a channel; at the end of a turn the noise picks how fast the next one goes
+    private static void Sway(int c, double[] sweep, double[] nextmax, long[] fpd, double frequency)
+    {
+        int other = 1 - c;
+        sweep[c] += nextmax[c] * frequency;
+        if (sweep[c] <= TwoPi) return;
+        sweep[c] -= TwoPi;
+        double flutA = 0.24 + (fpd[c] / Uint32Max * 0.74);
+        fpd[c] = XorShift((uint)fpd[c]);
+        double flutB = 0.24 + (fpd[c] / Uint32Max * 0.74);
+        double target = EngineMath.Sin(sweep[other] + nextmax[other]);
+        nextmax[c] = Math.Abs(flutA - target) < Math.Abs(flutB - target) ? flutA : flutB;
     }
 
     /// <summary>The samples of latency the clipper adds (one 44.1 kHz sample: <c>spacing</c>).</summary>
@@ -268,29 +404,26 @@ internal sealed class ToTape9Core
         if (gcount < 0 || gcount > 999) gcount = 999;
         for (int c = 0; c < 2; c++)
         {
-            int other = 1 - c;
             double[] line = d[c];
             line[gcount] = x[c];
             int count = gcount;
             double offset = flutDepth + (flutDepth * EngineMath.Sin(sweep[c]));
-            sweep[c] += nextmax[c] * flutFrequency;
-            if (sweep[c] > TwoPi)
-            {
-                sweep[c] -= TwoPi;
-                double flutA = 0.24 + (fpd[c] / Uint32Max * 0.74);
-                fpd[c] = XorShift((uint)fpd[c]);
-                double flutB = 0.24 + (fpd[c] / Uint32Max * 0.74);
-                double target = EngineMath.Sin(sweep[other] + nextmax[other]);
-                nextmax[c] = Math.Abs(flutA - target) < Math.Abs(flutB - target) ? flutA : flutB;
-            }
-
-            count += (int)Math.Floor(offset);
-            double fraction = offset - Math.Floor(offset);
-            x[c] = line[count - (count > 999 ? 1000 : 0)] * (1 - fraction);
-            x[c] += line[count + 1 - (count + 1 > 999 ? 1000 : 0)] * fraction;
+            Sway(c, sweep, nextmax, fpd, flutFrequency);
+            x[c] = Delayed(line, count, offset);
+            if (fade > 0) x[c] += (Delayed(line, count, leaving[c]) - x[c]) * fade / Glide;
         }
 
+        if (fade > 0) fade--;
         gcount--;
+    }
+
+    private static double Delayed(double[] line, int count, double offset)
+    {
+        count += (int)Math.Floor(offset);
+        double fraction = offset - Math.Floor(offset);
+        double x = line[count - (count > 999 ? 1000 : 0)] * (1 - fraction);
+        x += line[count + 1 - (count + 1 > 999 ? 1000 : 0)] * fraction;
+        return x;
     }
 
     private void Bias(double[] x)
@@ -449,6 +582,14 @@ internal sealed class TapeDustCore
     {
         random = Seed;
         fpFlip = true;
+    }
+
+    /// <summary>Puts the grain where it is after <paramref name="frame"/> frames (two numbers per frame).</summary>
+    /// <param name="frame">The frame of the take that comes next.</param>
+    internal void PlaceAt(long frame)
+    {
+        random = ExactRun.XorShift(Seed, 2 * frame);
+        fpFlip = frame % 2 == 0;
     }
 
     // rand() / RAND_MAX: a number from 0 to 1

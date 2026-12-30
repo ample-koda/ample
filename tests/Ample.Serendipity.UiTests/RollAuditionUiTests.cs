@@ -9,6 +9,7 @@ namespace Ample.Serendipity.UiTests;
 /// of a clip that a synth reads plays the synth's twin; a sampler with zones has one too; a sampler that reads its choke input has none: the plain tone, and the status says why.
 /// Pictures: AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; (the Studio's own window through PrintWindow, never the screen).
 /// </summary>
+[StudioCloses]
 public sealed class RollAuditionUiTests
 {
     private const string Song = "composition \"audition\" { ample 1  tempo 120  master-seed 3 }\n\n"

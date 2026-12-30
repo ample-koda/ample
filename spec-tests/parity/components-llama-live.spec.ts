@@ -60,3 +60,28 @@ test('the Stop of the header is enabled while a live preview goes and ends it', 
   await expect(page.locator('#props .cui-live')).toHaveAttribute('aria-pressed', 'false', { timeout: 10000 });
   await expect(stop).toBeDisabled();
 });
+
+test('a block that is chosen before the templates are there still opens on its parameters', async ({ page }) => {
+  const shown = await page.evaluate(async () => {
+    const store = '/app/store.js';
+    const { S, current, select, notify } = await import(store);
+    const tab = () => document.querySelector<HTMLElement>('#props [role=tab][aria-selected=true]')?.dataset.key;
+    const all = S.tpl;
+    S.tpl = {};   // the first moment of a slow start, for a block that has only the values of its template
+    const block = current().nodes.find((n: { id: string }) => n.id === 'choir'), own = block.params;
+    block.params = {};
+    select('choir'); notify();
+    const before = tab();
+    S.tpl = all;
+    block.params = own;
+    notify();
+    return { before, after: tab() };
+  });
+  expect(shown.before).not.toBe('parameters');   // Ports or Notes is all there is then, not what the person chose
+  expect(shown.after).toBe('parameters');
+  await page.locator('#props [role=tab][data-key=info]').click();
+  await page.reload();
+  await page.locator('body[data-ready="1"]').waitFor();
+  await node(page, 'choir').click({ position: { x: 24, y: 12 } });
+  await expect(page.locator('#props [role=tab][data-key=info]')).toHaveAttribute('aria-selected', 'true');   // what a person chooses is kept
+});

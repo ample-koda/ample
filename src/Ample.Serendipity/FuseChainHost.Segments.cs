@@ -21,6 +21,9 @@ public sealed partial class FuseChainHost
     /// <summary>Gets or sets what is asked before the segment engine opens a song (the sample check): false stops the Play.</summary>
     internal Func<bool>? SampleGate { get; set; }
 
+    /// <summary>Gets or sets what gives the most plugins that are started a second time for edits (Settings, Plugins); null: none.</summary>
+    internal Func<int>? SparePlugins { get; set; }
+
     /// <summary>Gets whether a segment mode has its sound in the output and is not paused.</summary>
     public bool SegmentRunning => segmentVoice is { Paused: false } && segmentSession is not null;
 
@@ -59,7 +62,7 @@ public sealed partial class FuseChainHost
     internal static bool LongConvolutionFor(PulseOptions? options) => (options ?? PulseOptions.Default).ReverbDirect;
 
     // the Pulse start: by the settings, the segment engine or the live tree
-    private async Task StartPulseAsync(SongDocument song, string master)
+    private async Task StartPulseAsync(SongDocument song, string master, bool everyLine)
     {
         long mine = ++version;
         pendingSong = song;
@@ -85,24 +88,16 @@ public sealed partial class FuseChainHost
                 if (mine != version || !pulse) return;
                 FusePlan.LongConvolution = LongConvolutionFor(options);
                 bool mapped = PulseSession.IsMapped(parsed);
-                if (options.Mode != Ample.Language.PulseMode.Jam)
+                if (options.Mode != Ample.Language.PulseMode.Jam && !everyLine)
                 {
                     // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
                     if (mine != version || !pulse) return;
-                    if (PulseSession.MeasuredRefusal(parsed) is { } measured)
-                    {
-                        // normalize and denoise need their whole input: the live tree plays them from their take, as Build does
-                        Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {measured}; the live tree plays.", null);
-                    }
-                    else
-                    {
-                        long asked = version;
-                        if (SampleGate?.Invoke() == false || asked != version) return;
-                        // the planner works in bars of one length: a song whose tempo or meter changes later plays its takes in these modes (Jam plays it live)
-                        if (mapped) Log("info", PulseSession.MappedLine, null);
-                        await StartSegmentsAsync(studio, song, master, options);
-                        return;
-                    }
+                    long asked = version;
+                    if (SampleGate?.Invoke() == false || asked != version) return;
+                    // the planner works in bars of one length: a song whose tempo or meter changes later plays its takes in these modes (Jam plays it live)
+                    if (mapped) Log("info", PulseSession.MappedLine, null);
+                    await StartSegmentsAsync(studio, song, master, options);
+                    return;
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
@@ -175,6 +170,9 @@ public sealed partial class FuseChainHost
         segmentHandOver = null;
         segmentSong = song;
         segmentText = opened;
+        int spares = SparePlugins?.Invoke() ?? 0;
+        // fire-and-forget-ok: it says itself what did not start, and the song plays without it
+        _ = Task.Run(() => made.StartSparesAsync(spares, line => ui.BeginInvoke(() => Log("info", line, null, "pulse", line))));
         FollowSegmentEdits(studio, song, options);   // fix 4 of the live knobs: an edit is heard while it plays, from the place that is heard
         if (song.Text != opened) SegmentTextChanged();   // an edit that came while it opened
         WatchStarts(made.SampleRate);

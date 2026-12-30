@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, freshServer, openApp } from '../../web/tests/support';
+import { addTemplateBlock, freshServer, openApp, showBlock } from '../../web/tests/support';
 
 freshServer();
 
 test('effect advanced controls open from the node and properties card', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp');
+  await showBlock(page, 'comp');
   const node = page.locator('.node[data-id="comp"]');
   await node.getByRole('button', { name: 'Advanced', exact: true }).click();
   const dialog = page.locator('#studio');
@@ -21,6 +22,7 @@ test('effect advanced controls open from the node and properties card', async ({
 test('a knob keeps focus and changes on every arrow key press', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp2');
+  await showBlock(page, 'comp2');
   await page.locator('.node[data-id="comp2"]').getByRole('button', { name: 'Advanced', exact: true }).click();
   const knob = page.locator('#studio').getByRole('slider', { name: 'Threshold' }).first();
   await knob.focus();

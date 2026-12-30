@@ -15,17 +15,19 @@ const base = tokenBlock(':root');
 const light = tokenBlock(':root\\[data-theme="light"\\]');
 const highContrast = tokenBlock(':root\\[data-theme="high-contrast"\\]');
 const classic = tokenBlock(':root\\[data-theme="classic"\\]');
-const autoDark = tokenBlock(':root\\[data-theme="auto"\\]');
-const autoLightRule = stylesheet.match(/@media\s*\(prefers-color-scheme:\s*light\)\s*\{\s*:root\[data-theme="auto"\]\s*\{([^}]*)\}\s*\}/);
-assert.ok(autoLightRule, 'Missing light auto-theme overrides');
-const autoLight = { ...base, ...autoDark, ...valuesOf(autoLightRule[1]) };
+// The themes of Serendipity have a file each in styles/themes; 'auto' shows one of metal and light.
+const themeFile = (name) => {
+  const sheet = readFileSync(new URL(`../../styles/themes/${name}.css`, import.meta.url), 'utf8');
+  return { ...base, ...valuesOf(sheet.match(/:root\[data-theme="[\w-]+"\]\s*\{([^}]*)\}/)[1]) };
+};
 const themes = [
   ['studio-dark', base],
+  ['metal', themeFile('metal')],
+  ['neon', themeFile('neon')],
+  ['dark', themeFile('dark')],
   ['light', { ...base, ...light }],
   ['high-contrast', { ...base, ...highContrast }],
   ['classic', { ...base, ...classic }],
-  ['auto dark', { ...base, ...autoDark }],
-  ['auto light', autoLight],
 ];
 
 test('every shipped theme text token contrasts against every app surface', () => {
@@ -60,6 +62,35 @@ const mix = (a, b, percent) => '#' + [1, 3, 5]
   .map((i) => Math.round(channel(a, i) * percent / 100 + channel(b, i) * (100 - percent) / 100).toString(16).padStart(2, '0'))
   .join('');
 const fixedTextColour = /(?:^|;)\s*color:\s*(#[\da-f]{3,8}|white|black)\s*(?:;|$)/i;
+// the sheet of the three themes of Serendipity: its fills are tokens of a theme and can be gradients, so every colour in one counts
+const native = ['native', 'views'].map((name) => readFileSync(new URL(`themes/${name}.css`, styleDir), 'utf8')).join('\n')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
+const nativeThemes = themes.filter(([name]) => ['metal', 'neon', 'dark'].includes(name));
+
+test('chosen keys and tabs of Metal, Neon and Dark keep 4.5:1 on every colour of their face', () => {
+  const failures = [];
+  let checked = 0;
+  for (const [, selector, body] of native.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const fill = body.match(/(?:^|;)\s*background:\s*var\((--[\w-]+)\)/)?.[1], text = body.match(/(?:^|;)\s*color:\s*var\((--[\w-]+)\)/)?.[1];
+    if (!fill || !text) continue;
+    checked++;
+    for (const [name] of nativeThemes) {
+      const sheet = readFileSync(new URL(`themes/${name}.css`, styleDir), 'utf8');
+      const value = sheet.match(new RegExp(`${fill}:\\s*([^;]+);`))?.[1];
+      const theme = themeFile(name);
+      for (const stop of value?.match(/#[\da-f]{6}\b/gi) ?? [theme[fill]]) {
+        const ratio = contrastRatio(color(theme[text]), color(stop));
+        // the two light stops at the top of the Metal tab are its bevel, above the text
+        if (ratio < 4.5 && !(name === 'metal' && fill === '--tab-face' && ['#f991ba', '#e4628f'].includes(stop))) {
+          failures.push(`${selector.trim().split('\n').pop()} in ${name}: ${text} on ${stop} is ${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+  }
+  assert.ok(checked > 10, 'the rules of the themes must be found');
+  assert.deepEqual(failures, []);
+});
+
 const tokenFill = /(?:^|;)\s*background:\s*(var\([^;]+?\)|color-mix\(in srgb,\s*var\((--[\w-]+)\)\s*(\d+)%,\s*var\((--[\w-]+)\)\))\s*(?:;|$)/;
 
 test('chosen-state rules never set a fixed text colour', () => {
@@ -98,10 +129,12 @@ test('chosen-state rules with a token fill keep 4.5:1 in every theme', () => {
 });
 
 test('every fill token keeps 4.5:1 with the text token that goes on it, in every theme', () => {
-  const pairs = [['--acc', '--on-accent'], ['--ok', '--on-ok'], ['--warn', '--on-warn'], ['--bad', '--on-accent'], ['--data', '--on-data']];
+  const pairs = [['--acc', '--on-accent'], ['--ok', '--on-ok'], ['--warn', '--on-warn'], ['--bad', '--on-accent'],
+    ['--data', '--on-data'], ['--fill', '--on-fill']];
   const failures = [];
   for (const [name, theme] of themes) {
     for (const [fill, text] of pairs) {
+      if (!theme[fill]) continue;   // --fill is of the themes of Serendipity
       const ratio = contrastRatio(color(theme[text]), color(theme[fill]));
       if (ratio < 4.5) failures.push(`${text} on ${fill} in ${name}: ${ratio.toFixed(2)}:1`);
     }

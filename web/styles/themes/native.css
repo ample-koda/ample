@@ -1,0 +1,115 @@
+/* What AMPLE Metal, Neon and Dark share: the shapes and materials of Serendipity. A theme differs here only by its tokens (metal.css,
+   neon.css, dark.css). `:where(:root[data-native])` adds no specificity: these rules replace the plain element rules of the Studio and
+   still give way to every class of a view. */
+
+/* keys */
+:where(:root[data-native]) button{background:var(--key);color:var(--key-text);border-color:var(--key-edge);border-radius:var(--r-s)}
+:where(:root[data-native]) button:where(:hover:not(:disabled)){background:var(--key-hover);border-color:var(--line-strong)}
+:where(:root[data-native]) button:where(:active:not(:disabled)){background:var(--key-down)}
+:where(:root[data-native]) button.primary{background:var(--fill-face);border-color:var(--key-edge);color:var(--on-fill)}
+:where(:root[data-native]) button.primary:hover:not(:disabled){filter:brightness(1.12)}
+:where(:root[data-native]) button.on{background:var(--key-on);border-color:var(--key-on-edge);color:var(--hi)}
+:where(:root[data-native]) button.on:hover:not(:disabled){filter:brightness(1.12)}
+
+/* fields: a well */
+:where(:root[data-native]) input,:where(:root[data-native]) select,:where(:root[data-native]) textarea{
+  background:var(--field-bg);border-color:var(--line);border-radius:var(--r-s)}
+:where(:root[data-native]) input:where(:hover:not(:disabled)),:where(:root[data-native]) select:where(:hover:not(:disabled)){
+  border-color:var(--line-strong)}
+:where(:root[data-native]) input[type=range]{background:transparent;border:0;box-shadow:none}
+:where(:root[data-native]) ::selection{background:var(--pick);color:var(--hi)}
+
+/* scroll bars */
+:where(:root[data-native]) *::-webkit-scrollbar{width:11px;height:11px;background:var(--panel3)}
+:where(:root[data-native]) *::-webkit-scrollbar-thumb{background:var(--line);border:2px solid var(--panel3);border-radius:6px}
+:where(:root[data-native]) *::-webkit-scrollbar-thumb:hover{background:var(--line-strong)}
+:where(:root[data-native]) *::-webkit-scrollbar-corner{background:var(--panel3)}
+@supports not selector(::-webkit-scrollbar){:where(:root[data-native]) *{scrollbar-color:var(--line-strong) var(--panel3)}}
+
+/* the bars: a plate, with the line of the theme under the top one */
+:root[data-native] header{background:var(--bar-bg);border-bottom:var(--title-line-h) solid transparent;
+  border-image:var(--title-line) 0 0 1 0 / 0 0 var(--title-line-h) 0;box-shadow:var(--title-glow);position:relative;z-index:20}
+:root[data-native] #tabbar{background:var(--bg);border-bottom:2px solid var(--fill)}
+:root[data-native] #bottom #btabs,:root[data-native] #ltabs{background:var(--head-grad)}
+:root[data-native] #bgrip{background:var(--edge);height:5px}
+
+/* the file tabs: the one in front is lit */
+:root[data-native] .tab{border-color:var(--edge);border-radius:var(--r-s) var(--r-s) 0 0;background:var(--head-grad);color:var(--text)}
+:root[data-native] .tab.on{background:var(--tab-face);color:var(--tab-on-text);border-color:var(--edge);box-shadow:none}
+:root[data-native] .tab.on .tab-x,:root[data-native] .tab.on .tab-kind{color:var(--tab-on-text);opacity:1}
+
+/* the tool tabs: names on a strip, the chosen one with its line */
+:root[data-native] :is(#btabs,#ltabs) button{background:transparent;border-color:transparent;box-shadow:none;color:var(--dim)}
+:root[data-native] :is(#btabs,#ltabs) button:hover{color:var(--hi);background:var(--hover)}
+:root[data-native] :is(#btabs,#ltabs) button:is(.on,[aria-selected="true"]){
+  background:var(--panel);color:var(--tool-tab-text);border-color:var(--line);box-shadow:inset 0 2px 0 var(--fill)}
+:root[data-native] #vswitch{background:var(--head-grad);border-color:var(--edge);border-radius:var(--r-m);box-shadow:var(--shadow-1)}
+:root[data-native] #vswitch button{background:transparent;border-color:transparent;box-shadow:none}
+:root[data-native] #vswitch button:hover{background:var(--hover)}
+:root[data-native] #vswitch button.on{background:var(--panel3);color:var(--tool-tab-text);border-color:var(--line);
+  box-shadow:inset 0 2px 0 var(--fill)}
+
+/* panels and their heads */
+:root[data-native] .nectar-title{height:26px;border-bottom-color:var(--edge);box-shadow:var(--key-shine)}
+:root[data-native] .nectar-part{border-color:var(--edge)}
+:root[data-native] .nectar-part.active{border-color:var(--key-on-edge)}
+:root[data-native] .nectar-title h3{color:var(--text)}
+:root[data-native] aside h4{background:var(--head-grad);border-bottom:1px solid var(--edge);color:var(--text)}
+:root[data-native] :is(details>summary){color:var(--text)}
+
+/* menus */
+:root[data-native] #menu,:root[data-native] #menu .flyout,:root[data-native] :is(.transport-popup,.tabs-popup,.recent-files-menu){
+  background:var(--menu-bg);border-color:var(--menu-edge);border-radius:var(--r-l);box-shadow:var(--shadow-2),var(--key-shine)}
+:root[data-native] #menu .flyout:hover{background:var(--menu-bg)}
+:root[data-native] #menubar button:hover{background:var(--menubar-hover);color:var(--hi);box-shadow:inset 0 0 0 1px #ffffff2e}
+:root[data-native] #menubar button[aria-expanded="true"]{background:var(--menubar-open);color:var(--hi);box-shadow:inset 0 0 0 1px var(--key-on-edge)}
+:root[data-native] #menu div:hover{background:var(--menubar-open);color:var(--hi)}
+:root[data-native] #menu>div:is(.menu-search,.menu-iconrow,.menu-colourpick):hover{background:none}
+:root[data-native] #menu .flyout>div:hover{background:var(--menubar-open);color:var(--hi)}
+:root[data-native] #menu .sub.open:not(:hover){background:var(--menubar-hover);color:var(--hi)}
+:root[data-native] #menu div:is(.hd,[aria-disabled="true"]):hover{background:none;color:var(--dim)}
+:root[data-native] #menu :is(.chosen,[role="menuitem"]:focus-visible){background:var(--menubar-open);color:var(--hi);outline-color:var(--key-on-edge)}
+
+/* dialogs, windows and messages */
+:root[data-native] dialog{background:var(--panel);border-color:var(--menu-edge);border-radius:var(--r-l);
+  box-shadow:var(--shadow-2),var(--key-shine)}
+:root[data-native] .metal-window{--metal-hi:var(--line-strong);--metal-1:var(--panel2);--metal-2:var(--panel);--metal-3:var(--panel);
+  --metal-text:var(--text);--metal-title-1:var(--strip-top);--metal-title-2:var(--panel2);--metal-title-3:var(--panel2);--metal-title-4:var(--panel)}
+:root[data-native] .metal-title{background:var(--head-grad)!important;border-bottom:var(--title-line-h) solid transparent!important;
+  border-image:var(--title-line) 0 0 1 0 / 0 0 var(--title-line-h) 0}
+:root[data-native] .metal-title button{background:var(--key);border-color:var(--key-edge);color:var(--key-text);box-shadow:none}
+:root[data-native] .metal-title button:hover{background:var(--key-hover)}
+:root[data-native] #toast{background:var(--menu-bg);border-color:var(--key-on-edge);box-shadow:var(--shadow-2)}
+:root[data-native] #toast .toast-action{background:var(--fill-face);border-color:var(--key-edge);color:var(--on-fill)}
+
+/* the transport: the position and the tempo are displays with lit digits */
+:root[data-native] :is(#tb-place,.tb-tempo){background:var(--lcd-bg);border-color:var(--lcd-edge);color:var(--digits);
+  text-shadow:var(--digits-glow)}
+:root[data-native] .tb-tempo :is(input,b,strong){color:var(--digits);background:transparent}
+:root[data-native] #bprog{background:var(--well);border-color:var(--lcd-edge)}
+:root[data-native] #bfill{background:var(--fill)}
+
+/* a mouse needs less room than a finger: the rows of the native Studio. Touch keeps the sizes of mobile.css and menu.css */
+@media (pointer:fine) and (min-width:701px){
+  :root[data-native] #menu>div:not(.flyout),:root[data-native] #menu .flyout>div{min-height:26px;padding-block:4px}
+  :root[data-native] #menu hr{margin:4px 0}
+  :root[data-native] header{padding-block:4px;gap:5px}
+  :root[data-native] .tplitem{margin-block:2px;padding-block:3px}
+}
+@media (prefers-reduced-motion:reduce){:root[data-native] button.primary:hover{filter:none}}
+
+/* switches that had the cyan to pink of the first skin, and the key caps of the help */
+:root[data-native] input[type=checkbox].switch-check{background:var(--field-bg)}
+:root[data-native] input[type=checkbox].switch-check:checked,
+:root[data-native] .mls-menu-item[aria-checked="true"] .mls-switch{background:var(--fill-face);border-color:var(--key-on-edge)}
+:root[data-native] .mls-keys-cap kbd{background:var(--key);border-color:var(--key-edge);color:var(--key-text)}
+:root[data-native] .mls-form-actions .mls-form-apply{background:var(--fill-face);color:var(--on-fill);border-color:var(--key-edge)}
+
+/* what can be clicked shows it under the mouse (measured on the screen: spec-tests/parity/hover.spec.ts) */
+@media (hover:hover){
+  :root[data-native] :is(#lib summary,.pl-fold,#sb-message,.studio-knob-value,.tab-x):hover{background:var(--menubar-hover);color:var(--hi)}
+  :root[data-native] :is(.pl-label:not(.pl-corner,.tempo-lane-label),.tlabel):hover{background:var(--hover);color:var(--hi)}
+  :root[data-native] .tempo-chip:hover{background:var(--menubar-hover);color:var(--hi);border-color:var(--key-on-edge)}
+  :root[data-native] .pl-clip:hover:not(.ghost){filter:brightness(1.28)}
+  :root[data-native] .tab.on:hover{filter:brightness(1.18)}
+}

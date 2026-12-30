@@ -3,7 +3,9 @@
 // editor needs a song that compiles. Other text files of the project (lyrics, chords) open here too. @ample:source-editor
 // @ample:source @ample:ctrl-click @ample:language-support
 
+import { frame } from './phone-frame.js';
 import { noteOpItems } from '../lib/note-ops.mjs';
+import { readOneLine } from '../lib/one-line-block.mjs';
 import { NOTE_SIGNATURES, NOTE_TYPES } from '../lib/note-catalog.mjs';
 import { activeParam, argumentNote, callContext, signatureOf, typedCompletion } from '../lib/note-typed.mjs';
 import { assertionsForSong, helperItems, helpersOfText } from './song-helpers.js';
@@ -17,9 +19,10 @@ import { valueAudition } from './value-audition.js';
 import { placePopup } from './value-details.js';
 import { evaluate, seedSites, stableNameOf } from '../lib/note-pipeline.mjs';
 import { api } from './api.js';
-import { putWorkingCopy as putWorkingCopyOf } from '../lib/working-copy.mjs';
+import { bringBackWorkingCopy } from '../lib/working-copy.mjs';
 import { FORMAT_STALE_MESSAGE, formatStillApplies } from '../lib/source-guards.mjs';
 import { $, ask, el, openThingMenu, toast, wireThingMenu } from './ui.js';
+import { clipboardText, registerEditor, runEdit, toClipboard, withoutCopyId } from './edit-acts.js';
 import { S, applyText, edit, flat, isThrownAway, notify, notifySelection, openedAgain, readOnly, refreshActiveModule, refreshInputs, select, setBeforeSave, subscribe, throwAway } from './store.js';
 import { LspClient } from './lsp.js';
 import { registerView, setView, V } from './views.js';
@@ -40,7 +43,9 @@ import { resolveTypedConflict } from './typed-conflict.js';
 import { readText, writeText } from './text-write.js';
 import { seqDiagnostics } from '../lib/seq-diagnostics.mjs';
 import { missingFileDiagnostics, toLspDiagnostic } from '../lib/file-refs.mjs';
-import { getRecoveryDraft, isOvertaken, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../lib/recovery-drafts.mjs';
+import {
+  copiedVersion, getRecoveryDraft, isOvertaken, listRecoveryDrafts, rememberCopied, removeRecoveryDraft, saveRecoveryDraft,
+} from '../lib/recovery-drafts.mjs';
 import { wordRangeBefore } from '../lib/word-range.mjs';
 import { consumeRecoveryAcceptance } from '../lib/work-state.mjs';
 import { recentFilePaths, rememberRecentFile } from './recent-files.js';
@@ -62,7 +67,9 @@ const lines = (t) => t.split('\n');
 const escH = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const isSong = () => SE.file === S.path;
 /** The text of a plain file as it is in the project now, and its version: the next write is made for it. */
-const holdFile = (text, version) => { SE.orig = SE.base = text; SE.version = version; };
+const holdFile = (text, version) => { holdText(text); SE.version = version; };
+/** The text that counts as not changed from here, and that later changes are made from. */
+const holdText = (text) => { SE.orig = SE.base = text; };
 /** Whether the editor shows the song itself (Koda's suggestion is drawn only then). */
 export const editorShowsSong = () => isSong();
 const isEditableSourceFile = (path) => path === 'ample.lock' || /\.(?:module|amplec|lyr|amplelrc|lrc|chords|txt|md|csv|json|seq|ampleseq|ampletracker)$/i.test(path);
@@ -125,32 +132,20 @@ async function openEditorMenu(event) {
   const selectionText = snap ? lines(ta.value).slice(snap.from - 1, snap.to).join('\n') : '';
   const back = () => { ta.focus(); ta.setSelectionRange(start, end); };
   const run = (fn) => () => { back(); fn(); };
+  const act = (name) => () => { back(); runEdit(name, ta); };
+  const whyCut = sourceWhy('cut') ?? '', whyPaste = sourceWhy('paste') ?? '';
   const ai = await import('./ai.js');
   void ai.aiStatus(true).catch(() => {});
   hideKeyboardForMenu();
-  const none = has ? '' : 'Select some text first', readOnlyReason = locked ? 'This file is read-only' : '';
-  const chosen = () => ta.value.slice(start, end);
+  const none = has ? '' : 'Select some text first';
   const askKoda = () => import('./koda.js').then((m) => m.ask(m.codeSubject(ta.value, start, end)));
-  // the menu works on the text of the editor itself (the textarea is a hidden stand-in of CodeMirror: the browser's cut, copy and insertText commands depend on its own selection)
-  const copy = async () => {
-    back();
-    try { await navigator.clipboard.writeText(chosen()); } catch { toast('The browser did not allow writing the clipboard: use Ctrl+C.'); }
-  };
-  const cut = async () => {
-    back();
-    try { await navigator.clipboard.writeText(chosen()); ta.setRangeText('', start, end, 'end'); ta.oninput(); } catch { toast('The browser did not allow writing the clipboard: use Ctrl+X.'); }
-  };
-  const paste = async () => {
-    back();
-    try { ta.setRangeText(await navigator.clipboard.readText(), start, end, 'end'); ta.oninput(); } catch { toast('The browser did not allow reading the clipboard: use Ctrl+V.'); }
-  };
   const aiContext = { context: isSeqFile() ? 'sequence' : 'source', path: SE.file || S.path, song: S.path, selection: () => snap, selectionText };
   const items = [
     ...quick,
     { label: 'Ask Koda about this', disabled: !has, reason: has ? '' : 'Select some code first', fn: askKoda },
-    { label: 'Cut', disabled: !has || locked, reason: readOnlyReason || none, fn: cut },
-    { label: 'Copy', disabled: !has, reason: none, fn: copy },
-    { label: 'Paste', disabled: locked, reason: readOnlyReason, fn: paste },
+    { label: 'Cut', disabled: Boolean(whyCut), reason: whyCut, fn: act('cut') },
+    { label: 'Copy', disabled: !has, reason: none, fn: act('copy') },
+    { label: 'Paste', disabled: Boolean(whyPaste), reason: whyPaste, fn: act('paste') },
     { label: 'Select all', fn: run(() => ta.select()) },
     { label: 'AI', onOpen: back, children: ai.aiItems(aiContext) },
   ];
@@ -158,6 +153,56 @@ async function openEditorMenu(event) {
   // asked by a key: the focus goes to the first row that can be chosen, as for the other menus (the way in only asked for the items, so it does not know)
   if (event?.type === 'keydown') $('#menu [role=menuitem]:not([aria-disabled="true"])')?.focus();
 }
+
+// the text of the source editor itself; a field of the editor (Find, Replace) is a field of its own, with its own text
+export const onSourceText = (node) => Boolean(node?.closest?.('#se-ta, #se-cm')) && !node.closest('.cm-panels, input, select, textarea:not(#se-ta)');
+
+// ---- the source as an editor of edit-acts.js -----------------------------------------------------------------------------------------------------------------
+// A song with errors locks its blocks, never its text: here only history, a file that cannot be edited and a read-only editor refuse a change.
+export function sourceWhy(act) {
+  const ta = $('#se-ta');
+  if (!ta || !SE.file) return 'No file is open.';
+  if (act !== 'copy' && act !== 'selectAll') {
+    if (S.peek) return 'You are looking at history: nothing can be changed.';
+    if (!SE.edit) return `${SE.file} cannot be edited.`;
+    if (ta.readOnly) return 'This file is read-only here.';
+  }
+  return ['cut', 'copy', 'delete'].includes(act) && ta.selectionStart === ta.selectionEnd ? 'Select some text first.' : null;
+}
+
+async function sourceRun(act) {
+  const ta = $('#se-ta'), file = SE.file, [start, end] = [ta.selectionStart, ta.selectionEnd], before = ta.value;
+  if (act === 'selectAll') { ta.select(); return; }
+  if (act === 'undo' || act === 'redo') {
+    // the editor keeps its own history; it takes these from the browser's own input event
+    const inputType = act === 'undo' ? 'historyUndo' : 'historyRedo';
+    $('#se-cm .cm-content')?.dispatchEvent(new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true }));
+    return;
+  }
+  if (act !== 'paste' && act !== 'delete') await toClipboard(ta.value.slice(start, end));
+  const text = act === 'paste' ? withoutCopyId(await clipboardText()) : '';
+  if (act === 'copy') return;
+  // the clipboard can take a while: write only into the same editor, file, text and selection as at the start
+  // (the same offsets in a text that changed are other words: a Cut would take away what was not copied)
+  if ($('#se-ta') !== ta || SE.file !== file || ta.value !== before || ta.selectionStart !== start || ta.selectionEnd !== end
+    || sourceWhy(act === 'cut' ? 'paste' : act)) {
+    throw new Error('the editor changed meanwhile, so nothing was changed');
+  }
+  ta.setRangeText(text, start, end, 'end');
+  ta.oninput();
+}
+// the paste of the browser itself: a copy of blocks comes in without the line that names the copy
+document.addEventListener('paste', (event) => {
+  if (!onSourceText(event.target)) return;
+  const given = event.clipboardData?.getData('text/plain') ?? '', text = withoutCopyId(given);
+  if (text === given || sourceWhy('paste')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const ta = $('#se-ta');
+  ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
+  ta.oninput();
+}, true);
+registerEditor({ rank: 2, owns: onSourceText, why: sourceWhy, run: sourceRun });
 
 function silenceLintInSource(d) {
   const ta = $('#se-ta');
@@ -337,7 +382,7 @@ function saveSourceDraft() {
   clearTimeout(draftTimer);
   const text = $('#se-ta')?.value ?? SE.text;
   if (!SE.file || SE.textFile !== SE.file || SE.shownFor !== SE.file || !SE.edit || text === SE.orig || S.peek || isThrownAway(SE.file)) return;
-  try { saveRecoveryDraft(localStorage, S.project?.id || '', SE.file, text, SE.orig, Date.now(), isSong() && text === S.doc?.text ? S.project?.opening : ''); } catch { /* storage can be full */ }
+  try { saveRecoveryDraft(localStorage, S.project?.id || '', SE.file, text, SE.base, Date.now(), isSong() && text === S.doc?.text ? S.project?.opening : ''); } catch { /* storage can be full */ }
 }
 /** The working copy of the song has the typed text now. Its draft says so: when the song is another one later (an undo), the draft is old and not unsaved work. */
 function draftApplied(text) {
@@ -359,7 +404,7 @@ function stopTyped() {
 function dropTyped(path) {
   if (SE.file === path) {
     stopTyped();
-    SE.text = SE.orig;
+    SE.text = SE.base = SE.orig;
     const ta = $('#se-ta');
     if (ta) ta.value = SE.orig;
   }
@@ -411,10 +456,22 @@ export async function saveRecoveryDraftsForCheckpoint() {
       if (draft.path === SE.file) holdFile(draft.text, version);
     }
     clearSourceDraft(draft.path);
-    if (draft.path === SE.file) { SE.text = SE.orig = draft.text; if ($('#se-ta')) $('#se-ta').value = draft.text; }
+    if (draft.path === SE.file) { SE.text = draft.text; holdText(draft.text); if ($('#se-ta')) $('#se-ta').value = draft.text; }
   }
   if (drafts.some((draft) => draft.path === S.path)) await (await import('./store.js')).reloadDoc();
   if (drafts.some((draft) => draft.path === S.modulePath)) await refreshActiveModule();
+}
+/** Makes a draft that came back the working copy of its file; gives the version it made, or null when the working copy is not of this draft. */
+async function copyDraft(file, text, base) {
+  const project = S.project?.id || '', opening = S.project?.opening;
+  try {
+    const { made, holds, newer } = await bringBackWorkingCopy(api, file, text, base, copiedVersion(getRecoveryDraft(localStorage, project, file), opening));
+    if (made !== null) rememberCopied(localStorage, project, file, opening, made);
+    if (holds) return made;
+    toast(`Your unsaved changes in ${file.split('/').pop()} are back. ${newer ? 'The file was changed since you made them: a build uses the file until this text is written.'
+      : 'Another window has other unsaved changes to this file: a build uses those until this text is written.'}`);
+  } catch { /* the text is in the editor; without a working copy a build reads the file */ }
+  return null;
 }
 /** What opens in the editor: the unsaved text of this browser when there is one, and the text it was made from (base). */
 async function recoverSourceDraft(path, savedText) {
@@ -548,7 +605,7 @@ async function loadFileNow(file, stillWanted) {
     const errorCount = (S.doc.diagnostics || []).filter((diagnostic) => diagnostic.severity === 'error').length;
     if (errorCount) S.sourceEditMessage = `Properties are hidden while the source has ${errorCount} error${errorCount === 1 ? '' : 's'}. Fix the code to sync the block view.`;
   } else if (!module && drafted !== saved && base === saved) {   // a draft that was made from an older text is not the working copy: a build and Save all would lose what came into the file since
-    SE.copied = putWorkingCopyOf(api, file, drafted).then(() => drafted, () => null);   // the version it read goes with the text (#2729)
+    SE.copied = copyDraft(file, drafted, base);
   }
   SE.textFile = file;
   if (!song) openedAgain(file);
@@ -584,6 +641,18 @@ async function loadFileNow(file, stillWanted) {
 async function files() {
   try { SE.files = await api.get('/api/project/files'); } catch { SE.files = []; }
   if (isSong() && $('#se-ta')) showDiagnostics();   // which files there are decides which file lines are marked
+}
+
+// a phone that is turned makes the text lower: a caret that was in sight stays in sight
+function keepCaretInSight(scroller, ta) {
+  let height = 0;
+  if (scroller) new ResizeObserver(() => {
+    const box = scroller.getBoundingClientRect(), was = height;
+    if (!box.height) return;
+    height = box.height;
+    const at = frame() && was ? ta.coordsAt?.(ta.selectionStart) : null;
+    if (at && at.top >= box.top && at.top < box.top + was && at.bottom > box.bottom) scroller.scrollTop += (at.top + at.bottom - box.top - box.bottom) / 2;
+  }).observe(scroller);
 }
 
 /* ---------- building the view ---------- */
@@ -626,6 +695,7 @@ async function build() {
       readOnly: () => readOnly() || !SE.edit,
     });
   } finally { editorMade(); }
+  keepCaretInSight(cmHost.querySelector('.cm-scroller'), ta);
   connectEditor({
     setMarks: setPlaybackMarks, text: () => ($('#se-ta') ? $('#se-ta').value : SE.text),
     goto: (offset) => { const area = $('#se-ta'); if (area) { area.focus(); area.setSelectionRange(offset, offset); } },
@@ -684,7 +754,10 @@ async function build() {
   suggest.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><path d="M19 11v6m-3-3h6" opacity="0"/></svg>';
   suggest.onpointerdown = (e) => e.preventDefault();   // the text keeps its focus and caret
   suggest.onclick = () => { SE.compNoFocus = !document.querySelector('#se-cm .cm-content:focus'); SE.quiet = null; hideGhost(); openComp(); };   // no focus: on a phone that would bring the keyboard up
-  wrap.append(suggest);
+  // on a phone it stands in the row of tools: in the corner of the text it lay over the words
+  const placeSuggest = () => (frame() ? bar : wrap).append(suggest);
+  placeSuggest();
+  document.addEventListener('ample:frame', placeSuggest);
   // a file dragged over the text: the places where it fits light up, the nearest one is marked
   ta.ondragover = (e) => dragOver(e);
   ta.ondragenter = (e) => dragOver(e);
@@ -710,6 +783,9 @@ async function build() {
     el('button', { textContent: 'Show block on the canvas', title: 'Select the block under the cursor on the canvas', id: 'se-show', onclick: showBlockFromCaret }),
     el('button', { textContent: 'Reference', title: 'Language reference: syntax, block types, diagnostics, lint rules', onclick: () => window.open('/help', '_blank') }),
     el('span', { className: 'note', id: 'se-status', style: 'margin:0' }),
+    // shown on a phone only (phone-frame.css): the tools are one row there, and this shows all of them
+    el('button', { type: 'button', textContent: 'More', id: 'se-moretools', 'aria-pressed': 'false', onclick: (e) => {
+      e.currentTarget.setAttribute('aria-pressed', String(ed.classList.toggle('all'))); } }),
   );
   const prob = el('div', { className: 'seprob', id: 'se-prob' });
   ed.append(bar, listenBar(), body, el('div', { id: 'se-comp' }), el('div', { id: 'se-sig' }), problemGrip(prob), prob);
@@ -1433,7 +1509,7 @@ export function gotoLine(line, col = 1, endCol = col) {
 }
 
 /** The first time the source view opens, the editor is laid out a moment after render(): wait until it has a size, or the caret and scroll would go nowhere. */
-async function sourceReady() {
+export async function sourceReady() {
   await Promise.race([SE.cmReady, new Promise((resolve) => setTimeout(resolve, 4000))]);
   for (let i = 0; i < 60; i++) {
     const ta = $('#se-ta');
@@ -1570,9 +1646,10 @@ export function resetSourceFile() {
 /** Ctrl+click on the value of a `melody` or `chords` line of a midi-clip opens the melody editor of that clip as a window; the view (code or blocks) stays as it is. */
 async function openMelodyAt(line, ch) {
   const all = lines(SE.text);
-  const m = /^(\s*)(melody|chords)\s+\S/.exec(all[line] || '');
-  if (!m || ch < m[1].length + m[2].length) return false;
-  let name = null;
+  const form = readOneLine(all[line] || ''), item = form?.items.find((s) => ch >= s.column && ch <= s.column + s.text.length);   // a clip on one line
+  const m = /^(\s*)(melody|chords)\s+\S/.exec(form ? item?.text ?? '' : all[line] || '');
+  if (!m || ch - (item?.column ?? 0) < m[1].length + m[2].length) return false;
+  let name = form ? /^\s*midi-clip\s+("(?:[^"\\]|\\.)*"|\S+)/.exec(all[line])?.[1].replace(/^"|"$/g, '') ?? null : null;
   for (let i = line - 1; i >= 0 && !name; i--) { const h = /^\s*midi-clip\s+("(?:[^"\\]|\\.)*"|\S+)\s.*\{\s*$/.exec(all[i]); if (h) name = h[1].replace(/^"|"$/g, ''); else if (/^\}/.test(all[i])) break; }
   if (!name) return false;
   if (errCount()) { toast('The song has errors: fix them first to use the melody editor.'); return true; }
@@ -1645,7 +1722,13 @@ export async function apply() {
   SE.text = ta.value;
   if (!SE.edit) return false;
   if (isModuleSource()) {
-    try { S.moduleDoc = await api.put('/api/module/source', { path: SE.file, text: SE.text, baseVersion: S.moduleDoc.version }); await refreshActiveModule(); SE.orig = SE.text; clearSourceDraft(SE.file); toast(`Applied ${SE.file} to the working copy.`); }
+    try {
+      S.moduleDoc = await api.put('/api/module/source', { path: SE.file, text: SE.text, baseVersion: S.moduleDoc.version });
+      await refreshActiveModule();
+      holdText(SE.text);
+      clearSourceDraft(SE.file);
+      toast(`Applied ${SE.file} to the working copy.`);
+    }
     catch (e) { toast(e.message); return false; }
   } else if (isSong()) {
     // the song changed somewhere else (the blocks, an undo, the assistant) while this text was typed: applying it as it is would drop those changes
@@ -1653,7 +1736,8 @@ export async function apply() {
       const { choice, text } = await resolveTypedConflict(SE.orig, SE.text, S.doc.text);
       if (choice === 'cancel') return false;
       if (choice === 'song') {
-        SE.text = SE.orig = SE.syncedText = ta.value = S.doc.text;
+        SE.text = SE.syncedText = ta.value = S.doc.text;
+        holdText(SE.text);
         if (SE.lsp) SE.lsp.change(SE.text).catch(() => {});
         gutter(); overlay(); status(); refreshSaveControls();
         toast('Kept the song as it is. The typed text is still in the recovery drafts.');
@@ -1665,7 +1749,7 @@ export async function apply() {
     const doc = await applyText(SE.text);
     if (!doc) return false;
     draftApplied(SE.text);
-    SE.orig = SE.text;
+    holdText(SE.text);
     SE.syncedText = SE.text;
     toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a checkpoint).');
   } else {
@@ -1696,10 +1780,8 @@ async function applyFile(ta) {
 
 /** A draft that came back was the working copy of its file until now. The file is written: a build reads the file again, not that older text. */
 async function dropCopy(file, copied) {
-  const text = await copied;
-  if (typeof text !== 'string') return;
-  const copy = await api.get(`/api/wc?path=${encodeURIComponent(file)}`);
-  if (copy.dirty && copy.text === text) await api.post('/api/wc/revert', { path: file });
+  const version = await copied;
+  if (typeof version === 'number') await api.post('/api/wc/revert', { path: file, baseVersion: version });   // only what this draft made: a later one stays, also when it reads the same
 }
 
 /** Puts a text in the editor that was not typed here; the caret stays where it was as far as it can. */
@@ -1760,7 +1842,7 @@ async function revert() {
   // the working copy on the server holds what was applied (the song stays changed and dirty): it goes back to the saved file there first
   try { await throwAway(SE.file, { song: isSong() }); } catch (e) { toast(e.message || String(e)); return; }
   SE.text = isSong() ? S.doc?.text || SE.orig : SE.orig;
-  SE.orig = SE.text;
+  holdText(SE.text);
   SE.syncedText = SE.text;
   S.sourceEditMessage = null;
   $('#se-ta').value = SE.text;
@@ -2100,11 +2182,14 @@ function sourceCompletions(text, line, before, ch) {
   return { word, from: ch - word.length, items: items.filter((item) => item.label.startsWith(word.toLowerCase())) };
 }
 
+const oneLineHead = (row) => (readOneLine(row) ? row.slice(0, readOneLine(row).open + 1) : row);   // a block on one line: its header
+
 /** The name of the block a line belongs to (the header above it: type name [pinned@version] ... {). */
 function enclosingBlockName(text, line) {
   const sourceLines = lines(text);
   for (let i = Math.min(line, sourceLines.length - 1); i >= 0; i--) {
-    const m = /^(?!(?:component|use|module|import|embedded|composition|project)\s)(\S+)\s+("(?:[^"\\]|\\.)*"|\S+)(?:\s.*)?\{\s*$/.exec(sourceLines[i]);   // v1 header (class word optional)
+    const m = /^(?!(?:component|use|module|import|embedded|composition|project)\s)(\S+)\s+("(?:[^"\\]|\\.)*"|\S+)(?:\s.*)?\{\s*$/
+      .exec(oneLineHead(sourceLines[i]));   // v1 header (class word optional)
     if (m) return m[2].replace(/^"|"$/g, '');
   }
   return null;
@@ -2248,7 +2333,7 @@ async function syncSong({ quiet = true } = {}) {
   const doc = await applyText(SE.text);
   if (!doc) return false;
   draftApplied(SE.text);
-  SE.orig = SE.text;
+  holdText(SE.text);
   SE.syncedText = SE.text;
   return true;
 }
@@ -2294,7 +2379,8 @@ export function initSource() {
     if (V.mode !== 'src' || !ta || !isSong() || !S.doc || SE.text !== SE.orig || ta.value !== SE.orig || S.doc.text === SE.orig) return;
     // text that was typed and then taken back to the loaded text (a Format, an undo) is not "nothing typed" while the document still holds the typed version: that version is what the next sync replaces
     if (SE.syncedText && SE.text !== SE.syncedText) return;
-    SE.text = SE.orig = SE.syncedText = ta.value = S.doc.text;
+    SE.text = SE.syncedText = ta.value = S.doc.text;
+    holdText(SE.text);
     if (SE.lsp) SE.lsp.change(SE.text).catch(() => {});
     gutter(); overlay(); status();   });
   document.addEventListener('ample:open-module-source', () => openModuleSource());

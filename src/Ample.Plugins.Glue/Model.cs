@@ -163,6 +163,10 @@ internal interface IBackend : IDisposable
     /// <summary>Sets a parameter (a value in the unit of its range).</summary>
     void SetParam(string key, double value);
 
+    /// <summary>Forgets the values of <see cref="SetParam"/> that no block has brought to the plugin yet.</summary>
+    /// <returns>False when this format does not keep them apart.</returns>
+    bool ForgetParams() => false;
+
     /// <summary>Reads the opaque state of the plugin, or null when it has none.</summary>
     byte[]? GetState();
 
@@ -219,6 +223,13 @@ internal interface IBackend : IDisposable
 
     /// <summary>Gets a value indicating whether <see cref="Reset"/> is a call for the main thread of the plugin; else it is for the thread that renders.</summary>
     bool ResetsOnMain => false;
+
+    /// <summary>Gets a value indicating whether there is a <see cref="ResetHarder"/> for a plugin that still sounds after <see cref="Reset"/>.</summary>
+    bool ResetsHarder => false;
+
+    /// <summary>Clears a plugin that <see cref="Reset"/> did not silence, in a way that can lose the sound of a value.</summary>
+    /// <returns>False when it could not.</returns>
+    bool ResetHarder() => false;
 
     /// <summary>Clears what rings inside the plugin (delay lines, reverb tail, envelopes) and keeps its parameters, state and window.</summary>
     /// <returns>False when this format has no such call; the caller then starts the plugin again.</returns>

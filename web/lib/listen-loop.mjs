@@ -20,13 +20,16 @@ export function createLoopPlayer(deps) {
   // `entry`/`lapStart` are the lap that is AUDIBLE now; `next` is the lap that is already scheduled (look-ahead) and becomes audible at `next.start`
   const P = { entry: null, next: null, pending: null, playing: false, lapStart: 0, scheduled: [], timer: 0, loading: false, version: 0, onStop: null };
   const listeners = new Set();
+  let unsaid = false;   // the audible entry changed and the listeners have not heard it yet
 
-  /** Makes the scheduled lap the audible one when its time has come (the clock decides, not the timer). Returns true when the entry changed. */
+  /**
+   * Makes the scheduled lap the audible one when its time has come (the clock decides, not the timer). A page that reads the state can be the first to see
+   * the boundary; it tells nobody, so the change stays `unsaid` until the next tick says it.
+   */
   function promote(now) {
-    if (!P.next || now < P.next.start) return false;
-    const changed = P.next.entry !== P.entry;
+    if (!P.next || now < P.next.start) return;
+    if (P.next.entry !== P.entry) unsaid = true;
     P.entry = P.next.entry; P.lapStart = P.next.start; P.next = null;
-    return changed;
   }
   const waiting = () => P.pending ?? (P.next && P.next.entry !== P.entry ? P.next.entry : null);
 
@@ -41,7 +44,7 @@ export function createLoopPlayer(deps) {
       pending: !!waiting(), remaining: Math.max(0, length - into), entry,
     };
   }
-  const emit = () => listeners.forEach((f) => f(state()));
+  const emit = () => { unsaid = false; listeners.forEach((f) => f(state())); };
 
   /** One lap of an entry from `at` (context time), starting `offset` seconds into the heard loop. */
   function scheduleLap(entry, at, offset = 0) {
@@ -69,7 +72,8 @@ export function createLoopPlayer(deps) {
     if (!P.playing) return;
     const context = deps.context();
     P.scheduled = P.scheduled.filter((s) => s.end > context.currentTime - 0.5);
-    if (promote(context.currentTime)) emit();   // the lap that was scheduled is audible now: the entry, the take time and the marks change here, not earlier
+    promote(context.currentTime);
+    if (unsaid) emit();   // the lap that was scheduled is audible now: the entry, the take time and the marks change here, not earlier
     if (P.next) return;
     const lapEnd = P.lapStart + heardLength(P.entry.segments);
     if (lapEnd - context.currentTime < LOOKAHEAD + TICK / 1000) {

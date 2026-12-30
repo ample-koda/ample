@@ -68,3 +68,22 @@ test('a dropped sound file keeps its cable for somebody who never chose', async 
   await page.evaluate(async () => (await import('/app/canvas.js')).useFileInSong('samples/pong.wav', { x: 500, y: 40 }));
   await expect.poll(songText).toMatch(/from \S+\.audio -> audio2/);
 });
+
+test('Recordings is there as soon as the folder is, and a folder that is not made yet is not asked for', async ({ page }) => {
+  const asked: number[] = [];
+  page.on('response', (r) => { if (r.url().includes('path=recordings')) asked.push(r.status()); });
+  const mounted = page.evaluateHandle(async () => {
+    const { mountSounds } = await import('/app/sound-browser.js');
+    const host = document.createElement('div');
+    host.id = 'more-sounds';
+    document.body.append(host);
+    return mountSounds(host);
+  });
+  await expect(page.locator('#more-sounds')).toContainText('samples');
+  await expect(page.locator('#more-sounds')).not.toContainText('Recordings');
+  expect(asked).toEqual([]);
+  await api('/api/project/folder', { method: 'POST', body: { path: 'recordings' } });
+  await (await mounted).evaluate((sounds: { update(): void }) => sounds.update());
+  await expect(page.locator('#more-sounds')).toContainText('Recordings');
+  expect(asked.every((status) => status === 200)).toBe(true);
+});

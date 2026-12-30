@@ -6,6 +6,7 @@ using FlaUI.Core.WindowsAPI;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The rack of the whole song with a real key: F6 of the Nectar keys opens it, its peer says the rows, and a second F6 inside it is a key of the main window (issues 9 and 38).</summary>
+[StudioCloses]
 public sealed class SongRackUiTests
 {
     [RealInputUiFact]
@@ -16,7 +17,7 @@ public sealed class SongRackUiTests
         string scratch = first.ScratchFolder;
         first.CloseApp();   // the settings are written on closing
         string file = System.IO.Path.Combine(scratch, "settings.json");
-        JsonObject settings = JsonNode.Parse(System.IO.File.ReadAllText(file))!.AsObject();
+        JsonObject settings = JsonNode.Parse(StudioApp.TextOf(file))!.AsObject();
         Section(settings, "Shortcuts")[Key(Section(settings, "Shortcuts"), "Profile")] = "fl-studio";
         System.IO.File.WriteAllText(file, settings.ToJsonString());
 

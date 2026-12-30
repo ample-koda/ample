@@ -1,4 +1,5 @@
 import { meterBeats as meterBeatsOf } from './meter.mjs';
+import { songOverLines } from './one-line-block.mjs';
 // Live Preview in Remix (the public Lite page): what the page needs that Studio takes from its store, from the text of the song alone, and the arithmetic of
 // the loop of a whole song or of a range of bars cut from the render of the whole song (exact: the bars are the same samples as in the whole song). @ample:listen-preview
 
@@ -10,7 +11,7 @@ const HEADER = /^\s*([a-z][\w-]*)\s+("[^"]*"|[A-Za-z_][\w-]*)((?:\s+at\s+\d+)?(?
  */
 export function placedBlocks(text) {
   const out = [];
-  for (const line of text.split('\n')) {
+  for (const line of songOverLines(text).split('\n')) {
     const header = HEADER.exec(line.replace(/\r$/, ''));
     if (!header) continue;
     const at = /\bat\s+(\d+)/.exec(header[3]), bars = /\bfor\s+(\d+)/.exec(header[3]);

@@ -875,7 +875,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     {
         /// <summary>Gets the blocks as the song writes them.</summary>
         public IReadOnlyList<BlockNode> Blocks { get; } =
-            [.. Doc.Blocks.Where(b => LiveSong.Moves(b) && Song.Blocks.Any(s => s.Name == b.Name && s.Froms.Count > 0))];
+            [.. Doc.Blocks.Where(b => (LiveSong.Moves(b) || Controls.Steers(b.Name)) && Song.Blocks.Any(s => s.Name == b.Name && s.Froms.Count > 0))];
 
         /// <summary>Gets a value indicating whether a value moves.</summary>
         public bool Any => Blocks.Count > 0;

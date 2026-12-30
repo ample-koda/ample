@@ -277,6 +277,10 @@ public sealed partial class ProjectSession : IAsyncDisposable
     /// <summary>Gets or sets whether the experimental list of the project settings counts (a hosted server ignores it unless it was started with --allow-experimental).</summary>
     internal bool ExperimentalAllowed { get; set; } = true;
 
+    internal WebVersion? WebVersion { get; set; }
+
+    internal PendingPasteFiles PasteFiles { get; } = new();
+
     /// <summary>A module service of this project over another folder (a stage of the assistant) that carries the session layer too.</summary>
     /// <param name="root">The folder.</param>
     /// <param name="overlay">Files that are read instead of those of the folder (a proposal), or null.</param>

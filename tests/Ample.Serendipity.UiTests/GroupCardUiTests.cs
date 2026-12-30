@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>A group of the board is one card at the song level (as on the web); its menu hides its contents and opens it.</summary>
+[StudioCloses]
 public sealed class GroupCardUiTests(ITestOutputHelper output)
 {
     // groups two blocks of the starter song through the board and its menu; gives the first block and the card
@@ -40,9 +41,9 @@ public sealed class GroupCardUiTests(ITestOutputHelper output)
             TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
         studio.Menu("File", "Save");
         string song = Path.Combine(studio.ProjectFolder, "song.amplet");
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(song).Contains("collapsedPorts true", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(song).Contains("collapsedPorts true", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result, "the view block does not hold collapsedPorts true after Save");
-        string saved = File.ReadAllText(song);
+        string saved = StudioApp.TextOf(song);
 
         // the output point of a collapsed card: the right edge, 65 units below the top (PortsTop 56 + half a row of 18); the card is 220 units wide,
         // which gives the zoom (its height is not 82 units: a group card can be taller than its rows)
@@ -66,7 +67,7 @@ public sealed class GroupCardUiTests(ITestOutputHelper output)
         studio.Drag(point, target.GetClickablePoint());
         studio.Menu("File", "Save");
         Thread.Sleep(500);   // test-pattern-ok: a check that nothing changed; Save of an unchanged song writes nothing, so no event to wait for
-        UiAssert.True(File.ReadAllText(song) == saved, "a drag from a collapsed point changed the song");
+        UiAssert.True(StudioApp.TextOf(song) == saved, "a drag from a collapsed point changed the song");
     }
 
     private static bool CursorIsNo()

@@ -1,0 +1,35 @@
+/* AMPLE Metal: StudioTheme.MetalTable and MetalBar, StudioMaterials. */
+:root[data-theme="metal"] {
+  color-scheme:dark;
+  --bg:#131016;--panel:#211e26;--panel2:#27232d;--panel3:#100d14;--line:#443f4c;--line-strong:#6a6475;--grid:#24202a;--edge:#0a090c;
+  --text:#f1eef6;--dim:#bcb6c8;--hi:#ffffff;--acc:#f78bb1;--on-accent:#120e16;--ok:#5ee08a;--on-ok:#120e16;--warn:#ffb347;--on-warn:#120e16;
+  --bad:#ff8f86;--on-data:#120e16;--fill:#c23069;--on-fill:#ffffff;--pick:#5b2f48;--hover:#3e3946;--link:#6fe3f7;--digits:#6fe3f7;
+  --focus:0 0 0 2px #6fe3f7;
+  /* materials: brushed plates, bevelled keys, wells and displays */
+  --grain:repeating-linear-gradient(90deg,#ffffff0a 0 1px,transparent 1px 2px,#0000000d 2px 3px,transparent 3px 5px);
+  --bar-bg:var(--grain),linear-gradient(#4c4755,#3b3743 50%,#2c2833);
+  --menubar-hover:linear-gradient(#7a7387,#5a5366);--menubar-open:linear-gradient(#c23069,#8e2850);
+  --menubar-bg:var(--grain),linear-gradient(#2e2a35,#221f28 55%,#19171d);
+  --head-grad:var(--grain),linear-gradient(#3f3b47,#2b2732);--status-bg:var(--grain),linear-gradient(#3f3b47,#2b2732);--status-text:#f4f1f8;
+  --title-line:linear-gradient(#0a090c,#0a090c);--title-line-h:1px;--title-glow:0 0 0 0 transparent;
+  --key:linear-gradient(#ffffff59 0 1px,#0000 1px),linear-gradient(#706a7b,#514c5b 48%,#423e4b 52%,#332f3a);
+  --key-hover:linear-gradient(#ffffff59 0 1px,#0000 1px),linear-gradient(#706a7b,#625c6d 48%,#544f5f 52%,#453f4d);
+  --key-down:linear-gradient(#24212a,#3b3743);--key-edge:#0a090c;--key-shine:inset 0 1px 0 #ffffff59;--key-text:#f4f1f8;
+  --key-on:linear-gradient(#6b3352,#4a2439);--key-on-edge:#e0457f;--fill-face:linear-gradient(#c23069,#b12a5f 48%,#9c2453 52%,#7f1c43);
+  --tab-face:linear-gradient(#f991ba,#e4628f 13%,#d03c75 24%,#cb3870 70%,#c4336a);--tab-on-text:#ffffff;--tool-tab-text:#ff9cc0;
+  --menu-bg:linear-gradient(#35313c,#28252e);--menu-edge:#0a090c;
+  --field-bg:#100d14;--lcd-bg:linear-gradient(#04090b,#08131a 45%,#0b171b);--lcd-edge:#0a090c;--digits-glow:0 0 6px #4fd8f08c;
+  --well:linear-gradient(#1d1a21,#2a2630);--groove:#050406;--row-bg:#131116;--group-bg:#2f2c36;
+  --strip:linear-gradient(#544f5e,#302c37);--strip-tint:30%;--strip-top:#4e4957;--strip-bottom:#302c37;
+  --cap:linear-gradient(#fbfafd,#c4c0cd 14%,#8c8797 40%,#17141b 45%,#17141b 55%,#a9a4b4 58%,#7b7686 82%,#4a4653);
+  --knob-face:conic-gradient(from 20deg,#f4f2f8,#837d8d 11%,#dcd9e3 24%,#66616f 37%,#cfccd7 50%,#7b7685 62%,#f1eff6 75%,#6d6876 88%,
+  #f4f2f8);
+  --knob-mark:#15121a;--knob-track:#050406;--step:linear-gradient(#5d5767,#403b49 50%,#302c37);
+  --step-beat:linear-gradient(#746d80,#534d5e 50%,#403b49);
+  --honey:#f0568f;--shadow-1:0 3px 12px #0006;--shadow-2:0 14px 36px #000b;--inset:inset 0 1px 3px #000a;--r-s:3px;--r-m:4px;--r-l:6px;
+  --tip-bg:linear-gradient(#35313c,#28252e);--tip-arrow:#28252e;--tip-line:#6a6475;--tip-text:#f1eef6;--tip-dim:#bcb6c8;
+  --tip-field:#100d14;--tip-field-line:#0a090c;--pop-bg:#211e26;--pop-inner:#100d14;--pop-text:#f1eef6;--log-bg:#100d14;--log-text:#e6e2ed;
+  --roll-face1:#f4f2f8;--roll-face2:#6d6876;--roll-plate1:#6a6475;--roll-plate2:#3b3744;--roll-num:#100d14;--roll-numon:#5b2f48;
+  --roll-step1:#5d5767;--roll-step2:#302c37;--roll-bar1:#746d80;--roll-bar2:#403b49;--roll-groove:#050406;--roll-mark:#15121a;
+  --roll-pan:#6fe3f7;
+}

@@ -82,6 +82,12 @@ public interface IRetunableInstrument : ISeekableInstrument
     /// <param name="playing">The twin that plays now.</param>
     /// <returns>False when it cannot be handed over.</returns>
     bool CanTakeOver(IStreamingInstrument playing) => true;
+
+    /// <summary>
+    /// Gets a value indicating whether the sound of a new twin comes some time after the twin (speech, made beside the sound): it then takes over for new notes too, and the sound that
+    /// plays goes on until its own is there.
+    /// </summary>
+    bool ComesLater => false;
 }
 
 /// <summary>
@@ -178,7 +184,7 @@ public static class StreamingInstruments
     }
 
     /// <summary>Gets the block types whose twin plays from the block's own text, without notes from another block (W20: the drums; W23: the sources).</summary>
-    public static IReadOnlyCollection<string> OwnText { get; } = ["drums", "drum-voice", "midi", "sequencer", "tracker", .. Sources];
+    public static IReadOnlyCollection<string> OwnText { get; } = ["drums", "drum-voice", "midi", "sequencer", "tracker", "speech", .. Sources];
 
     /// <summary>
     /// Whether the twin of an instrument or source gives this output (W19, W23): its main sound only. A SoundFont's sends, an import-audio's body and
@@ -265,12 +271,37 @@ public static class StreamingInstruments
             return Create(whole.Block, template, whole.Notes, whole.Timing, 1, seed, projectRoot, midi, measures, key, voiceBlocks, whole.Chokes, output, trackers);
         }
 
+        if (GainCurveReason(block) is not null) return null;
+        if (GainCurve.Has(block))
+        {
+            // gm, piano, ..., midi-render: Build renders at the default gain and follows the curve on the finished sound, as the last step
+            GainCurveLevels? gain;
+            try
+            {
+                int bar = ClipLevelStream.BarOf(timing);
+                block = GainCurve.Settle(UnitValues.Normalize(block, template.Sections), template, bar, timing.DeviceRate, timing.FirstBar, Math.Max(1, bars) * bar);
+                gain = GainCurveLevels.Of(block, template, bar, timing.DeviceRate);
+            }
+            catch (Ample.Core.Abstractions.AmpleException)
+            {
+                return null;   // Build refuses the curve; the take says why
+            }
+
+            if (gain is not null)
+            {
+                IStreamingInstrument? level = Create(
+                    GainCurve.Without(block), template, notes, timing, bars, seed, projectRoot, midi, measures, key, voiceBlocks, chokeInputs, output, trackers);
+                return level is null ? null : ClipLevelStream.WithGain(level, gain, timing);
+            }
+        }
+
         IStreamingInstrument? Straight(byte[]? played) =>
             CreateBare(block, template, played, timing, bars, seed, projectRoot, midi, measures, key, voiceBlocks, chokeInputs, output, trackers) is { } bare
                 // the volume, expression and pan of the clip come right after the instrument, as in the build: every twin is made here, so none can miss them
                 ? ClipLevelStream.Wrap(bare, played, timing) : null;
         if (notes is null || !Bends(block.Type) || !PitchBend.Has(notes)) return Straight(notes);
-        if (!BendsAfter(block.Type)) return null;   // a plugin: the bend is worked out on its whole take (BendReason)
+        if (extendedLabels.ContainsKey(block.Type)) return Straight(notes);   // a plugin: its own pump bends what it plays (PluginBend)
+        if (!BendsAfter(block.Type)) return null;
         // Build bends the whole sound of the block, with its levels in it, after it is rendered (PitchBend.Apply): the twin plays the notes without their bends, and its sound goes
         // through the same steps
         return Straight(PitchBend.Without(notes)) is not { } straight ? null
@@ -283,7 +314,7 @@ public static class StreamingInstruments
 
     /// <summary>
     /// Whether the sound of a block type is bent after it is made, live as in the build. Not a Delay Llama (it sings the bend), a sequencer (its channels bend by themselves), a
-    /// tracker (Build does not bend it), a source without notes, and not a plugin: its twin plays in real time and cannot be read ahead.
+    /// tracker (Build does not bend it), a source without notes, and not a plugin: its own pump bends it (PluginBend).
     /// </summary>
     /// <param name="blockType">The block type.</param>
     /// <returns>True when a bend of its notes is played live.</returns>
@@ -310,7 +341,6 @@ public static class StreamingInstruments
         // (the sample, drum, bass, piano, guitar and source twins play the floats of the take: see ToneStream and FloatFrameStream)
         if (TakePrecision.MakesFloat(block, timing.FloatMode) && block.Type != "synth" && !FloatTwinTypes.Contains(block.Type)) return null;
         if (SamplerTwoReason(block, chokeInputs) is not null) return null;
-        if (GainCurveReason(block) is not null) return null;   // gm, piano, ..., midi-render: Build applies the curve after the render
         if (block.Sections.Count > 0 && block.Type == "synth") return SynthTwoOf(block, template, notes, timing, bars, seed, projectRoot, key);
         if (block.Type == "synth")
         {
@@ -345,7 +375,7 @@ public static class StreamingInstruments
         if (block.Type == "drum-voice")
         {
             RenderRequest own = RequestOf(block, template, notes, timing, bars, seed, projectRoot);
-            return DrumVoiceOf(own with { Blocks = voiceBlocks }, FloatsOf(own));
+            return DrumVoiceOf(CutBy(own with { Blocks = voiceBlocks }, chokeInputs), FloatsOf(own));
         }
 
         // a sample set (W21): the folder Build finds; a set that is named but not found plays from its take
@@ -353,7 +383,7 @@ public static class StreamingInstruments
         {
             // a kit of voices made by a drum-voice block or a file (before the sample-set folder rules: synth:drums/mine.ampledrum has a slash)
             return DrumsTakeReason(block, projectRoot, voiceBlocks) is null
-                ? SynthKitOf(RequestOf(block, template, notes, timing, bars, seed, projectRoot) with { Blocks = voiceBlocks })
+                ? SynthKitOf(CutBy(RequestOf(block, template, notes, timing, bars, seed, projectRoot) with { Blocks = voiceBlocks }, chokeInputs))
                 : null;
         }
 
@@ -361,7 +391,7 @@ public static class StreamingInstruments
         string? folder = named ? SampleSet.FolderOf(projectRoot, block) : null;
         if ((named && folder is null) || (block.Type == "guitar" && folder is null)) return null;
         RenderRequest request = RequestOf(block, template, notes, timing, bars, seed, projectRoot) with { Blocks = voiceBlocks };
-        if (chokeInputs is not null && block.Type == "sampler") request = request with { Inputs = new Dictionary<string, byte[]>(request.Inputs.Concat(chokeInputs), StringComparer.Ordinal) };
+        request = CutBy(request, chokeInputs);
         long length = (long)request.BarCount * request.SamplesPerBar;
         if (midi is not null) request = request with { MidiPpq = midi.Ppq, MidiTempoMap = midi.Tempos, PerformanceEvents = midi.Events };
         if (block.Type == PhysicalRenderer.Type) return PhysicalStream.Of(request);
@@ -405,6 +435,10 @@ public static class StreamingInstruments
             : (p, v, _) => [OneShotSamplerRenderer.LiveHit(one, p, v), OneShotSamplerRenderer.LiveHit(two, p, v)];
         return new ToneStream("sampler", [left, right], 0, length, both, FloatsOf(request));
     }
+
+    // the notes and hits that cut the block, under the input names the build gives them
+    private static RenderRequest CutBy(RenderRequest request, IReadOnlyDictionary<string, byte[]>? cuts) => cuts is not { Count: > 0 } ? request
+        : request with { Inputs = new Dictionary<string, byte[]>(request.Inputs.Concat(cuts), StringComparer.Ordinal) };
 
     /// <summary>
     /// The built-in tone of a sequencer channel, played live (plan M25): a twin that plays only live notes. A key holds it for eight seconds at most.
@@ -509,8 +543,9 @@ public static class StreamingInstruments
     }
 
     /// <summary>
-    /// Why a drums block has no live twin and plays from its take, or null when it has one (or is no drums block): a voice section that takes its sound from another block or cuts a
-    /// group, voices of another block (<c>synth:</c>, which Build reads from the song and the twin cannot see), or a kit that is not found (its take is silence with AMP1129).
+    /// Why a drums block has no live twin and plays from its take, or null when it has one (or is no drums block): a voice section that takes its sound from
+    /// another block, voices of another block (<c>synth:</c>, which Build reads from the song and the twin cannot see), or a kit that is not found (its take is
+    /// silence with AMP1129).
     /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="projectRoot">The project folder, or null.</param>
@@ -521,11 +556,11 @@ public static class StreamingInstruments
         ArgumentNullException.ThrowIfNull(block);
         if (block.Type != "drums") return null;
         // a voice section (source, gain, pan of a lane) is in the hits Build makes (KitHitsOf reads it) and the twin adds those very hits; what the twin cannot see
-        // is a voice that takes its sound from a block that is not a drum-voice block of the song (a synth block played at a note), and the cuts of a choke section
-        // (the inputs choke~<group> come from other blocks)
+        // is a voice that takes its sound from a block that is not a drum-voice block of the song (a synth block played at a note). The cuts of its choke sections are in
+        // those hits too; the cuts that come from other blocks are inputs the caller gives (ChokeFeeds)
+        if (DrumKits.IsLegacy(block) && ChokeGroup.Voices(block).Count > 0) return $"the kit {DrumKits.Legacy} has no choke groups";
         foreach (SectionNode section in block.Sections.SelectMany(s => s.All().Prepend(s)))
         {
-            if (section.Kind == "choke") return "a voice in a choke group";
             if (section.Parameters.FirstOrDefault(p => p.Name == "source") is { } source && !SourceIsSeen(source.Value, projectRoot, voiceBlocks))
             {
                 return "voices of another block (synth:)";
@@ -562,9 +597,8 @@ public static class StreamingInstruments
     {
         ArgumentNullException.ThrowIfNull(block);
         if (RendersOnOpen(block.Type)) return "it is rendered once when the song opens, as Build renders it, and that rendering plays";
-        if (Ample.Language.ChokeGroup.Voices(block).Count > 0) return "a voice in a choke group";
-        if (song is not null && !ChokeFeedsAreNotes(block, song)) return "a drum block cuts it: its hits are in its take";
-        if (song is not null && BendReason(block, song) is { } bends) return bends;
+        if (song is null && ChokeGroup.Voices(block).Values.Any(v => v.Group.Length > 0)) return "a voice in a choke group";   // another block may cut it
+        if (song is not null && ChokeReason(block, song, projectRoot, voiceBlocks) is { } uncut) return uncut;
         return SamplerTwoReason(block, song is null ? null : PlannedChokeInputs(block, song)) ?? GainCurveReason(block) ?? SynthTwoReason(block)
             ?? DrumsTakeReason(block, projectRoot, voiceBlocks) ?? ModalReason(block)
             ?? (block.Type == "macro" ? MacroStream.TakeReason(block) : null)
@@ -583,31 +617,6 @@ public static class StreamingInstruments
     /// <returns>The name of the input.</returns>
     public static string NotesInput(string type) => type == "drums" ? "trigger" : "notes";
 
-    /// <summary>
-    /// Why a plugin plays its take because of the clip it plays (the other instruments bend live, <see cref="BendsAfter"/>): the clip bends the pitch
-    /// (its <c>bend</c> curve, or the bend of a note), which the build works out on
-    /// the whole take. The clip is found through the note blocks between.
-    /// </summary>
-    /// <param name="block">The instrument.</param>
-    /// <param name="song">The blocks of the song.</param>
-    /// <returns>A short reason, or null.</returns>
-    public static string? BendReason(BlockNode block, IReadOnlyCollection<BlockNode> song)
-    {
-        ArgumentNullException.ThrowIfNull(block);
-        ArgumentNullException.ThrowIfNull(song);
-        if (BendsAfter(block.Type) || !Bends(block.Type) || !(Types.Contains(block.Type) || extendedLabels.ContainsKey(block.Type))) return null;
-        BlockNode? at = block;
-        for (int step = 0; step < 32 && at?.Froms.FirstOrDefault(f => !f.Disabled && f.Input == NotesInput(at.Type)) is { } from; step++)
-        {
-            at = song.FirstOrDefault(b => b.Name == from.Block);
-            if (at?.Type != "midi-clip") continue;
-            bool bends = at.Parameters.Any(p => (p.Name == "bend" && p.Value.Trim().Trim('"').Length > 0) || (p.Name == "notes" && p.Value.Contains("bend", StringComparison.Ordinal)));
-            return bends ? $"its clip {at.Name} bends the pitch, which is worked out on the whole take" : null;
-        }
-
-        return null;
-    }
-
     // the names of the choke inputs a caller that knows the song gives to Create (empty values: only the names count for the reason)
     private static Dictionary<string, byte[]> PlannedChokeInputs(BlockNode block, IEnumerable<BlockNode> song) =>
         ChokeFeeds(block, song).ToDictionary(f => f.Input, _ => Array.Empty<byte>(), StringComparer.Ordinal);
@@ -623,33 +632,6 @@ public static class StreamingInstruments
         ArgumentNullException.ThrowIfNull(block);
         if (block.Type != ModalRenderer.Type) return null;
         return block.Froms.Any(f => !f.Disabled && ModalStream.SoundInputs.Contains(f.Input)) ? "its blow-in, strike-in or fm-in is not read live" : null;
-    }
-
-    /// <summary>The most voices a modal block with the 64-mode resonator (model modal) plays live; more play from the take (see <see cref="LiveLoadReason"/>).</summary>
-    public const int MaxLiveModalVoices = 1;
-
-    /// <summary>
-    /// Why a block that has an exact twin still plays its take where the audio thread must keep up (the Fuse live tree): the resonator of model modal
-    /// costs about half a core per voice (64 band-pass modes at 32 kHz, 95 % of the time; twin cost bench of 2026-12-10), so two voices miss real
-    /// time on one core. The other models stay far below it (8 voices about 0.2 to 0.4 of a core). Not a rule of Build or of the segments, which render ahead.
-    /// </summary>
-    /// <param name="block">The block.</param>
-    /// <returns>A short reason, or null.</returns>
-    public static string? LiveLoadReason(BlockNode block)
-    {
-        ArgumentNullException.ThrowIfNull(block);
-        if (block.Type != ModalRenderer.Type) return null;
-        string Written(string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') ?? string.Empty;
-        string model = Written("model");
-        if (model.Length > 0 && !model.Equals("modal", StringComparison.OrdinalIgnoreCase)) return null;
-        if (!int.TryParse(Written("voices"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int voices))
-        {
-            return null;
-        }
-
-        return voices > MaxLiveModalVoices
-            ? $"model modal with {voices} voices needs about {voices / 2.0:0.#} cores live (half a core per voice): it plays from its take"
-            : null;
     }
 
     /// <summary>
@@ -669,7 +651,7 @@ public static class StreamingInstruments
     }
 
     /// <summary>
-    /// Where the cuts of a sampler 2.0 come from, as Build reads them: the connections written to its <c>choke</c> input and the links of its choke group
+    /// Where the cuts of a sampler 2.0 or of the voices of a drum block come from, as Build reads them: the connections written to its <c>choke</c> input and the links of its choke group
     /// (<see cref="ChokeGroup.Links"/>: the notes of the samplers that cut the group and the hits of the drum blocks that cut it). Empty for any other block.
     /// </summary>
     /// <param name="block">The block.</param>
@@ -679,15 +661,95 @@ public static class StreamingInstruments
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(song);
+        if (block.Type is "drums" or "drum-voice") return ChokeGroup.Links(block, song);
         if (block.Type != "sampler" || block.Sections.Count == 0) return [];
         return [.. block.Froms.Where(f => !f.Disabled && ChokeGroup.IsChokeInput(f.Input)), .. ChokeGroup.Links(block, song)];
     }
 
-    /// <summary>Whether every cut of a sampler 2.0 is a note of a clip or of another sampler (what the twin can read); the hits of a drum block are in its take only.</summary>
+    /// <summary>
+    /// Why a block that is cut (a choke group) cannot be cut live, or null: every cut must be a note of a clip or a hit of a drum block whose hits can be worked out (<see cref="CutsOf"/>).
+    /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="song">The blocks of the song.</param>
-    /// <returns>True when the planner can give the twin all its choke inputs.</returns>
-    public static bool ChokeFeedsAreNotes(BlockNode block, IEnumerable<BlockNode> song) => ChokeFeeds(block, song).All(f => f.Output == "notes");
+    /// <param name="projectRoot">The project folder, or null.</param>
+    /// <param name="voiceBlocks">The drum-voice blocks of the song by name, or null.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? ChokeReason(BlockNode block, IReadOnlyCollection<BlockNode> song, string? projectRoot, IReadOnlyDictionary<string, BlockNode>? voiceBlocks)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(song);
+        if (ChokeGroup.Voices(block).Count > 0 && song.FirstOrDefault(b => !b.Skipped && ChokeGroup.Loop(block, b) is not null) is { } loop)
+        {
+            return $"it and {loop.Name} cut each other, which the build refuses";
+        }
+
+        foreach (FromLine feed in ChokeFeeds(block, song).Where(f => f.Output != "notes"))
+        {
+            BlockNode? cutter = song.FirstOrDefault(b => b.Name == feed.Block);
+            if (cutter?.Type is not ("drums" or "drum-voice")) return $"{feed.Block} cuts it and its hits cannot be read live";
+            if (DrumsTakeReason(cutter, projectRoot, voiceBlocks) is { } why) return $"{cutter.Name} cuts it and its hits cannot be read live: {why}";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The hits of a drum block that cut a choke group, as the output <c>choke~&lt;group&gt;</c> of its build: worked out from its pattern, with no sound made of it.
+    /// </summary>
+    /// <param name="block">The drums or drum-voice block.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="output">The output (<see cref="ChokeGroup.OutputName"/>).</param>
+    /// <param name="timing">Where the take sits in the song.</param>
+    /// <param name="bars">The bars of the take.</param>
+    /// <param name="seed">The block's seed as the build gives it.</param>
+    /// <param name="projectRoot">The project.</param>
+    /// <param name="voiceBlocks">The drum-voice blocks of the song by name, or null.</param>
+    /// <returns>The notes data of the output, or null when the hits cannot be made (the take says why).</returns>
+    public static byte[]? CutsOf(BlockNode block, TemplateSpec template, string output, StreamTiming timing, int bars, ulong seed, string projectRoot,
+        IReadOnlyDictionary<string, BlockNode>? voiceBlocks)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(timing);
+        if (timing.Song is not null)
+        {
+            return RenderClock.Live(block, template, null, null, timing, bars, projectRoot) is { } whole
+                ? CutsOf(whole.Block, template, output, whole.Timing, 1, seed, projectRoot, voiceBlocks) : null;
+        }
+
+        block = RenderClock.FromBarOne(UnitValues.Normalize(block, template.Sections));
+        if (DrumsTakeReason(block, projectRoot, voiceBlocks) is not null) return null;
+        RenderRequest request = RequestOf(block, template, null, timing, bars, seed, projectRoot) with { Blocks = voiceBlocks };
+        try
+        {
+            return KitHitsOf(request)?.Chokes.FirstOrDefault(o => o.Role == output)?.Data;
+        }
+        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
+        {
+            return null;
+        }
+    }
+
+    // the hits of a drum block on whatever it plays: the kit of its own voices, a kit of a drum-voice block or a file, a built-in kit, a sample set
+    private static SampledInstruments.KitHits? KitHitsOf(RenderRequest request)
+    {
+        BlockNode block = request.Block;
+        if (block.Type == "drum-voice") return DrumVoiceRenderer.PatternHitsOf(request);
+        if (DrumKitSources.IsSynth(DrumKitSources.KitOf(block)))
+        {
+            string source = DrumKitSources.KitOf(block);
+            SampleSet made = DrumVoiceRenderer.SetOfSource(request, source, DrumKitSources.VoicesOf(source, request.ProjectRoot, request.Blocks, block.Name).Item1);
+            return SampledInstruments.KitHitsOf(request, made.Folder, made);
+        }
+
+        if (DrumKits.NameOf(block) is { } kit && DrumKits.IsVoiceKit(kit))
+        {
+            SampleSet set = DrumVoiceRenderer.SetOfKit(request, kit);
+            return SampledInstruments.KitHitsOf(request, set.Folder, set);
+        }
+
+        return SampleSet.FolderOf(request.ProjectRoot, request.AmpleRoot, block) is { } folder ? SampledInstruments.KitHitsOf(request, folder) : null;
+    }
 
     /// <summary>
     /// Why a synth 2.0 block plays its take, or null when its twin plays it (plan instrument-depth ID15): the follow source listens to the key input, which a twin
@@ -746,18 +808,58 @@ public static class StreamingInstruments
     }
 
     /// <summary>
-    /// Why an instrument whose gain curve Build applies after the render (<see cref="GainCurve.Types"/>: gm, piano, bass, guitar, sampler, ...) plays its take, or null:
-    /// its live twin would play the gain as a number. One rule for Create
-    /// and <see cref="TakeReason"/>.
+    /// Why an instrument with a moving gain (<see cref="GainCurve.Types"/>: gm, piano, bass, guitar, sampler, ...) plays its take, or null: its twin follows
+    /// auto, lfo and env as the build does (<see cref="GainCurveLevels"/>), not a fade or a control. One rule for Create and <see cref="TakeReason"/>.
     /// </summary>
     /// <param name="block">The block.</param>
     /// <returns>A short reason, or null.</returns>
-    public static string? GainCurveReason(BlockNode block) => GainCurve.Has(block) ? "a curve on its gain is applied by Build after the render: it plays its take" : null;
+    public static string? GainCurveReason(BlockNode block) => GainCurve.Has(block) && !GainCurve.Follows(block) ? "a fade or a control on its gain is not followed live: it plays its take" : null;
 
     /// <summary>Whether a block type has no live twin and is rendered once, off the audio thread, when the song opens (speech): Pulse plays that rendering.</summary>
     /// <param name="blockType">The block type.</param>
     /// <returns>True for speech.</returns>
     public static bool RendersOnOpen(string blockType) => blockType is "speech";
+
+    /// <summary>Whether a block plays live where the sound is played at its own pace (the live tree of the Studio): the types with a twin, and speech.</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <returns>True when the live tree may ask for its twin.</returns>
+    public static bool PlaysInRealTime(string blockType) => Types.Contains(blockType) || blockType == "speech";
+
+    /// <summary>Waits until a twin that is made beside the sound (speech) has its sound: before the first play, so that the song does not start without it.</summary>
+    /// <param name="instrument">The twin.</param>
+    /// <returns>False when its sound cannot be made (the build refuses the block): the take plays and says why. True at once for any other twin.</returns>
+    public static Task<bool> WhenReady(IStreamingInstrument instrument)
+    {
+        ArgumentNullException.ThrowIfNull(instrument);
+        return ChannelFold.Inside(instrument) is SpeechStream speech ? speech.Finished : Task.FromResult(true);
+    }
+
+    /// <summary>
+    /// The twin of a speech block for the live tree of the Studio, which plays at the pace of the sound: its voice is made on a thread beside it and the twin does not wait for it. What
+    /// works ahead of the sound (Pulse, an export) must not use it; it plays the take (<see cref="RendersOnOpen"/>).
+    /// </summary>
+    /// <param name="block">The block as the song has it.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="notes">The notes of words mode, or null.</param>
+    /// <param name="timing">Where the take sits in the song.</param>
+    /// <param name="bars">The bars of the take.</param>
+    /// <param name="seed">The block's seed as the build gives it.</param>
+    /// <param name="projectRoot">The project.</param>
+    /// <returns>The instrument, or null: the take plays.</returns>
+    public static IStreamingInstrument? SpeechInRealTime(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(timing);
+        if (timing.Song is not null)
+        {
+            return RenderClock.Live(block, template, notes, null, timing, bars, projectRoot) is { } whole
+                ? SpeechInRealTime(whole.Block, template, whole.Notes, whole.Timing, 1, seed, projectRoot) : null;
+        }
+
+        BlockNode read = RenderClock.FromBarOne(UnitValues.Normalize(block, template.Sections));
+        return SpeechStream.Of(RequestOf(read, template, notes, timing, bars, seed, projectRoot));
+    }
 
     /// <summary>An instrument that plays a take as it is (a block with no live twin): exact, no live notes, no allocation while it plays.</summary>
     /// <param name="blockType">The block type.</param>
@@ -916,7 +1018,8 @@ public static class StreamingInstruments
         int count = Math.Max(1, bars);
         Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal);
         if (notes is not null) inputs["notes"] = notes;
-        HashSet<int> active = [.. Enumerable.Range(timing.FirstBar, count)];
+        // a song with later tempos shows the block as one bar; which bars it sounds in is then in the span
+        HashSet<int> active = timing.Span is null ? RenderClock.PlayedBars(block, timing.FirstBar, count) : [.. Enumerable.Range(timing.FirstBar, count)];
         return new RenderRequest(block, template, rate, samplesPerBar, timing.FirstBar, count, active, inputs, seed, projectRoot)
         {
             BeatsPerBar = timing.BeatsPerBar,
@@ -1197,7 +1300,23 @@ public static class StreamingInstruments
         }
 
         if (Automation.Is(T("cutoff")) && (cutoffs = LiveCurve.OfCenti(T("cutoff"), timing, 40, 20000)) is null) return null;
-        if (Automation.Is(T("detune"))) return null;   // a curve on the detune: the take plays
+        if (Automation.Is(T("detune")))
+        {
+            // the voices read it at every sample of the take, as in the build; not a curve the reader follows (a fade, a control): the take plays
+            int[]? detune = null;
+            try
+            {
+                if (length <= int.MaxValue) detune = SynthRenderer.DetuneCurveOf(T("detune"), samplesPerBar, rate, timing.FirstBar, (int)length);
+            }
+            catch (Ample.Core.Abstractions.AmpleException)
+            {
+                // Build refuses the curve; the take says why
+            }
+
+            if (detune is null) return null;
+            settings = settings with { DetuneCurve = detune };
+        }
+
         (List<SynthRenderer.SynthNote> notesOf, Dictionary<int, List<(int Start, int End, int Pitch)>> paths) = SynthRenderer.VoicesOf(
             notes, timing.FirstBar, Math.Max(1, bars), samplesPerBar, (decimal)timing.BeatsPerBar, rate, tieFrames ?? TieJoin.FramesOf(T("ties"), timing.AmpleVersion));
         long origin = (long)(timing.FirstBar - 1) * samplesPerBar;   // attack, decay, sustain and release as curves: read at each note's start, as Synth.cs does
@@ -1304,7 +1423,9 @@ public static class StreamingInstruments
         {
             if (settings is null) return null;
             // made here (not on the audio thread): a note held until it is let go, centred, the block's sound
-            SynthRenderer.SynthNote note = new(0, int.MaxValue / 4, Math.Clamp(pitch, 0, 127), Math.Clamp(velocity, 1, 127), 0, 0, 0, -1, 100, false, false, 0);
+            // (a curve on the detune is read from where the song is now)
+            int start = settings.DetuneCurve is null ? 0 : (int)Math.Clamp(Position, 0, LengthFrames);
+            SynthRenderer.SynthNote note = new(start, int.MaxValue / 4, Math.Clamp(pitch, 0, 127), Math.Clamp(velocity, 1, 127), 0, 0, 0, -1, 100, false, false, 0);
             return new SynthLiveEvent(new SynthRenderer.SynthVoice(note, null, settings, rate), pitch);
         }
 

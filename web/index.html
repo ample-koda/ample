@@ -6,13 +6,25 @@
 <link rel="apple-touch-icon" href="assets/icon/ample-256.png">
 <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#161a1f">
+<script src="/app/theme-boot.js"></script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AMPLE">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AMPLE</title>
-<style>#boot{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0b0d1a;color:#c9cbff;font:14px system-ui,Segoe UI,sans-serif;transition:opacity .35s ease}#boot.done{opacity:0;pointer-events:none}#boot .boot-logo{font-size:44px;font-weight:800;letter-spacing:.12em;background:linear-gradient(100deg,#2de2ff,#ff4fd8);-webkit-background-clip:text;background-clip:text;color:transparent}#boot .boot-bar{width:220px;height:4px;border-radius:2px;background:#1b1f3a;overflow:hidden}#boot .boot-bar i{display:block;height:100%;width:40%;border-radius:2px;background:linear-gradient(90deg,#19e3c8,#ff4fd8);animation:bootslide 1.1s ease-in-out infinite}@keyframes bootslide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}@media (prefers-reduced-motion:reduce){#boot .boot-bar i{animation:none;width:100%}}</style>
+<style>
+#boot{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  background:var(--bg,#0b0d1a);color:var(--dim,#c9cbff);font:14px system-ui,Segoe UI,sans-serif;transition:opacity .35s ease}
+#boot.done{opacity:0;pointer-events:none}
+#boot .boot-logo{font-size:44px;font-weight:800;letter-spacing:.12em;background:
+  linear-gradient(100deg,#2de2ff,#ff4fd8);-webkit-background-clip:text;background-clip:text;color:transparent}
+#boot .boot-bar{width:220px;height:4px;border-radius:2px;background:var(--panel2,#1b1f3a);overflow:hidden}
+#boot .boot-bar i{display:block;height:100%;width:40%;border-radius:2px;background:linear-gradient(90deg,#19e3c8,#ff4fd8);
+  animation:bootslide 1.1s ease-in-out infinite}
+@keyframes bootslide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+@media (prefers-reduced-motion:reduce){#boot .boot-bar i{animation:none;width:100%}}
+</style>
 <link rel="stylesheet" href="/styles/tokens.css">
 <link rel="stylesheet" href="/styles/app.css">
 <link rel="stylesheet" href="/styles/skin.css">
@@ -34,14 +46,35 @@
 <link rel="stylesheet" href="/styles/nectar-2.css">
 <link rel="stylesheet" href="/styles/nectar-3.css">
 <link rel="stylesheet" href="/styles/nectar-4.css">
+<link rel="stylesheet" href="/styles/phone-frame.css">
 <link rel="stylesheet" href="/styles/menu.css">
+<link rel="stylesheet" href="/styles/shell.css">
+<link rel="stylesheet" href="/styles/themes/metal.css">
+<link rel="stylesheet" href="/styles/themes/neon.css">
+<link rel="stylesheet" href="/styles/themes/dark.css">
+<link rel="stylesheet" href="/styles/themes/native.css">
+<link rel="stylesheet" href="/styles/themes/views.css">
 </head>
 <body>
 <div id="boot" role="status" aria-live="polite"><div class="boot-logo">AMPLE</div><div class="boot-bar"><i></i></div><span>Loading the studio…</span></div>
 <header>
   <h1 id="brand" title="AMPLE: Assisted Music Programming Language Experience"><img src="assets/logo/ample-logo.svg" alt="AMPLE" width="92" height="28" decoding="async"></h1>
-  <button id="btn-projects">Projects</button>
+  <nav id="menubar" role="menubar" aria-label="Menu"></nav>
+  <button id="h-search" type="button" aria-label="Search blocks and commands"><svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path
+    d="m16 16 4.5 4.5"/></svg><span>Search blocks and commands</span><kbd></kbd></button>
+  <span class="sp h-top-sp"></span>
+  <span id="h-conn" role="status" data-state="on"><i aria-hidden="true"></i><span>Connected</span></span>
+  <button id="h-project" type="button" title="The project that is open. Click for the other projects." hidden></button>
   <span id="b-line" class="badge" title="The branch you are working on. Saving puts a new checkpoint on it."></span>
+  <button id="btn-fs" type="button" aria-pressed="false" aria-label="Full screen" title="Full screen on or off (F11)" hidden>⛶</button>
+  <span class="h-break" aria-hidden="true"></span>
+  <button id="btn-new" type="button" title="New song" aria-label="New song"><svg viewBox="0 0 24 24" width="16" height="16" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path
+    d="M14 3v4h4M12 11v6m-3-3h6"/></svg></button>
+  <button id="btn-projects" title="Projects" aria-label="Projects"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6l2 2.5h10V19H3z"/></svg><span class="lab">
+    Projects</span></button>
   <span class="hgroup" role="group" aria-label="Save, checkpoint, undo and redo"><button id="btn-save" title="Save (Ctrl+S)" aria-label="Save"><span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></svg></span><span class="lab"> Save</span></button><span id="b-dirty" class="badge peek" style="display:none" title="The working copy differs from the saved file. Save writes it to the file.">● changed</span><span id="save-ctl-top"></span>
   <button id="btn-cp" title="Make a checkpoint: a named state of the files of your branch, that you can come back to. You choose whether unsaved drafts are saved first or only the saved files are taken.">Checkpoint...</button>
   <button id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo"><span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span><span class="lab"> Undo</span></button><button id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></span><span class="lab"> Redo</span></button></span>
@@ -53,7 +86,6 @@
   <span class="more-menu"><button id="btn-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-popup" aria-label="More: save, checkpoint, panels, help" title="More">⋯</button><span id="more-popup" class="transport-popup" role="menu" hidden></span></span>
   <button id="btn-keys" type="button" aria-pressed="false" aria-label="Keyboard" title="Touch keyboard and MIDI in: play the selected clip or instrument"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 6v6M12 6v6M17 6v6M2 12h20"/></svg></button>
   <button id="btn-koda" type="button" aria-pressed="false" aria-label="Koda, the helper" title="Koda: show or hide (Ctrl+K asks)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></button>
-  <button id="btn-fs" type="button" aria-pressed="false" aria-label="Full screen" title="Full screen on or off (F11)" hidden>⛶</button>
   <span class="help-menu"><button id="btn-help" class="help-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="help-popup" aria-label="Guide, help and about" title="Guide, help and about">?</button><span id="help-popup" class="transport-popup help-popup" role="menu" hidden><a role="menuitem" href="/guide/" target="_blank" title="The guide: explains how AMPLE works, with pictures and a dictionary">Guide</a><a role="menuitem" href="/help" target="_blank">Help</a><button id="btn-select-guard" data-select-guard type="button" role="menuitemcheckbox" aria-checked="true" title="On: the text of labels and buttons cannot be selected by accident (fields, editors, logs and errors still can). Off: text can be selected everywhere.">Stop accidental text selection</button><button id="btn-playlist-view" data-playlist-view-state type="button" role="menuitemcheckbox" aria-checked="false" title="Turns on the Playlist tab next to the Arrangement: the song as lines with clips, chains and cables. It changes nothing in the song.">Playlist view (beta)</button><button id="btn-about" type="button" role="menuitem">About AMPLE</button></span></span>
 </header>
 <div id="banner" class="banner"></div>
@@ -140,6 +172,7 @@
     </svg>Assistant</button>
     <button data-t="mixer">Mixer</button>
     <button data-t="log">Log</button>
+    <button data-t="errors">Error List</button>
     <span class="sp"></span><button id="b-min" title="Collapse">▾</button>
   </div>
   <div id="bbody">
@@ -177,11 +210,17 @@
     <div class="bsec" id="b-mixer"></div>
     <div class="bsec" id="b-project"></div>
     <div class="bsec" id="b-var"></div>
+    <div class="bsec" id="b-errors"></div>
     <div class="bsec" id="b-assistant"></div>
       <div class="bsec" id="b-log"><div class="build-log-head"><div class="log-tabs"><button type="button" data-log-tab="build" class="on">Build log</button><button type="button" data-log-tab="project">Project log</button><button type="button" data-log-tab="song">Song log</button></div><div id="log-actions"><button id="blog-export" type="button" title="Download the build log as a text file">Export .txt</button><button id="blog-clear" type="button" title="Clear all build log entries">Clear log</button></div></div><div id="blog" class="note log-tab-content"></div><div id="plog" class="note log-tab-content" hidden></div><div id="slog" class="note log-tab-content" hidden></div></div>
   </div>
 </div>
 
+<footer id="statusbar" aria-label="Status">
+  <button id="sb-message" type="button" aria-label="Recent messages" title="The last message. Click for the earlier ones."></button>
+  <span class="sp"></span>
+  <span id="sb-saved"></span><span id="sb-branch"></span><span id="sb-audio"></span>
+</footer>
 <div id="pm"></div>
 <div id="menu"></div><div id="toast" popover="manual"></div><dialog id="session-warning" aria-labelledby="session-warning-title"><h2 id="session-warning-title">AMPLE session expired</h2><p>This tab's session was rejected. Project edits will not save.</p><p id="session-plain">Open the current link printed by <code>ample open</code> in a new tab; reloading this tab cannot restore an expired token.</p><p id="session-login" hidden><a class="session-signin" href="/login">Sign in again</a> to continue. Reloading this tab is not enough.</p></dialog>
 <dialog id="dlg"><form method="dialog"><h3 id="dlg-t"></h3><p id="dlg-b" style="white-space:pre-line"></p><div class="row" id="dlg-extra"></div><div class="row" id="dlg-btns"></div></form></dialog>

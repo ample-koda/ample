@@ -304,6 +304,7 @@ public static partial class Oscillators
                     bool placeMoves = lanePan is not null || laneSpread is not null;
                     bool split = osc.split, nectar = osc.nectar, centred = o.Centred && o.Wave == "pulse";
                     Wavetable? table = osc.table;
+                    double pitchBefore = double.NaN, offsetBefore = 0, hzBefore = 0;   // a held note asks for the same frequency at every frame
                     for (long f = G; f < target; f++)
                     {
                         long at0 = Math.Min(f, frames - 1);
@@ -311,9 +312,17 @@ public static partial class Oscillators
                         double frameOffset = laneDetune is null && lanePitchSpread is null
                             ? offset
                             : (x * (laneDetune?[li] ?? u.Detune) / 100) + (x * (lanePitchSpread?[li] ?? u.PitchSpread) * 12);
-                        double hz = laneSemis is null && laneCents is null
-                            ? Frequency(o, pitch(at0), frameOffset)
-                            : Frequency(o, laneSemis?[li] ?? o.Semitones, laneCents?[li] ?? o.Cents, pitch(at0), frameOffset);
+                        double pitchNow = pitch(at0);
+                        if (laneSemis is not null || laneCents is not null)
+                        {
+                            hzBefore = Frequency(o, laneSemis?[li] ?? o.Semitones, laneCents?[li] ?? o.Cents, pitchNow, frameOffset);
+                        }
+                        else if (pitchNow != pitchBefore || frameOffset != offsetBefore)
+                        {
+                            (pitchBefore, offsetBefore, hzBefore) = (pitchNow, frameOffset, Frequency(o, pitchNow, frameOffset));
+                        }
+
+                        double hz = hzBefore;
                         double sum = 0, sumR = 0;
                         int points = nectar ? NectarPoints(hz) : 1;
                         double widthNow = laneWidth?[li] ?? o.PulseWidth, positionNow = lanePosition?[li] ?? o.TablePosition;

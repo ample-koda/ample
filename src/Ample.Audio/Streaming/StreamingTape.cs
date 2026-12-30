@@ -24,6 +24,8 @@ public static partial class StreamingEffects
         private readonly ToTape9Core tape = tape;
         private readonly TapeDustCore dust = dust;
 
+        private TakePlace place;   // the wave and the noise follow the frame, also after a jump
+
         public string BlockType => "tape";
 
         /// <summary>Gets a value indicating whether the tape reads and gives floats (ample 3): the cores run on the floats, nothing rounded or clipped.</summary>
@@ -34,6 +36,21 @@ public static partial class StreamingEffects
         public bool TakesFloat(bool inputFloat) => Floats;
 
         public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            int before = place.Next(takeFrame, frames, out long to);
+            if (before > 0) Run(interleaved, before);
+            if (to < 0)
+            {
+                if (takeFrame >= 0) tape.Playing(takeFrame + frames);
+                return;
+            }
+
+            tape.PlaceAt(to, place.Rang);
+            dust.PlaceAt(to);
+            Run(interleaved[(before * 2)..], frames - before);
+        }
+
+        private void Run(Span<float> interleaved, int frames)
         {
             for (int f = 0; f < frames; f++)
             {
@@ -57,6 +74,27 @@ public static partial class StreamingEffects
 
         public void Process(Span<int> interleaved, int frames)
         {
+            place.GoOn(frames);
+            Run(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            int before = place.Next(takeFrame, frames, out long to);
+            if (before > 0) Run(interleaved, before);
+            if (to < 0)
+            {
+                if (takeFrame >= 0) tape.Playing(takeFrame + frames);
+                return;
+            }
+
+            tape.PlaceAt(to, place.Rang);
+            dust.PlaceAt(to);
+            Run(interleaved[(before * 2)..], frames - before);
+        }
+
+        private void Run(Span<int> interleaved, int frames)
+        {
             for (int f = 0; f < frames; f++)
             {
                 int i = f * 2;
@@ -71,6 +109,7 @@ public static partial class StreamingEffects
         {
             tape.Reset();
             dust.Reset();
+            place = default;
         }
     }
 }

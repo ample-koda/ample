@@ -111,6 +111,15 @@ public static partial class MixChannels
         return block.Froms.Any(f => !f.Disabled && f.Input == name) || ControlExpression.LooksLike((block.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? string.Empty).Trim().Trim('"'));
     }
 
+    /// <summary>Whether a control moves the level or the pan of an input above the <see cref="Listed"/> ones of the template.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>True for such a mixer or bus.</returns>
+    public static bool SteeredAboveListed(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return block.Type is "mixer" or "bus" && NamesOf(block).Skip(2 * Listed).Any(name => Steered(block, name));
+    }
+
     /// <summary>The name of the parameter of an input.</summary>
     /// <param name="kind">gain, pan or level.</param>
     /// <param name="input">The input, 1 for audio1.</param>

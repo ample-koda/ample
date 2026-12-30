@@ -1,0 +1,33 @@
+{
+  "about": "The waveform on a card of the board: the styles, the height of each step and what is drawn",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/BlockWaves.cs",
+      "js": "web/lib/wave-shape.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/BlockWaves.cs",
+      "js": "web/app/block-waves.js"
+    }
+  ],
+  "tolerance": 0.000001,
+  "cases": [
+    {"fn":"choices","name":"the styles and their words, the default first","in":{},"out":[{"value":"head","label":"Behind the name"},{"value":"bars","label":"Bars"},{"value":"hills","label":"Hills"},{"value":"leds","label":"LEDs"},{"value":"row","label":"Row below"}],"rule":"the words of ProjectBlockWaves and of the View menu, the default (head) first"},
+    {"fn":"levels","name":"one step for each column","in":{"pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"count":4},"out":[0.5,0.25,0,1],"rule":"the largest |min| or |max| of a step, divided by the largest of all steps (1)"},
+    {"fn":"levels","name":"two columns in a step: the loudest counts","in":{"pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"count":2},"out":[0.5,1],"rule":"step i holds the columns from floor(i * 4 / 2): max(0.5, 0.25) and max(0, 1)"},
+    {"fn":"levels","name":"more steps than columns","in":{"pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"count":8},"out":[0.5,0.5,0.25,0.25,0,0,1,1],"rule":"step i starts at column floor(i * 4 / 8) and holds at least one"},
+    {"fn":"levels","name":"three steps over four columns","in":{"pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"count":3},"out":[0.5,0.25,1],"rule":"the steps start at the columns 0, 1 and 2, the last one holds 2 and 3"},
+    {"fn":"levels","name":"the loudest step is 1, also of a soft sound","in":{"pairs":[-0.125,0.0625,0,0.25],"count":2},"out":[0.5,1],"rule":"0.125 / 0.25 and 0.25 / 0.25"},
+    {"fn":"levels","name":"under 0.0005 is silence","in":{"pairs":[-0.000244140625,0,0,0.000244140625],"count":2},"out":[0,0],"rule":"1/4096 is less than 0.0005, so it counts as silence"},
+    {"fn":"shape","name":"bars","in":{"style":"bars","pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"width":32,"height":46},"out":{"boxes":[[4,23,4,20],[10,33,4,10],[22,3,4,40]]},"rule":"side 4, foot 3: floor 43, height 46 - 6 = 40; a step is 6 wide, a bar 4; the levels 0.5, 0.25, 0, 1 times 40, and level 0 has no bar"},
+    {"fn":"shape","name":"behind the name: thinner bars","in":{"style":"head","pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"width":24,"height":26},"out":{"boxes":[[4,13,2,10],[8,18,2,5],[16,3,2,20]]},"rule":"a step is 4 wide, a bar 2; floor 23, height 20"},
+    {"fn":"shape","name":"a row uses the bars","in":{"style":"row","pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"width":32,"height":26},"out":{"boxes":[[4,13,4,10],[10,18,4,5],[22,3,4,20]]},"rule":"the step of the bars (6); floor 23, height 20"},
+    {"fn":"shape","name":"hills: from the floor over the middle of each step to the floor","in":{"style":"hills","pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"width":20,"height":46},"out":{"polygon":[[4,43],[5.5,23],[8.5,33],[11.5,43],[14.5,3],[16,43]]},"rule":"a step is 3 wide; the points stand at 4 + (i + 0.5) * 3, at 43 - level * 40"},
+    {"fn":"shape","name":"LEDs","in":{"style":"leds","pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"width":40,"height":62},"out":{"boxes":[[4,55,6,4],[4,48,6,4],[4,41,6,4],[4,34,6,4],[12,55,6,4],[12,48,6,4],[28,55,6,4],[28,48,6,4],[28,41,6,4],[28,34,6,4],[28,27,6,4],[28,20,6,4],[28,13,6,4],[28,6,6,4]]},"rule":"height 56 is 8 rows of 7, a step is 8 wide, a light 6 by 4; 8 times the levels 0.5, 0.25, 0 and 1 is 4, 2, 0 and 8 lights"},
+    {"fn":"shape","name":"LEDs halfway between two rows go to the even one","in":{"style":"leds","pairs":[-0.0625,0,-0.1875,0,-0.3125,0,-1,0],"width":40,"height":62},"out":{"boxes":[[12,55,6,4],[12,48,6,4],[20,55,6,4],[20,48,6,4],[28,55,6,4],[28,48,6,4],[28,41,6,4],[28,34,6,4],[28,27,6,4],[28,20,6,4],[28,13,6,4],[28,6,6,4]]},"rule":"8 rows times 0.0625, 0.1875 and 0.3125 is 0.5, 1.5 and 2.5: Math.Round of .NET gives 0, 2 and 2"},
+    {"fn":"shape","name":"a very soft step still has a bar of 1","in":{"style":"bars","pairs":[-0.001953125,0,-1,0],"width":20,"height":26},"out":{"boxes":[[4,22,4,1],[10,3,4,20]]},"rule":"level 1/512 of a height of 20 is under 1, and a step with sound has a bar of at least 1"},
+    {"fn":"shape","name":"no sound yet","in":{"style":"bars","pairs":[],"width":32,"height":46},"out":{"boxes":[]},"rule":"without columns there is nothing to draw"},
+    {"fn":"shape","name":"no height left","in":{"style":"leds","pairs":[-0.5,0.25,-0.25,0.125,0,0,-1,0.5],"width":32,"height":6},"out":{"boxes":[]},"rule":"height 6 - 6 = 0 leaves no room"},
+    {"fn":"shape","name":"silence has no LEDs","in":{"style":"leds","pairs":[0,0,0,0],"width":32,"height":46},"out":{"boxes":[]},"rule":"every level is 0, so no row is lit"}
+  ]
+}

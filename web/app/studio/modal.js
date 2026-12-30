@@ -41,6 +41,7 @@ import { barFrames, tailPlays } from '../../lib/master-tail.mjs';
 import { meterAudio } from '../../lib/clientside-meter.mjs';
 import { onPlayer, peaksOf, play, playTransient, playLivePreview, updateLivePreview, replaceLivePreviewImpulse, setAuditionBlock, playerState, seekFraction, setLoop, setLoopRegion, stop } from '../player.js';
 import { scrubBar } from './scrub.js';
+import { bypassInChain, liveButton } from './live-button.js';
 import { LIVE_BADGES, parameterLive } from '../../lib/live-parameters.mjs';
 import { badgeSummary } from '../../lib/live-badge-summary.mjs';
 import { infoToggle } from './panels/info.js';
@@ -490,10 +491,9 @@ function renderTransport(state) {
       onchange: (event) => { if (playerState().playing) { stop(); state.previewMode = null; state.auditioning = false; } applyMode(event.target.value); },
     }, sources.map(([value, text]) => el('option', { value, textContent: text })))
     : null;
+  let live = null;
   if (effectControls) {
     const more = el('details', { className: 'studio-preview-more' });
-    const chain = el('button', { type: 'button', textContent: 'Fuse', 'aria-label': 'Fuse from the built sources to this block', title: 'Loop the built sounds that lead to this block through every effect and mixer on the way, live: tune several blocks while it plays and bypass them one by one' });
-    chain.onclick = () => import('../live-chain.js').then((m) => m.startChain(panel.block));
     const parity = el('button', { type: 'button', textContent: 'Check live vs render', title: 'Plays a test sound through the live version of this block and through the browser render, and says how far apart they are', hidden: !PARITY_TYPES.has(panel.type) });
     const parityBadge = el('span', { className: 'parity-badge', role: 'status', hidden: true });
     parity.onclick = async () => {
@@ -504,12 +504,21 @@ function renderTransport(state) {
         if (result) { parityBadge.textContent = `${result.word} · ${result.deviationDb.toFixed(0)} dB`; parityBadge.title = `Live against the browser render on a test sound: the difference is ${result.deviationDb.toFixed(1)} dB below the render (${result.word})`; }
       } catch (error) { parityBadge.hidden = false; parityBadge.textContent = error.message; } finally { parity.disabled = false; }
     };
-    more.append(el('summary', { textContent: 'Compare / render' }), inputPlay, rendered, chain, parity, parityBadge);
+    more.append(el('summary', { textContent: 'Compare / render' }), inputPlay, rendered, parity, parityBadge);
     if (panel.type === 'master') {
       rendered.hidden = true;
       if (panel.buildInput) more.append(el('button', { type: 'button', textContent: 'Rebuild input', disabled: panel.readOnly, onclick: async () => { try { state.takeId = await panel.buildInput(); renderBody(state); renderTransport(state); } catch (error) { state.status.textContent = error.message; } } }));
     }
-    footer.append(local, ...(hear ? [hear] : []), loop, state.ab, scrubHost, levelMeter, more, status);
+    live = liveButton(state, panel.block, {
+      started: () => {   // the chain took the player: no window plays a preview of its own any more, and a knob goes to the chain
+        claimPreview(state);
+        clearTimeout(state.localRefreshTimer); state.localGeneration++;
+        state.previewMode = null; state.localPreviewActive = false; state.auditioning = false; state.startedPlayback = false;
+        status.textContent = 'Live in the song: turn the knobs. Approximate, the build is the truth.';
+      },
+      stopped: () => { status.textContent = statusText; },
+    });
+    footer.append(local, ...(hear ? [hear] : []), live.button, loop, state.ab, scrubHost, levelMeter, more, status);
   } else footer.append(inputPlay, loop, state.ab, scrubHost, levelMeter, status);
   const syncScrub = (player) => {
     levelMeter.setMeterValue(player.level, player.peak);
@@ -519,7 +528,9 @@ function renderTransport(state) {
     if (!state.scrub || (player.take !== panel.takeId && player.take !== 'audition')) return;
     if (player.duration > 0) state.scrub.setScrubPosition(player.time / player.duration);
   };
-  state.unsubscribePlayer = onPlayer(syncScrub);
+  const offPlayer = onPlayer(syncScrub);
+  state.unsubscribePlayer = () => { offPlayer(); live?.dispose(); };
+  live?.paint();
   peaksOf(panel.takeId, 400).then((summary) => {
     if (!scrubHost.isConnected) return;
     const scrub = scrubBar({
@@ -696,6 +707,7 @@ export function openStudioPanel(options) {
   ab.onclick = async () => {
     const on = ab.getAttribute('aria-pressed') !== 'true';
     const panel = panelState(state);
+    if (bypassInChain(panel.block)) return;
     if (panel.type === 'master' && canLocalPreview(panel)) {
       ab.setAttribute('aria-pressed', String(on)); ab.classList.toggle('on', on); state.previewMode = 'live'; state.localPreviewActive = true;
       try { await playLocalPreview(state, { ...panel.getParams(), enabled: on ? 'off' : 'on' }, true); } catch (error) { if (error.name !== 'AbortError') state.status.textContent = error.message; }

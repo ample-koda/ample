@@ -47,6 +47,9 @@ public sealed class StandardRenderer(InstalledPlugin plugin) : IBlockRenderer, I
 public sealed class StandardEffectRenderer(InstalledPlugin plugin) : IBlockRenderer, IContinuousRenderer
 {
     /// <inheritdoc/>
+    public bool Retunes => PluginContinuousRun.Retunes(plugin);
+
+    /// <inheritdoc/>
     public string RunKey(RenderRequest request) => PluginContinuousRun.KeyOf(plugin, request);
 
     /// <inheritdoc/>

@@ -9,7 +9,7 @@ namespace Ample.Core.Tests;
 /// <summary>
 /// A sampler 2.0 that is cut by notes (an input <c>choke</c> from a clip, or the notes of the samplers of its choke group) has a live twin in Pulse: the planner reads the
 /// notes of those clips as it reads the notes of the sampler, gives them to Create as the choke inputs, and the twin adds the hits Build makes, cut at the same samples.
-/// The cuts are part of the segment key. A sampler that a drum block cuts (the hits of its voices are in its take) still plays the take.
+/// The cuts are part of the segment key. The hits of drum blocks as cuts are in <see cref="LiveChokeGroupTests"/>.
 /// </summary>
 public sealed class PulseSamplerChokeTests
 {
@@ -215,15 +215,5 @@ public sealed class PulseSamplerChokeTests
         Made made = await BuildAsync(rig, Song("Dm Bb F C", Cut), "chords", "cutter");
         long length = made.Take[0].LongLength;
         Assert.Equal(0, P.Differ(TwinPlays(made, Bars), made.Take, 0, length));
-    }
-
-    [Fact]
-    public void A_sampler_that_a_drum_block_cuts_still_plays_its_take()
-    {
-        const string drums = "drums beat at 1 for 4 {\n  kit 808\n  pattern \"kick:x...x...x...x... open:..x...x...x...x.\"\n  voice open { choke { cuts 1 } }\n}\n";
-        string song = Song("Dm Bb F C", "  choke { group 1 }\n", drums);
-        AmpleDocument doc = Parse(song);
-        BlockNode node = doc.Blocks.Single(b => b.Name == "lead");
-        Assert.Contains("drum block", StreamingInstruments.TakeReason(node, null, null, doc.Blocks), StringComparison.Ordinal);
     }
 }

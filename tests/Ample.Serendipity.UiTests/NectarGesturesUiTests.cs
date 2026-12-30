@@ -11,6 +11,7 @@ namespace Ample.Serendipity.UiTests;
 /// right button takes a clip away in the Playlist (issue 35), a double click opens a sequence that is kept in the song (issue 36), Space plays from the drum window (issue 38) and a sound is
 /// dragged onto the Playlist (issue 2).
 /// </summary>
+[StudioCloses]
 public sealed class NectarGesturesUiTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(15), Poll = TimeSpan.FromMilliseconds(150);
@@ -135,7 +136,7 @@ public sealed class NectarGesturesUiTests
         studio.Sweep(new Point(row.Left + 40, row.Top + (row.Height / 2)), studio.OnLine(playlist, "beat", 3.8), FlaUI.Core.Input.MouseButton.Left);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
         string song = Path.Combine(studio.ProjectFolder, "song.amplet");
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(song).Contains("samples/a.wav", StringComparison.Ordinal), Wait, Poll).Result, "the sound is in the song: " + studio.StatusText());
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(song).Contains("samples/a.wav", StringComparison.Ordinal), Wait, Poll).Result, "the sound is in the song: " + studio.StatusText());
     }
 
     [RealInputUiFact]
@@ -150,12 +151,12 @@ public sealed class NectarGesturesUiTests
         string song = Path.Combine(studio.ProjectFolder, "song.amplet");
         studio.WhileHeld(VirtualKeyShort.SHIFT, () => studio.Drag(studio.OnLine(playlist, "beat", 5.6), studio.OnLine(playlist, "beat", 9.6)));   // the third clip, four bars on
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(song).Contains("drums beat at 1 for 2, 3 for 2, 5 for 2, 9 for 2 {", StringComparison.Ordinal), Wait, Poll).Result,
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(song).Contains("drums beat at 1 for 2, 3 for 2, 5 for 2, 9 for 2 {", StringComparison.Ordinal), Wait, Poll).Result,
             "a copy: " + studio.StatusText());
         studio.Click(studio.OnLine(playlist, "beat", 9.6), FlaUI.Core.Input.MouseButton.Left);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_B);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(song).Contains("9 for 2, 11 for 2 {", StringComparison.Ordinal), Wait, Poll).Result, "once more: " + studio.StatusText());
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(song).Contains("9 for 2, 11 for 2 {", StringComparison.Ordinal), Wait, Poll).Result, "once more: " + studio.StatusText());
         UiAssert.True(!studio.HasWindow("Build"), "Ctrl+B builds nothing here");
     }
 
@@ -172,10 +173,10 @@ public sealed class NectarGesturesUiTests
         // the middle clip, behind its name: on the name (the first 40 % of a clip this small) the right button opens the menu
         studio.Click(studio.OnLine(playlist, "beat", 4.6), FlaUI.Core.Input.MouseButton.Right);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(song).Contains("drums beat at", StringComparison.Ordinal)
-            && File.ReadAllText(song).Contains("drums beat at 1 for 2, 5 for 2 {", StringComparison.Ordinal), Wait, Poll).Result, "a clip went: " + studio.StatusText());
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(song).Contains("drums beat at", StringComparison.Ordinal)
+            && StudioApp.TextOf(song).Contains("drums beat at 1 for 2, 5 for 2 {", StringComparison.Ordinal), Wait, Poll).Result, "a clip went: " + studio.StatusText());
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_Z);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(song).Contains("1 for 2, 3 for 2, 5 for 2", StringComparison.Ordinal), Wait, Poll).Result, "Undo brought it back");
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(song).Contains("1 for 2, 3 for 2, 5 for 2", StringComparison.Ordinal), Wait, Poll).Result, "Undo brought it back");
     }
 }

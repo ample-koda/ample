@@ -1,5 +1,6 @@
 // The pure rules of the synth 2.0 editor of the web (the twin of Ample.Serendipity SynthEditing): adding, removing and replacing sections as text,
 // the patch presets and the curves that the editor draws. Text stays the source: every function takes the lines of the song and gives new lines.
+import { asLines, onLines } from './one-line-block.mjs';
 import { readSection, sectionStart, allSections, findSection, setOption } from './sections.mjs';
 import { splitStatements, songVersionOf, readAsAmple2, BRACE_ENDS_FROM } from './statements.mjs';
 import { canonicalSections, curveCallsValue, curveCallsWord, CURVE_CALL_SPACE_FROM, CURVE_CALLS_LEGACY } from './curve-calls.mjs';
@@ -50,6 +51,8 @@ const indentOf = (line) => line.length - line.trimStart().length;
 
 /** The sections of a block as the build reads their values (for a twin; an editor uses blockSections): from ample 2 on without quotes and without options written as default. */
 export function blockSectionsAsRead(lines, header, version = songVersionOf(lines)) {
+  const at = asLines(lines, header);
+  if (at.spread) return blockSectionsAsRead(at.lines, header, version).map((s) => placed(s, at.here));
   const sections = blockSections(lines, header, version);
   const read = version >= BRACE_ENDS_FROM ? sections.map(readAsAmple2) : sections;
   // from ample 4 a curve call with a space before its bracket is the call (CurveCalls.Canonical), unless the block says curve-calls ample-legacy-v0.3.0
@@ -64,6 +67,8 @@ const keepsCurveCalls = (lines, header) => curveCallsWord(curveCallsValue(lines,
  * A section may follow a ; on its line, and from ample 2 on a } (the version comes from the composition line when it is not given).
  */
 export function blockSections(lines, header, version = songVersionOf(lines)) {
+  const at = asLines(lines, header);
+  if (at.spread) return blockSections(at.lines, header, version).map((s) => placed(s, at.here));
   const base = indentOf(lines[header]), sections = [];
   for (let i = header + 1, from = 0; i < lines.length; i++, from = 0) {
     for (;;) {
@@ -90,8 +95,16 @@ export function blockSections(lines, header, version = songVersionOf(lines)) {
   return sections;
 }
 
+// a section that was read from a block written over several lines, at its places in the block on one line (asLines)
+function placed(s, here) {
+  const open = here(s.line, s.column), close = here(s.closeLine, s.closeColumn);
+  const params = s.params.map((p) => { const at = here(p.line, p.valueColumn); return { ...p, line: at.line, valueColumn: at.column }; });
+  return { ...s, line: open.line, column: open.column, closeLine: close.line, closeColumn: close.column, params, sections: s.sections.map((c) => placed(c, here)) };
+}
+
 /** Adds a section of a kind after the last section: { lines } or { error }. */
 export function addSection(lines, header, kind) {
+  if (asLines(lines, header).spread) return onLines(lines, header, (l) => addSection(l, header, kind));
   const body = newSectionsOf(lines, header)[kind];
   if (!body) return { error: `${kind} cannot be added.` };
   const sections = blockSections(lines, header);
@@ -119,6 +132,7 @@ export function references(mod, path) {
 
 /** Takes a section away when it sits on lines of its own. */
 export function removeSection(lines, header, path) {
+  if (asLines(lines, header).spread) return onLines(lines, header, (l) => removeSection(l, header, path));
   const s = findSection(blockSections(lines, header), path);
   if (!s) return { error: `${path} is not a section of the block.` };
   if (lines[s.line].slice(0, s.column).trim() || lines[s.closeLine].slice(s.closeColumn + 1).trim()) return { error: `${path} shares its line with other text: remove it in the source.` };
@@ -129,6 +143,7 @@ export function removeSection(lines, header, path) {
 
 /** Replaces all sections of the block with a preset. */
 export function applyPreset(lines, header, name) {
+  if (asLines(lines, header).spread) return onLines(lines, header, (l) => applyPreset(l, header, name));
   const body = PRESETS[name];
   if (!body) return { error: `${name} is not a preset.` };
   const sections = blockSections(lines, header);

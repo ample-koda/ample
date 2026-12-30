@@ -210,6 +210,12 @@ public sealed class PlaybackSettings
     /// <summary>Gets or sets how far ahead a plugin on the keys runs (<see cref="MidiLive.PluginDelayChoices"/>).</summary>
     public string PluginDelay { get; set; } = MidiLive.PluginDelayChoices.Normal;
 
+    /// <summary>The most a person can ask for in <see cref="SparePlugins"/>, and what it is when nothing is said.</summary>
+    public const int MaxSparePlugins = 32, DefaultSparePlugins = 4;
+
+    /// <summary>Gets or sets how many plugins of a song are started a second time when it plays in Quick or Dynamic, for the first edit; 0: none.</summary>
+    public int SparePlugins { get; set; } = DefaultSparePlugins;
+
     /// <summary>Gets or sets how the keys play a plugin in a new project (<see cref="Ample.Storage.Projects.ProjectPluginKeys"/>); each project keeps its own choice.</summary>
     public string NewProjectPluginKeys { get; set; } = Ample.Storage.Projects.ProjectPluginKeys.Shared;
 
@@ -313,6 +319,7 @@ public sealed class PlaybackSettings
         KeysPressure = PressureOf(KeysPressure, Ample.Audio.Live.LivePressure.Sound).ToString();
         PadsPressure = PressureOf(PadsPressure, Ample.Audio.Live.LivePressure.Volume).ToString();
         StartBufferMs = Math.Clamp(StartBufferMs, 0, MaxStartBufferMs);
+        SparePlugins = Math.Clamp(SparePlugins, 0, MaxSparePlugins);
         BackgroundBuildMemoryMb = Math.Clamp(BackgroundBuildMemoryMb, 0, 16_384);
     }
 }
@@ -870,10 +877,14 @@ public static partial class SettingsCatalog
         new("Audio & playback", "Live rebuild", "Build the song again while it plays, after every change (the Live button).", SettingKind.Toggle, 0, 0,
             s => s.Playback.LiveRebuild, (s, v) => s.Playback.LiveRebuild = (bool)v),
         new("Fuse", "Maximum look-ahead (ms)",
-            "The most look-ahead a live chain may have (presets 20, 50, 100, 250, 500, 1000, 2000, 4000; any value). "
+            "The most look-ahead a live chain may have for clips you start by hand (presets 20, 50, 100, 250, 500, 1000, 2000, 4000; any value). "
             + "Over it, the blocks nearest the source play from their take until the rest fits. 0: no look-ahead live.",
             SettingKind.Number, FuseSettings.MinLatencyMs, FuseSettings.MaxLatencyMsLimit,
             s => s.Fuse.MaxLatencyMs, (s, v) => { s.Fuse.MaxLatencyMs = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Fuse.Normalize(); }),
+        new("Fuse", "Maximum look-ahead of a song (ms)",
+            "The same limit for a song that plays, apart from the one above. A longer look-ahead keeps more blocks live; a knob before such a block is heard that much later.",
+            SettingKind.Number, FuseSettings.MinLatencyMs, FuseSettings.MaxLatencyMsLimit,
+            s => s.Fuse.SongLatencyMs, (s, v) => { s.Fuse.SongLatencyMs = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Fuse.Normalize(); }),
         new("Fuse", "LIVE and TAKE badges", "Show on the block board which blocks run live and which play from their take.", SettingKind.Toggle, 0, 0,
             s => s.Fuse.ShowBadges, (s, v) => s.Fuse.ShowBadges = (bool)v),
         new("Fuse", "Write the Fuse log", "Write what Fuse does (look-ahead, live blocks, why a block plays from its take) as a run in the Build log.", SettingKind.Toggle, 0, 0,

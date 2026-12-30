@@ -27,6 +27,8 @@ public sealed class PulseStateConvergenceTests(ITestOutputHelper output)
         { "eq", "low=6;mid=-4;high=3" },
         { "peq", "band1_gain=6;band1_hz=200;band2_gain=-5;band2_hz=3000" },
         { "compressor", "threshold=-24;ratio=4" },
+        { "compressor", "mode=nectar;threshold=-24;ratio=4" },
+        { "compressor", "reduction=db;threshold=-24;ratio=4" },
         { "gate", "threshold=-40" },
         { "chorus", "" },
         { "flanger", "feedback=50" },

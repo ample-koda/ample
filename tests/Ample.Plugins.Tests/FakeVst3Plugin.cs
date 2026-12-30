@@ -46,6 +46,7 @@ internal static unsafe class FakeVst3Plugin
             8, nothing, (2, letGo), (3, (nint)(delegate* unmanaged[Cdecl]<nint, ulong*, int, ulong*, int, int>)&Arrange),
             (4, (nint)(delegate* unmanaged[Cdecl]<nint, int, int, ulong*, int>)&Arrangement),
             (6, (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&GetLatency), (7, (nint)(delegate* unmanaged[Cdecl]<nint, int*, int>)&SetUp),
+            (8, (nint)(delegate* unmanaged[Cdecl]<nint, byte, int>)&SetProcessing),
             (9, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&Process), (10, (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&Zero));
         Controller = made(
             15, nothing, (2, letGo), (4, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Fine0), (6, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&LoadPage),
@@ -64,6 +65,9 @@ internal static unsafe class FakeVst3Plugin
     /// <summary>Gets the changes of every block: the parameter and the value.</summary>
     public static ConcurrentQueue<(uint Id, double Value)[]> Blocks { get; } = new();
 
+    /// <summary>Gets every value that reached the plugin in a block, in order: the parameter, the frame and the value.</summary>
+    public static ConcurrentQueue<(int Id, int Frame, double Value)> Points { get; } = new();
+
     /// <summary>Gets the mode the plugin was set up in, then the mode of every block (0: live, 2: offline).</summary>
     public static ConcurrentQueue<int> Modes { get; } = new();
 
@@ -72,6 +76,9 @@ internal static unsafe class FakeVst3Plugin
 
     /// <summary>Gets or sets what the plugin does the next time it is asked for its state, on that thread.</summary>
     public static Action? AtState { get; set; }
+
+    /// <summary>Gets or sets what holds the main thread the next time an open window shows a value, as a menu of the plugin does.</summary>
+    public static ManualResetEventSlim? Menu { get; set; }
 
     /// <summary>Gets or sets the frames the plugin says it is late.</summary>
     public static uint Late { get; set; }
@@ -84,6 +91,9 @@ internal static unsafe class FakeVst3Plugin
 
     /// <summary>Gets the value the controller shows.</summary>
     public static double Shown => Volatile.Read(ref shown);
+
+    /// <summary>Gets or sets where the plugin forgets what it sounds: "processing" (the sound stops), "activate" (it is switched off), or empty.</summary>
+    public static string Forgets { get; set; } = string.Empty;
 
     /// <summary>Gets how often the plugin was switched on.</summary>
     public static int Started => Volatile.Read(ref started);
@@ -118,12 +128,15 @@ internal static unsafe class FakeVst3Plugin
         Mains.Clear();
         Renderers.Clear();
         Blocks.Clear();
+        Points.Clear();
         Modes.Clear();
         Own.Clear();
         InputWidths = [];
         InputsOn.Clear();
         Heard.Clear();
         AtState = null;
+        Menu = null;
+        Forgets = string.Empty;
         Late = 0;
         Sound = [1, 2, 3];
         Page = [9];
@@ -134,6 +147,25 @@ internal static unsafe class FakeVst3Plugin
         windowOpen = false;
         return Factory;
     }
+
+    /// <summary>
+    /// Lets the main thread, which calls this, be busy with work of the plugin itself as soon as it takes its messages. <see cref="Menu"/> says how long. No window is needed.
+    /// </summary>
+    public static void WorkOnMain() => SetTimer(0, 0, 10, (nint)(delegate* unmanaged[Stdcall]<nint, uint, nuint, uint, void>)&Works);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static void Works(nint window, uint message, nuint timer, uint time)
+    {
+        KillTimer(0, timer);
+        ByMain("work");
+        Menu?.Wait(TimeSpan.FromSeconds(20));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern void SetTimer(nint window, nuint number, uint after, nint call);
+
+    [DllImport("user32.dll")]
+    private static extern void KillTimer(nint window, nuint number);
 
     /// <summary>Tells the host that something changed (IComponentHandler::restartComponent), as a plugin does on its main thread.</summary>
     /// <param name="flags">What: 4 the values, 8 the latency.</param>
@@ -299,6 +331,14 @@ internal static unsafe class FakeVst3Plugin
     {
         ByMain("activate");
         if (on != 0) Interlocked.Increment(ref started);
+        else if (Forgets == "activate") Voice.Drones = false;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetProcessing(nint self, byte on)
+    {
+        if (on == 0 && Forgets == "processing") Voice.Drones = false;
         return 0;
     }
 
@@ -374,6 +414,12 @@ internal static unsafe class FakeVst3Plugin
             double value;
             ((delegate* unmanaged[Cdecl]<nint, int, int*, double*, int>)(*(nint**)queue)[5])(queue, 0, &at, &value);
             got[i] = (((delegate* unmanaged[Cdecl]<nint, uint>)(*(nint**)queue)[3])(queue), value);
+            int points = ((delegate* unmanaged[Cdecl]<nint, int>)(*(nint**)queue)[4])(queue);
+            for (int p = 0; p < points; p++)
+            {
+                ((delegate* unmanaged[Cdecl]<nint, int, int*, double*, int>)(*(nint**)queue)[5])(queue, p, &at, &value);
+                Points.Enqueue(((int)got[i].Item1, at, value));
+            }
         }
 
         Blocks.Enqueue(got);
@@ -419,6 +465,12 @@ internal static unsafe class FakeVst3Plugin
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int SetValue(nint self, uint id, double value)
     {
+        if (Menu is { } menu)
+        {
+            ByMain("menu");
+            menu.Wait(TimeSpan.FromSeconds(20));
+        }
+
         ByMain(windowOpen ? "value with a window" : "value");
         Volatile.Write(ref shown, value);
         return 0;

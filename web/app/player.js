@@ -13,15 +13,15 @@ import { soundUrl } from './sound-source.js';
 
 const audio = new Audio();
 audio.preload = 'metadata';
-let current = null;
+let current = null;   // the sound that is in the element with its metadata: { takeId, filePath, songPreview, peaks }; never one that is only asked for
+let asked = null;     // a file of the project or a preview that is on its way to the element: its path, or 'audition'
 const listeners = new Set();
 const peakCache = new Map();
 let loadVersion = 0;
 let loadingTake = null;
-let cancelTakeLoad = null;
+let cancelLoad = null;   // ends what the load of a sound waits for: its download, or its metadata (Stop, or a newer sound)
 let playVersion = 0;
 let pendingPlay = null;
-let cancelTransientLoad = null;   // ends the wait of a preview that is still loading its audio (Stop, or a newer preview)
 let transientUrl = null;   // the object URL that the element plays
 let loopRegion = null;
 let meterAnalyser = null;
@@ -63,7 +63,7 @@ async function prepareMeterAudio() {
     channelData = channelAnalysers.map((analyser) => new Float32Array(analyser.fftSize));
     if (context.state === 'suspended') await context.resume();
     try {   // loudness: a worklet next to the meters; without it the song plays on and only the LUFS readout stays empty
-      await context.audioWorklet.addModule('/lib/lufs-worklet.mjs');
+      await context.audioWorklet.addModule(new URL('../lib/lufs-worklet.mjs', import.meta.url));
       const meter = new AudioWorkletNode(context, 'ample-lufs', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
       const silent = context.createGain(); silent.gain.value = 0;
       meterAnalyser.connect(meter).connect(silent).connect(context.destination);   // a worklet without a path to the destination may not be run
@@ -114,7 +114,7 @@ export const playerState = () => ({
   source: current?.filePath || null,
   playing: (!audio.paused && !audio.ended) || !!externalPlaying(),
   timed: !externalPlaying() || Boolean(externalPlaying().time),   // whether `time` is the place of what plays
-  loading: pendingPlay?.takeId || externalLoading(),
+  loading: pendingPlay?.takeId || asked || externalLoading(),
   time: externalPlaying()?.time ? externalPlaying().time() : audio.currentTime || 0,   // an external player (the Fuse chain) may tell where its loop is, so the step-pattern effects follow it
   duration: externalPlaying()?.duration ? externalPlaying().duration() : Number.isFinite(audio.duration) ? audio.duration : 0,
   loop: audio.loop || Boolean(loopRegion), loopRegion: loopRegion ? [...loopRegion] : null,
@@ -144,41 +144,76 @@ export async function peaksOf(takeId, points = 600, role = '') {
   return peakCache.get(key);
 }
 
+/** Takes the sound out of the element, and with it the name of what is there. */
+function empty() {
+  current = null;
+  audio.pause(); audio.removeAttribute('src'); audio.load();
+  if (transientUrl) URL.revokeObjectURL(transientUrl);
+  transientUrl = null;
+}
+
+/**
+ * Puts a sound in the element. From here on what was there is gone, and the new one has its name only when its metadata is in: a sound that fails, comes too late or is
+ * ended by another one leaves the element empty. Gives whether it is there; throws when it cannot be loaded.
+ */
+async function putIn(url, what, sorry) {
+  const old = transientUrl, wait = eventOrCancel(audio, ['loadedmetadata'], ['error'], () => new Error(sorry));
+  let timer = 0;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Loading this audio took too long. Try Play again.')), 15000); });
+  current = null;
+  transientUrl = url;
+  cancelLoad = wait.cancel;
+  audio.src = url;
+  if (old) URL.revokeObjectURL(old);
+  emit();
+  let there = false;
+  try { there = await Promise.race([wait.promise, limit]); } finally {
+    clearTimeout(timer);
+    wait.cancel();
+    if (cancelLoad === wait.cancel) cancelLoad = null;
+    if (transientUrl === url) {   // nothing else went in meanwhile
+      if (there) current = what; else empty();
+      emit();
+    }
+  }
+  return there && transientUrl === url;
+}
+
+/** Reads a sound of the server; ends with null when it was ended by Stop or a newer sound. */
+async function readFor(version, address) {
+  const reading = new AbortController(), stopReading = () => reading.abort();
+  cancelLoad = stopReading;
+  try {
+    const url = await soundUrl(address, { signal: reading.signal });
+    if (version === loadVersion) return url;
+    URL.revokeObjectURL(url);
+    return null;
+  } catch (error) {
+    if (version !== loadVersion) return null;
+    throw error;
+  } finally { if (cancelLoad === stopReading) cancelLoad = null; }
+}
+
 async function selectTake(takeId) {
   if (loadingTake?.takeId === takeId) return loadingTake.promise;
-  if (current?.takeId === takeId && audio.readyState >= 1) return true;
-  cancelTakeLoad?.();
+  if (current?.takeId === takeId) {
+    if (loadingTake) {   // another take was on its way: it may not take the place of this one when its answer comes
+      loadVersion++;
+      cancelLoad?.();
+      loadingTake = null;
+    }
+
+    return true;
+  }
   const version = ++loadVersion;
+  cancelLoad?.();
+  asked = null;
   const promise = (async () => {
     const dataId = await audioDataId(takeId);
     if (version !== loadVersion) return false;
-    audio.pause();
-    current = { takeId, dataId };
-    const stop = new AbortController();
-    const stopRead = () => stop.abort();
-    cancelTakeLoad = stopRead;
-    let url;
-    try { url = await soundUrl(`/api/data/${dataId}`, { signal: stop.signal }); } catch (error) {
-      if (stop.signal.aborted || version !== loadVersion) return false;
-      throw error;
-    } finally { if (cancelTakeLoad === stopRead) cancelTakeLoad = null; }
-    if (version !== loadVersion) { URL.revokeObjectURL(url); return false; }
-    const ready = new Promise((resolve, reject) => {
-      const cleanup = () => { clearTimeout(timeout); if (cancelTakeLoad === cancelled) cancelTakeLoad = null; audio.removeEventListener('loadedmetadata', loaded); audio.removeEventListener('error', failed); };
-      const loaded = () => { cleanup(); resolve(true); };
-      const failed = () => { cleanup(); reject(new Error('The audio take could not be loaded.')); };
-      const cancelled = () => { cleanup(); resolve(false); };
-      const timeout = setTimeout(() => { cleanup(); reject(new Error('Loading this audio took too long. Try Play again.')); }, 15000);
-      cancelTakeLoad = cancelled;
-      audio.addEventListener('loadedmetadata', loaded, { once: true });
-      audio.addEventListener('error', failed, { once: true });
-      if (transientUrl) URL.revokeObjectURL(transientUrl);
-      transientUrl = url;
-      audio.src = url;
-      if (audio.readyState >= 1) loaded();
-    });
-    await ready;
-    return version === loadVersion;
+    audio.pause();   // the sound that was there stays, with its name, until the new one is read
+    const url = await readFor(version, `/api/data/${dataId}`);
+    return url !== null && await putIn(url, { takeId }, 'The audio take could not be loaded.') && version === loadVersion;
   })();
   loadingTake = { takeId, promise };
   try { return await promise; } finally { if (loadingTake?.promise === promise) loadingTake = null; }
@@ -193,38 +228,35 @@ export async function play(takeId, from = 0) {
   auditionBlock = null;
   clearLivePreview();
   try {
-    if (!await selectTake(takeId) || current?.takeId !== takeId || version !== playVersion) return;
+    if (!await selectTake(takeId) || current?.takeId !== takeId || version !== playVersion) return false;
     audio.currentTime = Math.max(0, from);
     await prepareMeterAudio();
     if (meterContext?.state === 'suspended') await meterContext.resume();
-    if (version !== playVersion || current?.takeId !== takeId) return;
+    if (version !== playVersion || current?.takeId !== takeId) return false;
     await audio.play();
+    return version === playVersion && current?.takeId === takeId;
   } catch (error) { if (version === playVersion) { toast(`Playback failed: ${error.message || error}`); try { error.toasted = true; } catch {} throw error; } }
   finally { if (pendingPlay?.version === version) { pendingPlay = null; emit(); } }
+  return false;   // it failed after another play took over: that one tells its own outcome
+}
+
+/** Runs the load of a sound that is no take; until it ends the state says that it is on its way. */
+async function onItsWay(what, load) {
+  const version = loadVersion;
+  asked = what;
+  emit();
+  try { return await load(); } finally { if (version === loadVersion) { asked = null; emit(); } }
 }
 
 export async function playProjectFile(path) {
   stop();
-  const version = ++loadVersion;
-  current = { takeId: null, dataId: null, filePath: path };
-  let url;
-  try { url = await soundUrl(`/api/project/audio?path=${encodeURIComponent(path)}`); } catch {
-    if (version !== loadVersion) return;
-    current = null;
-    throw new Error('The project audio file could not be played.');
-  }
-  if (version !== loadVersion) { URL.revokeObjectURL(url); return; }
-  await new Promise((resolve, reject) => {
-    const loaded = () => { audio.removeEventListener('error', failed); resolve(); };
-    const failed = () => { audio.removeEventListener('loadedmetadata', loaded); if (version === loadVersion) current = null; reject(new Error('The project audio file could not be played.')); };
-    audio.addEventListener('loadedmetadata', loaded, { once: true });
-    audio.addEventListener('error', failed, { once: true });
-    if (transientUrl) URL.revokeObjectURL(transientUrl);
-    transientUrl = url;
-    audio.src = url;
-    if (audio.readyState >= 1) loaded();
+  const version = ++loadVersion, sorry = 'The project audio file could not be played.';
+  const there = await onItsWay(path, async () => {
+    let url;
+    try { url = await readFor(version, `/api/project/audio?path=${encodeURIComponent(path)}`); } catch { throw new Error(sorry); }
+    return url !== null && await putIn(url, { takeId: null, filePath: path }, sorry);
   });
-  if (version !== loadVersion) return;
+  if (!there || version !== loadVersion) return;
   await prepareMeterAudio();
   if (version !== loadVersion) return;
   try { await audio.play(); } catch (error) { toast(`Playback failed: ${error.message || error}`); try { error.toasted = true; } catch {} throw error; }
@@ -241,16 +273,10 @@ export async function playTransient(blob, from = 0, { song = false, peaks = null
   loopRegion = activeLoopRegion;
   audio.loop = activeLoop;
   const version = ++loadVersion;
-  if (transientUrl) URL.revokeObjectURL(transientUrl);   // each local preview re-render makes a new blob; without this the old one leaked every time a slider changed
-  transientUrl = URL.createObjectURL(blob);
-  current = { takeId: 'audition', dataId: null, songPreview: song, peaks };
-  const wait = eventOrCancel(audio, ['loadedmetadata'], ['error'], () => new Error('The preview audio could not be loaded.'));
-  cancelTransientLoad = wait.cancel;
-  audio.src = transientUrl;
-  let loaded = false;
-  try { loaded = await wait.promise; } finally { if (cancelTransientLoad === wait.cancel) cancelTransientLoad = null; }
+  // putIn lets go of the URL of the preview before it: without that each render at a turn of a knob kept its memory
+  const there = await onItsWay('audition', () => putIn(URL.createObjectURL(blob), { takeId: 'audition', songPreview: song, peaks }, 'The preview audio could not be loaded.'));
   // Stop or a newer preview settled the wait: nothing plays, and the caller is told so
-  if (!loaded || version !== loadVersion) return false;
+  if (!there || version !== loadVersion) return false;
   await prepareMeterAudio();
   if (version !== loadVersion) return false;
   if (from > 0) audio.currentTime = Number.isFinite(audio.duration) ? Math.min(from, audio.duration) : from;
@@ -292,7 +318,15 @@ export function toggle(takeId) {
 }
 
 export const pause = () => audio.pause();
-export const stop = () => { externals.forEach((player) => player.stop()); clearLivePreview(); playVersion++; pendingPlay = null; loadVersion++; cancelTakeLoad?.(); cancelTransientLoad?.(); loadingTake = null; loopRegion = null; audio.loop = false; audio.pause(); audio.removeAttribute('src'); audio.load(); current = null; if (transientUrl) { URL.revokeObjectURL(transientUrl); transientUrl = null; } emit(); };
+export const stop = () => {
+  externals.forEach((player) => player.stop());
+  clearLivePreview();
+  playVersion++; pendingPlay = null;
+  loadVersion++; cancelLoad?.(); cancelLoad = null; loadingTake = null; asked = null;
+  loopRegion = null; audio.loop = false;
+  empty();
+  emit();
+};
 export const seekFraction = (f) => { if (audio.duration) audio.currentTime = Math.max(0, Math.min(1, f)) * audio.duration; };
 export const setLoop = (on) => { loopRegion = null; audio.loop = on; emit(); };
 export const setLoopRegion = (region) => {

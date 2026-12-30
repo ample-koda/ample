@@ -112,7 +112,7 @@ public static class RenderClock
         if (notes is not null) inputs["notes"] = notes;
         foreach ((string name, byte[] cut) in chokes ?? new Dictionary<string, byte[]>()) inputs[name] = cut;
         int count = Math.Max(1, bars);
-        SongSpan span = new(clock, count, new HashSet<int>(Enumerable.Range(1, count)), inputs);
+        SongSpan span = new(clock, count, PlayedBars(block, 1, count), inputs);
         BlockNode read = ClockText.Rewrite(UnitValues.Normalize(FromBarOne(block), template.Sections), template, clock);
         RenderRequest whole = Prepare(new RenderRequest(read, template, clock.Rate, 0, 1, count, span.Active, inputs, 0, projectRoot) { Span = span, BeatsPerBar = 0 });
         return (whole.Block, whole.Inputs.GetValueOrDefault("notes"), chokes?.Keys.ToDictionary(n => n, n => whole.Inputs[n], StringComparer.Ordinal), timing with
@@ -124,6 +124,18 @@ public static class RenderClock
             TempoMilli = 0,
             Span = whole.Span,
         });
+    }
+
+    /// <summary>The bars a block sounds in, as Build gives them to its renderer: those of its parts, seen from the first one; every bar of a block that is not placed.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="first">The bar its take starts at.</param>
+    /// <param name="count">The bars of the take of a block without parts.</param>
+    /// <returns>The bars.</returns>
+    internal static HashSet<int> PlayedBars(BlockNode block, int first, int count)
+    {
+        if (block.Parts.Count == 0) return [.. Enumerable.Range(first, count)];
+        int origin = block.Parts.Min(p => p.At);
+        return [.. block.Parts.SelectMany(p => Enumerable.Range(first + p.At - origin, p.Length))];
     }
 
     /// <summary>The block with its first part at bar 1, as Build renders it (<c>BlockTiming.Local</c>); the take is placed in the song afterwards.</summary>

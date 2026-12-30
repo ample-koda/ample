@@ -10,11 +10,13 @@ namespace Ample.Serendipity.UiTests;
 /// The release build of the Studio (built without <c>-p:Experimental=true</c>, as the MSI does): Pulse is in it and can be chosen, Perform is not
 /// (plan/native-studio-experimental.md). The other UI tests start the experimental build, so only this test sees what the release hides.
 /// </summary>
+[StudioCloses]
 public sealed class ReleaseBuildUiTests(ReleaseBuild release) : IClassFixture<ReleaseBuild>
 {
     [UiFact]
     public void The_release_build_shows_and_switches_to_Pulse_and_leaves_Perform_out()
     {
+        // test-pattern-ok: a program file, which nobody writes
         string dll = File.ReadAllText(Path.Combine(release.Folder, "Ample.Serendipity.dll"), System.Text.Encoding.ASCII);
         Assert.DoesNotContain("PerformanceWindow", dll, StringComparison.Ordinal);
 

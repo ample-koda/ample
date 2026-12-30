@@ -44,11 +44,15 @@ public sealed class SeekPolicyValueChangeTests
     }
 
     [Fact]
-    public void The_drag_path_is_the_one_of_main()
+    public void A_drag_holds_the_line_and_its_end_jumps_in_both_windows()
     {
         string text = Source("MainWindow.xaml.cs");
-        Assert.Contains("private void PositionPressed(object sender, MouseButtonEventArgs e) => seeking = true;", text, StringComparison.Ordinal);
-        Assert.Contains("seeking = false;\n        SeekTo(Position.Value);", text, StringComparison.Ordinal);
+        Assert.Contains("private void PositionPressed() => seeking = true;", text, StringComparison.Ordinal);
+        Assert.Contains("private void PositionLetBe() => seeking = false;", text, StringComparison.Ordinal);
+        Assert.Contains("seeking = false;\n        SeekTo(seconds);", text, StringComparison.Ordinal);
+        Assert.Contains("DragBegan=\"PositionPressed\" DragDone=\"PositionReleased\" DragCancelled=\"PositionLetBe\"", Source("MainWindow.xaml"), StringComparison.Ordinal);
+        string second = Source("MainWindow.FloatingHeader.cs");
+        foreach (string wire in new[] { "DragBegan += PositionPressed", "DragDone += PositionReleased", "DragCancelled += PositionLetBe" }) Assert.Contains(wire, second, StringComparison.Ordinal);
         Assert.DoesNotContain("Maximum=\"1\" SmallChange=\"5\"", Source("MainWindow.xaml"), StringComparison.Ordinal);
     }
 }

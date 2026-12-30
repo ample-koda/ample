@@ -1,0 +1,6 @@
+composition "x" { ample 4  tempo 120  master-seed 1 }
+
+midi-clip a at 1 for 4 {notes 1:0:1:60:100}
+synth lead at 1 for 4 { release 200 ms;  from a.notes -> notes }   # the lead
+volume v at 1 for 4 { }
+master out { from lead.audio -> audio }

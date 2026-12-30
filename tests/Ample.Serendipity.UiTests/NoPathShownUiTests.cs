@@ -1,6 +1,7 @@
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The window never shows a path on this computer (it carries the name of the person's profile folder): only names inside the project.</summary>
+[StudioCloses]
 public sealed class NoPathShownUiTests
 {
     [UiFact]

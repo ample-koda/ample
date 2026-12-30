@@ -142,6 +142,20 @@ test.describe('arrangement sections', () => {
     expect(await viewLines(page)).toEqual([]);
   });
 
+  // on Windows the menu comes when the button is let go: a ruler that takes the press as a click has moved away by then
+  test('arrangement sections: the right button on the ruler chooses no bars and moves nothing', async ({ page }) => {
+    const ruler = page.locator('#arr .ruler'), before = (await ruler.boundingBox())!;
+    const marks = ruler.locator('[title^="Space starts"]');
+    const place = async () => [await page.locator('#arr-range').getAttribute('style'), await marks.count()];
+    const was = await place();
+    await page.mouse.move(before.x + 40, before.y + 8);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+    await expect(page.locator('#menu')).toContainText('New section at bars');
+    expect(await ruler.boundingBox()).toEqual(before);
+    expect(await place()).toEqual(was);
+  });
+
   test('arrangement sections: each section is one undo step', async ({ page }) => {
     const ruler = page.locator('#arr .ruler');
     await ruler.click({ button: 'right', position: { x: 40, y: 8 } });

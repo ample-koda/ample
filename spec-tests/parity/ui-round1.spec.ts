@@ -32,12 +32,19 @@ test('clickable rows are keyboard operable', async ({ page }) => {
   await expect(row).toHaveAttribute('role', 'button');
 });
 
-test('the view switch stays inside a 390 px screen and scrolls instead of clipping', async ({ page }) => {
+// one switch of views on a narrow screen (plan/web-serendipity.md): the bar at the bottom, not the switch over the canvas
+test('the view places stay inside a 390 px screen, none is clipped, and there is no second switch', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  const box = (await page.locator('#vswitch').boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(391);
-  expect(await page.locator('#vswitch').evaluate((e) => getComputedStyle(e).overflowX)).toBe('auto');
+  await expect(page.locator('#vswitch')).toBeHidden();
+  const places = page.locator('#phone-nav button:visible');
+  await expect(places).toHaveCount(5);
+  for (const place of await places.all()) {
+    const box = (await place.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(391);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(await place.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  }
 });
 
 test('at 390 px the header controls stay on screen and the bottom tab strip scrolls', async ({ page }) => {

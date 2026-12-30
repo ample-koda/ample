@@ -48,6 +48,10 @@ public sealed partial class SynthWindow
             if (Node is { } node && node.Sections.All(x => x.Kind != kind)) song.AddSection(block, kind, kind + " { " + option + " " + text + " }");
             else song.SetParameter(block, path, text);
         };
+        wave.PartAt = PartOfWave;
+        wave.Strike = pitch => Press(pitch, 100);
+        wave.LetGo = LetGo;
+        wave.ToolTip = "Click a part to hear it";
         waveNote.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         StackPanel head = new() { Margin = new Thickness(12, 4, 12, 8) };
         head.Children.Add(wave);
@@ -66,7 +70,20 @@ public sealed partial class SynthWindow
         head.Children.Add(zoneList);
         DockPanel.SetDock(head, Dock.Top);
         root.Children.Add(head);
-        Closed += (_, _) => loading?.Cancel();
+        Closed += (_, _) =>
+        {
+            loading?.Cancel();
+            wave.Release();
+        };
+    }
+
+    // the part of the file at a place: a slice or the played part, or the file of the zone that is shown, on its own key
+    private (int Pitch, double From, double To)? PartOfWave(double ms)
+    {
+        if (Node is not { } node || wave.FileMs is not { } length) return null;
+        if (!zonedView) return SamplerMarkers.PartAt(node, length, ms);
+        IReadOnlyList<SamplerZone> zones = SamplerZones.Of(node);
+        return (zones.FirstOrDefault(z => z.Path == selectedZone) ?? zones.FirstOrDefault()) is { } zone ? (Math.Clamp(zone.Root, zone.KeyLow, Math.Max(zone.KeyLow, zone.KeyHigh)), 0, length) : null;
     }
 
     // reads the cheap things on the UI thread (the file name, the markers) and the peaks of a changed file on a worker

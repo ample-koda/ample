@@ -5,6 +5,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The project's look (settings.look) on the sampler's card and editor and on an effect's card: pictures of both looks.</summary>
+[StudioCloses]
 public sealed class EditorLookUiTests
 {
     private const string Song = "composition \"looks\" { ample 1  tempo 110  master-seed 3 }\n\nsampler s at 1 for 2 {\n"
@@ -60,7 +61,7 @@ public sealed class EditorLookUiTests
         File.WriteAllBytes(Path.Combine(scratch, "project", "samples", "a.wav"), Tone(220));   // a real file, so the waveform shows
         File.WriteAllBytes(Path.Combine(scratch, "project", "samples", "b.wav"), Tone(440));
         string file = Path.Combine(scratch, "project", ".ample", "project.json");
-        System.Text.Json.Nodes.JsonObject project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        System.Text.Json.Nodes.JsonObject project = System.Text.Json.Nodes.JsonNode.Parse(StudioApp.TextOf(file))!.AsObject();
         project["settings"]!.AsObject()["look"] = look;
         File.WriteAllText(file, project.ToJsonString());
 

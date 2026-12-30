@@ -7,6 +7,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>Source control with the real mouse in the real Studio.</summary>
+[StudioCloses]
 public sealed class SourceControlUiTests
 {
     // so long that the Undo of the bar stands above the cross of the tab
@@ -16,8 +17,8 @@ public sealed class SourceControlUiTests
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// The bar with Undo goes at the first click and the documents move up, so the cross of the tab can come to stand under the pointer. The second click of a double
-    /// click closed the song there.
+    /// The notice with Undo goes at the first click, so the second click of a double click falls on what lies under it. When the notice was a bar above the documents
+    /// that was the cross of the tab, and the song closed.
     /// </summary>
     [RealInputUiFact]
     public async Task A_double_click_on_the_Undo_of_a_dropped_branch_leaves_the_song_open()
@@ -53,17 +54,16 @@ public sealed class SourceControlUiTests
     {
         int before = Undos(studio).Length;
         studio.WaitFor("Drop " + Branch).Patterns.Invoke.Pattern.Invoke();   // in a small window the button can be out of sight; the mouse is for Undo
-        UiAssert.True(Retry.WhileFalse(() => Undos(studio).Length > before, Wait, Poll).Result, "the bar with Undo is there");
-        Rectangle tab = studio.Need(studio.DocumentTab("song.amplet")).Parent.BoundingRectangle;
-        Rectangle undo = Undos(studio).Select(b => studio.PlaceOf(b)).OrderByDescending(r => r.Bottom).First(r => r.Bottom <= tab.Top + 4);
+        UiAssert.True(Retry.WhileFalse(() => Undos(studio).Length > before, Wait, Poll).Result, "the notice with Undo is there");
+        Rectangle undo = Undos(studio).Select(studio.PlaceOf).OrderByDescending(r => r.Bottom).First();   // the notice lies at the foot of the documents
         studio.Pictures($"sc33-{clicks}-before");
-        int x = Middle(Cross(studio, tab)).X;
-        UiAssert.True(x > undo.Left + 3 && x < undo.Right - 3, $"Undo {undo} stands above the cross at {x}");
-        Point at = new(x, Middle(undo).Y);
+        Rectangle tab = studio.Need(studio.DocumentTab("song.amplet")).Parent.BoundingRectangle;
+        UiAssert.True(undo.Top > tab.Bottom, $"Undo {undo} lies over the documents, below the tab {tab}");
+        Point at = Middle(undo);
         studio.MoveTo(at);
-        studio.Clicks(at, clicks, 90);   // the pace of a hand; the bar has to be gone before the next click
+        studio.Clicks(at, clicks, 90);   // the pace of a hand; the notice has to be gone before the next click
 
-        UiAssert.True(Retry.WhileFalse(() => Undos(studio).Length == before, Wait, Poll).Result, "the bar went");
+        UiAssert.True(Retry.WhileFalse(() => Undos(studio).Length == before, Wait, Poll).Result, "the notice went");
         UiAssert.True(Retry.WhileFalse(() => studio.WaitFor("Drop " + Branch).IsEnabled, Wait, Poll).Result, "the branch is back");
         studio.Pictures($"sc33-{clicks}-after");
         studio.Need(studio.DocumentTab("song.amplet"));   // the song is still open

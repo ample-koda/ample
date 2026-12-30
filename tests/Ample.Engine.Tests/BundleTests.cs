@@ -207,6 +207,153 @@ public sealed class BundleTests
         Assert.DoesNotContain("from chords", File.ReadAllText(Path.Combine(home, "bundles", info.Id, "blocks.amplet")), StringComparison.Ordinal);
     }
 
+    // the cables that lead out were dropped by their lines, and a block on one line is one line: the whole block was gone from the bundle
+    [Fact]
+    public async Task A_block_on_one_line_keeps_its_settings_when_its_cable_from_outside_is_left_out()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        string song = EngineRig.Hello.Replace("ample 1", "ample 4", StringComparison.Ordinal)
+            .Replace(
+                "bass bass at 1 for 4 {\n  from chords.notes -> notes\n}",
+                "bass bass at 1 for 4 { gain -3 dB; from chords.notes -> notes; from drums.audio -> sidechain }",
+                StringComparison.Ordinal);
+        Assert.Contains("gain -3 dB", song, StringComparison.Ordinal);
+        string home = Home();
+        BundleInfo info = Bundles.Save(home, rig.ProjectRoot, null, EngineRig.Parse(song), EngineRig.Spec, ["bass"], "Bass", string.Empty, _ => 1UL, _ => null, "2026-10-08T10:00:00Z");
+        string kept = File.ReadAllText(Path.Combine(home, "bundles", info.Id, "blocks.amplet"));
+        Assert.Contains("bass.notes", info.OpenInputs);
+        Assert.Contains("bass bass", kept, StringComparison.Ordinal);
+        Assert.Contains("gain -3 dB", kept, StringComparison.Ordinal);
+        Assert.DoesNotContain("from chords", kept, StringComparison.Ordinal);
+        Assert.DoesNotContain("from drums", kept, StringComparison.Ordinal);
+    }
+
+    // a block on one line that keeps all it has is in the bundle as it is written
+    [Fact]
+    public async Task A_block_on_one_line_that_loses_nothing_stays_on_its_line_in_the_bundle()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        const string bass = "bass bass at 1 for 4 { gain -3 dB; from chords.notes -> notes }", drums = "drums drums at 1 for 4 { pattern beat-A }";
+        string song = EngineRig.Hello.Replace("ample 1", "ample 4", StringComparison.Ordinal)
+            .Replace("bass bass at 1 for 4 {\n  from chords.notes -> notes\n}", bass, StringComparison.Ordinal)
+            .Replace("drums drums at 1 for 4 {\n  pattern beat-A\n}", drums, StringComparison.Ordinal);
+        string home = Home();
+        BundleInfo info = Bundles.Save(home, rig.ProjectRoot, null, EngineRig.Parse(song), EngineRig.Spec, ["bass", "drums"], "Two", string.Empty, _ => 1UL, _ => null, "2026-10-08T10:00:00Z");
+        string kept = File.ReadAllText(Path.Combine(home, "bundles", info.Id, "blocks.amplet"));
+        Assert.Contains(drums + "\n", kept, StringComparison.Ordinal);            // nothing left out: its line
+        Assert.Contains("bass bass at 1 for 4 {\n  gain -3 dB\n}", kept, StringComparison.Ordinal);   // the cable to the chords is left out: over several lines
+    }
+
+    // a bundle with a block on one line that holds two cables, one from a block whose name starts the name of the other: placed with a prefix, each cable gets its own new name
+    [Fact]
+    public async Task A_bundle_with_two_cables_on_one_line_is_placed_with_each_name_renamed()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        const string song = "composition \"x\" { ample 4  tempo 120  master-seed 1 }\nsynth pad at 1 for 4 { gain -3 dB }\nsynth pad2 at 1 for 4 { gain -6 dB }\n"
+            + "bus mix { gains \"0 -3\"; from pad2.audio -> audio2; from pad.audio -> audio1 }\nmaster out { from mix.audio -> audio }\n";
+        string home = Home();
+        BundleInfo info = Bundles.Save(home, rig.ProjectRoot, null, EngineRig.Parse(song), EngineRig.Spec, ["pad", "pad2", "mix"], "Pads", string.Empty, _ => 1UL, _ => null, "2026-10-08T10:00:00Z");
+        string kept = File.ReadAllText(Path.Combine(home, "bundles", info.Id, "blocks.amplet"));
+        Assert.Contains("bus mix { gains \"0 -3\"; from pad2.audio -> audio2; from pad.audio -> audio1 }", kept, StringComparison.Ordinal);
+        BundlePlacement placed = Bundles.Place(home, info.Id, rig.ProjectRoot, EngineRig.Spec, [], "z-", null, null, useExisting: false);
+        AmpleDocument doc = EngineRig.Parse("composition \"x\" { ample 4  tempo 120  master-seed 1 }\n" + placed.Text);
+        BlockNode mix = doc.Blocks.Single(b => b.Name == "z-mix");
+        Assert.Equal(["z-pad.in1", "z-pad2.in2"], mix.Froms.Select(f => f.Block + "." + f.Input).Order(StringComparer.Ordinal));
+        Assert.Contains(mix.Parameters, p => p.Name == "gains");
+        Assert.Equal(["z-mix", "z-pad", "z-pad2"], doc.Blocks.Select(b => b.Name).Order(StringComparer.Ordinal));
+    }
+
+    private static async Task<(EngineRig Rig, string Home, string Id)> PadsAsync(string blocks, string second = "pad2")
+    {
+        EngineRig rig = await EngineRig.CreateAsync();
+        string song = "composition \"x\" { ample 4  tempo 120  master-seed 1 }\nsynth pad at 1 for 4 { gain -3 dB }\nsynth " + second + " at 1 for 4 { gain -6 dB }\n"
+            + "bus mix { from " + second + ".audio -> audio2; from pad.audio -> audio1 }\nmaster out { from mix.audio -> audio }\n";
+        string home = Home();
+        BundleInfo info = Bundles.Save(home, rig.ProjectRoot, null, EngineRig.Parse(song), EngineRig.Spec, ["pad", second, "mix"], "Pads", string.Empty, _ => 1UL, _ => null, "2026-10-08T10:00:00Z");
+        File.WriteAllText(Path.Combine(home, "bundles", info.Id, "blocks.amplet"), blocks);   // a bundle can come from somebody else: its text is what stands there
+        return (rig, home, info.Id);
+    }
+
+    // a cable the parser did not read (no output) is not counted as one: the good cable beside it gets its new name, and the name that only starts the same is left alone
+    [Fact]
+    public async Task A_cable_that_was_not_read_does_not_take_the_new_name_of_the_one_beside_it()
+    {
+        (EngineRig rig, string home, string id) = await PadsAsync("synth pad at 1 for 4 { gain -3 dB }\nsynth pad2 at 1 for 4 { gain -6 dB }\nbus mix { from pad2 -> x; from pad.audio -> audio1 }\n");
+        using (rig)
+        {
+            BundlePlacement placed = Bundles.Place(home, id, rig.ProjectRoot, EngineRig.Spec, [], "z-", null, null, useExisting: false);
+            Assert.Contains("bus z-mix { from pad2 -> x; from z-pad.audio -> audio1 }", placed.Text, StringComparison.Ordinal);
+        }
+    }
+
+    // two cables from one block on a line both get the new name; a setting that holds the same letters does not
+    [Fact]
+    public async Task Every_cable_from_a_renamed_block_on_a_line_gets_its_new_name()
+    {
+        (EngineRig rig, string home, string id) = await PadsAsync("synth pad at 1 for 4 { gain -3 dB }\nsynth pad2 at 1 for 4 { gain -6 dB }\n"
+            + "bus mix { gains \"0 0 0\"; from pad.audio -> audio1; from pad2.audio -> audio2; from pad.audio -> audio3 }\n");
+        using (rig)
+        {
+            BundlePlacement placed = Bundles.Place(home, id, rig.ProjectRoot, EngineRig.Spec, [], "z-", null, null, useExisting: false);
+            Assert.Contains("bus z-mix { gains \"0 0 0\"; from z-pad.audio -> audio1; from z-pad2.audio -> audio2; from z-pad.audio -> audio3 }", placed.Text, StringComparison.Ordinal);
+        }
+    }
+
+    // in an older song a pattern takes the rest of its line: what looks like a cable in it is text, and stays as it is written
+    [Fact]
+    public async Task A_block_over_several_lines_gets_each_name_and_free_text_that_looks_like_a_cable_is_left()
+    {
+        (EngineRig rig, string home, string id) = await PadsAsync("synth pad at 1 for 4 {\n  gain -3 dB\n}\nsynth pad2 at 1 for 4 {\n  gain -6 dB\n}\n"
+            + "drums beat at 1 for 4 {\n  pattern x---; from pad.audio -> y\n}\nbus mix {\n  from pad2.audio -> audio2\n  from pad.audio -> audio1\n}\n");
+        using (rig)
+        {
+            BundlePlacement placed = Bundles.Place(home, id, rig.ProjectRoot, EngineRig.Spec, [], "z-", null, null, useExisting: false);
+            Assert.Contains("bus z-mix {\n  from z-pad2.audio -> audio2\n  from z-pad.audio -> audio1\n}", placed.Text, StringComparison.Ordinal);
+            Assert.Contains("  pattern x---; from pad.audio -> y\n", placed.Text, StringComparison.Ordinal);
+        }
+    }
+
+    // a block name may hold a hyphen: behind the name of a cable's block only its dot can come, so `pad` is not found in `pad-2`, in either order
+    [Theory]
+    [InlineData("from pad-2.audio -> audio2; from pad.audio -> audio1", "from z-pad-2.audio -> audio2; from z-pad.audio -> audio1")]
+    [InlineData("from pad.audio -> audio1; from pad-2.audio -> audio2", "from z-pad.audio -> audio1; from z-pad-2.audio -> audio2")]
+    public async Task A_name_with_a_hyphen_that_starts_as_another_name_keeps_its_own(string cables, string placedCables)
+    {
+        (EngineRig rig, string home, string id) = await PadsAsync("synth pad at 1 for 4 { gain -3 dB }\nsynth pad-2 at 1 for 4 { gain -6 dB }\nbus mix { " + cables + " }\n", "pad-2");
+        using (rig)
+        {
+            BundlePlacement placed = Bundles.Place(home, id, rig.ProjectRoot, EngineRig.Spec, [], "z-", null, null, useExisting: false);
+            Assert.Contains("bus z-mix { " + placedCables + " }", placed.Text, StringComparison.Ordinal);
+        }
+    }
+
+    // two blocks that swap names: every place is found before one is written, so no cable is changed twice
+    [Fact]
+    public async Task Two_blocks_that_swap_names_each_get_the_other_name_once()
+    {
+        const string blocks = "synth pad at 1 for 4 { gain -3 dB }\nsynth pad2 at 1 for 4 { gain -6 dB }\nbus mix { from pad2.audio -> audio2; from pad.audio -> audio1 }\n";
+        (EngineRig rig, string home, string id) = await PadsAsync(blocks);
+        using (rig)
+        {
+            Dictionary<string, string> names = new() { ["pad"] = "pad2", ["pad2"] = "pad", ["mix"] = "mix" };
+            BundlePlacement placed = Bundles.Place(home, id, rig.ProjectRoot, EngineRig.Spec, [], string.Empty, names, null, useExisting: false);
+            Assert.Contains("bus mix { from pad.audio -> audio2; from pad2.audio -> audio1 }", placed.Text, StringComparison.Ordinal);
+        }
+    }
+
+    // what is not written as it was read is refused, with the block and the line, in a statement and in the header alike; Place writes nothing, so the project stays as it was
+    [Fact]
+    public void A_name_or_a_value_that_is_not_found_as_read_is_refused()
+    {
+        BlockNode mix = EngineRig.Parse("composition \"x\" { ample 4  tempo 120  master-seed 1 }\nsynth pad at 1 for 4 { gain -3 dB }\nbus mix { from pad.audio -> audio1 }\n").Blocks[1];
+        AmpleException cable = Assert.Throws<AmpleException>(() => Bundles.Places("bus mix { from pad2.audio -> audio1 }", 2, mix, 4, null, "from", "pad", cable: true));
+        Assert.Equal("AMP5391", cable.DiagnosticCode);
+        Assert.Contains("the cable from pad of 'mix' is not written on line 3", cable.Message, StringComparison.Ordinal);
+        AmpleException header = Assert.Throws<AmpleException>(() => Bundles.Places("bus mix at 1 for 4 { from pad.audio -> audio1 }", 2, mix, 4, null, "for", "8", cable: false));
+        Assert.Contains("the value of for of 'mix'", header.Message, StringComparison.Ordinal);
+        Assert.Equal([17], Bundles.Places("bus mix at 1 for 4 { from pad.audio -> audio1 }", 2, mix, 4, null, "for", "4", cable: false));
+    }
+
     // a bundle folder can be copied in by hand: the paths its bundle.json names are refused when they lead out of the bundle (CLAUDE.md security rule 1)
     [Theory]
     [InlineData("../outside.bin")]

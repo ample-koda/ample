@@ -1,10 +1,14 @@
-// Phone layout (max-width 700px): the compact header's "more" menu and the bottom navigation with its bottom sheet.
+// Phone layout: the compact header's "more" menu and the bottom sheet of the panels (the frame itself is phone-frame.js).
 // The desktop elements stay in the DOM (hidden by css); the menu items just click them, so every behaviour stays in one place.
 // @ample:mobile-ui
 import { $, toast } from './ui.js';
 import { LONG_PRESS_MS, isLongPress, redirectToPort } from '../lib/touch-gestures.mjs';
 import { dragSheet, isTap, sheetMax } from '../lib/sheet-drag.mjs';
-import { backAction, createDialogHistory } from '../lib/dialog-history.mjs';
+import { backAction } from '../lib/dialog-history.mjs';
+import { initBackStack } from './back-stack.js';
+import { frame, initPhoneFrame } from './phone-frame.js';
+import { setView } from './views.js';
+import { LOW_TOUCH } from '../lib/screens.mjs';
 
 const QUERY = '(max-width: 700px)';
 const TOUCH_QUERY = '(max-width: 700px), (pointer: coarse)';
@@ -86,24 +90,31 @@ function initMoreMenu() {
     menuItem('Bake clock values…', proxy('#btn-bake-dyn')),
     menuItem('Volume...', openVolume),
     menuItem('Transport…', () => setTimeout(() => $('#tb-more')?.click(), 0)),   // after this tap: a menu closes at the tap that opened it
-    heading('View'),
-    menuItem('Block library', proxy('#tg-left')),
-    menuItem('Properties', proxy('#tg-right')),
-    menuItem('Panel', proxy('#tg-bottom')),
-    menuItem('Hide top bar', proxy('#lip-top')),
-    menuItem('Display Simulator', () => import('./display-simulator.js').then((m) => m.showSimulator(!m.simulatorOpen())), { check: true, state: 'display-simulator' }),
-    menuItem('Recent messages…', () => import('./ui.js').then((m) => m.showRecentMessages())),
-    menuItem('Playlist view (beta)', () => { const on = localStorage.getItem('ample.playlist.on') !== '1'; try { localStorage.setItem('ample.playlist.on', on ? '1' : '0'); } catch { /* storage may be blocked */ } document.querySelectorAll('[data-playlist-view-state]').forEach((item) => item.setAttribute('aria-checked', String(on))); import('./playlist.js').then((m) => m.setPlaylistEnabled(on)); }, { check: true, state: 'playlist-view' }),
+    menuItem('Redo', proxy('#btn-redo')),
+    menuItem('New song', proxy('#btn-new')),
+    menuItem('Projects…', proxy('#btn-projects')),
+    menuItem('File…', () => setTimeout(() => $('#menubar .mb-all')?.click(), 0)),   // after this tap, as Transport
+    heading('Views'),
+    ...[['blocks', 'Blocks'], ['src', 'Source'], ['lib', 'Assets'], ['bm', 'Branch manager']]
+      .map(([mode, label]) => Object.assign(menuItem(label, () => setView(mode)), { id: `mm-view-${mode}` })),
+    menuItem('Tracker', () => import('./keymap.js').then((m) => m.runCommand('view.tracker'))),
     menuItem('Performance (beta)', () => {
       const on = localStorage.getItem('ample.performance.enabled') !== '1';
       import('./performance-view.js').then((m) => { m.setPerformanceOn(on); document.querySelectorAll('[data-performance-view-state]').forEach((item) => item.setAttribute('aria-checked', String(on))); });
     }, { check: true, state: 'performance-view' }),
-    menuItem('Tracker', () => import('./keymap.js').then((m) => m.runCommand('view.tracker'))),
+    ...(document.fullscreenEnabled ? [menuItem('Full screen', proxy('#btn-fs'))] : []),
+    Object.assign(heading('Panels'), { id: 'mm-panels' }),
+    menuItem('Block library', proxy('#tg-left')),
+    menuItem('Properties', proxy('#tg-right')),
+    menuItem('Panel', proxy('#tg-bottom')),
+    menuItem('Keyboard', proxy('#btn-keys')),
+    menuItem('Recent messages…', () => import('./ui.js').then((m) => m.showRecentMessages())),
+    menuItem('Display Simulator', () => import('./display-simulator.js').then((m) => m.showSimulator(!m.simulatorOpen())), { check: true, state: 'display-simulator' }),
+    heading('Koda'),
     menuItem('Koda: show or hide', () => import('./koda.js').then((m) => m.toggleKoda())),
     menuItem('Koda: look at something', () => import('./koda.js').then((m) => m.pickLook())),
     menuItem('Koda: mute or unmute', () => import('./koda.js').then((m) => m.muteKoda())),
     menuItem("Koda's own login…", () => import('./koda-login.js').then((m) => m.openKodaLogin())),
-    ...(document.fullscreenEnabled ? [menuItem('Full screen', proxy('#btn-fs'))] : []),
     heading('Help'),
     menuItem('Guide', () => window.open('/guide/', '_blank')),
     menuItem('Help', () => window.open('/help', '_blank')),
@@ -117,7 +128,6 @@ function initMoreMenu() {
     paint(m.simulatorOpen()); m.onSimulator(paint);
   });
   import('./selection-guard.js').then((m) => m.setSelectionGuard(m.selectionGuardOn()));   // the state of the selection switch in this menu
-  document.querySelectorAll('[data-playlist-view-state]').forEach((item) => item.setAttribute('aria-checked', String(localStorage.getItem('ample.playlist.on') === '1')));
   const performanceOn = localStorage.getItem('ample.performance.enabled') === '1';
   document.querySelectorAll('[data-performance-view-state]').forEach((item) => item.setAttribute('aria-checked', String(performanceOn)));
   const loop = menu.querySelector('[role="menuitemcheckbox"]');
@@ -131,10 +141,20 @@ function initMoreMenu() {
     item.title = off ? 'Not available right now' : '';
   });
   button.addEventListener('click', syncAvailable);
+  // the panels of the bottom area, as its tabs are now (some come and go with a setting): the frame shows no tabs, so they are reached here
+  button.addEventListener('click', () => {
+    menu.querySelectorAll('[data-panel]').forEach((item) => item.remove());
+    // the mixer and the Playlist are places of the frame: they are not listed a second time
+    const tabs = [...document.querySelectorAll('#btabs button[data-t]')].filter((tab) => !tab.hidden && tab.style.display !== 'none' && !['mixer', 'playlist'].includes(tab.dataset.t));
+    $('#mm-panels').after(...tabs.map((tab) => {
+      const item = menuItem(tab.textContent.trim(), () => tab.click());
+      item.dataset.panel = tab.dataset.t;
+      if (tab.classList.contains('on') && !$('#bottom').classList.contains('min')) item.setAttribute('aria-current', 'true');
+      return item;
+    }));
+  });
   popupMenu(button, menu);
 }
-
-const MORE_TABS = [['var', 'Variants'], ['mixer', 'Mixer'], ['assistant', 'Assistant'], ['log', 'Log']];
 
 function initBottomNav() {
   const bottom = $('#bottom'), tabs = $('#btabs'), body = $('#bbody');
@@ -169,28 +189,6 @@ function initBottomNav() {
     else if (e.key === 'ArrowDown') { e.preventDefault(); setHeight(Math.max(160, now - 40)); }
   };
 
-  // "More": the tabs that do not fit in the bar (Variants, Mixer, Assistant, Log; hidden by mobile.css)
-  const more = document.createElement('span');
-  more.className = 'nav-more';
-  more.innerHTML = '<button id="b-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-tabs" aria-label="More panels"><span class="ico" aria-hidden="true">⋯</span><span class="lab">More</span></button><span id="more-tabs" class="transport-popup nav-popup" role="menu" hidden></span>';
-  tabs.append(more);
-  const list = $('#more-tabs');
-  for (const [t, label] of MORE_TABS) {
-    list.append(menuItem(label, () => $(`#btabs button[data-t="${t}"]`)?.click()));
-  }
-  popupMenu($('#b-more'), list);
-  const sync = () => {
-    const hidden = MORE_TABS.some(([t]) => $(`#btabs button[data-t="${t}"]`)?.classList.contains('on')) && !bottom.classList.contains('min');
-    $('#b-more').classList.toggle('on', hidden);
-    // More says which panel it holds open, and the menu marks it
-    const open = hidden ? MORE_TABS.find(([t]) => $(`#btabs button[data-t="${t}"]`)?.classList.contains('on')) : null;
-    const lab = $('#b-more .lab');
-    if (lab) lab.textContent = open ? open[1] : 'More';
-    $('#b-more').setAttribute('aria-label', open ? `More panels: ${open[1]} is open` : 'More panels');
-    list.querySelectorAll('button').forEach((item) => { if (open && item.textContent === open[1]) item.setAttribute('aria-current', 'true'); else item.removeAttribute('aria-current'); });
-  };
-  new MutationObserver(sync).observe(tabs, { subtree: true, attributes: true, attributeFilter: ['class'] });
-  new MutationObserver(sync).observe(bottom, { attributes: true, attributeFilter: ['class'] });
   // the tab icons and short labels come from the labels already in the buttons
   tabs.querySelectorAll('button[data-t]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   const aria = () => tabs.querySelectorAll('button[data-t]').forEach((b) => b.setAttribute('aria-expanded', String(b.classList.contains('on') && !bottom.classList.contains('min'))));
@@ -205,7 +203,7 @@ function initPlayStop() {
   if (!play || !stop) return;
   const sync = () => {
     const mode = stop.dataset.mode;
-    const active = phone.matches && !stop.disabled && !!mode && mode !== 'none';
+    const active = (phone.matches || Boolean(frame())) && !stop.disabled && !!mode && mode !== 'none';
     play.classList.toggle('as-stop', active);
     if (active) { play.dataset.stopMode = mode; play.setAttribute('aria-label', mode === 'build' ? 'Cancel build' : 'Stop'); enable(); } else delete play.dataset.stopMode;
   };
@@ -214,6 +212,7 @@ function initPlayStop() {
   const enable = () => { if (play.classList.contains('as-stop') && play.disabled) play.disabled = false; };
   new MutationObserver(enable).observe(play, { attributes: true, attributeFilter: ['disabled'] });
   phone.addEventListener?.('change', sync);
+  document.addEventListener('ample:frame', sync);
   play.addEventListener('click', (e) => {
     if (!play.classList.contains('as-stop')) return;
     e.stopImmediatePropagation();
@@ -224,15 +223,21 @@ function initPlayStop() {
 }
 
 export function initMobile() {
+  initPhoneFrame();
   initMoreMenu();
   initPlayStop();
   initBottomNav();
   initMobileDialogs();
   // on a phone the sheet starts closed so the canvas is visible; this goes through the normal Panel toggle so the stored layout stays in step
-  const phone = window.matchMedia(QUERY);
-  const closeIfPhone = () => { if (phone.matches && !$('#bottom').classList.contains('min')) $('#b-min').click(); };
+  // only on the way into a phone frame: turning the phone (bar to rail and back) keeps the sheet as it was
+  let before = '';
+  const closeIfPhone = () => {
+    const now = frame() || '';
+    if (now && !before && !$('#bottom').classList.contains('min')) $('#b-min').click();
+    before = now;
+  };
   closeIfPhone();
-  phone.addEventListener?.('change', closeIfPhone);
+  document.addEventListener('ample:frame', closeIfPhone);
 }
 
 /** MUI03: canvas on touch. Call after initCanvas (it owns the zoom/map buttons). Pinch zoom, one-finger pan and the mouse behaviour live in canvas.js. */
@@ -290,10 +295,9 @@ export function initMobileCanvas() {
 }
 
 /** MUI05: on a phone every dialog is a full-screen page with a Back bar; the system Back button closes the top one. Esc keeps working. */
-const DIALOG_QUERY = '(max-width: 700px), (pointer: coarse) and (max-width: 900px)';
+const DIALOG_QUERY = `(max-width: 700px), (pointer: coarse) and (max-width: 900px), ${LOW_TOUCH}`;
 export function initMobileDialogs() {
   const mq = window.matchMedia(DIALOG_QUERY);
-  const history_ = createDialogHistory();
   const watchers = new WeakMap();
   const titleOf = (d) => {
     const ref = d.getAttribute('aria-labelledby');
@@ -329,24 +333,15 @@ export function initMobileDialogs() {
       keep.observe(d, { childList: true });
       watchers.set(d, keep);
     }
-    if (mq.matches && history_.opened(d)) history.pushState({ ampleDialog: true }, '');
   };
-  const released = (d) => {
-    if (d.open) return;
-    if (history_.closed(d)) history.back();
-  };
-  const scan = () => document.querySelectorAll('dialog').forEach((d) => (d.open ? decorate(d) : released(d)));
+  const scan = () => document.querySelectorAll('dialog').forEach((d) => (d.open && decorate(d)));
   new MutationObserver((records) => {
     for (const r of records) {
-      if (r.type === 'attributes') { const d = r.target; if (d.open) decorate(d); else released(d); }
+      if (r.type === 'attributes') { if (r.target.open) decorate(r.target); }
       else r.addedNodes.forEach((n) => { if (n.nodeType === 1) { if (n.matches('dialog')) decorate(n); n.querySelectorAll?.('dialog').forEach(decorate); } });
     }
   }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
-  addEventListener('popstate', () => {
-    const d = history_.popstate();
-    if (!d) return;
-    if (!backAction(d) && d.open) history_.opened(d), history.pushState({ ampleDialog: true }, '');
-  });
+  initBackStack(() => mq.matches);
   mq.addEventListener?.('change', scan);
   scan();
 }

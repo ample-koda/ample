@@ -9,5 +9,7 @@
 7. Insert + EQ on an audio source. Confirm it creates a separate neutral EQ block linked in the graph with Low, Mid and High at 0 dB.
 8. Open an effect block's advanced controls when it has a downstream effect; confirm it opens only its own controls. Open a generator without an audio input; confirm Build block creates its own take, Play block plays that take, and effect-preview controls are absent.
 9. Connect a convolution block, select a project or pack IR and start Live local preview from either Advanced button. Confirm that changing mix updates the running audio graph without fetching the IR again, while choosing another IR reloads the bounded preview.
+10. Press Live in the toolbar of an effect. Confirm that it changes to Stop live, that the bar at the bottom shows the blocks of the chain, that A/B bypasses this block in it, and
+    that a knob keeps the live sound going (`studio-live-button.spec.ts`).
 
 The matching Playwright spec uses a fresh test server and synthetic audio fixtures. Passing those cases verifies browser behavior and request wiring, not playback or audio quality in an active project. Report any active-demo check separately.

@@ -37,6 +37,8 @@ function openPanel() {
     if (e.key.length === 1) { e.preventDefault(); send({ type: 'type', text: e.key }); } else if (['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete'].includes(e.key)) { e.preventDefault(); send({ type: 'key', text: e.key }); }
   });
   typing.addEventListener('keydown', async (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const text = typing.value; typing.value = ''; if (text) await send({ type: 'type', text }); });   // a phone keyboard types here
+  // Esc hides it, except on the picture of the page, where it is a key for that page
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closePanel(true); } });
   document.body.append(panel);
 }
 

@@ -12,6 +12,7 @@ namespace Ample.Serendipity.UiTests;
 /// with a real mouse and real keys, without the source and without a cable by hand. The web has the same walk in spec-tests/parity/nectar-first-use.spec.ts. What is heard is judged by ear
 /// (row W27 of WINDOWS-TESTS.md); here the transport has to say that it plays, and the file has to hold sound.
 /// </summary>
+[StudioCloses]
 public sealed class NectarFirstUseUiTests
 {
     /// <summary>The most clicks and keys the whole walk may cost: what it costs now, counted by hand (31, with the path of the file as one), and a little room.</summary>
@@ -36,7 +37,7 @@ public sealed class NectarFirstUseUiTests
         Press(studio, "Start");
         studio.FollowMain("Welcome to AMPLE");
         studio.WaitForTab("song.amplet");
-        Assert.Contains("kick:................", File.ReadAllText(file), StringComparison.Ordinal);
+        Assert.Contains("kick:................", StudioApp.TextOf(file), StringComparison.Ordinal);
         double scale = GetDpiForWindow(studio.Main.Properties.NativeWindowHandle.Value) / 96.0;
         AutomationElement rack = View(studio, "SongRackView"), playlist = View(studio, "PlaylistView"), mixer = View(studio, "MixerView");
         UiAssert.True(Retry.WhileFalse(() => Status(rack).Contains(" rows", StringComparison.Ordinal), Wait, Poll).Result, Status(rack));
@@ -145,7 +146,7 @@ public sealed class NectarFirstUseUiTests
             bool found = Retry.WhileFalse(
                 () =>
                 {
-                    last = File.ReadAllText(file).ReplaceLineEndings("\n");
+                    last = StudioApp.TextOf(file).ReplaceLineEndings("\n");
                     return parts.All(p => last.Contains(p, StringComparison.Ordinal));
                 },
                 Wait, Poll, ignoreException: true).Result;

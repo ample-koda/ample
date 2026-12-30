@@ -3,6 +3,7 @@
 // and filling in settings, adding to a song) is a rule in src/Ample.Language/SongEdits/TemplateEdits.cs. @ample:templates
 
 import { HEADER_TAIL } from './block-header.mjs';
+import { songOverLines } from './one-line-block.mjs';
 
 const HEADER = new RegExp(String.raw`^([A-Za-z][\w-]*)\s+([A-Za-z][\w-]*)` + HEADER_TAIL);
 const PLACED = new RegExp(String.raw`^[A-Za-z][\w-]*\s+[A-Za-z][\w-]*` + HEADER_TAIL + String.raw`[^{]*?\bat\s+(\d{1,6})`);
@@ -34,6 +35,7 @@ export function firstBar(source) {
 
 /** Which values of the blocks could become settings: [{ block, param, value }] from the lines "  param value" inside each block, each parameter of a block once (TemplateEdits.Values is the twin). */
 export function adjustableValues(source) {
+  source = songOverLines(source);   // the settings of a block on one line too (TemplateEdits.Values)
   const lines = linesOf(source);
   const out = [];
   for (const range of blockRanges(source)) {
@@ -48,6 +50,7 @@ export function adjustableValues(source) {
 
 /** The blocks of some source and whether each is on now (a block is off when its header has the flag disabled): [{ block, on }]. Only blocks whose header ends with an opening brace can be switched. */
 export function switchableBlocks(source) {
+  source = songOverLines(source);
   const lines = linesOf(source);
   return blockRanges(source).filter((r) => /\{\s*$/.test(lines[r.start])).map((r) => ({ block: r.name, on: !/\sdisabled\b/.test(lines[r.start].replace(/\{\s*$/, '')) }));
 }

@@ -12,11 +12,13 @@ public static partial class StreamingEffects
         if (FilterTwoReason(t) is not null) return null;
         static double Number(string text) =>
             double.TryParse(text.Replace("%", string.Empty, StringComparison.Ordinal).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : 0;
-        bool Moves(string name) => Automation.Is(t(name));
+        // the build reads a fade or a control on the drive, the gain and the vowel as no curve at all: as their number, which such a text has not
+        bool Moves(string name) => FilterTwoRest.Contains(name) ? !Still(t(name)) : Automation.Is(t(name));
         double lfoCycles = AudioEffects.FilterLfoCycles(t("lfo_rate"));
-        if (Moves("lfo_depth")) return null;   // as the 1.x twins: they read one depth
+        LiveCurve? lfoDepths = null;   // octaves, in hundredths
+        if (lfoCycles > 0 && !Following(t("lfo_depth"), timing, 0, 8, out lfoDepths)) return null;
         double lfoDepth = Math.Clamp(Decibels.Hundredths(t("lfo_depth"), 0), 0, 800) / 100.0;
-        bool lfoOn = lfoCycles > 0 && lfoDepth > 0;
+        bool lfoOn = lfoCycles > 0 && (lfoDepth > 0 || lfoDepths is not null);
         if (lfoOn && timing is null) return null;
 
         // a curve in hundredths, as CurveReader.PerSample and Automation.CurveCenti read it; false when it cannot be followed
@@ -45,7 +47,8 @@ public static partial class StreamingEffects
         FilterTwoValues values = new(
             Math.Clamp(Decibels.Hundredths(t("cutoff"), 100000), 2000, 2000000), spec.Resonance, spec.Drive, spec.GainDb, spec.Vowel,
             cutoffs, resonances, drives, gains, vowels,
-            lfoOn ? lfoCycles * (timing?.BeatsPerBar ?? 4) / 4.0 : 0, lfoDepth, t("lfo_shape"), timing);
+            lfoOn ? lfoCycles * (timing?.BeatsPerBar ?? 4) / 4.0 : 0, lfoDepth, t("lfo_shape"), timing)
+        { LfoDepths = lfoDepths };
         return new FilterTwoStream(spec, values, sampleRate, channels) { Floats = FloatsOf("filter", timing) };
     }
 
@@ -60,9 +63,7 @@ public static partial class StreamingEffects
             return $"has a model ({model}) that has no {type} filter: it plays from its take.";
         }
 
-        // the build reads a fade or a control on these three as no curve at all
-        string? odd = FilterTwoRest.FirstOrDefault(n => Automation.Is(t(n)) && (Fades.Is(t(n)) || ControlBinding.Is(t(n).Trim())));
-        return odd is null ? null : $"has a fade or a control on its {odd}, which a filter with a model does not follow: it plays from its take.";
+        return null;
     }
 
     /// <summary>
@@ -83,7 +84,13 @@ public static partial class StreamingEffects
     private sealed record FilterTwoValues(
         int CutoffCenti, double Resonance, double Drive, double GainDb, double Vowel,
         LiveCurve? Cutoffs, LiveCurve? Resonances, LiveCurve? Drives, LiveCurve? Gains, LiveCurve? Vowels,
-        double LfoCycles, double LfoDepth, string LfoShape, StreamTiming? Timing);
+        double LfoCycles, double LfoDepth, string LfoShape, StreamTiming? Timing)
+    {
+        /// <summary>Gets the depth of the wobble along its curve (hundredths of an octave), or null for a fixed one.</summary>
+        public LiveCurve? LfoDepths { get; init; }
+
+        public double DepthAt(long song) => LfoDepths is null ? LfoDepth : LfoDepths.At(song) / 100.0;
+    }
 
     /// <summary>The filter 2.0: one <see cref="Voice.Filters"/> per channel. A turned knob moves over <see cref="Ramp.Frames"/> frames and the memories stay.</summary>
     private sealed class FilterTwoStream(Voice.FilterSpec spec, FilterTwoValues values, int rate, int channels)
@@ -158,7 +165,7 @@ public static partial class StreamingEffects
             long frame = take++, song = SongOf(frame);
             double way = glide == 0 ? 1 : (Ramp.Frames - --glide) / (double)Ramp.Frames;
             int centi = v.Cutoffs?.At(song) ?? (way == 1 ? v.CutoffCenti : (int)Between(cutoffFrom, v.CutoffCenti, way));
-            if (v.LfoCycles > 0) centi = AudioEffects.Swung(centi, EngineMath.Pow(2, v.LfoDepth * WobbleWave(v.LfoShape, CyclesOf(v, song) % 1.0)));
+            if (v.LfoCycles > 0) centi = AudioEffects.Swung(centi, EngineMath.Pow(2, v.DepthAt(song) * WobbleWave(v.LfoShape, CyclesOf(v, song) % 1.0)));
             SetRest(v, frame, way);
             return (centi / 100.0, v.Resonances is { } curve ? curve.At(song) / 100.0 : Between(resonanceFrom, v.Resonance, way));
         }

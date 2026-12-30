@@ -4,6 +4,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The quick file switcher in the real window (only UI Automation patterns, no real keys or mouse).</summary>
+[StudioCloses]
 public sealed class FileSwitcherUiTests
 {
     [UiFact]

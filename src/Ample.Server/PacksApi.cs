@@ -1,6 +1,7 @@
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Engine.Library;
+using Ample.Engine.Segments;
 using Microsoft.AspNetCore.Http;
 using static Ample.Server.Routes;
 
@@ -37,6 +38,19 @@ internal sealed class PacksApi : IDisposable
         lock (d) text = d.Text;
         IReadOnlyList<PackNeed> needs = PackNeeds.Missing(s.Modules().ParseExpanded(text, s.Spec), s.Spec, s.AmpleRoot, s.Root);
         return Ok(new { packs = needs.Select(n => new { n.Id, n.Title, n.Bytes, n.Known, n.Blocks, n.License }) });
+    }
+
+    /// <summary>The sample files a song names that are not there. (GET /api/samples/missing)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> MissingFiles(ProjectSession s, HttpContext c)
+    {
+        DocSession d = await DoctorApi.SongAsync(s, c.Request.Query["path"].ToString(), c.RequestAborted).ConfigureAwait(false);
+        string text;
+        lock (d) text = d.Text;
+        IReadOnlyList<(string Block, string File)> files = SampleFileList.Missing(s.Modules().ParseExpanded(text, s.Spec), s.Root, c.RequestAborted);
+        return Ok(new { files = files.Select(f => new { block = f.Block, file = f.File }) });
     }
 
     /// <summary>Builds the song without the blocks whose pack is missing, to hear the rest: a draft, the song is not changed. (POST /api/packs/without)</summary>

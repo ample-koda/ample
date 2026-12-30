@@ -66,6 +66,8 @@ public static partial class SynthEngine
         private readonly ModDestination? mixDest, levelDest, panDest;
         private readonly double gain;
         private readonly (double[]? Cut, double[]? Res)[] filterCurves;
+        private readonly Filters.CutoffBefore[] cutBefore;
+        private double levelDbBefore = double.NaN, levelBefore = 1;
         private int noteSeg = -1;
         private double cutScale = 1, noteGain = 1, noteGl = 1, noteGr = 1;
         private long pos;   // the next frame of the chain to give
@@ -216,6 +218,7 @@ public static partial class SynthEngine
             bankL = fc == 0 ? null : new FilterBank([.. patch.Filters.Select(f => f.Spec)], patch.FilterRouting, patch.FilterMix, rate);
             bankR = fc == 0 ? null : new FilterBank([.. patch.Filters.Select(f => f.Spec)], patch.FilterRouting, patch.FilterMix, rate);
             cutoffs = new double[Math.Max(1, fc)];
+            cutBefore = [.. Enumerable.Range(0, fc).Select(_ => new Filters.CutoffBefore())];
             resonances = new double[Math.Max(1, fc)];
             moved = new (double[]?, double[]?, double[]?, double[]?, double[]?)[fc];
             for (int k = 0; k < fc; k++) moved[k] = (offsets.GetValueOrDefault($"filter{k + 1}.cutoff"),
@@ -462,7 +465,7 @@ public static partial class SynthEngine
                         (double[]? cutCurve, double[]? resCurve) = filterCurves[k];
                         double written = cutCurve is null ? def.Spec.Cutoff : cutCurve[f];   // a curve moves the written cutoff (no copy of the spec per frame)
                         double resonance = resCurve is null ? def.Spec.Resonance : resCurve[f];
-                        double cut = Filters.CutoffFor(def.Spec, written, seg.Note, seg.Velocity, envelope, rate);
+                        double cut = Filters.CutoffFor(def.Spec, written, seg.Note, seg.Velocity, envelope, rate, ref cutBefore[k]);
                         if (note.Cut < 100) cut *= cutScale;
                         cutoffs[k] = moved[k].Cut is { } c ? ModDestinations.Apply(movedDest[k].Cut!, cut, c[i]) : cut;
                         resonances[k] = moved[k].Res is { } rs ? ModDestinations.Apply(movedDest[k].Res!, resonance, rs[i]) : resonance;
@@ -506,7 +509,13 @@ public static partial class SynthEngine
                 }
 
                 double level = ampLevel[i] * gain;
-                if (levelLane is not null) level *= EngineMath.Exp10(ModDestinations.Apply(levelDest!, 0, levelLane[i]) / 20);
+                if (levelLane is not null)
+                {
+                    double db = ModDestinations.Apply(levelDest!, 0, levelLane[i]) / 20;
+                    if (db != levelDbBefore) (levelDbBefore, levelBefore) = (db, EngineMath.Exp10(db));
+                    level *= levelBefore;
+                }
+
                 if (note.GainDb != 0) level *= noteGain;
                 double gl = noteGl, gr = noteGr;
                 if (panLane is not null)

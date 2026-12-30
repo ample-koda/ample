@@ -5,7 +5,7 @@ lead: The live chain plays your effects in the browser while you change them, so
 ---
 ## The live chain
 
-Open the **Advanced** window of an effect, mixer or bus block and press **Live chain** under *Compare / render*. AMPLE takes the built sound of the sources that lead to this block and loops it through every effect and mixer on the way, in the browser. The song text and the build are not touched.
+Open the **Advanced** window of an effect, mixer or bus block and press **Live** next to Play. Play plays only this one effect on its input; **Live** plays it in its place in the song. AMPLE takes the built sound of the sources that lead to this block and loops it through every effect and mixer on the way, in the browser. The song text and the build are not touched.
 
 {{shot live-chain | The live chain bar | One chip per block: press a chip to bypass that block (it fades, it stays in the chain). Each block has a stereo meter; the bar also shows the latency of the chain and a CPU meter with a safe mode.}}
 

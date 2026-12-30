@@ -3,8 +3,22 @@ const keyFor = (projectId, path) => `ample.source-draft:${projectId}:${path}`;
 /** `applied`: the opening of the project (GET /api/project) in which the server has had this text as the working copy, or nothing when it never did. */
 export function saveRecoveryDraft(storage, projectId, path, text, baseText, updated, applied) {
   const previous = getRecoveryDraft(storage, projectId, path);
-  storage.setItem(keyFor(projectId, path), JSON.stringify({ path, text, baseText: previous?.baseText ?? baseText, updated, ...(applied ? { applied } : {}) }));
+  storage.setItem(keyFor(projectId, path), JSON.stringify({
+    path, text, baseText: previous?.baseText ?? baseText, updated, ...(applied ? { applied } : {}), ...(previous?.copied ? { copied: previous.copied } : {}),
+  }));
 }
+
+/**
+ * Remembers which working copy on the server holds text of this draft: `opening` is the opening of the project (GET /api/project; the versions start again with the next one).
+ * A copy with another version was written by somebody else since, and is not this browser's to replace.
+ */
+export function rememberCopied(storage, projectId, path, opening, version) {
+  const key = keyFor(projectId, path), draft = getRecoveryDraft(storage, projectId, path);
+  if (draft) storage.setItem(key, JSON.stringify({ ...draft, copied: { opening, version } }));
+}
+
+/** The version of the working copy that this draft made, or null when it made none in this opening of the project. */
+export const copiedVersion = (draft, opening) => (opening && draft?.copied?.opening === opening ? draft.copied.version ?? null : null);
 
 /** Whether the server went on from a draft: it has had the text and lost nothing since, so another text there is a later one (an undo, a revert), and the draft is no unsaved work any more. */
 export const isOvertaken = (draft, opening, current) => !!opening && draft?.applied === opening && draft.text !== current;

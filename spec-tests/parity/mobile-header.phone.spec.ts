@@ -11,9 +11,10 @@ test('the header is a single row of at most 56 px and does not scroll sideways',
   expect(await page.locator('meta[name=viewport]').getAttribute('content')).toContain('viewport-fit=cover');
 });
 
-test('Projects, Undo, Redo, Build-and-play and the more button are visible; the rest is in the menu', async ({ page }) => {
-  for (const id of ['#btn-projects', '#btn-undo', '#btn-redo', '#btn-preview', '#btn-more']) await expect(page.locator(id)).toBeVisible();
-  for (const id of ['#btn-build', '#btn-save', '#btn-cp', '#tg-left', '#tg-right', '#tg-bottom', '#btn-help']) await expect(page.locator(id)).toBeHidden();
+// the song's name is the way to the other projects; Redo, New song and Projects are in the menu (plan/web-serendipity.md, the top row of a phone)
+test('the song, Undo, Build-and-play and the more button are visible; the rest is in the menu', async ({ page }) => {
+  for (const id of ['#h-project', '#btn-undo', '#btn-preview', '#btn-more']) await expect(page.locator(id)).toBeVisible();
+  for (const id of ['#btn-projects', '#btn-redo', '#btn-build', '#btn-save', '#btn-cp', '#tg-left', '#tg-right', '#tg-bottom', '#btn-help']) await expect(page.locator(id)).toBeHidden();
   await expect(page.locator('#bprog')).toBeVisible();
   // all visible header buttons stay inside the screen
   const right = await page.locator('#btn-more').evaluate((e) => e.getBoundingClientRect().right);
@@ -61,17 +62,19 @@ test('Play and Stop are one button: it says Stop while audio plays, Cancel while
   const play = page.locator('#btn-preview');
   await set('audio');
   await expect(play).toHaveClass(/as-stop/);
-  expect(await play.evaluate((e) => getComputedStyle(e, '::after').content)).toContain('Stop');
+  expect(await play.evaluate((e) => getComputedStyle(e, '::after').content)).toContain('■');
+  await expect(play).toHaveAccessibleName('Stop');
   await play.click();
   expect(await page.evaluate(() => (window as any).__stops)).toBe(1);
   await set('build');
-  expect(await play.evaluate((e) => getComputedStyle(e, '::after').content)).toContain('Cancel');
+  expect(await play.evaluate((e) => getComputedStyle(e, '::after').content)).toContain('✕');
+  await expect(play).toHaveAccessibleName('Cancel build');
   await set('none');
   await expect(play).not.toHaveClass(/as-stop/);
 });
 
-test('the assistant panel head uses icon-only buttons that keep their name, and the toast clears the tab bar', async ({ page }) => {
-  await page.locator('#b-more').click();
+test('the assistant panel head uses icon-only buttons that keep their name, and the toast clears the bar at the bottom', async ({ page }) => {
+  await page.locator('#btn-more').click();
   await page.getByRole('menuitem', { name: 'Assistant' }).click();
   await expect(page.locator('.assistant-panel-head')).toHaveCount(1);
   for (const name of ['New session', 'Refresh']) {
@@ -88,7 +91,7 @@ test('the assistant panel head uses icon-only buttons that keep their name, and 
 
 test('assistant session cards keep their action buttons on one row inside the card', async ({ page }) => {
   await page.route('**/api/ai/sessions*', (r) => r.fulfill({ json: [{ id: 's1', title: 'A session', archiveConversation: false, updated: Date.now(), tasks: [] }] }));
-  await page.locator('#b-more').click();
+  await page.locator('#btn-more').click();
   await page.getByRole('menuitem', { name: 'Assistant' }).click();
   const card = page.locator('.assistant-session-card').first();
   await expect(card).toBeVisible();
@@ -103,7 +106,8 @@ test('assistant session cards keep their action buttons on one row inside the ca
 });
 
 test('the arrangement tools are one row of icons above the transport and the lane labels stay narrow', async ({ page }) => {
-  await page.locator('#btabs button[data-t="arr"]').click();
+  await page.locator('#btn-more').click();
+  await page.locator('#more-popup [data-panel="arr"]').click();
   const ctl = page.locator('#arr-ctl');
   await expect(ctl).toBeVisible();
   for (const name of ['Sound check', 'Record', 'Separate and transcribe audio']) {

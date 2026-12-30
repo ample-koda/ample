@@ -76,6 +76,31 @@ public static class SamplerMarkers
         return marks;
     }
 
+    /// <summary>The part of the file under a place and the key that plays it: a slice, or the whole played part.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="fileMs">The length of the file.</param>
+    /// <param name="ms">The place.</param>
+    /// <returns>The key and the part, or null where nothing plays or where only the build knows the slices.</returns>
+    public static (int Pitch, double From, double To)? PartAt(BlockNode block, double fileMs, double ms)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        IReadOnlyDictionary<string, string> values = SectionRows.Values(block);
+        bool sliced = block.Sections.Any(s => s.Kind == "slices");
+        if (sliced && values.GetValueOrDefault("slices.mode", "grid").Trim() == "transients") return null;
+        IReadOnlyList<SamplerMarker> all = Of(block, fileMs);
+        double start = all.First(m => m.Path == "play.start").Ms, end = all.First(m => m.Path == "play.end").Ms;
+        if (ms < start || ms >= end) return null;
+        if (!sliced)
+        {
+            string root = block.Parameters.LastOrDefault(p => p.Name == "root")?.Value ?? string.Empty;
+            return ((int)Math.Clamp(SectionRows.Number(root) ?? 60, 0, 127), start, end);
+        }
+
+        List<double> starts = [start, .. all.Where(m => m.Path.StartsWith("slice", StringComparison.Ordinal)).Select(m => m.Ms)];
+        int at = starts.FindLastIndex(s => s <= ms), pitch = (int)Read(values, "slices.first-key", 36) + at;
+        return pitch is < 0 or > 127 ? null : (pitch, starts[at], at + 1 < starts.Count ? starts[at + 1] : end);
+    }
+
     /// <summary>What a moved slice point writes: the whole list of points, ascending, each kept between its neighbours.</summary>
     /// <param name="path">The marker (<c>slice2</c>).</param>
     /// <param name="ms">The new place in the file.</param>

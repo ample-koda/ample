@@ -33,6 +33,9 @@ internal sealed partial class SegmentPlanner
     private BlockNode Controlled(BlockNode block)
     {
         if (IsSumming(block)) return block;
+        // a control that is connected to a value (from sweep.level -> gain) stands in no text: without this the block would play the value it has, and the control would do nothing
+        foreach (ControlLines.Line connected in ControlLines.Of(block, spec).Where(l => block.ControlRefs.All(r => r.Parameter != l.Parameter)))
+            throw new NotSupportedException($"{block.Name}: the planner takes no control that is connected to a value ({connected.Parameter})");
         if (block.ControlRefs.Count > 0) return ResolveControls(block).Block;
         return shared.UnitBlocks.GetOrCompute(block.Name, () => spec.Templates.TryGetValue(block.Type, out TemplateSpec? template) ? UnitValues.Normalize(block, template.Sections) : block);
     }

@@ -1,4 +1,5 @@
 using Ample.Audio.IO;
+using Ample.Core.Abstractions;
 using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 using Ample.Storage.Projects;
@@ -29,7 +30,15 @@ internal sealed class HistoryRig : IDisposable
         History = history;
     }
 
-    public static async Task<HistoryRig> CreateAsync(params (string Path, string Text)[] files)
+    public static Task<HistoryRig> CreateAsync(params (string Path, string Text)[] files) => MakeAsync(null, null, files);
+
+    /// <summary>With a file system for the commands that change the working files: a test lets one of them fail.</summary>
+    public static Task<HistoryRig> CreateAsync(IFileSystem? forCommands, params (string Path, string Text)[] files) => MakeAsync(forCommands, null, files);
+
+    /// <summary>With a file system the history reads the files of the project through: a test stops it halfway.</summary>
+    public static Task<HistoryRig> CreateAsync(Func<IFileSystem, IFileSystem> through, params (string Path, string Text)[] files) => MakeAsync(null, through, files);
+
+    private static async Task<HistoryRig> MakeAsync(IFileSystem? forCommands, Func<IFileSystem, IFileSystem>? through, (string Path, string Text)[] files)
     {
         string folder = Directory.CreateTempSubdirectory("ample-hist-").FullName;
         string root = Path.Combine(folder, "proj");
@@ -43,10 +52,13 @@ internal sealed class HistoryRig : IDisposable
         }
 
         Journal journal = await Journal.OpenAsync(fs, clock, root, "p");
-        CommandContext context = new(fs, root, clock);
+        CommandContext context = new(forCommands ?? fs, root, clock);
         Takebank bank = Takebank.Open(fs, clock, root);
-        return new HistoryRig(folder, project, root, bank, journal, context, await HistoryService.OpenAsync(fs, clock, root, bank, new CommandBus(journal, context, "test")));
+        return new HistoryRig(folder, project, root, bank, journal, context, await HistoryService.OpenAsync(through?.Invoke(fs) ?? fs, clock, root, bank, new CommandBus(journal, context, "test")));
     }
+
+    /// <summary>The history as the next start of the program opens it.</summary>
+    public async Task<HistoryService> ReopenAsync() => await HistoryService.OpenAsync(new PhysicalFileSystem(), Clock, Root, Bank, new CommandBus(Journal, Context, "test"));
 
     public void Write(string path, string text)
     {

@@ -65,6 +65,24 @@ public static class SongEdits
         SongEditOp edit = new(op);
         try
         {
+            if (!Rules.TryGetValue(edit.Type, out SongEditRule? rule)) return SongEditResult.Refuse("Unknown edit type.");
+            // the rules work with the lines of a block: a block on one line is spread for them, and stays so only when the edit changed it
+            if (SpreadText.Of(text, context.Spec) is not { } spread) return rule(text, edit, context);
+            SongEditResult made = rule(spread.Text, edit, context);
+            return made.Text is { } next ? made with { Text = spread.Back(next) } : made;
+        }
+        catch (SongEditFieldException ex)
+        {
+            return SongEditResult.Refuse(ex.Message);
+        }
+    }
+
+    /// <summary>The rule of an edit on the text as it is written, without the spread of <see cref="Run"/>: what a caller gets that asks a family by name (the tests).</summary>
+    internal static SongEditResult RunAsWritten(string text, JsonElement op, SongEditContext context)
+    {
+        SongEditOp edit = new(op);
+        try
+        {
             return Rules.TryGetValue(edit.Type, out SongEditRule? rule) ? rule(text, edit, context) : SongEditResult.Refuse("Unknown edit type.");
         }
         catch (SongEditFieldException ex)

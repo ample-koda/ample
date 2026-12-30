@@ -6,8 +6,9 @@ import { subscribe } from './store.js';
 import { behaviour, onBehaviour } from './workflow.js';
 import { registerView, setView, V } from './views.js';
 import { usePanelLayout } from './layout.js';
+import { frame as phoneFrame } from './phone-frame.js';
 import { resizedByKey } from '../lib/keyboard-resize.mjs';
-import { cleanParts, mixerHeightIn, PARTS, PART_TITLES, toggledPart } from '../lib/nectar-parts.mjs';
+import { cleanParts, mixerHeightIn, onePartIn, PARTS, PART_TITLES, STACK_BELOW, toggledPart } from '../lib/nectar-parts.mjs';
 
 const KEPT = 'ample.layout.lanes';
 const read = () => { try { return cleanParts(JSON.parse(localStorage.getItem(KEPT) || 'null')); } catch { return cleanParts(null); } };
@@ -25,11 +26,14 @@ const mounting = new Set();
 const work = () => $('#nectar-work');
 const bodyOf = (part) => $(`#nectar-${part}`);
 const sectionOf = (part) => $(`#nectar-${part}-part`);
-const phone = () => work().clientWidth > 0 && work().clientWidth < 700;
+// one part at a time: a phone, or a work area with no room for more (onePartIn)
+const phone = () => Boolean(phoneFrame()) || onePartIn({ width: work().clientWidth, height: work().clientHeight, touch: matchMedia('(pointer: coarse)').matches });
 const shown = (part) => state[part] && (!phone() || state.one === part);
 
 /** Whether the lanes are the layout of the person (or of the open project) now. */
 export const lanesOn = () => behaviour('layout') === 'nectar';
+/** Whether the rack, the Playlist and the mixer are places of the work area: in the lanes, and on a phone in every workflow, where one view shows at a time. */
+export const partsInPlace = () => lanesOn() || Boolean(phoneFrame());
 /** The part that was used last: it has Delete, the arrows and the keys of its own. null when the lanes are not in view. */
 export const activePart = () => (V.mode === 'nectar' ? state.active : null);
 
@@ -41,7 +45,7 @@ async function mount(part) {
     const module = await import(file);
     if (typeof module[name] !== 'function') throw new Error(`${PART_TITLES[part]} is not part of this AMPLE yet.`);
     const made = await module[name](host);
-    if (!lanesOn()) { made?.dispose?.(); return; }   // another workflow was chosen while it was made
+    if (!lanesOn() && !phoneFrame()) { made?.dispose?.(); return; }   // another workflow was chosen while it was made
     mounted.set(part, made ?? {});
   } catch (error) {
     console.error('lanes', part, error);
@@ -67,7 +71,7 @@ function updateSoon() {
 function paint() {
   const host = work(), one = phone();
   host.classList.toggle('one', one);
-  host.classList.toggle('stacked', !one && host.clientWidth < 1000);   // too narrow to stand side by side: the rack above the playlist
+  host.classList.toggle('stacked', !one && host.clientWidth < STACK_BELOW);   // too narrow to stand side by side: the rack above the playlist
   for (const part of PARTS) {
     sectionOf(part).hidden = !shown(part);
     sectionOf(part).classList.toggle('active', state.active === part);
@@ -86,8 +90,12 @@ function paint() {
     button.setAttribute('aria-pressed', String(on));
   }
   if (V.mode === 'nectar') for (const part of PARTS) if (shown(part)) mount(part).then(updateSoon);
+  if (one) document.dispatchEvent(new CustomEvent('ample:lanes', { detail: state.one }));
 }
 function change(next) { state = next; keep(); paint(); updateSoon(); }
+
+/** The parts of the lanes as they were at first. */
+export function resetLanes() { change(cleanParts(null)); }
 
 /** The key of a part (F5, F6, F9): shows the lanes when another view is open; in the lanes it hides a part that is in view and brings a hidden one back with the keys. */
 export function togglePart(part) {
@@ -101,6 +109,7 @@ export function showPart(part) {
   if (!PARTS.includes(part)) throw new RangeError(`There is no part ${part}.`);
   if (V.mode !== 'nectar' && !setView('nectar')) return;
   change({ ...state, [part]: true, active: part, one: part });
+  document.dispatchEvent(new CustomEvent('ample:place'));   // a view was asked for: nothing stays over it (phone-frame.js)
   focusPart(part);
 }
 function focusPart(part) { if (!sectionOf(part).contains(document.activeElement)) bodyOf(part).focus({ preventScroll: true }); }
@@ -195,5 +204,10 @@ export function initNectarLayout() {
   document.addEventListener('ample:show-part', (event) => showPart(event.detail));
   document.addEventListener('keydown', handOn);
   new ResizeObserver(() => { if (V.mode === 'nectar') paint(); }).observe(work());
+  // a screen that stops being a phone goes back to the blocks when the lanes are not the layout of the person
+  document.addEventListener('ample:frame', () => {
+    if (V.mode !== 'nectar') return;
+    if (!phoneFrame() && !lanesOn()) setView('blocks'); else paint();
+  });
   follow();
 }

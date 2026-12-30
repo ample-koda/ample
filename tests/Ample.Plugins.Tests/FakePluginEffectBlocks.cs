@@ -113,6 +113,23 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
     /// <summary>Gets or sets how often an answer goes through the thread pool, as one of a real plugin does when it is read.</summary>
     public int Hops { get; set; }
 
+    /// <summary>Gets or sets the latency it says when it got other values; null: it cannot say it.</summary>
+    public int? SettledLatency { get; set; }
+
+    /// <summary>Gets the resets and the other values it got, in order.</summary>
+    public List<string> Calls { get; } = [];
+
+    /// <summary>Gets the values it got while it played on, in order.</summary>
+    public List<Dictionary<string, double>> Settled { get; } = [];
+
+    /// <inheritdoc/>
+    public Task<int?> SettleAsync(IReadOnlyDictionary<string, double> values, bool unplayed, CancellationToken cancellationToken)
+    {
+        Settled.Add(new(values));
+        Calls.Add(unplayed ? "settle at its start" : "settle");
+        return Task.FromResult(SettledLatency);
+    }
+
     /// <summary>Gets how many resets were asked for.</summary>
     public int Resets => Volatile.Read(ref resets);
 
@@ -214,6 +231,7 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
     public Task ResetAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref resets);
+        Calls.Add("reset");
         delay.Clear();
         foreach (float zero in Enumerable.Repeat(0f, latency * 2)) delay.Enqueue(zero);
         return Task.CompletedTask;

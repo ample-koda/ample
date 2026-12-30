@@ -167,4 +167,37 @@ public sealed class FuseClipLevelsTests : IAsyncLifetime
             foreach (Stream s in opened) s.Dispose();
         }
     }
+
+    // #3570: the piano roll writes a clip on one line over several lines at the first edit; that edit is new notes alone, and it is heard without a new tree
+    [Theory]
+    [InlineData("midi-clip bottom at 1 for 3 { notes 1:0:2:48:110 2:0:2:60:100 3:0:2:52:100 }")]
+    [InlineData("midi-clip bottom at 1 for 3 {\n  notes 1:0:2:48:110 2:0:2:60:100 3:0:2:52:100\n}")]
+    public async Task New_notes_in_a_clip_on_one_line_are_heard_while_it_plays(string edited)
+    {
+        string plain = Song(1, string.Empty, string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal);
+        int from = plain.IndexOf("midi-clip bottom", StringComparison.Ordinal), to = plain.IndexOf('}', from) + 1;
+        string With(string clip) => plain[..from] + clip + plain[to..];
+        string song = With("midi-clip bottom at 1 for 3 { notes 1:0:2:48:110 2:0:2:55:100 3:0:2:48:100 }"), now = With(edited);
+        AmpleDocument parsed = session!.ParseForPlay(now);
+        IReadOnlyCollection<string>? clips = FuseChainHost.ClipsOnly(session.ParseForPlay(song), parsed);
+        Assert.Equal(["bottom"], clips);
+        short[][] before = await TakeOf(song, "keys"), after = await TakeOf(now, "keys");
+        int rate = FuseChainHost.ChainRate(session.Parse(song));
+        (FuseChainVoice voice, FusePlan plan, List<Stream> opened) = await LiveAsync(song, "keys", rate);
+        try
+        {
+            const int At = 441 * 60;
+            Pull(voice, At);
+            (bool done, string why) = await FuseChainHost.RenoteAsync(session, songPath, now, parsed, plan, voice, clips!, rate);
+            Assert.True(done, why);
+            int[] got = Pull(voice, rate * 3);
+            Assert.All(Enumerable.Range(0, rate * 3), i => Assert.Equal(after[0][At + i], got[2 * i]));
+            Assert.NotEqual(before[0].Skip(At).Take(rate * 3), after[0].Skip(At).Take(rate * 3));   // the new note is in what was heard
+        }
+        finally
+        {
+            voice.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
 }

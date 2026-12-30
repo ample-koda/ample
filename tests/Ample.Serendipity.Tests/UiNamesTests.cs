@@ -379,6 +379,9 @@ public sealed class UiNamesTests
             CheckNames(session, "StrumPanelUiTests.cs", "parts", null, "Patterns panel", "Stroke Down", "Loop the guitar", "Stop the loop of the guitar", "OK");
             // Koda belongs to the window
             CheckNames(session, "KodaAimUiTests.cs", "lead", null, "Koda helper");
+            // the synth editor opens from Properties, the piano roll from the code; the views belong to the window
+            CheckNames(session, "OneLineBlockUiTests.cs", "pad", d => new SynthWindow(d, "pad"), "Synth pad", "Source editor", "Arrangement",
+                "Piano roll · song.amplet · melody");
             NoPanelNames("CardMeterUiTests.cs");
             NoPanelNames("PulseQuickPlayUiTests.cs");
             // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so

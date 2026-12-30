@@ -8,6 +8,7 @@ namespace Ample.Serendipity.UiTests;
 /// the status line says from which place the edit is heard. It needs the Pulse start fix of #2499 (quick never left "Ready" before it).
 /// The song is ample 1: ample 2 builds float takes, which the segment modes refuse (the live tree plays them instead).
 /// </summary>
+[StudioCloses]
 public sealed class SegmentEditUiTests
 {
     private const string Song = """

@@ -1,0 +1,35 @@
+{
+  "about": "The colour of each group of a song in the native themes, and the kind of a block that no group colours",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/GroupColours.cs",
+      "js": "web/lib/group-colours.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"at","name":"place 0","in":{"index":0},"out":"#e05c72","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 1","in":{"index":1},"out":"#e06e5c","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 2","in":{"index":2},"out":"#e0915c","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 3","in":{"index":3},"out":"#e0b45c","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 4","in":{"index":4},"out":"#91e05c","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 5","in":{"index":5},"out":"#5cbde0","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 6","in":{"index":6},"out":"#8d5ce0","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 16","in":{"index":16},"out":"#5cb4e0","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place 17","in":{"index":17},"out":"#e05c72","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"at","name":"place -1","in":{"index":-1},"out":"#5cb4e0","rule":"HSL(hue of the place in the list of GroupColours.cs, 0.68, 0.62), bytes rounded; the list of 17 hues starts again"},
+    {"fn":"family","name":"sing","in":{"type":"sing"},"out":2,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"drumMachine","in":{"type":"drumMachine"},"out":0,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"bass","in":{"type":"bass"},"out":0,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"musicgen","in":{"type":"musicgen"},"out":3,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"sample","in":{"type":"sample"},"out":1,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"reverb","in":{"type":"reverb"},"out":4,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"master","in":{"type":"master"},"out":5,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"Synth","in":{"type":"Synth"},"out":0,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"flite","in":{"type":"flite"},"out":2,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"generator","in":{"type":"generator"},"out":3,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"family","name":"mixer","in":{"type":"mixer"},"out":4,"rule":"TimelineView.FamilyOf: the first family one of whose words the lower-case type contains, else 5"},
+    {"fn":"blocks","name":"first group wins, none is null","in":{"groups":[{"id":"drums","members":["kick","hats"]},{"id":"low","members":["bass","kick"]},{"id":"keys","members":["pad"]}],"ask":["kick","hats","bass","pad","riser"]},"out":["#e05c72","#e05c72","#e06e5c","#e0915c",null],"rule":"GroupColours.Of: the colour of the first group that lists the block, else none"},
+    {"fn":"blocks","name":"a song without groups","in":{"groups":[],"ask":["kick"]},"out":[null],"rule":"GroupColours.Of: the colour of the first group that lists the block, else none"},
+    {"fn":"groups","name":"by its place","in":{"groups":[{"id":"drums","members":["kick","hats"]},{"id":"low","members":["bass","kick"]},{"id":"keys","members":["pad"]}],"ask":["drums","low","keys","other"]},"out":["#e05c72","#e06e5c","#e0915c",null],"rule":"GroupColours.Of: the colour at the place of the group in the song"}
+  ]
+}

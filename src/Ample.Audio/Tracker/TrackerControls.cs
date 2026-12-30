@@ -28,13 +28,15 @@ internal sealed class TrackerCurve
     /// <param name="clock">Where the block sits.</param>
     /// <param name="min">The lowest value, in hundredths.</param>
     /// <param name="max">The highest value, in hundredths.</param>
+    /// <param name="points">The points of a control (<see cref="TrackerPoints.Of"/>), or null.</param>
     /// <returns>The curve.</returns>
     /// <exception cref="Core.Abstractions.AmpleException">AMP5371: the curve cannot be read.</exception>
-    public static TrackerCurve Of(string text, BlockClock clock, int min, int max)
+    public static TrackerCurve Of(string text, BlockClock clock, int min, int max, TrackerPoints? points = null)
     {
+        using IDisposable? scope = points?.Use();
         // read once here for the error; the live reader answers null in place of an error
-        IReadOnlyList<(long Sample, int Value)> points = Automation.ParseSamples(text, clock.SamplesPerBar, clock.Rate, 100);
-        if (points.Count > 0 && points.All(p => p.Value == points[0].Value)) return Fixed(Math.Clamp(points[0].Value, min, max));
+        IReadOnlyList<(long Sample, int Value)> read = Automation.ParseSamples(text, clock.SamplesPerBar, clock.Rate, 100);
+        if (read.Count > 0 && read.All(p => p.Value == read[0].Value)) return Fixed(Math.Clamp(read[0].Value, min, max));
         StreamTiming timing = new(1, clock.SamplesPerBar, clock.Rate, clock.Rate, clock.BeatsPerBar, clock.Version, FloatTakes: false, FloatAll: false);
         return new TrackerCurve(0, LiveCurve.Of(text, timing, v => Math.Clamp(v, min, max), fades: false, scale: 100));
     }
@@ -50,7 +52,11 @@ internal sealed class TrackerCurve
 /// <param name="Value">The fixed value, in hundredths of the unit of the setting.</param>
 /// <param name="Min">The lowest value, in hundredths.</param>
 /// <param name="Max">The highest value, in hundredths.</param>
-public sealed record TrackerControlValue(int Channel, TrackerControl What, string? Text, int Value, int Min, int Max);
+public sealed record TrackerControlValue(int Channel, TrackerControl What, string? Text, int Value, int Min, int Max)
+{
+    /// <summary>Gets the points when the text stands for a control, or null.</summary>
+    public TrackerPoints? Points { get; init; }
+}
 
 /// <summary>The readers of the values of a tracker block, made off the audio path: a player that plays takes them without work (<see cref="TrackerControls.TryReplace(TrackerControlSet)"/>).</summary>
 internal sealed class TrackerControlSet
@@ -86,7 +92,7 @@ internal sealed class TrackerControlSet
         TrackerCurve?[] read = new TrackerCurve?[(channels + 1) * Kinds];
         foreach (TrackerControlValue v in values.Where(v => v.Channel <= channels))
         {
-            read[(v.Channel * Kinds) + (int)v.What] = v.Text is null ? TrackerCurve.Fixed(v.Value) : TrackerCurve.Of(v.Text, clock, v.Min, v.Max);
+            read[(v.Channel * Kinds) + (int)v.What] = v.Text is null ? TrackerCurve.Fixed(v.Value) : TrackerCurve.Of(v.Text, clock, v.Min, v.Max, v.Points);
         }
 
         return new TrackerControlSet(read);

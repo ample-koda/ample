@@ -9,6 +9,7 @@ namespace Ample.Serendipity.UiTests;
 /// strip, the loop part of a zone is opened and its mode changed, "+ loop" adds a loop to a zone that has none; each change is taken back with one Undo.
 /// Behind the experimental switch (AMPLE_EXPERIMENTAL=sections).
 /// </summary>
+[StudioCloses]
 public sealed class SamplerEditorUiTests
 {
     private const string Song = "composition \"sampler\" { ample 1  tempo 110  master-seed 3 }\n\nsampler s at 1 for 2 {\n"

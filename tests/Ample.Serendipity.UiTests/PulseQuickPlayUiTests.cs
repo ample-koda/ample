@@ -9,6 +9,7 @@ namespace Ample.Serendipity.UiTests;
 /// song's text from a pool thread, which threw inside a task nobody awaited: the status stayed on "Ready" and nothing played, in exact, dynamic and quick alike.
 /// The song is ample 1: an ample 2 song has float takes, which the segment modes refuse (it plays in the live tree).
 /// </summary>
+[StudioCloses]
 public sealed class PulseQuickPlayUiTests(ITestOutputHelper output)
 {
     private const string Song = """

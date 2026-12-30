@@ -115,6 +115,14 @@ public sealed partial class SongDocument
     // the drums block with only the lanes of Play, placed at bar 1, on the twin the Studio plays drums with
     private (byte[]? Wav, string? Why) LanesWav(string text, BlockNode block, ValuePlay play, int rate, double seconds)
     {
+        if (block.CloseLine == block.Line && SpreadText.Of(text) is { } spread)
+        {
+            // it is made line by line, so a block on one line goes in over several lines
+            return session.ParseForPlay(spread.Text).Blocks.FirstOrDefault(b => b.Name == block.Name) is { } several && several.CloseLine > several.Line
+                ? LanesWav(spread.Text, several, play, rate, seconds)
+                : (null, "the block was not found");
+        }
+
         string[] lines = LineDiff.Lines(text);
         int last = Math.Min(block.CloseLine < 0 ? lines.Length - 1 : block.CloseLine, lines.Length - 1);
         List<string> made = [.. lines.Take(block.Line)];

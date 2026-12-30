@@ -1,6 +1,6 @@
 # Copy and paste blocks
 
-For the desktop Studio. A copy holds the chosen blocks and remembers the song they came from, also when that song is changed or closed.
+A copy holds the chosen blocks and remembers the song they came from, also when that song is changed or closed.
 
 | Where | Copy | Paste | Paste special |
 | --- | --- | --- | --- |
@@ -46,8 +46,14 @@ Text from a web page, a mail or another program can be pasted as blocks: at most
 names a place outside the project (a drive, a share, `..`, `.ample`) is left out and named. A file that is not in the project is named. Helpers, components and modules in the text are
 shown before they are written.
 
+## In the web Studio
+
+The block board has the same keys, rows and window. On a small screen the window fills it, and Back closes it. The files of blocks of another project come along when both
+projects are on this computer and the copy was made in the past day: the clipboard then carries a line with the number of the copy, never a path. They are written when the song
+takes the pasted text, so a paste that is refused leaves nothing behind. Without that number the text counts as text from outside.
+
 ## Not yet
 
 - MIDI mappings and pad mappings do not go along.
 - Another project on a server: its files cannot be copied there, so such a paste is refused.
-- The web Studio has no paste of blocks.
+- The web Studio pastes blocks on the block board only: its Arrangement and Mixer menus have no rows for it.

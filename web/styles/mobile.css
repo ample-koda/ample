@@ -1,7 +1,5 @@
 /* Phone layout. One breakpoint (700px) for everything; desktop rules above stay as they are. @ample:mobile-ui */
 
-/* things that exist only for the phone layout */
-.more-menu,#sheet-handle,.nav-more{display:none}
 
 @media (max-width:700px){
   :root{--safe-b:env(safe-area-inset-bottom,0px)}
@@ -27,44 +25,7 @@
   /* the status as a small pill beside Build */
   #bprog{flex:0 1 auto;width:auto;min-width:38px;max-width:64px;height:18px;order:0}
   #btxt{padding:0 6px;font-size:10px;line-height:16px}
-  .more-menu{display:inline-flex;position:relative;flex:none}
-  .more-menu .transport-popup{right:0;left:auto;min-width:min(320px,calc(100vw - 16px));display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:calc(100vh - 80px);overflow:auto}
-  .more-menu .transport-popup[hidden]{display:none}
-  .more-menu .mm-h{grid-column:1/-1;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);padding:6px 4px 0}
-  .more-menu .transport-popup>.wide{grid-column:1/-1}
-  .more-menu [role^="menuitem"]{display:block;width:100%;text-align:left;white-space:nowrap;padding:9px 10px;border-color:transparent;background:transparent}
-  .more-menu [role^="menuitem"]:hover,.more-menu [role^="menuitem"]:focus-visible{border-color:var(--acc);background:var(--panel2)}
-  .more-menu [role=menuitemcheckbox][aria-checked=true]::after{content:' \2713'}
-  #btn-more{font-size:20px;line-height:1;padding:3px 9px}
 
-  /* MUI02: bottom navigation, the panel opens as a sheet above it */
-  /* overflow visible: the More menu opens above the bar, outside #bottom (the desktop rule clips it away) */
-  #bottom{height:auto!important;min-height:0;position:relative;overflow:visible;border-top:1px solid var(--line);padding-bottom:var(--safe-b)}
-  #bgrip,#b-min{display:none!important}
-  #btabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:0;overflow:visible;position:relative}
-  #btabs>button[data-t]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:0;border:0;border-top:2px solid transparent;background:transparent;min-height:50px;padding:4px 2px;font-size:11px;white-space:nowrap;overflow:hidden}
-  #btabs>button[data-t].on{border-top-color:var(--acc);background:var(--bg);color:var(--acc)}
-  #btabs>button[data-t="var"],#btabs>button[data-t="mixer"],#btabs>button[data-t="assistant"],#btabs>button[data-t="log"]{display:none}
-  #btabs>button[data-t]::before{font-size:18px;line-height:1;content:'\25A4'}
-  #btabs>button[data-t="arr"]::before{content:'\25A6'}
-  #btabs>button[data-t="branch"]::before{content:'\2442'}
-  #btabs>button[data-t="hist"]::before{content:'\27F2'}
-  #btabs>button[data-t="project"]::before{content:'\25A4'}
-  #btabs>.sp{display:none}
-  .nav-more{display:block;position:relative}
-  .nav-more>#b-more{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:50px;padding:4px 2px;border:0;border-top:2px solid transparent;border-radius:0;background:transparent;font-size:11px}
-  .nav-more>#b-more.on{border-top-color:var(--acc);color:var(--acc);background:var(--bg)}
-  .nav-more .ico{font-size:20px;line-height:1}
-  .nav-popup{top:auto!important;bottom:calc(100% + 4px);right:4px;left:auto}
-  .nav-popup [role=menuitem]{display:block;width:100%;text-align:left;padding:11px 12px;border-color:transparent;background:transparent}
-  .nav-popup [role=menuitem]:hover,.nav-popup [role=menuitem]:focus-visible{border-color:var(--acc);background:var(--panel2)}
-
-  #bbody{position:fixed;left:0;right:0;bottom:calc(var(--nav-h,52px) + var(--safe-b));z-index:30;height:var(--sheet-h,58dvh);max-height:calc(100dvh - 120px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0;box-shadow:0 -8px 28px #0007;overflow:hidden}
-  #bottom.min #bbody{display:none}
-  #bbody>.bsec{flex:1 1 auto;min-height:0;overflow:auto}
-  #sheet-handle{display:flex;flex:none;align-items:center;justify-content:center;height:26px;cursor:grab;touch-action:none}
-  #sheet-handle>i{display:block;width:44px;height:5px;border-radius:3px;background:var(--dim);opacity:.7}
-  #sheet-handle:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 }
 
 /* MUI03: canvas on touch */
@@ -100,12 +61,6 @@
   #hint{bottom:78px}
   #mini{bottom:118px}
   dialog button,.dlg-btns button,#dlg-btns button,#bbody button{min-height:44px;min-width:44px}
-  .more-menu [role^="menuitem"],.nav-popup [role=menuitem]{min-height:44px}
-  /* the volume popup, opened from the more menu, floats under the header */
-  header .transport-volume.phone-open{display:block!important;position:fixed;top:calc(56px + env(safe-area-inset-top,0px));right:8px;z-index:60}
-  .transport-volume.phone-open>#btn-volume{display:none}
-  .transport-volume.phone-open>.volume-popup{position:relative;left:auto;right:auto;top:auto;transform:none;min-height:0}
-  .volume-popup input[type=range]{min-height:44px}
 }
 @media (max-width:700px),(pointer:coarse){
   /* small controls on a block (the </> button, the effects arrow, the pin) get an invisible hit area of 44 px; their tooltip is shown by a long press */
@@ -193,7 +148,6 @@
   .assistant-panel-brand p{display:none}
   .assistant-panel-head button[data-icon]{font-size:0;width:44px;min-width:44px;padding:0}
   .assistant-panel-head button[data-icon]::before{content:attr(data-icon);font-size:20px;line-height:1}
-  #toast,#toast[popover]{bottom:calc(var(--mtabs-h,56px) + 12px + env(safe-area-inset-bottom,0px))}
 }
 /* session cards: title plus three action buttons on one row, nothing sticking out of the card. @ample:mobile-ui */
 @media (max-width:700px){

@@ -69,7 +69,8 @@ public static class BlockSettings
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(settings);
-        return SongLineEnds.Keep(text, song =>
+        // a section is written and removed by its lines: a block on one line is written over several lines for that
+        return SongLineEnds.Keep(text, plain => SpreadText.Around(plain, context.Spec, song =>
         {
             AmpleDocument before = context.Parse(song);
             if (Node(before, to) is null) return SongEditResult.Refuse($"There is no block named \"{to}\".");
@@ -90,7 +91,7 @@ public static class BlockSettings
 
             if (steps.Error is null && BlockPaste.NewError(before, steps.Doc, []) is { } broken) return SongEditResult.Refuse("Nothing was pasted: " + broken);
             return steps.Result(SongSelection.Block(to));
-        });
+        }));
     }
 
     private static BlockNode? Node(AmpleDocument doc, string name) => doc.Blocks.FirstOrDefault(b => b.Name == name && b is { CloseLine: >= 0, Skipped: false });

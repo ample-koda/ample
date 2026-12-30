@@ -145,7 +145,8 @@ public sealed partial class FuseChainHost
         if (places.Count == 0) return false;
         TrackerTileTable drafts = new() { Racks = racks, Drafts = true };   // compared with what plays: it starts no plugin
         IStreamingInstrument? Twin(InstrumentInput place) => FuseInstruments.Create(
-            want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place.Notes, want.Voice.Input.SampleRate, output: place.Output, trackers: drafts);
+            want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place.Notes, want.Voice.Input.SampleRate, output: place.Output, trackers: drafts,
+            steered: place.Steered);
         try
         {
             List<IStreamingInstrument> done = [];

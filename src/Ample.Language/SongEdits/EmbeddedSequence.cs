@@ -33,6 +33,7 @@ public static partial class EmbeddedSequence
     {
         List<string> lines = [.. (text ?? string.Empty).Split('\n').Select(l => l.TrimEnd('\r'))];
         int blockIndent = IndentOf(lines.ElementAtOrDefault(headerLine) ?? string.Empty);
+        if (OneLineBlock.Read(lines.ElementAtOrDefault(headerLine) ?? string.Empty) is not null) return new Part(headerLine, -1, -1, headerLine, blockIndent + 2, lines);
         int blockEnd = lines.Count - 1, open = -1, close = -1;
         for (int i = headerLine + 1; i < lines.Count; i++)
         {
@@ -117,6 +118,13 @@ public static partial class EmbeddedSequence
 
     // an edit of the block a person names: null when the block keeps no sequence in the song
     private static SongEditResult OfBlock(string text, Func<string, AmpleDocument> parse, string block, Func<Part, string?> edit)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        // the part is written under the header and before the closing line: a block on one line is written over several lines for that
+        return SongLineEnds.Keep(text, plain => SpreadText.Around(plain, null, song => OfBlockLines(song, parse, block, edit)));
+    }
+
+    private static SongEditResult OfBlockLines(string text, Func<string, AmpleDocument> parse, string block, Func<Part, string?> edit)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(parse);

@@ -10,6 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// change the preset of one voice, see the text patch (the tab is marked changed) and take it back with one Undo. The feature is behind the experimental switch, so the Studio
 /// starts with AMPLE_EXPERIMENTAL=sections. Pictures: AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; (taken of the editor window itself with PrintWindow, never of the screen).
 /// </summary>
+[StudioCloses]
 public sealed class DrumVoiceEditorUiTests
 {
     private const string Song = "composition \"voices\" { ample 1  tempo 110  master-seed 3 }\n\ndrum-voice kit at 1 for 2 {\n  voice kick { preset 808-kick  decay 600ms }\n"

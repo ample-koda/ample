@@ -49,6 +49,13 @@ public sealed class SourceControlModelTests
     }
 
     [Fact]
+    public void A_file_that_was_just_saved_is_listed_until_the_disk_is_read()
+    {
+        IReadOnlyList<ChangeRow> rows = SourceControlModel.Rows([new("notes.txt", WorkingChangeKind.Modified)], ["a.txt"], ["song.amplet", "Notes.txt", "a.txt"]);
+        Assert.Equal(["a.txt, not saved yet", "notes.txt, changed", "song.amplet, changed"], rows.Select(r => r.Title));   // each once
+    }
+
+    [Fact]
     public void The_status_bar_says_the_branch_and_the_number_of_changes()
     {
         Assert.Null(SourceControlModel.Item(null, null));

@@ -332,6 +332,27 @@ public sealed class SynthTwoTwinTests
         Assert.Equal(take.Left, Play(twin, take.Left.Length, () => 777).Left);
     }
 
+    // keys that follow each other fast: a note that is let go is worked out until its level is 0 and no longer, or silent voices pile up
+    [Theory]
+    [InlineData(60, 0, 800)]
+    [InlineData(36, 50, 1600)]   // two octaves below middle C, 50 % per octave: the release is twice as long
+    [InlineData(84, 50, 400)]
+    public void A_live_note_that_is_let_go_ends_where_it_is_silent(int pitch, int scaling, int release)
+    {
+        BlockNode block = Block($"  osc 1 {{ wave saw }}\n  amp {{ attack 2 ms  release 50 ms  key-scaling {scaling} % }}\n");
+        Ample.Audio.Voice.SynthEngine.TakeStream twin = (Ample.Audio.Voice.SynthEngine.TakeStream)(StreamingInstruments.Create(
+            block, EngineRig.Spec.Templates["synth"], null, new StreamTiming(1, Bar, Rate, Rate, 4, 2, false, false), 2, 9, Path.GetTempPath())
+            ?? throw new InvalidOperationException("no twin"));
+        Assert.True(twin.NoteOn(pitch, 100));
+        Play(twin, 2000, () => 256);
+        twin.NoteOff(pitch);
+        short[] end = Play(twin, release - 16, () => 16).Left;
+        Assert.Contains(end[^(release / 2)..], s => s != 0);
+        Assert.Equal(1, twin.LiveSounding);
+        Play(twin, 32, () => 16);
+        Assert.Equal(0, twin.LiveSounding);
+    }
+
     // a live note from the keyboard: it sounds beside the take, its key lets it go through the release, a later note takes a free place
     [Fact]
     public void A_live_note_sounds_until_its_release_ends_and_the_wheel_bends_it()

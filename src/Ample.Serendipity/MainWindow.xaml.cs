@@ -454,14 +454,15 @@ public partial class MainWindow : Window
     }
 
     // where the notices go: the bottom right of the visible document area (asked when a notice is shown, so no work while nothing is said)
-    private Thickness? NoticePlace()
+    private Thickness? NoticePlace() => DocumentArea() is var (area, parent) ? ToastLook.Margin(area, parent) : null;
+
+    private (Rect Area, Size Parent)? DocumentArea()
     {
         if (NoticeHost.Parent is not FrameworkElement parent) return null;
         foreach (AvalonDock.Controls.LayoutDocumentPaneControl pane in Descendants<AvalonDock.Controls.LayoutDocumentPaneControl>(Dock))
         {
             if (!pane.IsVisible || pane.ActualWidth < 1 || !pane.IsDescendantOf(parent)) continue;
-            Rect area = pane.TransformToAncestor(parent).TransformBounds(new Rect(pane.RenderSize));
-            return ToastLook.Margin(area, parent.RenderSize);
+            return (pane.TransformToAncestor(parent).TransformBounds(new Rect(pane.RenderSize)), parent.RenderSize);
         }
 
         return null;
@@ -1354,7 +1355,12 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (!onFuse && !ReferenceEquals(doc, playingSong)) return;
+            if (!onFuse && !ReferenceEquals(doc, playingSong))
+            {
+                doc.SetPlayBar(null);   // another song plays: a line that was dragged here does not stay
+                return;
+            }
+
             SeekTo(SongPlaces.SecondsAt(soundingProject, bar));   // Build, Fuse and Pulse alike
         };
         doc.PauseRequested += () =>
@@ -1381,6 +1387,7 @@ public partial class MainWindow : Window
         doc.TrackerExportRequested += block => _ = ExportTrackerBlockAsync(doc, block);
         doc.TrackerNotesRequested += block => _ = SendNotesToTrackerAsync(doc, block);
         WireStepLoop(doc);   // F7: the Loop of a step editor
+        WireHear(doc);
         doc.PreviewPlayRequested += (block, text) => _ = PlayBlockAsync(doc, block, null, text);
         doc.LineMarksChanged += byHand => HearLineMarks(doc, byHand);
         doc.LiveLinesRequested = (lines, muted, solo) => TryLiveLines(doc, lines, muted, solo);   // L1.6: live from the last build   // the Playlist preview (L1): a text that is never saved
@@ -2021,6 +2028,7 @@ public partial class MainWindow : Window
     /// <param name="seconds">The place.</param>
     internal void SeekTo(double seconds)
     {
+        hearJumped = true;   // the bars of a block that is heard alone do not pull this jump back
         CurveTurns.Release();   // a jump: a knob that was turned on a curve follows the curve again
         switch (SeekPolicy.RouteOf(FuseChainHost.Shared is { Playing: true } or { Making: true }, audio.Playing, built is not null))
         {
@@ -2600,6 +2608,8 @@ public partial class MainWindow : Window
         if (LookOnly) return PlayLookAsync(LookHears);
         CurveTurns.Release();
         modeSettled = true;
+        ForgetHearAsked();   // Play counts, not a press of Hear that still waits
+        EndHearing(stop: hearing is { Started: true } mine && HearOwnsPlayback(mine));
         if (PlayPattern()) return Task.CompletedTask;   // PAT: the pattern of the chosen block, in a loop
         // Pulse: the song plays at once, live where it can, the missing takes come in on a bar line when they are built in the background
         PlayMode mode = playModeNow;
@@ -2875,6 +2885,7 @@ public partial class MainWindow : Window
     private async Task PlayBlockAsync(SongDocument doc, string block, double? part, string? previewText = null)
     {
         if (RefusedInLook("Play a block")) return;
+        ForgetHearAsked();
         if (session is { } templates)
         {
             string asked = block;
@@ -2952,6 +2963,7 @@ public partial class MainWindow : Window
                 cancel.Dispose();
             }
 
+            if (cancel.IsCancellationRequested) return;   // it was ready at the moment something else was asked for
             if (built.Sound is null)
             {
                 doc.ShowSoloPlay(null, 0);
@@ -3152,6 +3164,7 @@ public partial class MainWindow : Window
             case "checkpoint": CheckpointClick(this, none); return true;
             case "new-branch": NewBranchClick(this, none); return true;
             case "tag-here": TagHereClick(this, none); return true;
+            case "merge": RunHistory(() => HistoryActs.MergeAsync()); return true;
             case "promote": PromoteClick(this, none); return true;
             case "clean-history": CleanHistoryClick(this, none); return true;
             case "look-only": LookOnlyClick(this, none); return true;
@@ -3314,7 +3327,10 @@ public partial class MainWindow : Window
 
     private void RecordHintMoved(object sender, MouseEventArgs e) => Hints.ShowFor(RecordHintHost);
 
-    private void PositionPressed(object sender, MouseButtonEventArgs e) => seeking = true;
+    private void PositionPressed() => seeking = true;
+
+    // Esc, or the mouse went to another window: the line follows the playback again
+    private void PositionLetBe() => seeking = false;
 
     // the time under the pointer, in a tip above the line (never over the line itself)
     private void PositionMoved(object sender, MouseEventArgs e)
@@ -3354,10 +3370,10 @@ public partial class MainWindow : Window
 
     private void PositionUiaSeek(double seconds) => SeekTo(seconds);
 
-    private void PositionReleased(object sender, MouseButtonEventArgs e)
+    private void PositionReleased(double seconds)
     {
         seeking = false;
-        SeekTo(Position.Value);
+        SeekTo(seconds);
     }
 
     /// <summary>Moves the position slider, the time and the play lights (of the song that plays) with the playback.</summary>
@@ -3397,6 +3413,7 @@ public partial class MainWindow : Window
         {
             if (LoopToggle.IsChecked == true && built is not null) { audio.Play(built, TimeSpan.Zero); return; }
             playTimer.Stop();
+            ListenMeter.Rest();
             ShowPauseLabel(false);
         }
     }
@@ -3469,7 +3486,7 @@ public partial class MainWindow : Window
 
     private void ShowFusePosition(FuseChainHost fuse)
     {
-        if (fuse.EndsOnce(LoopToggle.IsChecked == true || fuse.Recording))
+        if (fuse.EndsOnce(LoopToggle.IsChecked == true || fuse.Recording || HearGoesRound))
         {
             SongDocument? song = fuse.PlayingSong;
             StopAudio();
@@ -3504,13 +3521,15 @@ public partial class MainWindow : Window
 
     private void StopPlaying(object sender, ExecutedRoutedEventArgs e) => StopAll();
 
-    private void StopAll()
+    internal void StopAll()
     {
         bool played = TransportLoaded || builds.ManualBusy || solo is not null || waiting != Wait.None;
         FuseChainHost.Shared?.CancelPendingPlay();
         builds.CancelAll();
         StopAudio();
         lookPlace = null;
+        ForgetHearAsked();
+        EndHearing(stop: false);
         StoppedAt(ActiveSong ?? lastSong, played);   // back to the start place; a second Stop to bar 1
         stoppedByPerson = true;
         LiveMidi.Router.AllNotesOff();
@@ -3535,6 +3554,7 @@ public partial class MainWindow : Window
             FuseChainHost.Shared.Stop();   // nor the live chain (J2)
         }
         playTimer.Stop();
+        ListenMeter.Rest();   // the clock that moves it stands still now
         metronome?.Rest();
         Tempo.ShowPlaying(null);
         TimeSpan was = audio.Position;

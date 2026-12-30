@@ -63,7 +63,7 @@ internal sealed class WorkingTexts
         });
     }
 
-    /// <summary>A test seam (#2729): called after the entry is opened and before its lock is taken, where a second writer could get in.</summary>
+    /// <summary>A test seam (#2729): called by <see cref="Set"/> and <see cref="Revert"/> after the entry is opened and before its lock is taken, where a second writer could get in.</summary>
     internal static Action<Entry>? BeforeSetLock { get; set; }
 
     /// <summary>
@@ -73,22 +73,33 @@ internal sealed class WorkingTexts
     /// <param name="path">The file.</param>
     /// <param name="text">The new working text.</param>
     /// <param name="baseVersion">The version of the working copy the text was made for (the one the caller read).</param>
+    /// <param name="fileText">The text of the file that the new text was typed over: when the file holds another one by now, the write is refused too. Null: the file is not looked at.</param>
     /// <returns>The new version, whether the copy has unsaved changes, and the saved text.</returns>
-    internal (long Version, bool Dirty, string Saved) Set(string path, string text, long baseVersion)
+    internal (long Version, bool Dirty, string Saved) Set(string path, string text, long baseVersion, string? fileText = null)
     {
         Entry entry = Open(path);
+        string full = ProjectPath.Resolve(session.Fs, session.Root, Key(path));
         BeforeSetLock?.Invoke(entry);
         lock (entry)
         {
-            if (entry.Version != baseVersion)
+            CheckVersion(path, entry, baseVersion);
+            if (fileText is not null && !string.Equals(File.Exists(full) ? File.ReadAllText(full) : string.Empty, fileText, StringComparison.Ordinal))
             {
-                throw new AmpleException("AMP5280", $"{Key(path)} changed (it is at version {entry.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)}); reload it and try again.");
+                throw new AmpleException("AMP5280", $"The file {Key(path)} was changed since this text was made from it; reload it and try again.");
             }
 
             entry.Text = text;
             entry.Version++;
             return (entry.Version, entry.Dirty, entry.Saved);
         }
+    }
+
+    // under the lock of the entry
+    private static void CheckVersion(string path, Entry entry, long baseVersion)
+    {
+        if (entry.Version == baseVersion) return;
+        string now = entry.Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        throw new AmpleException("AMP5280", $"{Key(path)} changed (it is at version {now}); reload it and try again.");
     }
 
     /// <summary>Gives the working text (the saved one when there is no unsaved change) with its version.</summary>
@@ -136,12 +147,17 @@ internal sealed class WorkingTexts
     }
 
     /// <summary>Throws the unsaved changes away: the working text is the file's text again.</summary>
-    internal (string Text, long Version) Revert(string path)
+    /// <param name="path">The file.</param>
+    /// <param name="baseVersion">The version of the working copy that may go: another one is refused (AMP5280) and stays. Null when a person throws away whatever is there.</param>
+    /// <returns>The text of the file and the new version.</returns>
+    internal (string Text, long Version) Revert(string path, long? baseVersion = null)
     {
         Entry entry = Open(path);
         string full = ProjectPath.Resolve(session.Fs, session.Root, Key(path));
+        BeforeSetLock?.Invoke(entry);
         lock (entry)
         {
+            if (baseVersion is { } version) CheckVersion(path, entry, version);
             entry.Saved = File.Exists(full) ? File.ReadAllText(full) : string.Empty;
             entry.Text = entry.Saved;
             entry.Version++;

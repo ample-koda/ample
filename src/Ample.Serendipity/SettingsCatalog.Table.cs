@@ -76,6 +76,7 @@ public static partial class SettingsCatalog
             ["When the PC is too slow"] = new("audio.too-slow", Audio, "cpu overload stutter crackle"),
             ["Live rebuild"] = new("audio.live-rebuild", Audio),
             ["Maximum look-ahead (ms)"] = new("fuse.look-ahead", Audio, "latency delay"),
+            ["Maximum look-ahead of a song (ms)"] = new("fuse.song-look-ahead", Audio, "latency delay"),
             ["LIVE and TAKE badges"] = new("fuse.badges", Audio),
             ["Write the Fuse log"] = new("fuse.log", Advanced, "diagnostics"),
             ["Approximations"] = new("fuse.approximations", Audio),
@@ -110,6 +111,7 @@ public static partial class SettingsCatalog
             ["Snap of the piano roll"] = new("roll.snap", Editors, "grid"),
             ["Plugin support"] = new("plugins.support", Advanced, "vst clap"),
             ["Plugin folders"] = new("plugins.folders", Advanced, "vst clap scan"),
+            ["Plugins started twice"] = new("plugins.spares", Advanced, "vst clap memory spare copy latency"),
         };
     }
 

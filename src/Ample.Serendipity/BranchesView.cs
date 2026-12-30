@@ -184,6 +184,14 @@ public sealed class BranchesView : DockPanel
             SetDock(chip, Dock.Right);
             title.Children.Add(chip);
         }
+        else if (box.MergedInto is { } into)
+        {
+            Border chip = NeonParts.Chip("merged into " + into, "StatusGood");
+            chip.MaxWidth = 130;   // room for the name of the branch itself
+            chip.ToolTip = $"{into} has everything of {line.Name}. A new checkpoint on {line.Name} takes this away";
+            SetDock(chip, Dock.Right);
+            title.Children.Add(chip);
+        }
 
         bool here = line.Name == model!.History.Current;
         string shown = (line.Name == "studio" ? "★ " : string.Empty) + (here ? "● " : string.Empty) + line.Name;
@@ -223,7 +231,9 @@ public sealed class BranchesView : DockPanel
         ListBoxItem item = new() { Content = face, Tag = line.Name, ToolTip = message.Length > 0 ? message : null };
         AutomationProperties.SetName(item, $"Branch {line.Name}: {message}");
         KodaTargets.SetItem(item, () => KodaHistory.Branch(line.Name, model?.History.Current ?? string.Empty));
-        AutomationProperties.SetItemStatus(item, string.Join(", ", new[] { here ? "current" : null, line.Archived ? "dropped" : null, box.Folded ? "folded" : null }.OfType<string>()));
+        string? merged = !line.Archived && box.MergedInto is { } target ? "merged into " + target : null;
+        string?[] states = [here ? "current" : null, line.Archived ? "dropped" : merged, box.Folded ? "folded" : null];
+        AutomationProperties.SetItemStatus(item, string.Join(", ", states.OfType<string>()));
         Canvas.SetLeft(item, box.X - 1);   // the container has an edge of one for the keyboard focus
         Canvas.SetTop(item, box.Y - 1);
         item.MouseDoubleClick += (_, e) =>

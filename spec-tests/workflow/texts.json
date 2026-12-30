@@ -116,6 +116,14 @@
         "c5": "C5"
       }
     },
+    "panels.swipe": {
+      "title": "Swipe for panels",
+      "values": {
+        "on": "On",
+        "off": "Off"
+      },
+      "only": "web"
+    },
     "keys.typing": {
       "title": "Play notes with the computer keyboard",
       "values": {

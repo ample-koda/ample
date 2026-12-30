@@ -5,7 +5,8 @@ using Ample.Language;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// A4 of plan/live-all: the live twin of the speech block in words mode. Every word is a unit; the twin is the build's take bit for bit, an edit of one word makes that word only,
+/// A4 of plan/live-all: the live twin of the speech block. Every word of words mode and every utterance of text mode is a unit;
+/// the twin is the build's take bit for bit, an edit of one word makes that word only,
 /// a gain change makes none, and the audio thread only copies. Each case fails on main (there is no SpeechUnitMemo and no SpeechStream).
 /// </summary>
 public sealed class SpeechStreamTests
@@ -149,21 +150,158 @@ public sealed class SpeechStreamTests
         Assert.True(memo.TryGet("k19", out _));
     }
 
-    [Fact]
-    public void Text_mode_and_level_peak_play_their_take_and_the_audio_thread_allocates_nothing()
+    private static async Task<short[][]> TakeAsync(RenderRequest request)
     {
-        BlockNode text = Block("one two");
-        text.Parameters.RemoveAll(p => p.Name == "mode");
-        Assert.NotNull(SpeechStream.TakeReason(text));
-        Assert.Null(SpeechStream.Of(Request(text), new SpeechUnitMemo()));
-        Assert.NotNull(SpeechStream.TakeReason(Block("one", "level peak\n")));
+        // what BuildEngine keeps: the renderer, the levels of the clip, then its bend
+        IReadOnlyList<RenderOutput> made = await BuiltInRenderers.All.Single(r => r.BlockType == "speech").RenderAsync(request, CancellationToken.None);
+        byte[] data = PitchBend.Apply(ClipControls.Apply(made, request, CancellationToken.None), request, CancellationToken.None).First(o => o.Role is "out" or "audio").Data;
+        (StereoBuffer sound, _) = ChannelAudio.Decode(data);
+        return ChannelAudio.IsStereo(data) ? [sound.Left, sound.Right] : [sound.Left];
+    }
 
-        using SpeechStream stream = Ready(Request(Block("one two three")), new SpeechUnitMemo());
+    private static short[][] PlayStereo(SpeechStream stream, int frames)
+    {
+        int[] both = new int[2 * frames];
+        stream.Render(both, frames, 2);
+        return [[.. both.Where((_, i) => i % 2 == 0).Select(v => (short)v)], [.. both.Where((_, i) => i % 2 == 1).Select(v => (short)v)]];
+    }
+
+    public static TheoryData<string, string> Voices() => new()
+    {
+        { "text", "engine retro" }, { "text", "engine humanico" }, { "text", "engine flite" }, { "text", "engine flite\npitch_range auto(1:0, 2:80)\npause_scale auto(1:1, 2:3)" },
+        { "text", "engine flite\ngain auto(1:-30, 2:0)\nlevel peak" }, { "text", "engine flite\nlevel matched\nbrightness 6" },
+        { "words", "engine flite\nlevel peak" }, { "words", "engine flite\ngain lfo(2, -12, 0)\nrate auto(1:0.8, 2:1.5)" }, { "words", "engine humanico\nduration_policy gate" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Voices))]
+    public async Task Every_mode_engine_and_moving_value_is_the_take_of_the_build(string mode, string lines)
+    {
+        RenderRequest request = Request(Made(mode, "Hello there, little comet. Fly.", lines));
+        short[][] take = await TakeAsync(request);
+        Assert.Contains(take[0], s => s != 0);
+        SpeechUnitMemo memo = new();
+        using (SpeechStream first = Ready(request, memo)) Assert.Equal(take[0], Play(first, 480));
+        using SpeechStream again = Ready(request, memo);   // from the memo: the same samples
+        Assert.True(memo.Hits > 0);
+        Assert.Equal(take[0], Play(again, 480));
+    }
+
+    private static BlockNode Made(string mode, string text, string lines)
+    {
+        BlockNode block = Block(text);
+        block.Parameters.Clear();
+        foreach (string line in (lines + "\nmode " + mode).Split('\n'))
+        {
+            int space = line.IndexOf(' ', StringComparison.Ordinal);
+            block.Parameters.Add(new Parameter(line[..space], line[(space + 1)..], 0));
+        }
+
+        block.Parameters.Add(new Parameter("text", "\"" + text + "\"", 0));
+        return block;
+    }
+
+    [Theory]
+    [InlineData("\"controls\":[{\"cc\":7,\"unit\":\"db\",\"value\":\"auto(1:0, 2:-20)\"},{\"cc\":10,\"unit\":\"pan\",\"value\":\"-40\"}]")]
+    [InlineData("\"bend\":\"auto(1:0, 2:200)\"")]
+    public async Task The_levels_and_the_bend_of_the_clip_are_in_it(string more)
+    {
+        string notes = Notes.TrimEnd().TrimEnd('}') + "," + more + "}";
+        RenderRequest request = Request(Block("one two three")) with { Inputs = new Dictionary<string, byte[]> { ["notes"] = System.Text.Encoding.UTF8.GetBytes(notes) } };
+        short[][] take = await TakeAsync(request);
+        using SpeechStream stream = Ready(request, new SpeechUnitMemo());
+        short[][] live = PlayStereo(stream, take[0].Length);
+        Assert.Equal(take[0], live[0]);
+        Assert.Equal(take[^1], live[1]);
+        Assert.Equal(take.Length, stream.Channels);
+    }
+
+    // a knob: the voice goes on as it was until the new one is there, then fades to it; nothing is silent and no step is larger than the two takes and the fade make
+    [Fact]
+    public async Task A_new_value_goes_on_with_the_old_voice_and_fades_to_the_new_one()
+    {
+        SpeechUnitMemo memo = new();
+        RenderRequest before = Request(Block("one two three")), after = Request(Block("one two three", "gain -12 dB\n"));
+        short[] old = (await TakeAsync(before))[0], fresh = (await TakeAsync(after))[0];
+        using SpeechStream playing = Ready(before, memo);
+        int at = Enumerable.Range(5000, 20000).MaxBy(i => Math.Abs((int)old[i])) - 100;
+        Assert.True(playing.SkipTo(at - 512));
         int[] chunk = new int[512];
-        for (int i = 0; i < 10; i++) stream.Render(chunk, 512, 1);
-        stream.Restart();
+        playing.Render(chunk, 512, 1);
+
+        using SpeechStream turned = SpeechStream.Of(after, memo)!;
+        Assert.True(((IRetunableInstrument)turned).CanTakeOver(playing));
+        Assert.True(turned.TakeOver(playing));
+        Assert.True(await turned.Finished.WaitAsync(TimeSpan.FromSeconds(60)));
+        int[] next = new int[2048];
+        turned.Render(next, 2048, 1);
+        for (int i = 0; i < 2048; i++)
+        {
+            double share = i < SpeechStream.FadeFrames ? (SpeechStream.FadeFrames - i) / (SpeechStream.FadeFrames + 1.0) : 0;
+            Assert.InRange(next[i], (fresh[at + i] * (1 - share)) + (old[at + i] * share) - 1.01, (fresh[at + i] * (1 - share)) + (old[at + i] * share) + 1.01);
+        }
+
+        Assert.Equal(fresh[at + 2047], next[2047]);
+    }
+
+    // twenty turns in a row, none of them waited for: there is always a voice, and the last value is the one that stays
+    [Fact]
+    public async Task A_knob_that_keeps_turning_is_never_silent_and_ends_at_its_last_value()
+    {
+        SpeechUnitMemo memo = new();
+        SpeechStream playing = Ready(Request(Block("one two three")), memo);
+        int[] chunk = new int[64];
+        playing.Render(chunk, 64, 1);
+        RenderRequest last = Request(Block("one two three"));
+        for (int turn = 1; turn <= 20; turn++)
+        {
+            last = Request(Block("one two three", FormattableString.Invariant($"gain -{turn} dB\nrate {1 + (turn * 0.02)}\n")));
+            SpeechStream turned = SpeechStream.Of(last, memo)!;
+            Assert.True(turned.TakeOver(playing));
+            turned.Render(chunk, 64, 1);
+            Assert.Equal(0, turned.Underruns);
+            playing = turned;
+        }
+
+        Assert.True(await playing.Finished.WaitAsync(TimeSpan.FromSeconds(60)));
+        short[] take = (await TakeAsync(last))[0];
+        Assert.Equal(take, Play(playing, 512));
+    }
+
+    [Fact]
+    public async Task A_voice_the_build_refuses_leaves_the_old_one_sounding()
+    {
+        SpeechUnitMemo memo = new();
+        RenderRequest good = Request(Block("one two three"));
+        using SpeechStream playing = Ready(good, memo);
+        using SpeechStream bad = SpeechStream.Of(Request(Block("one", "tuning sideways\n")), memo)!;
+        Assert.True(bad.TakeOver(playing));
+        Assert.False(await bad.Finished.WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.True(bad.Failed);
+        Assert.Equal((await TakeAsync(good))[0], Play(bad, 512));
+    }
+
+    [Fact]
+    public void The_audio_thread_allocates_nothing_also_while_a_new_voice_comes_in()
+    {
+        SpeechUnitMemo memo = new();
+        using SpeechStream first = Ready(Request(Block("one two three")), memo), second = Ready(Request(Block("one two three", "gain -6 dB\n")), memo);
+        int[] chunk = new int[512];
+        for (int i = 0; i < 10; i++) first.Render(chunk, 512, 1);
+        Assert.True(second.TakeOver(first));
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 80; i++) stream.Render(chunk, 512, 1);
+        for (int i = 0; i < 80; i++) second.Render(chunk, 512, 1);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    // Pulse and an export work ahead of the sound and would hear the silence before the voice is made
+    [Fact]
+    public void Only_the_live_tree_gets_this_twin()
+    {
+        Assert.DoesNotContain("speech", StreamingInstruments.Types);
+        Assert.True(StreamingInstruments.PlaysInRealTime("speech"));
+        Assert.NotNull(StreamingInstruments.TakeReason(Block("one"), null));
+        Assert.Null(StreamingInstruments.Create(Block("one"), EngineRig.Spec.Templates["speech"], System.Text.Encoding.UTF8.GetBytes(Notes),
+            Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate), Bars, 5, Path.GetTempPath()));
     }
 }

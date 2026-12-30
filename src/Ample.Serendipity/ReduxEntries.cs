@@ -106,6 +106,7 @@ public sealed record ReduxEntry(long Seq, string ArId, DateTimeOffset At, string
             "history.fork" => ("New branch", "name"),
             "history.go" => ("Go to branch", "line"),
             "history.tag" => ("Tag", "name"),
+            "history.merge" => ("Merged", "from"),
             "history.promote" => ("Main branch", "from"),
             "history.line.restore" => ("Branch brought back", "name"),
             "history.line.rename" => ("Branch renamed", "to"),

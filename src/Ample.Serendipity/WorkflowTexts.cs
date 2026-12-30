@@ -44,6 +44,7 @@ public static class WorkflowTexts
         new("transport.start", "Play starts with",
             [("last", "The mode that was used last"), ("build", "Build"), ("fuse", "Fuse"), ("pulse", "Pulse")]),
         new("notes.names", "Name of middle C", [("c4", "C4"), ("c5", "C5")]),
+        new("panels.swipe", "Swipe for panels", [("on", "On"), ("off", "Off")], WebOnly: true),
         new("keys.typing", "Play notes with the computer keyboard", [("off", "Off"), ("on", "On")], WebOnly: true),
         new("take.connect", "Keep writes a take", [("auto", "With its sound"), ("ask", "After a question"), ("off", "As a clip only")]),
         new("typing.layout", "Computer keyboard as a piano", [("one-row", "One row of keys"), ("two-rows", "Two rows of keys, two octaves")]),

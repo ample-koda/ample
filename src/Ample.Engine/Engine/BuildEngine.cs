@@ -660,6 +660,25 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
     }
 
     /// <summary>
+    /// The bars of an input that a placed block reads, when they are not simply its input from the first frame on: an effect at another bar than its sound, or one with
+    /// at/for after a mixer (<see cref="EffectWindow"/>). The build cuts them out of the input's take before it makes the block; a live chain reads them there.
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="spec">The templates.</param>
+    /// <param name="owner">The block the input goes into.</param>
+    /// <param name="from">The input.</param>
+    /// <returns>The bar of the song where the input's own sound starts, the first bar that is read and how many; null when the input is read as it is.</returns>
+    public static (int InputStart, int First, int Bars)? InputCut(AmpleDocument doc, SpecData spec, BlockNode owner, FromLine from)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(from);
+        int shift = InputShift(doc, spec, owner, from);   // checks the other arguments
+        if (shift == 0 && EffectWindow.Of(owner, doc.Blocks, AmpleVersions.Of(doc.Project)) is null) return null;
+        if (doc.Blocks.FirstOrDefault(b => b.Name == from.Block) is not { } upstream) return null;
+        return (TakeStartBar(doc, upstream), BlockTiming.Origin(upstream, doc, []) + shift, BlockTiming.Bars(owner, doc, []));
+    }
+
+    /// <summary>
     /// The bar of the song where the first frame of a block's take sits (a full build): 1 for a block on the song's time (a mixer, bus or master, or a
     /// block fed by one), else its origin (its first part, or that of the block that feeds it), because such a block is made from its own start
     /// (<c>BlockTiming.Local</c>) and placed by the mixer. A part at bar <c>at</c> is at <c>at - TakeStartBar</c> bars into the take.
@@ -678,6 +697,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
     public async Task<BuildReport> BuildAsync(AmpleDocument doc, BuildOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        using IDisposable takes = await UseTakesAsync(cancellationToken).ConfigureAwait(false);   // no take goes away under a build
         doc = AmpleVersions.ForBuild(doc);   // an older song builds with its blocks carried to the current version (the same sound; the text stays)
         options ??= new BuildOptions();
         bool preview = options.Intent == "preview";
@@ -1527,6 +1547,8 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         // the new place of a sound file, only where it can be heard: the takes of an older song keep their identity
         if (FileStart.Types.Contains(block.Type) && FileStart.Matters(block) && !FileStart.IsLegacy(block) && FloatTake.Makes(block.Type, false, takeMode)) settings["fileStart"] = FileStart.Exact;
         foreach ((string word, string reading) in SoundWords.InTake(block)) settings[word] = reading;   // the same for every rule of that shape
+        // a control above input 16 did nothing in a build before 0.4: the take of such a block, and of no other, gets a name of its own
+        if (MixChannels.SteeredAboveListed(block)) settings["wideControls"] = "followed";
         // a free LFO or oscillator counts from the song: the bar the block starts at is in its identity then, and only then (a moved clip is another take; an older song keeps its takes)
         if (FreePhase.OriginIn(owner, doc.Blocks) is int freeFrom) settings["freePhaseFrom"] = freeFrom;
         if (ClipPlaces.HasFade(block)) settings["clips"] = "crossfade";   // two placements of a sound file that overlap
@@ -1622,7 +1644,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             if (span is not null && !again) unitBlock = ClockText.Rewrite(unitBlock, template, local);
             (int length, int oneBar, int bars) = span is null ? (count * spb, spb, count) : (RenderClock.FramesOf(span), RenderClock.FramesOf(span), 1);
             (BlockNode renderBlock, IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>> controlPoints) =
-                ControlBinding.Resolve(unitBlock, template, inputs, rate, oneBar, first, bars);
+                ControlBinding.Resolve(unitBlock, BlockTemplates.Wider(template, unitBlock)!, inputs, rate, oneBar, first, bars);
             using IDisposable controls = ControlBinding.Use(controlPoints);
             // a curve on the gain of an instrument that plays its gain as a number: the renderer runs at the default gain and the curve is applied to its audio afterwards
             // (a flat curve is its value: exactly the samples of the fixed gain)

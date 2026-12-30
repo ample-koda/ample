@@ -20,8 +20,14 @@ test('every input shows the name and colour of its source block, an empty input 
   await page.getByRole('button', { name: 'mix show 1 empty inputs' }).click();
   await expect(lanes.nth(3)).toHaveClass(/empty/);
   await expect(lanes.nth(3).locator('.mixsrc')).toHaveText('—');
-  const colours = await lanes.evaluateAll((l) => l.map((x) => (x as HTMLElement).style.getPropertyValue('--mc')));
-  expect(new Set(colours.slice(0, 3)).size).toBe(3);
+  // The three native themes colour a block by its group, so blocks outside a group have none; the other themes give each name its own hue.
+  const colours = () => lanes.evaluateAll((l) => l.map((x) => (x as HTMLElement).style.getPropertyValue('--mc')));
+  expect(new Set((await colours()).slice(0, 3))).toEqual(new Set(['']));
+  await page.addInitScript(() => localStorage.setItem('ample.theme', 'light'));
+  await page.reload();
+  await page.locator('#btabs button[data-t="mixer"]').click();
+  await expect(lanes.nth(2)).toBeVisible();
+  expect(new Set((await colours()).slice(0, 3)).size).toBe(3);
   await expect(page.locator('#b-mixer .mixsrc', { hasText: /^[0-9]$/ })).toHaveCount(0);
 });
 

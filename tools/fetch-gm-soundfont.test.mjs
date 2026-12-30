@@ -96,6 +96,22 @@ test('every container job that runs the script installs the programs it starts f
   assert.deepEqual(problems, []);
 });
 
+test('a container job that runs the browser tests installs the encoder of the server first', () => {
+  const folders = [join(ROOT, '.github', 'workflows'), join(ROOT, 'public-root', '.github', 'workflows')].filter((f) => existsSync(f));
+  let checked = 0;
+  for (const folder of folders) {
+    for (const file of readdirSync(folder).filter((f) => f.endsWith('.yml'))) {
+      for (const job of jobsOf(readFileSync(join(folder, file), 'utf8'))) {
+        const run = job.text.search(/npx playwright test(?![^\n]*--list)/);
+        if (!/^ {4}container:/m.test(job.text) || run < 0) continue;
+        checked++;
+        assert.match(job.text.slice(0, run), /apt-get install[^\n]*\bffmpeg\b/, `${file} ${job.name}: installs no ffmpeg, so Remix answers 503 on every MP3`);
+      }
+    }
+  }
+  assert.ok(checked > 0, 'no container job runs the browser tests: the guard checks nothing');
+});
+
 test('the check sees a container job without the install and passes one with it', () => {
   const head = `jobs:\n  shard:\n    runs-on: ubuntu-24.04\n    container:\n      image: x\n    steps:\n      - with:\n          key: k-\${{ hashFiles('tools/fetch-gm-soundfont.mjs') }}\n`;
   const job = (install) => `${head}${install}      - run: node tools/fetch-gm-soundfont.mjs --download --into\n`;

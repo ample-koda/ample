@@ -46,6 +46,7 @@ public static partial class OplEditing
     {
         ArgumentNullException.ThrowIfNull(patch);
         ArgumentNullException.ThrowIfNull(field);
+        if (OnOneLine(text)) return SpreadText.Around(text, t => SetField(t, parse, block, patch, field, value));
         if (field == "feedback") return Options(text, parse, block, "voice", null, [("feedback", Number(value))]);
         if (field is "additive" or "additive2") return SetConnection(text, parse, block, OplPresets.ConnectionOf(patch.With(field, value)));
         Song song = new(text, parse, block);
@@ -69,6 +70,7 @@ public static partial class OplEditing
     public static (string? Text, string? Error) SetConnection(string text, Func<string, AmpleDocument> parse, string block, string word)
     {
         ArgumentNullException.ThrowIfNull(word);
+        if (OnOneLine(text)) return SpreadText.Around(text, t => SetConnection(t, parse, block, word));
         bool four = word.StartsWith("4op", StringComparison.Ordinal);
         if (!four)
         {
@@ -103,7 +105,10 @@ public static partial class OplEditing
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
-    // a block on one line is not read at all, so it is looked for in the text
+    // the edits here work with the lines of the block: a block on one line is written over several lines first, in the same change
+    private static bool OnOneLine(string text) => SpreadText.Of(text) is not null;
+
+    // a block on one line that cannot be read (a comment between its braces) is looked for in the text
     private static string NotThere(string text, string block) =>
         Regex.IsMatch(text, @"^[ \t]*opl[ \t]+" + Regex.Escape(block) + @"\b[^\r\n{]*\{[^\r\n]*\}", RegexOptions.Multiline, TimeSpan.FromSeconds(1)) ? NoLines : $"There is no block {block}.";
 
@@ -158,6 +163,7 @@ public static partial class OplEditing
     // `written` is the one line that says where the sound comes from. With a patch, the op sections go and what the voice section says of the sound follows it
     private static (string? Text, string? Error) WriteSound(string text, Func<string, AmpleDocument> parse, string block, string written, OplPatch? patch)
     {
+        if (OnOneLine(text)) return SpreadText.Around(text, t => WriteSound(t, parse, block, written, patch));
         if (patch is not null)
         {
             (string? taken, string? error) = Without(text, parse, block, s => s.Kind == "op");

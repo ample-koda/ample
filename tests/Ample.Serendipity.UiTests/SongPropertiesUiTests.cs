@@ -1,6 +1,7 @@
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>With no block selected the Properties panel tells about the song itself (gap F3).</summary>
+[StudioCloses]
 public sealed class SongPropertiesUiTests
 {
     [UiFact]

@@ -2,15 +2,16 @@
 // its light, pan, level and mixer strip. It is another way to write the same song: every change is an edit of the text, one drag is one step of Undo. Only the rows in view are drawn.
 // mountRack draws it in any container; the window of F6 is one of them. @ample:rack
 import { api } from './api.js';
+import { blockColour, setBlockColour } from './block-colour.js';
 import { ask, el, showMenu, toast, wireThingMenu } from './ui.js';
-import { S, activeDoc, build, edit, flat, notify, readOnly, select, songEdits, subscribe, tplOf, viewOf } from './store.js';
+import { S, activeDoc, build, edit, flat, notify, readOnly, select, songEdits, subscribe, tplOf, viewOf, blockById as nodeOf } from './store.js';
 import { barBeats, stepsPerBar } from '../lib/meter.mjs';
 import { beatsOfBlock } from './song-time.js';
 import { derivePlaylist, kindOf } from '../lib/playlist-model.mjs';
 import { sourceTypes } from '../lib/playlist-edits.mjs';
 import { laneWords, stripCount } from '../lib/mixer-strips.mjs';
 import { MOST_INPUTS } from '../lib/mix-channels.mjs';
-import { drumPattern, patternPlace, rackRows, visibleRows, withLength, withoutClip, withSteps } from '../lib/rack-model.mjs';
+import { drumPattern, patternPlace, rackRows, rowHeightIn, visibleByTop, withLength, withoutClip, withSteps } from '../lib/rack-model.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 import { beatOf, formatDrums, gridWidth, parseDrums, stepsOfBlock } from '../lib/stepseq-model.js';
 import { MAIN, NAME, addPattern, formatPatterns, parsePatterns, parseSong, setGrid, uniqueName } from '../lib/pattern-model.mjs';
@@ -28,10 +29,17 @@ import { wireRackDrop } from './rack-drop.js';
 import * as act from './playlist-actions.js';
 import { openVoiceSound } from './sound-box.js';
 import { behaviour } from './workflow.js';
+import { frame } from './phone-frame.js';
 
-const ROW = 30;
+const touch = () => matchMedia('(pointer: coarse)').matches;
+// a finger has no right button: what it does there is said
+const footWords = () => (touch() ? 'Tap a step to change it. Long press a name for its menu.'
+  : 'Click a step to set it, right-click to clear it. Right-click a name for its menu.');
+// on a phone the help under the rack takes a row of its own: it goes away once a step was tapped
+const HINT_KEY = 'ample.rack-hint.seen';
+const hintSeen = () => { try { return localStorage.getItem(HINT_KEY) === '1'; } catch { return false; } };
+const keepHint = () => { try { localStorage.setItem(HINT_KEY, '1'); } catch { /* storage may be blocked: the help then stays */ } };
 const say = (error) => toast(error.message || String(error));
-const nodeOf = (id) => flat().nodes.find((n) => n.id === id);
 const patterns = new Map();   // the pattern of a block that the rack shows
 const files = new Map();   // the text of a sequence file
 const notes = new Map();   // what a clip of chords or a melody plays, by its text
@@ -137,12 +145,23 @@ function writeLane(mixer, name, lane, value) {
 export function mountRack(host) {
   const list = el('div', { className: 'rack-list', role: 'list', 'aria-label': 'Channel rack' }), space = el('div', { className: 'rack-space' });
   const add = el('button', { id: 'rack-add', className: 'primary', textContent: '+ Add instrument' });
-  const foot = el('div', { className: 'rack-foot' }, [add, el('span', { className: 'note', textContent: 'Click a step to set it, right-click to clear it. Right-click a name for its menu.' })]);
+  const foot = el('div', { className: 'rack-foot' }, [add, el('span', { className: 'note', textContent: footWords() })]);
   const head = el('div', { className: 'rack-head', 'aria-hidden': 'true' }, ['', 'PAN', 'VOL', 'MIX', ''].map((textContent) => el('span', { textContent })));
   const root = el('div', { className: 'rack' }, [head, list, foot]);
+  const readHint = () => foot.classList.toggle('read', hintSeen());
+  list.addEventListener('pointerup', (e) => { if (frame() && e.target.closest('.seqc')) { keepHint(); readHint(); } }, true);
+  readHint();
   list.append(space);
   host.append(root);
-  let rows = [], model = null, gone = false, held = false, waiting = false, drawn = '';
+  let rows = [], model = null, gone = false, held = false, waiting = false, drawn = '', tops = [], total = 0;
+  const fingers = matchMedia('(pointer: coarse)');
+  // a tablet has the desktop's layout and rows a finger can hit; where 16 steps of 40 px do not fit beside the name they get a line of their own
+  const sized = () => frame() || (fingers.matches ? (list.clientWidth && list.clientWidth < 930 ? 'narrow' : 'touch') : '');
+  const knobSize = () => (sized() ? 32 : 22);
+  function place() {
+    total = 0;
+    tops = rows.map((row) => { const at = total; total += rowHeightIn(sized(), row); return at; });
+  }
 
   function read() {
     if (!S.doc) { rows = []; model = null; return; }
@@ -151,9 +170,11 @@ export function mountRack(host) {
 
   function rowEl(row, at) {
     const locked = readOnly() || S.moduleStack.length > 0 || !!nodeOf(row.block)?.flags.includes('lock');
-    const node = el('div', { className: `rack-row ${row.kind}${row.block === S.sel ? ' on' : ''}`, role: 'listitem' });
-    node.style.top = `${at * ROW}px`;
+    const node = el('div', { className: `rack-row ${row.kind}${row.block === S.sel ? ' on' : ''}${row.steps && sized() === 'narrow' ? ' two' : ''}`, role: 'listitem' });
+    node.style.top = `${tops[at]}px`;
+    if (sized()) node.style.height = `${rowHeightIn(sized(), row)}px`;
     node.dataset.block = row.block; node.dataset.row = `${row.block}/${row.name}`;
+    setBlockColour(node, blockColour(row.block, nodeOf(row.block)?.params));
     const own = row.kind === 'voice' || row.kind === 'channel' || row.kind === 'closed';   // a row inside a block: the strip belongs to the head
     node.append(own ? voiceLight(row, locked) : lineLight(row), own ? swingKnob(row, locked) : strip(row, locked), nameOf(row, locked), body(row, locked));
     return node;
@@ -186,7 +207,7 @@ export function mountRack(host) {
     const pad = el('span', { className: 'rack-pad' });
     if (row.kind === 'closed' || row.swing === undefined) return pad;
     const block = blockSwing(nodeOf(row.block)), own = row.swing !== null;
-    const k = knob({ label: `Swing of ${row.name}`, value: row.swing ?? block, min: 0, max: 60, step: 1, size: 22, defaultValue: block, disabled: locked,
+    const k = knob({ label: `Swing of ${row.name}`, value: row.swing ?? block, min: 0, max: 60, step: 1, size: knobSize(), defaultValue: block, disabled: locked,
       format: (v) => `${Math.round(v)}%${Math.round(v) === block ? ' (of the block)' : ''}`,
       onCommit: (v) => {
         const value = Math.round(v) === block ? null : Math.round(v);
@@ -211,7 +232,7 @@ export function mountRack(host) {
     const node = nodeOf(row.mixer.id), { lane } = row.mixer;
     const gain = laneWords(node.params.gains, stripCount(node.params), '0')[lane] ?? '0', pan = laneWords(node.params.pan, stripCount(node.params), 'c')[lane] ?? 'c';
     const make = (label, value, min, max, format, write) => {
-      const k = knob({ label: `${label} of ${row.name}`, value, min, max, step: 1, size: 22, defaultValue: 0, format, disabled: locked, onCommit: write });
+      const k = knob({ label: `${label} of ${row.name}`, value, min, max, step: 1, size: knobSize(), defaultValue: 0, format, disabled: locked, onCommit: write });
       k.classList.add('rack-knob');
       return k;
     };
@@ -260,12 +281,18 @@ export function mountRack(host) {
     };
     return name;
   }
+  /** Scrolls the row with this number into view and says where it stands. */
+  function show(at) {
+    const y = tops[at], high = rowHeightIn(sized(), rows[at]);
+    if (y < list.scrollTop) list.scrollTop = y; else if (y + high > list.scrollTop + list.clientHeight) list.scrollTop = y + high - list.clientHeight;
+    draw(true);
+    return y;
+  }
+  const reveal = ({ detail }) => { const at = rows.findIndex((r) => r.block === detail); if (at >= 0) show(at); };
   function step(row, by) {
     const at = rows.findIndex((r) => r.block === row.block && r.name === row.name && r.kind === row.kind) + by;
     if (at < 0 || at >= rows.length) return;
-    const y = at * ROW;
-    if (y < list.scrollTop) list.scrollTop = y; else if (y + ROW > list.scrollTop + list.clientHeight) list.scrollTop = y + ROW - list.clientHeight;
-    draw(true);
+    const y = show(at);
     [...space.children].find((x) => x.dataset.row === `${rows[at].block}/${rows[at].name}` && x.style.top === `${y}px`)?.querySelector('.rack-name')?.focus({ preventScroll: true });
   }
 
@@ -346,7 +373,8 @@ export function mountRack(host) {
     const label = row.kind === 'channel' ? `Open the notes of ${row.name}` : `Open the notes of ${clip} in the piano roll`;
     const box = el('button', { className: 'rack-notes', 'aria-label': label, title: label }, [picture(text, bars)]);
     const how = n?.params.chords ? 'chords' : n?.params.melody ? 'melody' : /^\s*"?[A-Za-z(]/.test(String(n?.params.notes ?? '')) ? 'formula' : '';
-    if (how) box.prepend(el('span', { className: 'rack-how', textContent: how }));   // these are not notes one by one: the picture beside the word is what they play
+    // Serendipity's word on every screen; the tooltip says what it means
+    if (how) box.prepend(el('span', { className: 'rack-how', textContent: how, title: 'Written in the song text; the picture shows what plays' }));
     box.onclick = () => { if (row.kind === 'channel') openRow(row); else openNotes(clip); };
     return box;
   }
@@ -513,16 +541,31 @@ export function mountRack(host) {
     ];
   }
 
+  let stepsShown = false;
+  /** The steps of the drums are what is tapped most: the first time, the list scrolls to them when they would be out of sight. */
+  function showSteps() {
+    if (stepsShown || !frame() || !list.clientHeight || !rows.length) return;
+    stepsShown = true;
+    const at = rows.findIndex((r) => r.type === 'drums');
+    if (at >= 0 && tops[at] + rowHeightIn(sized(), rows[at]) * 2 > list.clientHeight) list.scrollTop = tops[at];
+  }
+
   /** Draws the rows that are in view. A drag over the steps holds the drawing until it is done. */
   function draw(force = false) {
     if (gone) return;
     if (held && !force) { waiting = true; return; }
-    space.style.height = `${rows.length * ROW}px`;
+    place();
+    space.style.height = `${total}px`;
+    // on a phone the button follows the last row instead of taking a row of the screen, and the list opens at the drums
+    const home = frame() ? list : root;
+    if (foot.parentElement !== home) home.append(foot);
+    showSteps();
     // the rows lie over each other's place, so the longest one says how far the list scrolls to the side
     const longest = Math.max(0, ...rows.map((r) => r.steps?.length ?? 0));
-    space.style.minWidth = longest > 16 ? `${Math.max(780, 250 + longest * 24.5)}px` : '';
-    const { first, last } = visibleRows(rows.length, ROW, list.scrollTop, list.clientHeight || 400);
-    const state = `${first}-${last}`;
+    space.style.minWidth = longest > 16 && !frame()
+      ? `${sized() === 'narrow' ? 40 + longest * 42 : Math.max(780, 250 + longest * (sized() ? 42 : 24.5))}px` : '';
+    const { first, last } = visibleByTop(tops, total, list.scrollTop, list.clientHeight || 400);
+    const state = `${first}-${last}-${sized()}`;   // the width can change the rows that are drawn
     if (!force && state === drawn) return;
     drawn = state;
     const active = document.activeElement, focus = space.contains(active)
@@ -571,6 +614,10 @@ export function mountRack(host) {
   const off = subscribe(() => update(true));
   const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => draw());
   seen?.observe(list);
+  // the rows are laid out for the screen they are on: turning the phone draws them again
+  const turned = () => { foot.querySelector('.note').textContent = footWords(); update(true); };
+  document.addEventListener('ample:frame', turned);
+  document.addEventListener('ample:reveal', reveal);
   update(true);
   const rack = {
     update: () => update(true),
@@ -583,7 +630,12 @@ export function mountRack(host) {
       copyRow(row).catch(say);
     },
     focus: () => { (space.querySelector('.rack-steps .seqc, .rack-name') ?? add).focus({ preventScroll: true }); },
-    dispose() { gone = true; off(); seen?.disconnect(); removeEventListener('pointerup', release, true); removeEventListener('pointercancel', release, true); racks.delete(rack); root.remove(); },
+    dispose() {
+      gone = true; off(); seen?.disconnect(); document.removeEventListener('ample:frame', turned);
+      document.removeEventListener('ample:reveal', reveal);
+      removeEventListener('pointerup', release, true); removeEventListener('pointercancel', release, true);
+      racks.delete(rack); root.remove();
+    },
   };
   racks.add(rack);
   return rack;
@@ -640,6 +692,7 @@ export async function addToRack(path) {
 }
 
 let win = null;
+export const rackWindowOpen = () => !!win;
 /** The rack in a window of its own over the workspace. Asked for once more, it closes. */
 export function toggleRackWindow() {
   if (win) { win.close(); return false; }

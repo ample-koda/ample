@@ -6,6 +6,7 @@ import { collapsePattern, expandPattern, hasComment, isOpener, withoutComment } 
 import { NAMED, formatDrums, parseDrums, stepsOfBlock, stepsPerBeat, toggleSolo } from '../lib/stepseq-model.js';
 import { barBeats, compositionFact, setBarBeatsFromText } from '../lib/meter.mjs';
 import { parseSong } from '../lib/pattern-model.mjs';
+import { spreadSong } from '../lib/one-line-block.mjs';
 
 const NAME = String.raw`("[^"]*"|[A-Za-z_][\w-]*)`;
 const header = (type) => new RegExp(String.raw`^\s*${type}\s+${NAME}` + HEADER_TAIL);
@@ -49,6 +50,13 @@ function blocksOf(lines, pattern) {
  * why says why the steps cannot be changed here.
  */
 export function rackOf(text) {
+  const spread = spreadSong(text);
+  if (spread) {   // a drums block on one line: read as the block over several lines, each value at its place in the text
+    return rackOf(spread.text).map((rack) => {
+      const line = spread.line(rack.line), endLine = spread.line(rack.endLine);
+      return rack.to > rack.from ? { ...rack, line, endLine, from: spread.offset(rack.from), to: spread.offset(rack.to) } : { ...rack, line, endLine };
+    });
+  }
   setBarBeatsFromText(text);
   const lines = linesOf(text), version = versionOf(text);
   return blocksOf(lines, DRUMS).flatMap((block) => racksOfBlock(lines, block, version));
@@ -176,6 +184,11 @@ export const FIRST_BEAT = 'kick:x............... clap:................ hat:.....
  * Null with a reason when the song has no mixer to connect it to.
  */
 export function addBeat(text) {
+  const spread = spreadSong(text);
+  if (spread) {   // the mixer gets a line, so one that is on one line is written over several lines
+    const made = addBeat(spread.text);
+    return made.edit ? { ...made, edit: { from: 0, to: text.length, text: spread.back(withEdit(spread.text, made.edit)) } } : made;
+  }
   setBarBeatsFromText(text);
   const lines = linesOf(text), version = versionOf(text);
   const taken = new Set(blocksOf(lines, ANY).map((b) => b.name)), mixer = blocksOf(lines, MIXER)[0];

@@ -6,6 +6,7 @@ import { barBeats, compositionFact, setBarBeatsFromText } from '../lib/meter.mjs
 import { SongPlaces } from '../lib/song-places.mjs';
 import { readSongTimeline } from '../lib/song-timeline.mjs';
 import { collapse, rewrite } from '../lib/note-lines.mjs';
+import { spreadSong } from '../lib/one-line-block.mjs';
 
 const HEADER = /^(\s*)midi-clip\s+("[^"]*"|\S+)(?:\s+(?:stable|pinned|live)(?:@\S+)?)?(?:\s+at\s+(\d+)\s+for\s+(\d+))?\s*\{\s*$/;   // the class word is the pre-release form
 const NOTES = /^(\s*)notes(\s+)(.*)$/;
@@ -18,6 +19,13 @@ const BARS = /^\s*bars\s+(\d+)\s*$/;
  * `from` and `to` are the offsets of the value of the `notes` line (after "notes" and its spaces, up to the end of the line); `rollable` is true for the compact form on one line.
  */
 export function findClips(text) {
+  const spread = spreadSong(text);
+  if (spread) {   // a clip on one line is read as the clip over several lines; its value stays where it is written
+    return findClips(spread.text).map((clip) => {
+      const to = spread.offset(clip.to);
+      return { ...clip, line: spread.line(clip.line), from: spread.offset(clip.from), to };
+    });
+  }
   setBarBeatsFromText(text);   // a bar has the beats of the meter on the composition line
   const lines = text.split('\n');
   const starts = [];

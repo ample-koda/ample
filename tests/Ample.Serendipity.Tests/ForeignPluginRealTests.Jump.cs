@@ -73,7 +73,8 @@ public sealed partial class ForeignPluginRealTests
         }
     });
 
-    // every plugin of the test folder: it sounds, a reset makes it silent, it sounds the same again, and 30 resets take no memory
+    // every plugin of the test folder: it sounds, a reset makes it silent, it sounds again after every one of 31 resets, and they take no memory.
+    // Whether it is the same sound is not asked here
     [RealPluginFact]
     public Task Every_plugin_is_silent_after_a_reset_and_keeps_its_memory() => WithPluginsAsync(async (plugins, problems) =>
     {
@@ -89,17 +90,19 @@ public sealed partial class ForeignPluginRealTests
             Process program = Glues().Single(p => !before.Contains(p.Id));
             float[]? noise = plugin.Kind == "effect" ? [.. Enumerable.Range(0, 2 * Piece).Select(i => (float)Math.Sin(i * i * 0.37) / 3)] : null;
             float[]? nothing = noise is null ? null : new float[2 * Piece];
-            double loud = 0, worst = 0;
+            double softest = double.MaxValue, worst = 0;
             List<double> times = [];
             long memory = 0;
             for (int round = 0; round < 32; round++)
             {
+                double loud = 0;
                 for (int i = 0; i < 43; i++)
                 {
                     JsonArray events = i == 0 && noise is null ? [PluginRender.NoteEvent(0, true, 60, 100), PluginRender.NoteEvent(0, true, 67, 100)] : [];
                     loud = Math.Max(loud, Peak(await running.ProcessAsync(Piece, events, noise, null, CancellationToken.None)));
                 }
 
+                softest = Math.Min(softest, loud);
                 Stopwatch watch = Stopwatch.StartNew();
                 await running.ResetAsync(CancellationToken.None);
                 double left = Peak(await running.ProcessAsync(Piece, [], nothing, null, CancellationToken.None));
@@ -111,8 +114,9 @@ public sealed partial class ForeignPluginRealTests
 
             double grown = (Memory(program) - memory) / 30.0 / (1 << 20);
             times.Sort();
-            Say($"{name}: peak {loud:0.000}, after a reset {worst:0.000000}; a reset takes {times[times.Count / 2]:0} ms (longest {times[^1]:0}); {grown:0.0} MB more per reset");
-            if (loud < 0.001) wrong.Add(name + " made no sound, so it says nothing here");
+            string sounds = $"peak {softest:0.000} in the softest round, after a reset {worst:0.000000}; a reset takes {times[times.Count / 2]:0} ms (longest {times[^1]:0})";
+            Say($"{name}: {sounds}; {grown:0.0} MB more per reset");
+            if (softest < 0.001) wrong.Add(name + " made no sound in a round");
             if (worst > 0.001) wrong.Add($"{name} still sounds after a reset");
             if (grown > 3) wrong.Add($"{name} takes {grown:0.0} MB more per reset");
         }
@@ -120,7 +124,11 @@ public sealed partial class ForeignPluginRealTests
         Assert.True(wrong.Count == 0, string.Join(" | ", wrong));
     });
 
-    private static double Peak(float[] sound) => sound.Max(v => (double)Math.Abs(v));
+    private static double Peak(float[] sound)
+    {
+        Assert.True(Array.TrueForAll(sound, float.IsFinite), "a sample is no number");
+        return sound.Max(v => (double)Math.Abs(v));
+    }
 
     private static long Memory(Process program)
     {

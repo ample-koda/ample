@@ -213,6 +213,32 @@ public static partial class Formatter
                     continue;
                 }
 
+                // a block on one line stays on it with one setting; more settings get a line each, as a line with several statements does
+                if (OneLineBlock.Read(line) is { Problem: null } single && Knows(OneLineBlock.FirstWord(line)))
+                {
+                    string type = spec.TypeOf(OneLineBlock.FirstWord(line));
+                    if (spec.Templates.TryGetValue(type, out TemplateSpec? known) && OneLineBlock.Doubt(single, type, known) is not null
+                        || single.Items.Any(x => !x.Text.Contains(' ', StringComparison.Ordinal)))   // a word without a value is an error: the line stays as it is written
+                    {
+                        output.Add(line);
+                    }
+                    else if (single.Items.Count > 1)
+                    {
+                        work.RemoveAt(at);
+                        work.InsertRange(at, [line[..(single.Open + 1)] + (comment.Length > 0 ? "  " + comment : string.Empty), .. single.Items.Select(x => x.Text), "}"]);
+                        comment = string.Empty;
+                        at--;
+                    }
+                    else
+                    {
+                        string setting = single.Items.Count == 0 ? string.Empty : single.Items[0].Text;
+                        if (setting.Length > 0 && Sections.StartOf(setting) is null) setting = FormatBodyLine(setting);
+                        output.Add(FormatHeader(line[..(single.Open + 1)]) + (setting.Length > 0 ? " " + setting : string.Empty) + " }");
+                    }
+
+                    continue;
+                }
+
                 if (line.EndsWith('{') && CodeStart().IsMatch(line))
                 {
                     output.Add(FormatHeader(line));
@@ -245,6 +271,10 @@ public static partial class Formatter
                 if (comment.Length > 0 && output.Count > before) output[^1] += "  " + comment;
             }
         }
+
+        // the types of the song's own components are not in the language data
+        bool Knows(string word) => word == "use" || spec.Templates.ContainsKey(spec.TypeOf(word)) || normalized.Contains("component", StringComparison.Ordinal)
+            || normalized.Contains("import", StringComparison.Ordinal);
 
         while (output.Count > 0 && output[^1].Length == 0)
         {

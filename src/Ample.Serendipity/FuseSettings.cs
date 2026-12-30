@@ -17,6 +17,17 @@ public sealed class FuseSettings
     /// <summary>Gets or sets the largest look-ahead latency of a live chain, in milliseconds; above it the block plays from its take.</summary>
     public double MaxLatencyMs { get; set; } = 100;
 
+    /// <summary>
+    /// Gets or sets the largest look-ahead of a written song that plays, in milliseconds. A song is known ahead of time, so a delay there is only heard as a knob
+    /// that sounds later; notes that are played live keep <see cref="MaxLatencyMs"/>.
+    /// </summary>
+    public double SongLatencyMs { get; set; } = 2000;
+
+    /// <summary>The limit of a tree: each of the two settings is the limit of its own kind of playing and says nothing about the other.</summary>
+    /// <param name="song">Whether the tree plays a written song.</param>
+    /// <returns>The limit in milliseconds.</returns>
+    public double LimitMs(bool song) => song ? SongLatencyMs : MaxLatencyMs;
+
     /// <summary>Gets or sets whether the board shows the LIVE and TAKE badges.</summary>
     public bool ShowBadges { get; set; } = true;
 
@@ -48,7 +59,11 @@ public sealed class FuseSettings
     public HashSet<string> SlowTakes { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Holds the values inside their limits.</summary>
-    public void Normalize() => MaxLatencyMs = double.IsFinite(MaxLatencyMs) ? Math.Clamp(MaxLatencyMs, MinLatencyMs, MaxLatencyMsLimit) : 100;
+    public void Normalize()
+    {
+        MaxLatencyMs = double.IsFinite(MaxLatencyMs) ? Math.Clamp(MaxLatencyMs, MinLatencyMs, MaxLatencyMsLimit) : 100;
+        SongLatencyMs = double.IsFinite(SongLatencyMs) ? Math.Clamp(SongLatencyMs, MinLatencyMs, MaxLatencyMsLimit) : 2000;
+    }
 
     /// <summary>Says why a chain with this look-ahead has to play from its take, or null when it may run live.</summary>
     /// <param name="latencyFrames">The look-ahead of the chain, in frames.</param>

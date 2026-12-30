@@ -185,6 +185,14 @@ internal sealed class NormalizeRenderer : ExtraEffect
         return report is null ? Out(audio) : [.. Out(audio), new RenderOutput("report", System.Text.Encoding.UTF8.GetBytes(report))];
     }
 
+    /// <summary>The gain in dB that the build ends on with <c>limit on</c>: raised until the limited sound has the loudness that was asked, in its own rounds.</summary>
+    internal static double LimitedGainDb(short[][] input, int rate, double target, double firstGainDb, double maxGain, SampleMath math) =>
+        Limited(input[0], input[^1], input.Length > 1, rate, target, firstGainDb, maxGain, math).GainDb;
+
+    /// <summary>The same on a float take.</summary>
+    internal static double LimitedGainDb(float[][] input, int rate, double target, double firstGainDb, double maxGain, SampleMath math) =>
+        LimitedFloat(input[0], input[^1], input.Length > 1, rate, target, firstGainDb, maxGain, math).GainDb;
+
     private static double? LufsOf(IReadOnlyList<float[]> channels, int rate, SampleMath math) =>
         channels[0].Length < rate * 400 / 1000
             ? null

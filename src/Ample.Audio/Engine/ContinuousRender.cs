@@ -11,6 +11,9 @@ public interface IContinuousRenderer
     /// <returns>The key.</returns>
     string RunKey(RenderRequest request);
 
+    /// <summary>Gets a value indicating whether a program that runs can get the other values of an edit; else it is started again for them.</summary>
+    bool Retunes => true;
+
     /// <summary>Starts the program of a block.</summary>
     /// <param name="request">The block, without its notes.</param>
     /// <param name="cancellationToken">Stops the start.</param>
@@ -57,7 +60,12 @@ public sealed class ContinuousRuns : IDisposable
     private readonly Lock gate = new();
     private readonly Dictionary<string, (string Key, IContinuousRun Run)> idle = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Key, string Why)> stopped = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Key, Task Done)> starting = new(StringComparer.Ordinal);   // the spare runs that are on their way; each ends in `idle`
+    private readonly CancellationTokenSource closing = new();
     private bool closed;
+
+    /// <summary>Gets how long an edit waits for a spare run that is on its way before it starts one itself: a plugin that hangs at its start is not waited for twice.</summary>
+    public TimeSpan SparePatience { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>Why a block plays its take although its program is here: it did not start, or it stopped, with these same settings.</summary>
     /// <param name="block">The name of the block.</param>
@@ -68,7 +76,44 @@ public sealed class ContinuousRuns : IDisposable
         lock (gate) return stopped.TryGetValue(block, out (string Key, string Why) was) && was.Key == key ? was.Why : null;
     }
 
-    /// <summary>Borrows the run of a block, or starts one.</summary>
+    /// <summary>
+    /// Starts a second run of a block that plays, so the first edit finds one that is ready: the first run is lent until the edit is heard. Nothing starts when one is ready or on
+    /// its way, or when there are <paramref name="most"/> of them already.
+    /// </summary>
+    /// <param name="renderer">The renderer of the block.</param>
+    /// <param name="request">The block, without its notes.</param>
+    /// <param name="most">The most spare runs of the song.</param>
+    /// <returns>Whether one was started. A start that fails throws; the block plays on with the run it has.</returns>
+    public async Task<bool> SpareAsync(IContinuousRenderer renderer, RenderRequest request, int most)
+    {
+        ArgumentNullException.ThrowIfNull(renderer);
+        ArgumentNullException.ThrowIfNull(request);
+        string block = request.Block.Name, key = renderer.RunKey(request);
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken stop;
+        lock (gate)
+        {
+            if (closed || idle.ContainsKey(block) || starting.ContainsKey(block) || idle.Count + starting.Count >= most) return false;
+            starting[block] = (key, done.Task);
+            stop = closing.Token;
+        }
+
+        try
+        {
+            Return(block, key, await renderer.StartRunAsync(request, stop).ConfigureAwait(false));
+            return true;
+        }
+        finally
+        {
+            lock (gate) starting.Remove(block);
+            done.SetResult();
+        }
+    }
+
+    /// <summary>
+    /// Borrows the run of a block, or starts one. A spare one that is on its way is waited for, as it is ready sooner than another, unless it would be
+    /// started again for the settings of the edit.
+    /// </summary>
     /// <param name="renderer">The renderer of the block.</param>
     /// <param name="request">The block, without its notes.</param>
     /// <param name="cancellationToken">Stops the start.</param>
@@ -80,10 +125,23 @@ public sealed class ContinuousRuns : IDisposable
         string block = request.Block.Name, key = renderer.RunKey(request);
         (string Key, IContinuousRun Run) there;
         bool found;
+        Task? coming = null;
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(closed, this);
             found = idle.Remove(block, out there);
+            if (!found && starting.TryGetValue(block, out (string Key, Task Done) spare) && (spare.Key == key || renderer.Retunes)) coming = spare.Done;
+        }
+
+        if (coming is not null)
+        {
+            await Task.WhenAny(coming, Task.Delay(SparePatience, cancellationToken)).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (gate)
+            {
+                ObjectDisposedException.ThrowIf(closed, this);
+                found = idle.Remove(block, out there);
+            }
         }
 
         if (found)
@@ -128,11 +186,14 @@ public sealed class ContinuousRuns : IDisposable
         IContinuousRun[] all;
         lock (gate)
         {
+            if (closed) return;
             closed = true;
             all = [.. idle.Values.Select(v => v.Run)];
             idle.Clear();
         }
 
         foreach (IContinuousRun run in all) _ = Task.Run(run.Dispose);
+        // fire-and-forget-ok: a spare run that is on its way ends; not disposed, as it may still look at it
+        _ = closing.CancelAsync();
     }
 }

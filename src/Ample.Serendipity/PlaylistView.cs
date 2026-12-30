@@ -600,24 +600,21 @@ public sealed partial class PlaylistView : FrameworkElement
     /// <inheritdoc/>
     protected override Visual GetVisualChild(int index) => index == 0 ? groupLevels : index == 1 ? head : throw new ArgumentOutOfRangeException(nameof(index));
 
+    private readonly HeadGrab grab = new();
+
+    private double? HeadX => playBar is { } now ? BarX(now - 1) : null;
+
+    private bool OnHead(Point at) => HeadGrab.Over(at, HeadX, HeaderWidth, SectionHeight, BarsHeight);
+
     private void DrawHead()
     {
         using DrawingContext dc = head.RenderOpen();
         double w = ActualWidth, h = ActualHeight;
-        if (playBar is not { } now || w <= 0 || h <= 0) return;
+        if ((grab.Bar ?? playBar) is not { } now || w <= 0 || h <= 0) return;
         double x = BarX(now - 1);
         if (x < HeaderWidth || x > w) return;
         dc.DrawLine(PlayheadPen, new Point(x, BarsHeight), new Point(x, h));
-        StreamGeometry mark = new();
-        using (StreamGeometryContext g = mark.Open())
-        {
-            g.BeginFigure(new Point(x - 5, BarsHeight - 8), true, true);
-            g.LineTo(new Point(x + 5, BarsHeight - 8), true, false);
-            g.LineTo(new Point(x, BarsHeight), true, false);
-        }
-
-        mark.Freeze();
-        dc.DrawGeometry(TextBrush, null, mark);
+        HeadGrab.DrawMark(dc, TextBrush, x, BarsHeight);
     }
 
     /// <summary>Sets the bar that plays now (1-based, with a fraction), or null.</summary>
@@ -668,6 +665,17 @@ public sealed partial class PlaylistView : FrameworkElement
         if (marked) MarksChanged?.Invoke(true);
     }
 
+    /// <summary>Whether the view was given this song; right after a check it still has the one before.</summary>
+    /// <param name="doc">The song.</param>
+    /// <returns>True when it was.</returns>
+    internal bool Has(AmpleDocument doc) => ReferenceEquals(pendingDoc, doc);
+
+    /// <summary>Works the lines out when the song changed since; for who asks while the view is not shown.</summary>
+    internal void DeriveIfStale()
+    {
+        if (stale) Derive();
+    }
+
     /// <summary>Opens or closes the chain of a line.</summary>
     /// <param name="lineId">The id of the line.</param>
     public void ToggleChain(string lineId)
@@ -699,7 +707,7 @@ public sealed partial class PlaylistView : FrameworkElement
         MarksChanged?.Invoke(true);
     }
 
-    private static string LineKey(PlaylistLine line) => line.NameBlock.Length > 0 ? line.NameBlock : line.Id;
+    internal static string LineKey(PlaylistLine line) => line.NameBlock.Length > 0 ? line.NameBlock : line.Id;
 
     private PlaylistLine? LineByKey(string? key) => key is null ? null : layout.Lines.FirstOrDefault(l => LineKey(l) == key);
 
@@ -1448,6 +1456,13 @@ public sealed partial class PlaylistView : FrameworkElement
             return;
         }
 
+        if (e.ChangedButton == MouseButton.Left && OnHead(at))
+        {
+            grab.Take(at.X, HeadX!.Value, playBar!.Value);
+            CaptureMouse();
+            return;
+        }
+
         if (at.Y < RulerHeight)
         {
             RulerDown(e, at);
@@ -1618,7 +1633,15 @@ public sealed partial class PlaylistView : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         Point at = e.GetPosition(this);
-        if (HandTo(at) || MinimapDrag(at) || DetailMove(at) || NectarMove(at)) return;
+        if (HandTo(at)) return;
+        if (grab.Held)
+        {
+            grab.MoveTo(at.X, HeaderWidth, ActualWidth, BarAt);
+            DrawHead();
+            return;
+        }
+
+        if (MinimapDrag(at) || DetailMove(at) || NectarMove(at)) return;
         if (cableDrag is { } moving)
         {
             cableDrag = (moving.Line, at);   // the loose end of the cable follows the mouse
@@ -1660,7 +1683,7 @@ public sealed partial class PlaylistView : FrameworkElement
         if (StudioMaterials.On) ToolTip = HeadTip(at);
         ToolMove(at);
         Cursor? overClip = ClipAt(at) is not { } hover ? null : hover.Mode switch { DragMode.Start or DragMode.End => Cursors.SizeWE, DragMode.Move => Cursors.SizeAll, _ => null };
-        Cursor = flags.At(at) >= 0 ? Cursors.Hand : ToolCursor(at) ?? overClip;
+        Cursor = OnHead(at) ? Cursors.SizeWE : flags.At(at) >= 0 ? Cursors.Hand : ToolCursor(at) ?? overClip;
     }
 
     /// <inheritdoc/>
@@ -1693,6 +1716,20 @@ public sealed partial class PlaylistView : FrameworkElement
             flags.Cancel();
             ReleaseMouseCapture();
             InvalidateVisual();
+            return;
+        }
+
+        if (grab.Held)
+        {
+            double? place = grab.Drop();
+            ReleaseMouseCapture();
+            if (place is { } to)
+            {
+                playBar = to;   // the line stays there until the playback says where it is
+                SeekRequested?.Invoke(to);
+            }
+
+            DrawHead();
             return;
         }
 
@@ -1732,6 +1769,7 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         base.OnLostMouseCapture(e);
         if (hand.Drop()) Cursor = null;
+        if (grab.Cancel()) DrawHead();   // Esc, or another window: the line goes on with the playback
         minimapDrag = false;
         if (detailDrag is not null)
         {
@@ -1773,7 +1811,7 @@ public sealed partial class PlaylistView : FrameworkElement
         ModifierKeys mods = Keyboard.Modifiers;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape && sweep is not null) { sweep = null; ReleaseMouseCapture(); return true; }
-        if (key == Key.Escape && flags.Held) { ReleaseMouseCapture(); return true; }
+        if (key == Key.Escape && (flags.Held || grab.Held)) { ReleaseMouseCapture(); return true; }
         if (key == Key.Escape && dragging is not null) { dragging = null; ReleaseMouseCapture(); return true; }
         if (mods == ModifierKeys.None && key is Key.Up or Key.Down) { StepLine(key == Key.Down ? 1 : -1); return true; }
         if (DetailKey(key, mods)) return true;

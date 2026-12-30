@@ -284,9 +284,100 @@ public sealed class PluginContinuousRunTests : IDisposable
         Assert.Equal([("7", 0.2)], Params(blocks.Events[0]));
     }
 
-    // Pins: the delay of an effect can change with its values, and it is read at the start only
+    // Pins: an effect goes on with other values while its delay stays the same; the delay is read at the start only, so with another one, or one it cannot tell, it starts again
+    [Theory]
+    [InlineData(64, 1)]
+    [InlineData(65, 2)]
+    [InlineData(-1, 2)]
+    [InlineData(null, 2)]
+    public async Task Other_values_of_an_effect_start_it_again_only_when_its_delay_changes(int? settled, int programs)
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Foreign("effect"), started) { Latency = 64, Settled = settled };
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5", "plugin-effect"), two = Knob("0.8", "plugin-effect");
+        runs.Return("p", renderer.RunKey(one), await runs.BorrowAsync(renderer, one, CancellationToken.None));
+        using IContinuousRun edited = await runs.BorrowAsync(renderer, two, CancellationToken.None);
+        Assert.Equal(programs, started.Count);
+        Assert.Equal(programs == 2, started[0].Disposed);
+        Assert.Equal(0.8, Assert.Single(started[0].Settled)["7"]);
+        edited.Begin(two, Bars * Bar, 0);
+        edited.Play(new float[4096], null);
+        Assert.Empty(Params(started[^1].Events[0]));   // it has them already
+        Assert.Equal(["settle at its start"], started[0].Calls);   // nothing sounded yet
+    }
+
+    // Pins: a spare one that never played gets just the values it would be started with, however often the knob turns before it is heard, and goes on without a reset; one that
+    // played gets the standard value of what the song says no more
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_spare_effect_that_never_played_is_given_the_values_of_a_fresh_start(bool playedBefore)
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Foreign("effect"), started) { Settled = 0 };
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5", "plugin-effect"), two = Request("plugin-effect", string.Empty), three = Knob("0.9", "plugin-effect");
+        IContinuousRun run = await runs.BorrowAsync(renderer, one, CancellationToken.None);
+        if (playedBefore)
+        {
+            run.Begin(one, Bars * Bar, 0);
+            run.Play(new float[4096], null);
+        }
+
+        runs.Return("p", renderer.RunKey(one), run);
+        runs.Return("p", renderer.RunKey(two), await runs.BorrowAsync(renderer, two, CancellationToken.None));
+        using IContinuousRun last = await runs.BorrowAsync(renderer, three, CancellationToken.None);
+        last.Begin(three, Bars * Bar, 0);
+        Assert.Same(run, last);
+        Assert.Equal(playedBefore ? ["reset", "settle", "settle"] : ["settle at its start", "settle at its start"], started[0].Calls);
+        Assert.Equal(playedBefore ? [0.1] : [], started[0].Settled[0].Values);
+        Assert.Equal(0.9, Assert.Single(started[0].Settled[1]).Value);
+    }
+
+    // Pins: a spare instrument was cleared before its first sound; its glue then plays silent blocks, so what runs free in it stood somewhere else than in the build
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_spare_instrument_that_never_played_is_not_cleared_before_its_first_sound(bool playedBefore)
+    {
+        FakePluginEffectBlocks blocks = new(0);
+        RenderRequest one = Knob("0.5"), two = Knob("0.8");
+        using IContinuousRun run = await PluginContinuousRun.StartAsync(Knobs("instrument"), one, _ => Task.FromResult<IPluginEffectBlocks>(blocks));
+        if (playedBefore)
+        {
+            run.Begin(one, Bars * Bar, 0);
+            run.Play(new float[4096], null);
+        }
+
+        Assert.True(run.Retune(two, same: false));
+        run.Begin(two, Bars * Bar, 0);
+        run.Play(new float[4096], null);
+        Assert.Equal(playedBefore ? ["reset"] : [], blocks.Calls);
+        Assert.Equal([("7", 0.8)], Params(blocks.Events[^1]));
+    }
+
+    // Pins: what rings is forgotten before the other values go in, and not after: CHOW Tape Model lost its azimuth when it was cleared after it
     [Fact]
-    public async Task Other_values_of_an_effect_start_it_again()
+    public async Task An_effect_that_played_is_cleared_before_it_gets_other_values()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Foreign("effect"), started) { Settled = 0 };
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5", "plugin-effect"), two = Knob("0.8", "plugin-effect");
+        IContinuousRun first = await runs.BorrowAsync(renderer, one, CancellationToken.None);
+        first.Begin(one, Bars * Bar, 0);
+        first.Play(new float[4096], null);
+        runs.Return("p", renderer.RunKey(one), first);
+        using IContinuousRun edited = await runs.BorrowAsync(renderer, two, CancellationToken.None);
+        Assert.Same(first, edited);
+        edited.Begin(two, Bars * Bar, 0);
+        Assert.Equal(["reset", "settle"], started[0].Calls);
+    }
+
+    // Pins: an effect that answers no question about its delay is started again for other values, and is not asked
+    [Fact]
+    public async Task Other_values_of_an_effect_of_the_standard_start_it_again()
     {
         List<FakePluginEffectBlocks> started = [];
         Renderer renderer = new(Knobs("effect"), started);
@@ -295,11 +386,105 @@ public sealed class PluginContinuousRunTests : IDisposable
         runs.Return("p", renderer.RunKey(one), await runs.BorrowAsync(renderer, one, CancellationToken.None));
         (await runs.BorrowAsync(renderer, two, CancellationToken.None)).Dispose();
         Assert.Equal(2, started.Count);
+        Assert.Empty(started[0].Settled);
+    }
+
+    // Pins: the first edit finds a plugin that runs, while the one that plays is still lent
+    [Fact]
+    public async Task A_spare_run_is_the_one_the_first_edit_gets()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5"), two = Knob("0.8");
+        using IContinuousRun plays = await runs.BorrowAsync(renderer, one, CancellationToken.None);
+        Assert.False(await runs.SpareAsync(renderer, one, most: 0));
+        Assert.True(await runs.SpareAsync(renderer, one, most: 1));
+        Assert.False(await runs.SpareAsync(renderer, one, most: 9));   // one is ready
+        using IContinuousRun edited = await runs.BorrowAsync(renderer, two, CancellationToken.None);
+        Assert.NotSame(plays, edited);
+        Assert.Equal(2, started.Count);
+        edited.Begin(two, Bars * Bar, 0);
+        edited.Play(new float[4096], null);
+        Assert.Equal([("7", 0.8)], Params(started[1].Events[0]));
+    }
+
+    [Fact]
+    public async Task There_are_no_more_spare_runs_than_the_limit()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        using ContinuousRuns runs = new();
+        List<bool> made = [];
+        foreach (string name in new[] { "a", "b", "c" }) made.Add(await runs.SpareAsync(renderer, Named(name), most: 2));
+        Assert.Equal([true, true, false], made);
+        Assert.Equal(2, started.Count);
+    }
+
+    // Pins: an edit while the spare run starts waits for it and starts no third one
+    [Fact]
+    public async Task An_edit_waits_for_the_spare_run_that_is_on_its_way()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Renderer renderer = new(Knobs("instrument"), started) { Gate = gate.Task };
+        using ContinuousRuns runs = new();
+        Task<bool> spare = runs.SpareAsync(renderer, Knob("0.5"), most: 1);
+        Task<IContinuousRun> edit = runs.BorrowAsync(renderer, Knob("0.8"), CancellationToken.None);
+        Assert.False(edit.IsCompleted);
+        gate.SetResult();
+        Assert.True(await spare);
+        (await edit).Dispose();
+        Assert.Single(started);
+    }
+
+    // Pins: a spare run that hangs at its start, or that is no use for the edit, does not hold the edit up
+    [Theory]
+    [InlineData("plugin-instrument", 50)]
+    [InlineData("plugin-effect", 600_000)]
+    public async Task An_edit_does_not_wait_for_a_spare_run_that_hangs_or_is_no_use(string type, int patience)
+    {
+        List<FakePluginEffectBlocks> started = [];
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        InstalledPlugin plugin = Knobs(type == "plugin-effect" ? "effect" : "instrument");
+        using ContinuousRuns runs = new() { SparePatience = TimeSpan.FromMilliseconds(patience) };
+        Task<bool> spare = runs.SpareAsync(new Renderer(plugin, started) { Gate = gate.Task }, Knob("0.5", type), most: 1);
+        using IContinuousRun edited = await runs.BorrowAsync(new Renderer(plugin, started), Knob("0.8", type), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Single(started);
+        Assert.False(spare.IsCompleted);
+        gate.SetResult();
+        await spare;
+    }
+
+    // Pins: Stop while the spare run starts leaves no program behind
+    [Fact]
+    public async Task A_spare_run_that_comes_after_the_end_is_ended()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ContinuousRuns runs = new();
+        Task<bool> spare = runs.SpareAsync(new Renderer(Knobs("instrument"), started) { Gate = gate.Task }, Knob("0.5"), most: 1);
+        runs.Dispose();
+        gate.SetResult();
+        await spare;
+        Assert.True(Assert.Single(started).Disposed);
+    }
+
+    private RenderRequest Named(string name)
+    {
+        RenderRequest request = Knob("0.5");
+        request.Block.Name = name;
+        return request;
     }
 
     private InstalledPlugin Knobs(string kind) => Plugin(kind) with
     {
         Params = [new PluginParam("cutoff", "Cutoff", 0, 1, 0.1) { Key = "7" }, new PluginParam("mix", "Mix", 0, 1, 0) { Key = "8" }],
+    };
+
+    private InstalledPlugin Foreign(string kind) => Knobs(kind) with
+    {
+        Foreign = new ForeignPlugin("clap", "a.clap", "00", 0, "x.y", "1.0.0", "x", 64, false, true, []),
     };
 
     private RenderRequest Knob(string cutoff, string type = "plugin-instrument")
@@ -314,12 +499,21 @@ public sealed class PluginContinuousRunTests : IDisposable
 
     private sealed class Renderer(InstalledPlugin plugin, List<FakePluginEffectBlocks> started) : IContinuousRenderer
     {
+        public Task Gate { get; init; } = Task.CompletedTask;
+
+        public int Latency { get; init; }
+
+        public int? Settled { get; init; }
+
+        public bool Retunes => PluginContinuousRun.Retunes(plugin);
+
         public string RunKey(RenderRequest request) => PluginContinuousRun.KeyOf(plugin, request);
 
-        public Task<IContinuousRun> StartRunAsync(RenderRequest request, CancellationToken cancellationToken) => PluginContinuousRun.StartAsync(plugin, request, _ =>
+        public Task<IContinuousRun> StartRunAsync(RenderRequest request, CancellationToken cancellationToken) => PluginContinuousRun.StartAsync(plugin, request, async _ =>
         {
-            started.Add(new FakePluginEffectBlocks(0));
-            return Task.FromResult<IPluginEffectBlocks>(started[^1]);
+            await Gate;
+            started.Add(new FakePluginEffectBlocks(Latency) { SettledLatency = Settled });
+            return started[^1];
         });
     }
 

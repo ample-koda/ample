@@ -1,20 +1,28 @@
 // Panels: show or hide, resize, remember per project. @ample:layout
 
+import { initPanelSwipe } from './panel-swipe.js';
 import { $ } from './ui.js';
 import { resizedByKey } from '../lib/keyboard-resize.mjs';
+import { frame } from './phone-frame.js';
+import { LOW_TABLET, TABLET } from '../lib/screens.mjs';
 
 /** A panel toggle is on or off for the eye (the class) and for assistive technology (aria-pressed). */
 const setOn = (selector, on) => { const button = $(selector); button.classList.toggle('on', on); button.setAttribute('aria-pressed', String(on)); };
 
 // the sizes and which panels are open, per layout: the lanes of Nectar start with the side panels and the bottom panel closed, and closing one there changes nothing in AMPLE
 const KEYS = { ample: 'ample.layout', nectar: 'ample.layout.nectar' };
-const FIRST = { ample: {}, nectar: { noL: true, noR: true, min: true } };
+const FIRST = { ample: { min: !frame() && matchMedia(LOW_TABLET).matches }, nectar: { noL: true, noR: true, min: true } };
 let which = 'ample';
 
 function load() { try { return JSON.parse(localStorage.getItem(KEYS[which]) || 'null') || { ...FIRST[which] }; } catch { return { ...FIRST[which] }; } }
 function store(v) { try { localStorage.setItem(KEYS[which], JSON.stringify(v)); } catch { /* storage may be blocked */ } }
 
-let showLeft = () => {}, reload = () => {};   // set by initLayout
+let showLeft = () => {}, reload = () => {};
+/** Forgets the sizes and the closed panels of both layouts and shows them as at the start. */
+export function resetPanels() {
+  for (const key of Object.values(KEYS)) { try { localStorage.removeItem(key); } catch { /* storage may be blocked */ } }
+  reload();
+}   // set by initLayout
 /** Shows the panels as they were left in a layout: 'ample' or 'nectar' (the behaviour `layout`). */
 export function usePanelLayout(name) { if (KEYS[name] && name !== which) { which = name; reload(); } }
 /** Opens the left panel when it is closed; an open one stays open (a click on its button would close it). On a narrow screen it slides in as a drawer. */
@@ -24,6 +32,9 @@ export function initLayout() {
   const work = $('#work');
   const bottom = $('#bottom');
   const saved = load();
+  const narrow = matchMedia('(max-width:900px)');
+  const tablet = matchMedia(TABLET);
+  const drawersOn = () => narrow.matches || tablet.matches || Boolean(frame());   // a narrow screen, a tablet or a phone, also one lying down that is wide
   const apply = () => {
     work.classList.toggle('noL', !!saved.noL);
     work.classList.toggle('noR', !!saved.noR);
@@ -32,29 +43,33 @@ export function initLayout() {
     // an inline width (from dragging the grip) beats the .noL/.noR class, so a hidden sidebar must set its column to 0 here
     work.style.setProperty('--lw', saved.noL ? '0px' : saved.lw ? `${saved.lw}px` : '');
     work.style.setProperty('--rw', saved.noR ? '0px' : saved.rw ? `${saved.rw}px` : '');
-    document.body.classList.toggle('noH', !!saved.noH);
+    document.body.classList.toggle('noH', !!saved.noH && !frame());   // a phone has no lip, so its bar cannot be hidden
     $('#lip-top').textContent = saved.noH ? '▾' : '▴';
     $('#lip-top').setAttribute('aria-expanded', String(!saved.noH));
-    const drawers = matchMedia('(max-width:900px)').matches;   // a narrow screen: the button says whether the drawer is open
+    const drawers = drawersOn();   // the button says whether the drawer is open
     setOn('#tg-left', drawers ? work.classList.contains('dr-L') : !saved.noL);
     setOn('#tg-right', drawers ? work.classList.contains('dr-R') : !saved.noR);
     setOn('#tg-bottom', !saved.min);
+    $('#b-mixer').classList.toggle('mix-host', tablet.matches && !frame());   // low: the strips of the lanes, with a fader that is whole
+    if (drawers) document.body.dataset.sides = ''; else delete document.body.dataset.sides;
     $('#b-min').textContent = saved.min ? '▴' : '▾';
-    $('#lip-left').textContent = saved.noL ? '▸' : '◂';
+    $('#lip-left').textContent = (drawers ? !work.classList.contains('dr-L') : saved.noL) ? '▸' : '◂';   // on a drawer the arrow points where the panel comes from
     $('#lip-left').setAttribute('aria-expanded', String(drawers ? work.classList.contains('dr-L') : !saved.noL));
-    $('#lip-right').textContent = saved.noR ? '◂' : '▸';
+    $('#lip-right').textContent = (drawers ? !work.classList.contains('dr-R') : saved.noR) ? '◂' : '▸';
     $('#lip-right').setAttribute('aria-expanded', String(drawers ? work.classList.contains('dr-R') : !saved.noR));
   };
   const resized = () => window.dispatchEvent(new Event('resize'));
   // the panel may take what is under the header, banner and tab bar, but the canvas keeps 200 px: --bmax follows the real top of the work area
-  const fit = () => { const room = Math.max(120, Math.round(innerHeight - $('#work').getBoundingClientRect().top - 200)); bottom.style.setProperty('--bmax', `${room}px`); return room; };
+  // a tablet has higher rows of buttons and a status bar under the panel, and the board keeps about 170 px without them;
+  // a panel that the person sized there may take more, for long faders
+  const kept = () => (tablet.matches && !frame() ? (saved.bh ? 110 : 210) + ($('#statusbar')?.offsetHeight ?? 0) : 200);
+  const fit = () => { const room = Math.max(120, Math.round(innerHeight - $('#work').getBoundingClientRect().top - kept())); bottom.style.setProperty('--bmax', `${room}px`); return room; };
   window.addEventListener('resize', fit);
   const flip = (k) => { saved[k] = !saved[k]; store(saved); apply(); resized(); };
   // a tab of the bottom panel opened by the code (a failed block, Project files): the panel is open in the saved state too, else the next ▾ only flipped it back
   // to open and did nothing, and a reload showed it folded (bug 24)
   document.addEventListener('ample:bottom-open', () => { if (saved.min) { saved.min = false; store(saved); apply(); resized(); } });
   // on a narrow screen the sidebars are not columns: the same buttons open them as a drawer over the canvas (not remembered)
-  const narrow = matchMedia('(max-width:900px)');
   const back = document.createElement('div');
   back.id = 'drawer-back';
   work.append(back);
@@ -68,11 +83,14 @@ export function initLayout() {
     $('#lip-left').setAttribute('aria-expanded', String(l));
     $('#lip-right').setAttribute('aria-expanded', String(r));
     back.hidden = !(l || r);
+    $('#lip-left').textContent = l ? '◂' : '▸';   // the arrow says which way the panel goes
+    $('#lip-right').textContent = r ? '▸' : '◂';
   };
   back.hidden = true;
   back.onclick = () => { work.classList.remove('dr-L', 'dr-R'); back.hidden = true; apply(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !back.hidden) back.click(); });
-  narrow.addEventListener('change', () => { if (!narrow.matches) back.click(); });
+  for (const query of [narrow, tablet]) query.addEventListener('change', () => { if (!drawersOn()) back.click(); apply(); });
+  document.addEventListener('ample:frame', () => { if (!drawersOn()) back.click(); else apply(); });
   reload = () => {
     for (const key of Object.keys(saved)) delete saved[key];
     Object.assign(saved, load());
@@ -80,10 +98,12 @@ export function initLayout() {
     apply();
     resized();
   };
+  const openSide = () => (work.classList.contains('dr-L') ? 'L' : work.classList.contains('dr-R') ? 'R' : '');
+  initPanelSwipe({ on: drawersOn, open: openSide, set: (name) => { if (name !== openSide()) { if (name) drawer(`dr-${name}`); else back.click(); } } });
   showLeft = () => {
-    if (narrow.matches) { if (!work.classList.contains('dr-L')) drawer('dr-L'); } else if (saved.noL) flip('noL');
+    if (drawersOn()) { if (!work.classList.contains('dr-L')) drawer('dr-L'); } else if (saved.noL) flip('noL');
   };
-  const side = (key, name) => () => (narrow.matches ? drawer(name) : flip(key));
+  const side = (key, name) => () => (drawersOn() ? drawer(name) : flip(key));
   $('#tg-left').onclick = side('noL', 'dr-L');
   $('#tg-right').onclick = side('noR', 'dr-R');
   // the edge controls do what the buttons of the menu do: on a narrow screen they open and close the drawer

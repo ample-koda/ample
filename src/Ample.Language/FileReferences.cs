@@ -29,7 +29,14 @@ public static partial class FileReferences
     /// <param name="path">The path.</param>
     /// <returns>True when it is.</returns>
     public static bool NamesFiles(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".amplet" or Component or Module or ".ampleseq" or ".seq" or ".ampledrum";
+        Extension(path).ToLowerInvariant() is ".amplet" or Component or Module or ".ampleseq" or ".seq" or ".ampledrum";
+
+    // ".wav" of samples/kick.wav, or nothing; the language library reads no files, so it has no System.IO
+    private static string Extension(string path)
+    {
+        int dot = path.LastIndexOf('.');
+        return dot < 0 || dot == path.Length - 1 || path.AsSpan(dot).IndexOfAny('/', '\\') >= 0 ? string.Empty : path[dot..];
+    }
 
     /// <summary>The files and folders of a list that a text names.</summary>
     /// <param name="text">The text.</param>
@@ -147,9 +154,9 @@ public static partial class FileReferences
                 if (!lengths.Contains(length) || (length < word.Length && (char.IsAsciiLetterOrDigit(word[length]) || word[length] is '_' or '-'))) continue;
                 string part = word[..length], rest = word[length..];
                 // samples/kit.kick is a sound of the folder samples/kit, and so is samples/kit/kick; samples/kit/kick.wav is a file with a place of its own
-                if (rest.Length > 0 && rest[0] is '.' or '/' && (!folders || Path.HasExtension(part) || Path.GetExtension(rest) is ".wav" or ".flac" or ".sf2" or ".sf3" or ".sfz")) continue;
+                if (rest.Length > 0 && rest[0] is '.' or '/' && (!folders || Extension(part).Length > 0 || Extension(rest) is ".wav" or ".flac" or ".sf2" or ".sf3" or ".sfz")) continue;
                 if (!found.TryGetValue(part, out string? now)) continue;
-                if (!folders && !Path.HasExtension(part)) return null;
+                if (!folders && Extension(part).Length == 0) return null;
                 hits.Add(part);
                 return (length, now);
             }

@@ -136,6 +136,23 @@ public sealed class DiffViewTests
     });
 
     [Fact]
+    public void A_line_that_goes_on_below_itself_is_marked_only_where_it_differs() => Check(() =>
+    {
+        string before = "a {\n  notes " + string.Join(' ', Enumerable.Repeat("C4:1/32", 40)) + " C4:1/4\n}\n", after = before.Replace("C4:1/4", "E4:1/4");
+        DiffView view = Shown(new DiffView(("Before", before), ("Now", after)) { WrapLines = true }, unified: false);
+        TextView text = view.Panes[1].Editor.TextArea.TextView;
+        VisualLine line = text.GetOrConstructVisualLine(text.Document.GetLineByNumber(2));
+        Assert.True(line.TextLines.Count > 1, "the line is wrapped");
+        Assert.Equal(0, text.ScrollOffset.X);   // its start is in sight
+        int length = line.FirstDocumentLine.Length;
+        Rect mark = Assert.Single(DiffBands.PiecesOf(line, length - 6, 1));
+        Assert.Equal(line.VisualTop + line.Height, mark.Bottom, 1.0);
+        Assert.InRange(mark.Width, 2, 20);
+        Assert.Equal(line.TextLines.Count, DiffBands.PiecesOf(line, 0, length).Count);
+        Assert.Equal(2, Assert.Single(DiffBands.PiecesOf(line, length, 0)).Width);
+    });
+
+    [Fact]
     public void Nothing_is_folded_in_a_comparison() => Check(() =>
     {
         const string Song = "mixer m {\n  level 1\n}\n";

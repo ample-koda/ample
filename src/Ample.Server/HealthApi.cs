@@ -41,6 +41,7 @@ internal static class HealthApi
             os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
             spec = s.Spec.Version,
             startedAt = Process.GetCurrentProcess().StartTime.ToUniversalTime(),
+            web = s.WebVersion?.Id,
         });
     }
 

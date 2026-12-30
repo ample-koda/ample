@@ -59,12 +59,12 @@ public sealed class SeveralClipsLiveTests
     }
 
     [Fact]
-    public void Another_sound_with_several_clips_plays_from_its_own_take_and_the_mix_stays_live()
+    public void Another_sound_with_several_clips_plays_live_too()
     {
         FusePlan plan = Plan(Song("3 for 4, 10 for 4", "drums", "pattern x...x..."));
         Assert.NotNull(plan.Inputs);
         FusePlan drums = plan.Inputs["in2"];
-        Assert.False(drums.PlaysOwn);
+        Assert.True(drums.PlaysOwn, drums.Why);
         Assert.Equal(("riser", 3), (drums.Source, drums.PlacedBar));
         Assert.Contains("lead", plan.Inputs["in1"].Source, StringComparison.Ordinal);
     }

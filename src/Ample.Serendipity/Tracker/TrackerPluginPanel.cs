@@ -26,12 +26,38 @@ public sealed class TrackerPluginPanel : TrackerPanel
     private readonly ComboBox mapped = new() { Margin = new Thickness(0, 0, 0, 6) };
     private readonly TrackerDial mix;
     private readonly Button open;
-    private readonly Dictionary<int, PluginWindowSession> windows = [];
+    private readonly Dictionary<int, Opening> windows = [];
+    private readonly HashSet<int> opening = [];
+    private int closings;   // how often the windows were closed: one that still starts then is not wanted any more
     private IReadOnlyList<TrackerPluginMatch> matches = [];
     private TrackerModule? matchedFor;
     private string matchedText = string.Empty;
     private int look;
     private bool filling;
+
+    // which plugin a slot has, in which module
+    private sealed record Holder(uint Magic, uint Id, string Library, string Mapped, string File);
+
+    // one opening of the window of one slot. A save belongs to it: it writes only while this opening is still the one of the slot and the slot still has that plugin in that
+    // module, looked at again after every wait and right before the write
+    private sealed class Opening(int slot, InstalledPlugin plugin, PluginEditorHandle session, Holder holder, DispatcherTimer rest)
+    {
+        public int Slot => slot;
+
+        public InstalledPlugin Plugin => plugin;
+
+        public PluginEditorHandle Session => session;
+
+        public Holder Holder => holder;
+
+        public DispatcherTimer Rest => rest;
+
+        public Task Saving { get; set; } = Task.CompletedTask;   // one save at a time, in order
+
+        public bool Closing { get; set; }   // the window is gone: nothing new is kept, what was on its way still is
+
+        public bool Ended { get; set; }   // nothing is written any more
+    }
     private int mixOf;   // the slot the mix belongs to for MIDI Learn
 
     /// <summary>Initializes a new instance of the <see cref="TrackerPluginPanel"/> class.</summary>
@@ -68,7 +94,11 @@ public sealed class TrackerPluginPanel : TrackerPanel
         inBlock.Children.Add(mix);
         fields = new TrackerFieldPanel(Controller, "plugin");
         Children.Add(fields);
-        Unloaded += (_, _) => CloseWindows();
+        Unloaded += (_, _) =>
+        {
+            // a tab that is only hidden is unloaded too: its windows stay while the workspace has a window
+            if (Window.GetWindow(View) is null) CloseWindows();
+        };
     }
 
     /// <inheritdoc/>
@@ -98,7 +128,7 @@ public sealed class TrackerPluginPanel : TrackerPanel
         IReadOnlyList<TrackerPluginLine> lines = Lines();
         try
         {
-            IReadOnlyList<TrackerPluginMatch> found = await Task.Run(() => new TrackerPluginHosting(() => PluginCatalog.Plugins, (_, _, _) => throw new InvalidOperationException("Only looks."))
+            IReadOnlyList<TrackerPluginMatch> found = await Task.Run(() => new TrackerPluginHosting(Installed, (_, _, _) => throw new InvalidOperationException("Only looks."))
                 .Match(new TrackerPluginRequest(root, module, TrackerDependencies.Plugins(module), lines, 44100, true)));
             if (mine != look) return;
             matches = found;
@@ -113,6 +143,30 @@ public sealed class TrackerPluginPanel : TrackerPanel
     private const string LiveNote = "In Fuse, Jam, dynamic and quick it plays live, approximate; exact and Build use the take.";
 
     private IReadOnlyList<TrackerPluginLine> Lines() => View.SettingsOfBlock?.Plugins ?? [];
+
+    /// <summary>For a test: the installed plugins, in place of the ones of this computer.</summary>
+    internal Func<IReadOnlyList<InstalledPlugin>> Installed { get; set; } = () => PluginCatalog.Plugins;
+
+    /// <summary>For a test: starts the plugin with its window.</summary>
+    internal Func<InstalledPlugin, PluginSetup, string, long, Task<PluginEditorHandle>> Starts { get; set; } = async (plugin, setup, title, owner) =>
+        PluginEditorHandle.OfWindow(await PluginWindowSession.OpenAsync(plugin, setup, title, owner, false, CancellationToken.None).ConfigureAwait(false));
+
+    /// <summary>For a test: the last save.</summary>
+    internal Task Saved { get; private set; } = Task.CompletedTask;
+
+    /// <summary>For a test: how long a window rests before what it has is kept.</summary>
+    internal TimeSpan Resting { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>For a test: whether the plugin of the slot is found and may run.</summary>
+    internal bool Ready => open.IsEnabled;
+
+    /// <summary>For a test: what the panel says of the plugin.</summary>
+    internal string Says => state.Text;
+
+    /// <summary>For a test: whether the window of a slot counts as open.</summary>
+    /// <param name="slot">The slot.</param>
+    /// <returns>True when it does.</returns>
+    internal bool HasWindow(int slot) => windows.ContainsKey(slot);
 
     private void ShowMatch()
     {
@@ -160,11 +214,13 @@ public sealed class TrackerPluginPanel : TrackerPanel
         return true;
     }
 
-    private async Task OpenAsync()
+    internal async Task OpenAsync()
     {
         int slot = Controller.Slot;
         if (windows.ContainsKey(slot) || Module is not { } module || matches.FirstOrDefault(m => m.Need.Slot == slot) is not { Plugin: { } plugin, Why.Length: 0 } match) return;
+        if (HolderOf(slot) is not { } holder || !opening.Add(slot)) return;
         string root = Controller.Host.ProjectRoot;
+        int wanted = closings;
         try
         {
             byte[]? before = await Task.Run(() => TrackerPluginHosting.StateOf(root, module, match));
@@ -172,66 +228,123 @@ public sealed class TrackerPluginPanel : TrackerPanel
             PluginSetup setup = new(44100, TrackerPluginSlots.Quantum, tempo, 0UL, new Dictionary<string, double>(StringComparer.Ordinal), before) { Live = true };
             long owner = Window.GetWindow(View) is { } main ? new WindowInteropHelper(main).Handle.ToInt64() : 0;
             string title = $"{plugin.Name} · {Controller.Host.Name}, slot {slot}";
-            PluginWindowSession session = await Task.Run(() => PluginWindowSession.OpenAsync(plugin, setup, title, owner, false, CancellationToken.None));
-            windows[slot] = session;
-            // what the hand does in the window is kept when it rests
-            DispatcherTimer rest = UiTurn.Rest(TimeSpan.FromSeconds(1));
-            rest.Tick += async (_, _) =>
+            PluginEditorHandle session = await Task.Run(() => Starts(plugin, setup, title, owner));
+            if (wanted != closings || HolderOf(slot) != holder)
             {
-                rest.Stop();
-                await KeepAsync(slot, plugin, session);
+                session.Dispose();
+                return;
+            }
+
+            // what the hand does in the window is kept when it rests
+            Opening mine = new(slot, plugin, session, holder, UiTurn.Rest(Resting));
+            windows[slot] = mine;
+            mine.Rest.Tick += (_, _) =>
+            {
+                mine.Rest.Stop();
+                if (!mine.Closing) _ = SaveAsync(mine);   // fire-and-forget-ok: it says itself what went wrong
             };
             void Moved() => Dispatcher.BeginInvoke(() =>
             {
-                rest.Stop();
-                rest.Start();
+                if (mine.Closing) return;
+                mine.Rest.Stop();
+                mine.Rest.Start();
             });
             session.StateChanged += Moved;
             session.Edited += (_, _, _) => Moved();
-            session.Closed += () => Dispatcher.BeginInvoke(async () =>
+            session.Closed += () => Dispatcher.BeginInvoke(async () => await EndAsync(mine));
+            if (session.HasClosed) await EndAsync(mine);   // it closed before anyone listened
+            if (await session.OpenedAsync(PluginWindowAnswer.Patience) == PluginWindowOutcome.Refused && wanted == closings)
             {
-                bool waits = rest.IsEnabled;
-                rest.Stop();
-                if (waits) await KeepAsync(slot, plugin, session);
-                windows.Remove(slot);
-                session.Dispose();
-            });
+                await EndAsync(mine);
+                state.Text = $"The plugin window did not open: {plugin.Name} gave no window.";
+            }
         }
         catch (Exception ex) when (ex is AmpleException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             state.Text = "The plugin window did not open: " + ex.Message;
         }
+        finally
+        {
+            opening.Remove(slot);
+        }
+    }
+
+    private async Task EndAsync(Opening mine)
+    {
+        if (mine.Closing) return;
+        mine.Closing = true;
+        bool waits = mine.Rest.IsEnabled;
+        mine.Rest.Stop();
+        try
+        {
+            await (waits ? SaveAsync(mine) : mine.Saving);
+        }
+        finally
+        {
+            // whatever went wrong: without this the slot has no window until the workspace opens again
+            LetGo(mine);
+            if (windows.TryGetValue(mine.Slot, out Opening? now) && now == mine) windows.Remove(mine.Slot);
+        }
+    }
+
+    private static void LetGo(Opening mine)
+    {
+        mine.Closing = mine.Ended = true;
+        mine.Rest.Stop();
+        mine.Session.Dispose();
+    }
+
+    private Holder? HolderOf(int slot) => Module?.Plugins.FirstOrDefault(p => p.Slot == slot) is not { } plugin ? null : new Holder(
+        plugin.Magic, plugin.Id, plugin.Library, Lines().LastOrDefault(l => l.Slot == slot)?.Id ?? string.Empty,
+        Controller.Host.Block is not null && Controller.Document is { } text && Controller.Host.Node(text.Host) is { } node ? TrackerHosts.FileOf(node) : string.Empty);
+
+    private bool MayWrite(Opening mine) => !mine.Ended && windows.TryGetValue(mine.Slot, out Opening? now) && now == mine && HolderOf(mine.Slot) == mine.Holder;
+
+    private Task SaveAsync(Opening mine) => Saved = mine.Saving = AfterAsync(mine.Saving, () => KeepAsync(mine));
+
+    private static async Task AfterAsync(Task before, Func<Task> what)
+    {
+        await before.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);   // what failed there is told there
+        await what();
     }
 
     // for a block the state is a file that its line names; for a module text it goes into the slot
-    private async Task KeepAsync(int slot, InstalledPlugin plugin, PluginWindowSession session)
+    private async Task KeepAsync(Opening mine)
     {
+        (int slot, InstalledPlugin plugin) = (mine.Slot, mine.Plugin);
         try
         {
-            if (await session.GetStateAsync(CancellationToken.None) is not { Length: > 0 } bytes) return;
+            if (!MayWrite(mine) || (await mine.Session.AnswerAsync(CancellationToken.None)).State is not { Length: > 0 } bytes || !MayWrite(mine))
+            {
+                if (!mine.Ended && !MayWrite(mine)) state.Text = $"The settings of {plugin.Name} were not kept: slot {slot} has another plugin now.";
+                return;
+            }
+
             string root = Controller.Host.ProjectRoot;
             if (Controller.Host.SetBlock is { } set)
             {
                 string id = await Task.Run(() => TrackerPluginHosting.KeepState(root, plugin, bytes));
-                set([($"plugin{slot.ToString(CultureInfo.InvariantCulture)}.state", id)], $"Kept the settings of {plugin.Name}");
+                if (MayWrite(mine)) set([($"plugin{slot.ToString(CultureInfo.InvariantCulture)}.state", id)], $"Kept the settings of {plugin.Name}");
             }
-            else if (Module?.Plugins.FirstOrDefault(p => p.Slot == slot) is { } old && Controller.Editable)
+            else if (Controller.Editable)
             {
-                TrackerPlugin next = TrackerPluginState.WithHostState(old, TrackerPluginHosting.BackendOf(plugin.Foreign!.Format), bytes);
-                await Controller.Run(new TrackerEditCommand.PluginStateSet(slot, Convert.ToBase64String(next.Data.Span)), $"Kept the settings of {plugin.Name}");
+                // the command is made when its turn comes, from the module of then
+                await Controller.Run((_, module) => MayWrite(mine) && module.Plugins.FirstOrDefault(p => p.Slot == slot) is { } old
+                    ? (new TrackerEditCommand.PluginStateSet(slot, Convert.ToBase64String(
+                        TrackerPluginState.WithHostState(old, TrackerPluginHosting.BackendOf(plugin.Foreign!.Format), bytes).Data.Span)), null)
+                    : (null, null), $"Kept the settings of {plugin.Name}");
             }
         }
-        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is AmpleException or IOException or TimeoutException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             state.Text = "The settings of the plugin were not kept: " + ex.Message;
         }
     }
 
-    private void CloseWindows()
+    internal void CloseWindows()
     {
-        // a tab that is only hidden is unloaded too: its windows stay while the workspace has a window
-        if (Window.GetWindow(View) is not null) return;
-        foreach (PluginWindowSession session in windows.Values.ToList()) session.Dispose();
+        closings++;
+        foreach (Opening mine in windows.Values.ToList()) LetGo(mine);
         windows.Clear();
     }
 }

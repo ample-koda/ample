@@ -82,7 +82,7 @@ public static partial class StreamingEffects
 
         // how many frames of a buffer the plain loop does: the ramp of a retune, the frames before 0, and all of them with a curve on the mix
         private int PlainFrames(int frames, long first) =>
-            Plain || MixCurve is not null ? frames : (int)Math.Min(frames, Math.Max(mixRamp.Left, first < 0 ? -first : 0));
+            Plain || MixCurve is not null || Moves ? frames : (int)Math.Min(frames, Math.Max(mixRamp.Left, first < 0 ? -first : 0));
 
         private void FastFloat(Span<float> interleaved, int frames, long first)
         {

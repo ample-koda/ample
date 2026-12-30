@@ -8,6 +8,7 @@ const WEB = new URL('../../', import.meta.url), NEAR = 4;
 // the file, how many lines of it name the sequencer alone, and why the tracker does not belong there
 const ALONE = {
   'app/clientside-preview.js': [1, 'the branch of the sequencer; the tracker has its own a few lines further'],
+  'app/keymap.js': [1, 'a search word of the command of the rack; the command of the tracker comes next'],
   'app/live-local.js': [3, 'the branch of the sequencer, and its form on the clock of a song with later tempos; the tracker has its own a few lines further and plays that clock in the tracker host'],
   'app/panels.js': [1, 'the button of the sequencer; that of the tracker comes next'],
   'app/performance-view.js': [1, 'the patterns of a sequence; those of a tracker come next'],

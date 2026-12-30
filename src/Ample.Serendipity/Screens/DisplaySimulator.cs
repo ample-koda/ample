@@ -216,7 +216,6 @@ public sealed class DisplaySimulator : Window
         foreach (SplashLook look in SplashLooks.Choices) splash.Items.Add(SplashChoice(SplashLooks.NameOf(look), SplashLooks.IdOf(look)));
         splash.Items.Add(SplashChoice("Random", SplashLooks.Random));
         yield return splash;
-        yield return Choice("Easter eggs", host.EasterEggs, () => host.EasterEggs = !host.EasterEggs);
     }
 
     private MenuItem SplashChoice(string text, string id) => Choice(text, host.SplashChoice == id, () => host.SplashChoice = id);

@@ -104,7 +104,9 @@ public static class TrackerPreflight
         long frames = clock.StartOf((bars ?? 1) + 1);
         TrackerSettingsResult settings = TrackerSettings.Read(block, loaded, clock, frames, TrackerLimits.Default, token);
         // the form of the lists was read by the parser already
-        foreach (TrackerRoutingProblem p in settings.Problems.Where(p => p.Code != "AMP7105" || !TrackerRouting.Parameters.Contains(p.Parameter)))
+        // a value that reads a control is no number yet: the build works it out before the module plays
+        bool Steered(TrackerRoutingProblem p) => block.ControlRefs.Any(r => r.Parameter == p.Parameter) && ControlExpression.LooksLike(p.Text);
+        foreach (TrackerRoutingProblem p in settings.Problems.Where(p => !Steered(p) && (p.Code != "AMP7105" || !TrackerRouting.Parameters.Contains(p.Parameter))))
         {
             found.Add(AtParameter(block, p.Parameter, p.Text, music, lines, p.Code, Severity.Error, p.Message, string.Empty));
         }

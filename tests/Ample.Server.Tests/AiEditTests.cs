@@ -47,6 +47,17 @@ public sealed class AiEditTests
     }
 
     [Fact]
+    public void An_edit_of_a_block_on_one_line_leaves_the_other_blocks_on_their_line()
+    {
+        const string song = "composition \"t\" { ample 4  tempo 100  master-seed 7 }\nmidi-clip a at 1 for 4 { chords Am F }\nsynth s { release 200 ms; from a.notes -> notes }\n";
+        AiEdit.Result set = AiEdit.Apply(song, Edits("""[{"op":"set_param","block":"s","name":"release","value":"300 ms"}]"""), Spec());
+        Assert.Contains("midi-clip a at 1 for 4 { chords Am F }\nsynth s {\n  release 300 ms\n  from a.notes -> notes\n}\n", set.Text, StringComparison.Ordinal);
+        AiEdit.Result gone = AiEdit.Apply(song, Edits("""[{"op":"remove_block","block":"s"}]"""), Spec());
+        Assert.DoesNotContain("synth s", gone.Text, StringComparison.Ordinal);
+        Assert.Contains("midi-clip a at 1 for 4 { chords Am F }", gone.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_block_is_disabled_and_enabled_again_with_the_header_flag()
     {
         SpecData spec = Spec();

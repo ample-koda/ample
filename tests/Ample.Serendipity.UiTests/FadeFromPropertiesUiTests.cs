@@ -5,6 +5,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>I6.1: the fade editor opens from the "Fade ..." button of the Properties panel of a block that has a fadeable parameter.</summary>
+[StudioCloses]
 public sealed class FadeFromPropertiesUiTests
 {
     [UiFact]

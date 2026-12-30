@@ -59,6 +59,7 @@ public partial class MainWindow
                 playTimer.Start();
             };
             FuseChainHost.Shared.SampleGate = SampleGate;
+            FuseChainHost.Shared.SparePlugins = () => settings.Playback.SparePlugins;
             FuseChainHost.Shared.ExactWaitStarted += wait => _ = ShowExactWaitAsync(wait);
             // the takes Fuse builds show in the Build Log like any other build (they showed nothing)
             // the result of the second render of a plugin block ends after the build: it goes into the Build Log as a line of its own

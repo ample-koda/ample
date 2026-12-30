@@ -38,6 +38,24 @@ public sealed class PulseEffectAutomationTests(ITestOutputHelper output)
         return (doc, doc.Blocks.Where(b => b.Type == "midi-clip").ToDictionary(b => b.Name, b => P.NotesOf(rig, report, b.Name), StringComparer.Ordinal));
     }
 
+    /// <summary>A control that is connected to a value stands in no text of the block: the planner refuses the block, so its take plays, and never plays the value without the control.</summary>
+    /// <param name="block">The block x.</param>
+    [Theory]
+    [InlineData("filter x {\n  type lowpass\n  from sweep.level -> cutoff\n  from lead.audio -> audio\n}\n")]
+    [InlineData("mixer x {\n  from sweep.level -> fader\n  from lead.audio -> audio1\n}\n")]
+    [InlineData("send x {\n  from sweep.level -> level1\n  from lead.audio -> audio1\n}\n")]
+    [InlineData("delay-llama x at 1 for 8 {\n  from sweep.level -> vowel\n  from chords.notes -> notes\n}\n")]
+    [InlineData("tracker x {\n  file two.ampletracker\n  from sweep.level -> gain\n}\n")]
+    public void A_connected_control_is_refused_and_never_ignored(string block)
+    {
+        AmpleDocument doc = EngineRig.Parse(P.Header().Replace("ample 1", "ample 4", StringComparison.Ordinal)
+            + "midi-clip chords at 1 for 8 {\n  chords Am F C G Am F C G\n}\n"
+            + "synth lead at 1 for 8 {\n  from chords.notes -> notes\n}\n" + "control sweep {\n  value lfo(2, 0, 1000)\n}\n" + block);
+        Assert.Contains("x", doc.Blocks.Select(b => b.Name));
+        Planner planner = Keys(doc, new(StringComparer.Ordinal) { ["chords"] = [] });
+        Assert.Throws<NotSupportedException>(() => planner.SegKey("x", 0, P.Bar));
+    }
+
     private static Planner Keys(AmpleDocument doc, Dictionary<string, byte[]> notes) =>
         new(EngineRig.Spec, doc, notes, Bars, P.FromStart, Start.Checkpoint, new Checkpoints(), null, new StateLedger());
 

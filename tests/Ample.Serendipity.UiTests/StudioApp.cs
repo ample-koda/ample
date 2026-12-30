@@ -81,6 +81,30 @@ internal sealed partial class StudioApp : IDisposable
     /// <summary>Gets the scratch project the Studio opened (it stays until the app object is disposed).</summary>
     public string ProjectFolder => Path.Combine(scratch, "project");
 
+    /// <summary>
+    /// The text of a file that the Studio may be writing at this moment: <c>File.ReadAllText</c> stops there with "used by another process", and while it reads it
+    /// keeps the Studio from saving.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <returns>Its text.</returns>
+    public static string TextOf(string file)
+    {
+        // test-pattern-ok: the wait between two looks at a file that another program writes, five seconds at most
+        for (Stopwatch waited = Stopwatch.StartNew(); ; Thread.Sleep(50))
+        {
+            try
+            {
+                using FileStream open = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using StreamReader reader = new(open);
+                return reader.ReadToEnd();
+            }
+            catch (IOException e) when (e is not (FileNotFoundException or DirectoryNotFoundException) && waited.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                // being written: the next look
+            }
+        }
+    }
+
     /// <summary>Gets the scratch folder (to start the Studio again on the same project and settings).</summary>
     public string ScratchFolder => scratch;
 
@@ -94,7 +118,7 @@ internal sealed partial class StudioApp : IDisposable
     public void ChooseOwn(string behaviour, string value)
     {
         string file = Path.Combine(scratch, "settings.json");
-        System.Text.Json.Nodes.JsonObject settings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        System.Text.Json.Nodes.JsonObject settings = System.Text.Json.Nodes.JsonNode.Parse(TextOf(file))!.AsObject();
         Part(Part(settings, "WorkflowChoice"), "Own")[behaviour] = value;
         File.WriteAllText(file, settings.ToJsonString());
 
@@ -152,7 +176,8 @@ internal sealed partial class StudioApp : IDisposable
     /// <param name="exe">Another build of the Studio to start (the release build), or null for the one next to the tests.</param>
     public static StudioApp Start(string? reuse = null, IReadOnlyDictionary<string, string>? environment = null, string? exe = null)
     {
-        // a second start on the same scratch folder sees what the first one left (its project, its settings and its recovery drafts)
+        // a second start on the same scratch folder sees what the first one left (its project, its settings and its recovery drafts); disposing the first deletes the folder
+        if (reuse is not null && !Directory.Exists(reuse)) throw new DirectoryNotFoundException("The scratch folder of the earlier start is gone (dispose the first Studio last): " + reuse);
         string scratch = reuse ?? Path.Combine(Path.GetTempPath(), "ample-ui-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         exe ??= Path.Combine(AppContext.BaseDirectory, "Ample.Serendipity.exe");
@@ -302,7 +327,7 @@ internal sealed partial class StudioApp : IDisposable
 
         // an error that nothing caught is written to errors.log next to the settings (App.xaml.cs): the last 2000 characters
         string log = Path.Combine(scratch, "errors.log");
-        string errors = Read(() => !File.Exists(log) ? "none" : File.ReadAllText(log) is { Length: > 2000 } all ? all[^2000..] : File.ReadAllText(log));
+        string errors = Read(() => !File.Exists(log) ? "none" : TextOf(log) is { Length: > 2000 } all ? all[^2000..] : TextOf(log));
         text.AppendLine().Append("errors.log: ").Append(errors);
         string status = Read(StatusText);
         text.AppendLine().Append("tabs: [").Append(string.Join(" | ", tabs)).Append(']').AppendLine().Append("explorer rows: [").Append(string.Join(" | ", rows)).Append(']')
@@ -473,26 +498,81 @@ internal sealed partial class StudioApp : IDisposable
 
     public string StatusText() => Main.FindFirstDescendant(By.ByAutomationId("Status"))?.AsLabel()?.Text ?? string.Empty;
 
-    /// <summary>Closes the Studio (a clean close, as a person does it) and waits for the process to end; the scratch project stays for the test to look at.</summary>
+    /// <summary>Gets how the Studio closed: how long it took and what was answered, or that it was killed and what it showed.</summary>
     public string CloseReport { get; private set; } = string.Empty;
 
+    /// <summary>Gets the reports of the Studios that did not close by themselves and were killed; <see cref="StudioClosesAttribute"/> fails their test.</summary>
+    public static List<string> Killed { get; } = [];
+
+    /// <summary>
+    /// Closes the Studio as a person does and waits for the process to end; the scratch project stays for the test to look at. A dialog that the test left open
+    /// is closed first, and the question about changes that are not saved gets "Keep drafts".
+    /// </summary>
     public void CloseApp()
+    {
+        if (app.HasExited) return;
+        Stopwatch closing = Stopwatch.StartNew();
+        List<string> answers = [];
+        bool asked = false;
+        bool exited = Retry.WhileFalse(
+            () =>
+            {
+                if (app.HasExited) return true;
+                if (Dialog() is not { } dialog) asked = asked || AskToClose();
+                else if (!Answer(dialog, answers)) asked = false;   // the window did not get the request, or this answer took it back
+                return false;
+            },
+            TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100), ignoreException: true).Result || app.HasExited;
+        string said = answers.Count == 0 ? string.Empty : "; answered: " + string.Join(", ", answers);
+        CloseReport = exited ? $"closed in {closing.ElapsedMilliseconds} ms{said}" : $"did not exit in 20 s and was killed{said}" + Dump();
+        if (exited) return;
+        Killed.Add(CloseReport);
+        app.Kill();   // only the process this test started
+    }
+
+    // The main window is asked to close, and never killed from here: the Closed handler still writes the last Redux steps ("Closed the project"). Not Close of
+    // FlaUI: it waits five seconds in which nobody answers a question. False: a dialog holds the window, so it did not get the request.
+    private bool AskToClose()
     {
         try
         {
-            // the window is asked to close: a clean song closes without a question. Not FlaUI's own kill: it kills after a few seconds,
-            // before the Closed handler has written the last Redux steps ("Closed the project"); the wait below allows 20 s
-            if (!app.HasExited) app.Close(killIfCloseFails: false);
+            using Process studio = Process.GetProcessById(app.ProcessId);
+            return studio.CloseMainWindow();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            // the process ended while it was being closed
+            return true;   // it ended just now
+        }
+    }
+
+    // the dialog in front: a dialog that a dialog opened comes first
+    private Window? Dialog()
+    {
+        Window? front = null;
+        Window[] next = Main.ModalWindows;
+        while (next.Length > 0)
+        {
+            front = next[0];
+            next = front.ModalWindows;
         }
 
-        System.Diagnostics.Stopwatch closing = System.Diagnostics.Stopwatch.StartNew();
-        bool exited = Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100)).Result;
-        CloseReport = exited ? $"closed in {closing.ElapsedMilliseconds} ms" : "did not exit in 20 s and was killed" + Dump();   // a modal question of the window shows in the dump
-        if (!exited) app.Kill();   // only the process this test started
+        return front;
+    }
+
+    // true: the question of the close itself, so the close goes on
+    private bool Answer(Window dialog, List<string> answers)
+    {
+        string title = dialog.Title;
+        if (dialog.FindFirstDescendant(By.ByName("Keep drafts").And(By.ByControlType(ControlType.Button))) is { } drafts)
+        {
+            drafts.AsButton().Invoke();
+            answers.Add($"Keep drafts in '{title}'");
+            return true;
+        }
+
+        dialog.Close();
+        answers.Add($"closed '{title}'");
+        return false;
     }
 
     public void Dispose()

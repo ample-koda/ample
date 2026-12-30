@@ -7,6 +7,7 @@ using FlaUI.Core.Tools;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The shell around the open files (H2-H4, U1, U2) in the real window, only through UI Automation patterns (no real keys or mouse).</summary>
+[StudioCloses]
 public sealed class ShellUiTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10), Step = TimeSpan.FromMilliseconds(200);
@@ -74,7 +75,7 @@ public sealed class ShellUiTests
         first.CloseApp();   // the window remembers the project and its one tab
         string scratch = first.ScratchFolder;
         string settingsFile = Path.Combine(scratch, "settings.json");
-        JsonObject settings = JsonNode.Parse(File.ReadAllText(settingsFile))!.AsObject();
+        JsonObject settings = JsonNode.Parse(StudioApp.TextOf(settingsFile))!.AsObject();
         JsonObject documents = settings.First(p => p.Key.Equals("Documents", StringComparison.OrdinalIgnoreCase)).Value!.AsObject();
         JsonArray tabs = documents.First(p => p.Key.Equals("LastTabs", StringComparison.OrdinalIgnoreCase)).Value!.AsArray();
         Assert.Contains(tabs, t => t!["Path"]!.GetValue<string>() == "song.amplet");

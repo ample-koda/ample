@@ -1,5 +1,5 @@
 // Helpers shared by the parity specs.
-import { expect, Page, test } from '@playwright/test';
+import { expect, Locator, Page, test } from '@playwright/test';
 import { ServerOptions, startServer } from './server';
 
 let override: string | null = null;
@@ -45,10 +45,10 @@ export function freshServer(options: ServerOptions = {}) {
   test.afterAll(async () => { override = null; current = null; if (stop) await stop(); });
 }
 
-export function freshServerPerTest() {
+export function freshServerPerTest(options: ServerOptions = {}) {
   let stop: (() => Promise<void>) | null = null;
   test.beforeEach(async () => {
-    const s = await startServer();
+    const s = await startServer(options);
     override = s.launch;
     current = { folder: s.folder, home: s.home };
     stop = s.stop;
@@ -103,6 +103,37 @@ export const api = async (path: string, init?: { method?: string; body?: unknown
 // the working copy of a text file that is not a song: the write carries the version just read (#2729), as the app does (web/lib/working-copy.mjs)
 export const putWorkingCopy = async (path: string, text: string) =>
   api('/api/wc', { method: 'PUT', body: { path, text, baseVersion: (await api(`/api/wc?path=${encodeURIComponent(path)}`)).version } });
+
+/** Opens the menu of the board itself: a right click where nothing lies over it. */
+export async function openBoardMenu(page: Page) {
+  const spot = await emptySpot(page);
+  await page.mouse.click(spot.x, spot.y, { button: 'right' });
+}
+
+/** Waits until a part of the page stands still: what is drawn above it a moment later moves it, and a press at the old place hits something else. */
+export async function atRest(part: Locator) {
+  let last = '', same = 0;
+  await expect.poll(async () => {
+    const now = JSON.stringify(await part.boundingBox());
+    same = now === last && now !== 'null' ? same + 1 : 0;
+    last = now;
+    return same;
+  }, { intervals: [100] }).toBeGreaterThan(3);
+}
+
+/** The card about sounds that are not there comes a moment after the song and lies over the board: it is closed when it is in the way. A machine without the packs has it too. */
+export async function closeMissingSounds(page: Page) {
+  await page.addLocatorHandler(page.locator('#samples-card'), async (card) => { await card.getByRole('button', { name: 'Not now' }).click(); });
+}
+
+/** Shows a block of the board at a zoom at which its buttons can be pressed: far out its name lies over them. */
+export async function showBlock(page: Page, id: string) {
+  await page.evaluate(async (name) => {
+    const [canvas, store] = await Promise.all([import('/app/canvas.js' as string), import('/app/store.js' as string)]);
+    canvas.focusNode(store.flat().nodes.find((n: { id: string }) => n.id === name));
+  }, id);
+  await page.waitForTimeout(450);   // the board glides there in 0.35 s
+}
 
 export async function addTemplateBlock(page: Page, type: string, name: string) {
   const doc = await api('/api/doc?path=song.amplet');
@@ -175,3 +206,9 @@ export async function openSourceFile(page: Page, name: string) {
 }
 export const srcText = (page: Page) => page.locator('#se-ta').evaluate((e) => (e as HTMLTextAreaElement).value);
 export const setSrc = (page: Page, text: string) => page.locator('#se-ta').evaluate((e, t) => { const ta = e as HTMLTextAreaElement & { oninput?: () => void }; ta.value = t; ta.oninput?.(); }, text);
+
+/** Chooses another view on a narrow or low screen: there the view switch over the canvas is not shown and the views are in "more". */
+export async function phoneView(page: Page, name: 'Blocks' | 'Source' | 'Assets' | 'Branch manager') {
+  await page.locator('#btn-more').click();
+  await page.locator('#more-popup').getByRole('menuitem', { name, exact: true }).click();
+}

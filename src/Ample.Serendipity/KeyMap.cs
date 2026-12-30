@@ -91,6 +91,7 @@ public static class KeyMap
         new("checkpoint", "Make a checkpoint", "Ctrl+Alt+S", InText: true),
         new("new-branch", "New branch from here", string.Empty, InText: true),
         new("tag-here", "Tag this checkpoint", string.Empty, InText: true),
+        new("merge", "Merge a branch into the open one", string.Empty, InText: true),
         new("promote", "Make a branch the main branch", string.Empty, InText: true),
         new("clean-history", "Clean up unreachable checkpoints", string.Empty, InText: true),
         new("look-only", "Look at an older checkpoint, read-only", string.Empty, InText: true),

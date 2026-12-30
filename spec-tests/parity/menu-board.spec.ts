@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { api, emptySpot, freshServer, node, openApp, state } from '../../web/tests/support';
+import { api, chooseMenu, emptySpot, freshServer, node, openApp, state } from '../../web/tests/support';
 import { rowNamed } from '../../web/tests/menu-rows';
 
 // Step 7 of the web menus: the menus of a block, of a group card and of the empty board come from the plans board-block, board-group-card and board-empty.
@@ -45,7 +45,7 @@ test('a block has the menu of the plan board-block: Open first, the rest in the 
   await expect(menu(page)).toHaveAttribute('data-plan', 'board-block');
   const names = await rows(page);
   expect(names[0]).toBe('Open');
-  for (const name of ['Duplicate', 'Pin in place', 'Show in Source', 'Ask Koda about this block']) expect(names).toContain(name);
+  for (const name of ['Cut Copy Paste Duplicate', 'Pin in place', 'Show in Source', 'Ask Koda about this block']) expect(names).toContain(name);
   expect(names.indexOf('Open')).toBeLessThan(names.indexOf('Pin in place'));
   expect(names.indexOf('Pin in place')).toBeLessThan(names.indexOf('Show in Source'));
   expect(names.at(-1)).toBe('Delete and disconnect');
@@ -58,7 +58,7 @@ test('Duplicate in the menu makes a block, Pin in place pins it, and Show in Sou
   const count = () => page.locator('.node').count();
   const before = await count();
   await block(page, 'drums');
-  await menu(page).getByText('Duplicate', { exact: true }).click();
+  await chooseMenu(page, 'Duplicate');
   await expect.poll(count).toBe(before + 1);
   await block(page, 'bass');
   await menu(page).getByText('Pin in place', { exact: true }).click();
@@ -75,7 +75,7 @@ test('the menu opens twice the same: the second time, after Escape with a submen
   await block(page, 'bass');
   await expect(menu(page)).toBeVisible();
   await expect(menu(page).locator('.sub.open')).toHaveCount(0);
-  expect(await rows(page)).toContain('Duplicate');
+  expect(await rows(page)).toContain('Cut Copy Paste Duplicate');
 });
 
 test('the arrow keys walk the menu from its first row, End goes to the last, and Enter runs the row', async ({ page }) => {
@@ -149,9 +149,9 @@ test('the empty board has the menu of board-empty: Add block with its categories
 test('in a read-only song the rows that change the song are grey with their reason, and Open and Show in Source work', async ({ page }) => {
   await page.evaluate(async () => { (await import('/app/store.js')).S.peek = { ai: null }; });
   await block(page, 'drums');
-  const duplicate = menu(page).getByText('Duplicate', { exact: true });
+  const duplicate = menu(page).getByRole('menuitem', { name: 'Duplicate' });
   await expect(duplicate).toHaveAttribute('aria-disabled', 'true');
-  await expect(duplicate).toHaveAttribute('title', 'The song is read-only');
+  await expect(duplicate).toHaveAttribute('title', 'Duplicate: The song is read-only');
   await expect(menu(page).getByText('Open', { exact: true })).not.toHaveAttribute('aria-disabled', 'true');
   await expect(menu(page).getByRole('menuitem', { name: /^Show in Source/ })).not.toHaveAttribute('aria-disabled', 'true');
   await page.evaluate(async () => { (await import('/app/store.js')).S.peek = null; });

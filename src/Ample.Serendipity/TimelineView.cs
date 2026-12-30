@@ -344,25 +344,22 @@ public sealed partial class TimelineView : FrameworkElement
         if (end > HeaderWidth) dc.DrawRectangle(Played, null, new Rect(HeaderWidth, RulerHeight, end - HeaderWidth, Math.Max(0, h - RulerHeight)));
     }
 
+    private readonly HeadGrab grab = new();
+
+    private double? HeadX => playBar is { } now ? BarX(now - 1) : null;
+
+    private bool OnHead(Point at) => HeadGrab.Over(at, HeadX, HeaderWidth, SectionHeight, RulerHeight);
+
     /// <summary>The playhead line over the lanes and its mark on the ruler, over everything.</summary>
     private void DrawHead()
     {
         using DrawingContext dc = head.RenderOpen();
         double w = ActualWidth, h = ActualHeight;
-        if (playBar is not { } now || w <= 0 || h <= 0) return;
+        if ((grab.Bar ?? playBar) is not { } now || w <= 0 || h <= 0) return;
         double x = BarX(now - 1);
         if (x < HeaderWidth || x > w) return;
         dc.DrawLine(Playhead, new Point(x, RulerHeight), new Point(x, h));
-        StreamGeometry mark = new();
-        using (StreamGeometryContext g = mark.Open())
-        {
-            g.BeginFigure(new Point(x - 5, RulerHeight - 8), true, true);
-            g.LineTo(new Point(x + 5, RulerHeight - 8), true, false);
-            g.LineTo(new Point(x, RulerHeight), true, false);
-        }
-
-        mark.Freeze();
-        dc.DrawGeometry(TextBrush, null, mark);
+        HeadGrab.DrawMark(dc, TextBrush, x, RulerHeight);
     }
 
     /// <summary>Selects a block by name (null: none) without raising <see cref="SelectionChanged"/>.</summary>
@@ -699,6 +696,13 @@ public sealed partial class TimelineView : FrameworkElement
                 return;
             }
 
+            if (OnHead(at))
+            {
+                grab.Take(at.X, HeadX!.Value, playBar!.Value);
+                CaptureMouse();
+                return;
+            }
+
             // a click seeks, a drag along the ruler sets the loop range (whole bars); the choice is made when the mouse moves or is released
             rulerPress = at.X;
             CaptureMouse();
@@ -770,6 +774,13 @@ public sealed partial class TimelineView : FrameworkElement
             return;
         }
 
+        if (grab.Held)
+        {
+            grab.MoveTo(at.X, HeaderWidth, ActualWidth, BarAt);
+            DrawHead();
+            return;
+        }
+
         if (rulerPress is { } pressedAt)
         {
             if (Math.Abs(at.X - pressedAt) >= 4 || loopDraft is not null)
@@ -801,7 +812,7 @@ public sealed partial class TimelineView : FrameworkElement
             return;
         }
 
-        Cursor = at.Y < RulerHeight && at.X > HeaderWidth
+        Cursor = OnHead(at) ? Cursors.SizeWE : at.Y < RulerHeight && at.X > HeaderWidth
             ? Cursors.Hand
             : ClipAt(at) is { } hit ? (hit.Mode == DragMode.Move ? Cursors.SizeAll : Cursors.SizeWE) : null;
     }
@@ -831,6 +842,20 @@ public sealed partial class TimelineView : FrameworkElement
             }
 
             InvalidateVisual();
+            return;
+        }
+
+        if (grab.Held)
+        {
+            double? place = grab.Drop();
+            ReleaseMouseCapture();
+            if (place is { } to)
+            {
+                playBar = to;   // the line stays there until the playback says where it is
+                SeekRequested?.Invoke(to);
+            }
+
+            DrawHead();
             return;
         }
 
@@ -868,6 +893,7 @@ public sealed partial class TimelineView : FrameworkElement
     {
         base.OnLostMouseCapture(e);
         panFrom = null;
+        if (grab.Cancel()) DrawHead();   // Esc, or another window: the line goes on with the playback
         if (rulerPress is not null)
         {
             rulerPress = null;   // capture taken away: the ruler drag is cancelled
@@ -883,7 +909,12 @@ public sealed partial class TimelineView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (dragging is null && ArrangementKey(e))
+        if (e.Key == Key.Escape && grab.Held)
+        {
+            ReleaseMouseCapture();
+            e.Handled = true;
+        }
+        else if (dragging is null && ArrangementKey(e))
         {
             keyboardUsed = true;
             e.Handled = true;

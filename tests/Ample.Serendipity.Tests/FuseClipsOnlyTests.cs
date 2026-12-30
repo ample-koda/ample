@@ -62,4 +62,29 @@ public sealed class FuseClipsOnlyTests
         string Clip(string length) => Song().Replace("midi-clip melody at 1 for 8", "midi-clip melody at 1 for " + length, StringComparison.Ordinal);
         Assert.Null(FuseChainHost.ClipsOnly(Parse(Clip("8")), Parse(Clip("4").Replace("1:0:1:57:100", "1:0:1:57:100 2:0:1:60:100", StringComparison.Ordinal))));
     }
+
+    // #3570: before, an edit of the notes of such a clip made the whole tree again
+    [Theory]
+    [InlineData("{ notes 1:0:1:57:100 2:0:1:60:100 }", true)]
+    [InlineData("{\n  notes 1:0:1:57:100 2:0:1:60:100\n}", true)]   // the Studio writes it over several lines at the first edit
+    [InlineData("{ notes 1:0:1:57:100 2:0:1:60:100 }   # the tune", true)]
+    [InlineData("{ notes 1:0:1:57:100 }", null)]
+    [InlineData("{\n  notes 1:0:1:57:100\n}", null)]
+    public void New_notes_in_a_clip_on_one_line_are_notes_only(string body, bool? notesOnly)
+    {
+        string One(string clip) => Song().Replace("{\n  notes 1:0:1:57:100\n}", clip, StringComparison.Ordinal);
+        AmpleDocument before = Parse(One("{ notes 1:0:1:57:100 }")), now = Parse(One(body));
+        Assert.Equal(before.Blocks.Count, now.Blocks.Count);
+        Assert.Equal(notesOnly is null ? null : ["melody"], FuseChainHost.ClipsOnly(before, now));
+    }
+
+    [Fact]
+    public void A_change_beside_the_notes_of_a_clip_on_one_line_is_not_notes_only()
+    {
+        string One(string clip, string lead = "  wave saw\n") => Song(lead: lead).Replace("at 1 for 8 {\n  notes 1:0:1:57:100\n}", clip, StringComparison.Ordinal);
+        AmpleDocument before = Parse(One("at 1 for 8 { notes 1:0:1:57:100 }"));
+        Assert.Null(FuseChainHost.ClipsOnly(before, Parse(One("at 1 for 4 { notes 1:0:1:60:100 }"))));
+        Assert.Null(FuseChainHost.ClipsOnly(before, Parse(One("at 1 for 8 { notes 1:0:1:60:100 }", "  amp { attack 600 ms }\n"))));
+        Assert.Equal(["melody"], FuseChainHost.ClipsOnly(before, Parse(One("at 1 for 8 { notes 1:0:1:60:100 }"))));
+    }
 }

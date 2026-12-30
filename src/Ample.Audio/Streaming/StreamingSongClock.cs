@@ -40,7 +40,8 @@ public static partial class StreamingEffects
     }
 
     // a delay on the beat in a song whose tempo changes: the echo follows the tempo (SyncedDelay)
-    private static ClockedDelayStream? ClockedDelay(string sync, int feedback, int mix, LiveCurve? mixes, int channels, StreamTiming timing)
+    private static ClockedDelayStream? ClockedDelay(string sync, int feedback, int mix, LiveCurve? mixes, int channels, StreamTiming timing,
+        MovingValue? feedbacks = null)
     {
         (string note, bool step) = AudioEffects.DelaySync(sync);
         double cycles = AudioEffects.DelayCycles(note);
@@ -50,6 +51,7 @@ public static partial class StreamingEffects
                 Floats = FloatsOf("delay", timing),
                 Timing = timing,
                 MixCurve = mixes,
+                Feedbacks = feedbacks,
             }
             : null;
     }
@@ -87,6 +89,9 @@ public static partial class StreamingEffects
 
         public required StreamTiming Timing { get; init; }
 
+        /// <summary>Gets the feedback as it moves, in hundredths of a percent, or null.</summary>
+        public MovingValue? Feedbacks { get; init; }
+
         public bool GivesFloat => Floats;
 
         public bool TakesFloat(bool inputFloat) => Floats;
@@ -100,7 +105,8 @@ public static partial class StreamingEffects
         // feedback and mix change at once; the note value is the ring and the reader (the caller makes the twin again)
         public bool TryRetune(IStreamingEffect fresh)
         {
-            if (fresh is not ClockedDelayStream o || o.channels != channels || o.Floats != Floats || !o.follows.Same(follows) || o.MixCurve is not null || MixCurve is not null) return false;
+            if (fresh is not ClockedDelayStream o || o.channels != channels || o.Floats != Floats || !o.follows.Same(follows)) return false;
+            if (Feedbacks is not null || o.Feedbacks is not null || o.MixCurve is not null || MixCurve is not null) return false;
             mixRamp.Retune(mix, o.mix);
             (feedback, mix) = (o.feedback, o.mix);
             return true;
@@ -119,6 +125,7 @@ public static partial class StreamingEffects
             for (int f = 0; f < frames; f++, at++)
             {
                 long q16 = (long)(follows.At(Timing.SongSample(first + f)) * 65536), from = at - (q16 >> 16), frac = q16 & 0xFFFF;
+                if (Feedbacks is not null) feedback = (int)Feedbacks.At(first + f);
                 int p = MixAt(first + f), mx = mixRamp.Next(mix), slot = (int)(at % ring);
                 for (int ch = 0; ch < channels; ch++)
                 {
@@ -143,6 +150,7 @@ public static partial class StreamingEffects
             for (int f = 0; f < frames; f++, at++)
             {
                 long q16 = (long)(follows.At(Timing.SongSample(first + f)) * 65536), from = at - (q16 >> 16), frac = q16 & 0xFFFF;
+                if (Feedbacks is not null) feedback = (int)Feedbacks.At(first + f);
                 int mx = mixRamp.Next(mix), p = MixAt(first + f), slot = (int)(at % ring);
                 if (p >= 0) mx = p;
                 for (int ch = 0; ch < channels; ch++)

@@ -323,7 +323,7 @@ public sealed class HistoryFlowsTests
         Assert.Equal(
             [
                 "ask restore first on garage", "ask unsaved", "busy", "files will change", "revert open", "restore revision g1", "reload", "free",
-                "say Restored \"first\" as a new checkpoint on garage. Not in that checkpoint, so its tab was closed: new.amplet.",
+                "show where it is after g2", "say Restored \"first\" as a new checkpoint on garage. Not in that checkpoint, so its tab was closed: new.amplet.",
             ],
             log);
         log.Clear();
@@ -413,6 +413,35 @@ public sealed class HistoryFlowsTests
     }
 
     [Fact]
+    public async Task A_merge_deals_with_open_work_first_and_writes_what_was_chosen()
+    {
+        desk.Open.Add("song.amplet");
+        desk.UnsavedAnswer = UnsavedAnswer.Save;
+        await flows.MergeAsync("a");
+        Assert.Equal(
+            ["ask unsaved", "save open", "read merge a", "ask merge words.txt", "busy", "files will change", "merge words.txt=theirs", "reload", "free", "say a is merged into garage."], log);
+        log.Clear();
+        desk.TakesTheirs = null;
+        await flows.MergeAsync("a");
+        Assert.Equal(["read merge a", "ask merge words.txt"], log);   // cancelled: nothing is written
+        log.Clear();
+        desk.Open.Add("song.amplet");
+        desk.UnsavedAnswer = UnsavedAnswer.Cancel;
+        await flows.MergeAsync("a");
+        Assert.Equal(["ask unsaved"], log);
+        Assert.Contains("1 file has changes that are not saved: song.amplet. The merge of a uses the saved files.", desk.Questions);
+    }
+
+    [Fact]
+    public async Task A_merge_without_a_branch_asks_which_one_and_one_with_nothing_new_says_so()
+    {
+        store.MergeIsEmpty = true;
+        desk.Branch = "b";
+        await flows.MergeAsync();
+        Assert.Equal(["ask merge branch studio, a, b", "read merge b", "say garage has everything of b already."], log);
+    }
+
+    [Fact]
     public async Task Bringing_back_says_where_it_was_asked()
     {
         await flows.BringBackAsync("old");
@@ -426,7 +455,7 @@ public sealed class HistoryFlowsTests
         Func<Task>[] acts =
         [
             flows.CheckpointAsync, () => flows.ForkFromAsync("g1", false), () => flows.TagAsync("g1"), () => flows.MoveTagAsync("v1"), () => flows.RemoveTagAsync("v1"),
-            () => flows.PromoteAsync(), () => flows.RestoreRevisionAsync("g1"), () => flows.RenameLineAsync("a"),
+            () => flows.PromoteAsync(), () => flows.MergeAsync("a"), () => flows.RestoreRevisionAsync("g1"), () => flows.RenameLineAsync("a"),
             () => flows.DropLineAsync("a"), () => flows.BringBackAsync("old"), flows.CleanupAsync,
             () => flows.RestoreBackupAsync(_ => throw new InvalidOperationException("it ran")),
         ];
@@ -542,6 +571,21 @@ public sealed class HistoryFlowsTests
         public Task<PromotePreview> PreviewPromoteAsync(string line, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PromotePreview(line, line == "garage" ? "g2" : "ab", Current, false, Changes));
 
+        public bool MergeIsEmpty { get; set; }
+
+        public Task<MergeSides> ReadMergeAsync(string line, CancellationToken cancellationToken = default)
+        {
+            log.Add("read merge " + line);
+            Dictionary<string, string> Words(string text) => new() { ["words.txt"] = text };
+            return Task.FromResult(new MergeSides(line, "ab", Current, "g2", Words("start"), Words("mine"), Words("theirs"), MergeIsEmpty));
+        }
+
+        public Task<NodeInfo> MergeAsync(MergeSides sides, IReadOnlyDictionary<string, string> files, CancellationToken cancellationToken = default)
+        {
+            log.Add("merge " + string.Join(", ", files.Select(f => f.Key + "=" + f.Value)));
+            return Task.FromResult(new NodeInfo("n", null, "merge", "m", DateTimeOffset.UnixEpoch, new Dictionary<string, string>(), false, null));
+        }
+
         public IReadOnlyList<FileChange> Changes { get; set; } = [new("song.amplet", "changed")];
 
         public Task<NodeInfo> PromoteAsync(string line, string expectedHead, CancellationToken cancellationToken = default)
@@ -629,6 +673,8 @@ public sealed class HistoryFlowsTests
 
         public void Say(string text, bool problem = false) => log.Add((problem ? "PROBLEM " : "say ") + text);
 
+        public void ShowWhereItIs(string? from) => log.Add("show where it is after " + from);
+
         public IDisposable Busy(string text)
         {
             log.Add("busy");
@@ -711,6 +757,22 @@ public sealed class HistoryFlowsTests
         public (string Name, string Reason)? AskTag(string checkpoint, IReadOnlyList<string> taken) => Ask<(string, string)?>("tag " + checkpoint, ("v2", " why not "));
 
         public string? AskTagTarget(HistoryTag tag, HistorySnapshot history) => Ask("tag target " + tag.Name, "s1");
+
+        public bool? TakesTheirs { get; set; } = true;
+
+        public string? AskMergeBranch(IReadOnlyList<string> names, string into)
+        {
+            log.Add("ask merge branch " + string.Join(", ", names));
+            return Branch;
+        }
+
+        public IReadOnlySet<MergeChoice>? AskMerge(ProjectMerge merge)
+        {
+            log.Add("ask merge " + string.Join(", ", merge.Choices.Select(c => c.What)));
+            return TakesTheirs is { } theirs ? merge.Choices.Where(_ => theirs).ToHashSet() : null;
+        }
+
+        public Ample.Language.AmpleDocument Parse(string text, IReadOnlyDictionary<string, string> files) => throw new NotSupportedException();
 
         public bool AskPromote(PromotePreview preview)
         {

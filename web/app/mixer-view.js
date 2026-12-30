@@ -2,6 +2,7 @@
 // song like the Advanced panel does), and the level of the song that is playing on the right. Everything it shows is read from the song again whenever the song changes.
 // Nothing here is state of the screen only: gain, pan, mute and solo are the `gains`, `pan`, `mutes` and `solos` of the mixer block, the master fader is the `limiter` of the master.
 import { FoldState, folds as foldsAt, many, onMany, parts as partsOf, shows } from '../lib/many-lines.mjs';
+import { frame as phoneFrame } from './phone-frame.js';
 import { el, showMenu, toast, wireThingMenu } from './ui.js';
 import { liveMenu } from './menu-options.js';
 import { keepFocus } from './keep-focus.js';
@@ -11,6 +12,7 @@ import { openEffectPicker } from './effect-picker.js';
 import { curveHeld, curveValue, heldValue, knobHeld, knobMoved } from './knob-tape.js';
 import { behaviour } from './workflow.js';
 import { channelSteered, channelText, firstCurveValue, isChannelCurve } from '../lib/mix-channels.mjs';
+import { blockColour, setBlockColour } from './block-colour.js';
 import { tintColour, tintOf, tintWritten } from '../lib/tint.mjs';
 import { QUICK, fitsStrip } from '../lib/effect-list.mjs';
 import { S, edit, flat, readOnly, songEdits, subscribe } from './store.js';
@@ -33,9 +35,9 @@ const views = new Set();
 let view = null;   // the one that is drawn now
 let chosen = null;   // the strip the mouse or the keys used last: 'mixer:input' or the block; F2 renames it
 let frame = 0;
+const extraOpen = new Set();   // strips that show their sends and effects in place of the fader (phone only; a view choice)
 const showEmpty = new Set();   // mixer ids whose trailing empty inputs are shown (a view choice only; lost on reload)
 
-const hueOf = (id) => [...String(id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const SCOPE_KEY = 'ample.mix.scope';
 const scopeGet = () => { try { return localStorage.getItem(SCOPE_KEY) || ''; } catch { return ''; } };
 const scopeSet = (v) => { try { localStorage.setItem(SCOPE_KEY, v); } catch { /* none */ } };
@@ -314,7 +316,8 @@ function laneStrip(node, i, ctx) {
     el('span', { className: 'mixicon', textContent: src ? glyphOf(src.tpl) : '·', 'aria-hidden': 'true' }),
     el('span', { className: 'mixsrc', textContent: src ? name : '—' })]);
   const attrs = { className: `mixchan${heard ? '' : ' muted'}${src ? '' : ' empty'}`, 'data-input': String(i), 'data-source': src?.id || '' };
-  if (src) attrs.style = `--mc:hsl(${hueOf(src.id)} 60% 58%)`;
+  const colour = src && blockColour(src.id, src.params);
+  if (colour) attrs.style = `--mc:${colour}`;
   const sendable = lane && node.tpl === 'mixer' && src && src.tpl !== 'bus';
   // right click on M: this strip alone, and again to end it, where the person works that way (mixer.mute-right); else the menu of the strip
   mute.addEventListener('contextmenu', (event) => {
@@ -326,6 +329,7 @@ function laneStrip(node, i, ctx) {
   const strip = el('div', attrs, [
     head, panKnob, el('div', { className: 'mixfw' }, [faderScale(-60, 12), range, meter.root]), readout, el('div', { className: 'mixms' }, [mute, solo]),
     ...(sendable ? [sendKnobs(node, i, lane, graph)] : []), ...(lane ? [fxBox(lane, node.id, i)] : [])]);
+  if (sendable || lane) panKnob.after(extraToggle(strip, `${node.id}:${i}`, src?.title || src?.id || `input ${i + 1}`));
   stripGestures(strip, { key: `${node.id}:${i}`, block: src?.id ?? null, nameHolder: head.querySelector('.mixsrc'), items: (x, y) => [
     ...(lane ? [{ label: 'Add effect', edits: true, children: effectItems((id) => songEdits([{ type: 'chain.add', mixer: node.id, lane: i, effect: id }]), x, y, strip) }] : []),
     { label: muted ? 'Unmute' : 'Mute', edits: true, fn: () => mute.onclick() }, { label: soloed ? 'End solo' : 'Solo', edits: true, fn: () => solo.onclick() },
@@ -413,10 +417,23 @@ function foldStrip(node, part, open, sources, ctx, state) {
     el('div', { className: 'mixms' }, [flag('mutes', 'M', ctx.mutes, 'mixmute'), flag('solos', 'S', ctx.solos, 'mixsolo')])]);
 }
 
+/** A phone has no height for a fader and the sends and effects under it: this button shows one or the other (hidden elsewhere by CSS). */
+function extraToggle(strip, key, name) {
+  const button = el('button', { type: 'button', className: 'mixextra', textContent: 'FX', title: 'Sends and effects, in place of the fader',
+    'aria-label': `${name}: sends and effects`, 'data-focus-name': `extra ${key}` });
+  const paint = () => { strip.classList.toggle('extra', extraOpen.has(key)); button.setAttribute('aria-pressed', String(extraOpen.has(key))); };
+  button.onclick = () => { if (!extraOpen.delete(key)) extraOpen.add(key); paint(); };
+  paint();
+  return button;
+}
+
 function stripFor(node, graph) {
   const links = graph.links;
   const out = links.find((l) => l.from === node.id);
-  const strip = el('div', { className: `mixstrip mixstrip-${node.tpl}`, 'data-block': node.id, style: `--mc:hsl(${hueOf(node.id)} 60% 58%)` }, [el('strong', { className: 'mixname', textContent: node.title || node.id }), el('span', { className: 'note', textContent: out ? `${node.tpl} → ${out.to}` : node.tpl })]);
+  const strip = el('div', { className: `mixstrip mixstrip-${node.tpl}`, 'data-block': node.id }, [
+    el('strong', { className: 'mixname', textContent: node.title || node.id }),
+    el('span', { className: 'note', textContent: out ? `${node.tpl} → ${out.to}` : node.tpl })]);
+  setBlockColour(strip, blockColour(node.id, node.params));
   if (node.tpl === 'mixer' || node.tpl === 'bus') {
     const n = laneCount(node);
     const ctx = { gains: fill(parts(node.params.gains, '0 0 0 0'), n, '0'), pans: fill(parts(node.params.pan, 'c c c c'), n, 'c'), graph, n, mutes: fill(parts(node.params.mutes, 'off'), n, 'off').map((x) => x.toLowerCase()), solos: fill(parts(node.params.solos, 'off'), n, 'off').map((x) => x.toLowerCase()) };
@@ -469,7 +486,7 @@ function stripFor(node, graph) {
     if (isMaster) {
       const target = Number.parseFloat(String(node.params.target ?? '-14 LUFS').replace(/"/g, ''));
       const val = (cls, label) => { const o = el('output', { className: cls, textContent: '—' }); return [o, el('span', { textContent: label })]; };
-      const [sOut, sLab] = val('mixlufs-s', 'LUFS short-term'), [iOut, iLab] = val('mixlufs-i', 'LUFS integrated'), [pOut, pLab] = val('mixpeakval', 'peak dB');
+      const [sOut, sLab] = val('mixlufs-s', 'short-term'), [iOut, iLab] = val('mixlufs-i', 'integrated'), [pOut, pLab] = val('mixpeakval', 'peak');
       const reset = el('button', { type: 'button', className: 'mixlufs-reset', textContent: 'Reset', title: 'Start the integrated loudness and the peak over', 'aria-label': 'Reset loudness and peak', onclick: () => { resetPlayerLoudness(); meter.root.click(); } });
       entry.lufs = { s: sOut, i: iOut, p: pOut, target: Number.isFinite(target) ? target : null };
       body.append(el('div', { className: 'mixlufs', role: 'group', 'aria-label': 'Loudness of the master' }, [el('div', {}, [sOut, sLab]), el('div', {}, [iOut, iLab]), el('div', {}, [pOut, pLab]), ...(entry.lufs.target === null ? [] : [el('span', { className: 'note', textContent: `target ${entry.lufs.target} LUFS` })]), reset]));
@@ -580,6 +597,17 @@ function renderView(one, force) {
   if (row && keepLeft) row.scrollLeft = keepLeft;
   giveBack();
   animate();
+  if (!phoneFrame()) requestAnimationFrame(() => levelFaders(box));
+}
+
+/** The faders of one card are equally long: the effects and sends under them take the same room on every strip, as much as the fullest one needs. */
+function levelFaders(box) {
+  for (const card of box.querySelectorAll('.mixfaders')) {
+    for (const part of ['.mixsends', '.mixfx']) {
+      const all = [...card.querySelectorAll(`:scope>.mixchan>${part}`)], high = Math.max(0, ...all.map((e) => e.offsetHeight));
+      for (const e of all) e.style.minHeight = `${high}px`;
+    }
+  }
 }
 
 /**

@@ -112,15 +112,15 @@ internal sealed class TrackerValues
         TrackerSettingsResult s = prepared.Settings;
         Prepared = prepared;
         Controls = TrackerControlSet.Of(s.Controls, prepared.Loaded.Module.Channels.Length, s.Clock);
-        Gain = s.GainText is { } text ? TrackerCurve.Of(text, s.Clock, TrackerSettings.LeastGain, TrackerSettings.MostGain) : TrackerCurve.Fixed(s.Gain);
+        Gain = s.GainText is { } text ? TrackerCurve.Of(text, s.Clock, TrackerSettings.LeastGain, TrackerSettings.MostGain, s.GainPoints) : TrackerCurve.Fixed(s.Gain);
         Factor = Gain.Moves ? 1 : TrackerControls.Factor(Gain.At(0));
         static TrackerPlayOptions Unmuted(TrackerPlayOptions o) => o with { MutedChannels = [], SoloChannels = [] };
         TrackerPlayOptions same = Unmuted(s.Options);
         string places = string.Join(' ', prepared.Places.Parts.Select(p => FormattableString.Invariant($"{p.Start}-{p.End}"))) + (prepared.Places.Restart ? "r" : string.Empty);
         string plugins = TrackerLiveRack.KeyOf(prepared);
         Rest = TrackerPlanCache.Key(prepared.Loaded, same) + prepared.LaterKey(Unmuted) + "\n" + places + plugins;
-        string steered = string.Join('|', s.Controls.Select(c => FormattableString.Invariant($"{c.Channel} {c.What} {c.Value} {c.Text}")));
-        Key = FormattableString.Invariant($"{prepared.Key}\n{places}\n{s.Gain} {s.GainText}\n{steered}\n{s.Clock}{plugins}");
+        string steered = string.Join('|', s.Controls.Select(c => FormattableString.Invariant($"{c.Channel} {c.What} {c.Value} {c.Text}{c.Points}")));
+        Key = FormattableString.Invariant($"{prepared.Key}\n{places}\n{s.Gain} {s.GainText}{s.GainPoints}\n{steered}\n{s.Clock}{plugins}");
     }
 
     /// <summary>Gets the block.</summary>
@@ -404,7 +404,7 @@ public sealed class TrackerRun
     }
 
     private static TrackerCurve GainOf(TrackerSettingsResult s) =>
-        s.GainText is { } text ? TrackerCurve.Of(text, s.Clock, TrackerSettings.LeastGain, TrackerSettings.MostGain) : TrackerCurve.Fixed(s.Gain);
+        s.GainText is { } text ? TrackerCurve.Of(text, s.Clock, TrackerSettings.LeastGain, TrackerSettings.MostGain, s.GainPoints) : TrackerCurve.Fixed(s.Gain);
 
     private static void Check(long[] state)
     {

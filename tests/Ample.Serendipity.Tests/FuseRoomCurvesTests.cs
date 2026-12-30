@@ -98,7 +98,8 @@ public sealed class FuseRoomCurvesTests : IAsyncLifetime
             }
 
             Assert.Contains(expected[0], s => Math.Abs(BitConverter.Int32BitsToSingle(s)) > 0.03);   // a sound, not silence
-            int diff = Enumerable.Range(0, frames).FirstOrDefault(i => Differs(got[2 * i], expected[0][i]) || Differs(got[(2 * i) + 1], expected[^1][i]), -1);
+            int whole = frames - pulled.LatencyFrames;   // the last look-ahead frames need what comes after the take, and there the live tree begins its next lap
+            int diff = Enumerable.Range(0, whole).FirstOrDefault(i => Differs(got[2 * i], expected[0][i]) || Differs(got[(2 * i) + 1], expected[^1][i]), -1);
             Assert.True(diff < 0, diff < 0 ? string.Empty
                 : $"{target} differs from the build first at frame {diff}: live {got[2 * diff]} {got[(2 * diff) + 1]}, build {expected[0][diff]} {expected[^1][diff]}");
         }

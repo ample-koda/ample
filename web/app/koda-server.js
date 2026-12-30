@@ -1,7 +1,7 @@
 // Koda's backend on the server: a Codex task of the kind "koda" (the pet lane: its own login when linked, one thing at a time, a short profile and a low effort). A question comes back as an answer, an instruction as a draft
 // made of the changes of the task; Yes applies them through the same accept as the assistant, one undo step. @ample:koda
 import { api } from './api.js';
-import { putWorkingCopy } from '../lib/working-copy.mjs';
+import { keepAsUnsaved } from '../lib/koda-keep.mjs';
 import { requestParts } from './koda-model.js';
 import { S, applyText, flat, flushEditor, reloadDoc } from './store.js';
 import { KodaBusy, KodaUnavailable } from './koda-backend.js';
@@ -11,7 +11,6 @@ import { canKeepAsUnsaved, splitChanges } from '../lib/koda-changes.mjs';
 import { describeChanges } from '../lib/koda-diff.mjs';
 import { glanced } from '../lib/koda-glance.mjs';
 import { variantDrafts } from '../lib/koda-variants.mjs';
-import { getRecoveryDraft, removeRecoveryDraft, saveRecoveryDraft } from '../lib/recovery-drafts.mjs';
 import { buildErrorsText } from '../lib/build-errors.mjs';
 import { kodaAttachments } from './attach.js';
 import { behaviour } from './workflow.js';
@@ -185,63 +184,9 @@ const answerOf = (task) => (task.answer?.text ? { title: task.answer.title || ''
 const titled = (summary) => answerParts(withoutNoChange(splitCheck(String(summary || '').trim()).text));
 const first = (text) => { const t = withoutNoChange(splitCheck(String(text || '').trim()).text); const cut = t.search(/\n\s*\n/); return cut > 0 ? [t.slice(0, cut), t.slice(cut).trim()] : [t, '']; };
 
-/**
- * Puts the proposed text of each file in the browser as unsaved text of that file (the same recovery draft the source editor keeps): nothing is written to the project, the file opens with the
- * text marked unsaved, and Save all keeps it or closing the tab throws it away. A file that does not exist yet is made empty first (so it can be opened), its text is the draft.
- * Returns the paths, or null when one of them cannot be read as text (then the normal Accept is used). A file that changed since, or a write that fails, is
- * said, and what already came in is put back: never a part of a proposal in silence (KP-102).
- */
-async function keepAsUnsaved(task, changes) {
-  const files = [];
-  try {
-    // everything is read before anything is written: what cannot be read as text goes through Accept, with nothing left behind
-    const known = await api.get('/api/project/files');
-    for (const c of changes) {
-      const text = (await api.get(`/api/ai/tasks/${task.id}/text?path=${encodeURIComponent(c.path)}`)).text;
-      if (typeof text !== 'string') return null;
-      const exists = known.some((f) => f.path === c.path);
-      const had = exists ? await api.get(`/api/wc?path=${encodeURIComponent(c.path)}`) : null;
-      const base = exists ? (await api.get(`/api/file?path=${encodeURIComponent(c.path)}`)).text ?? '' : '';
-      files.push({ path: c.path, text, base, had, draft: getRecoveryDraft(localStorage, S.project?.id || '', c.path) });
-    }
-  } catch { return null; }
-  // changed in another tab since Koda read it: the proposal would take the place of it
-  const stale = (await api.get(`/api/ai/tasks/${task.id}`)).staleFiles ?? [];
-  const newer = files.find((f) => stale.includes(f.path));
-  if (newer) throw new KodaUnavailable(`${nameOf(newer.path)} changed since this proposal was made; nothing was changed. Ask again.`);
-  const put = [];
-  try {
-    for (const f of files) {
-      put.push(f);
-      if (!f.had) await api.put('/api/file', { path: f.path, text: '' });
-      saveRecoveryDraft(localStorage, S.project?.id || '', f.path, f.text, f.base, Date.now());
-      // the working copy too: the tab shows the unsaved mark, a build reads it. For the version that was read, so nothing newer is replaced
-      if (f.had) await api.put('/api/wc', { path: f.path, text: f.text, baseVersion: f.had.version });
-      else await putWorkingCopy(api, f.path, f.text);
-    }
-  } catch (error) {
-    const left = await takeBack(put);
-    const rest = left.length ? ` Look at ${left.map(nameOf).join(', ')}: that could not be put back.` : ' Nothing was changed.';
-    throw new KodaUnavailable(`${nameOf(put.at(-1).path)} could not come into the editor: ${error?.message || error}.${rest}`);
-  }
-  return files.map((f) => f.path);
-}
-
-/** Puts the files back as they were before a proposal came in; gives those where that did not work. A new file stays, empty: it is no text of the person. */
-async function takeBack(files) {
-  const left = [], project = S.project?.id || '';
-  for (const f of files) {
-    if (f.draft) saveRecoveryDraft(localStorage, project, f.path, f.draft.text, f.draft.baseText, f.draft.updated, f.draft.applied);
-    else removeRecoveryDraft(localStorage, project, f.path);
-    try {
-      const now = await api.get(`/api/wc?path=${encodeURIComponent(f.path)}`);
-      const text = f.had?.text ?? '';
-      if (now.text === f.text && now.text !== text) await api.put('/api/wc', { path: f.path, text, baseVersion: now.version });
-      if (!f.had) left.push(f.path);
-    } catch { left.push(f.path); }
-  }
-  return left;
-}
+const keeping = () => ({
+  api, storage: localStorage, project: () => S.project, Unavailable: KodaUnavailable,
+});
 
 /** Puts a text that was made from the proposal in the song; the proposal goes away only once the text is in. */
 async function putIn(task, path, base, text) {
@@ -304,7 +249,7 @@ async function resultOf(task, subject, instruction, fromQuestion = false) {
         };
         await flushEditor();
         asItWas();
-        const unsaved = await keepAsUnsaved(task, split.others);
+        const unsaved = await keepAsUnsaved(keeping(), task, split.others);
         if (unsaved) {
           asItWas();   // the files took a moment
           if (proposed && !(await applyText(proposed))) return false;

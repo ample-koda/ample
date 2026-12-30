@@ -7,6 +7,7 @@ namespace Ample.Serendipity.UiTests;
 /// The curves of RoomCurves (a distortion's mix, a delay's time and feedback, a reverb's size and decay) in the Studio window: Pulse play through the Play menu
 /// plays the song, and a block with such a curve plays from its take (the build follows the curve), with either curves word; without a curve it runs live.
 /// </summary>
+[StudioCloses]
 public sealed class RoomCurvesUiTests
 {
     private static string Song(bool curves, string word)

@@ -96,18 +96,41 @@ internal sealed class DiffBands(Func<DiffSide?> side) : IBackgroundRenderer
         foreach (VisualLine line in textView.VisualLines)
         {
             if (shown.Lines.ElementAtOrDefault(line.FirstDocumentLine.LineNumber - 1) is not { Kind: not DiffKind.Same } marked) continue;
-            double top = line.VisualTop - textView.ScrollOffset.Y, bottom = top + line.Height;
+            double top = line.VisualTop - textView.ScrollOffset.Y;
             Brush band = marked.Kind switch { DiffKind.Gap => DiffColours.Gap, DiffKind.Old => DiffColours.OldBand, _ => DiffColours.NewBand };
             drawingContext.DrawRectangle(band, null, new Rect(0, top, textView.ActualWidth, line.Height));
             Brush piece = marked.Kind == DiffKind.Old ? DiffColours.OldPiece : DiffColours.NewPiece;
-            foreach (DiffSpan span in marked.Spans)
+            foreach (Rect at in marked.Spans.SelectMany(s => PiecesOf(line, s.Start, s.Length)))
             {
-                double left = XOf(line, span.Start) - textView.ScrollOffset.X;
-                double right = Math.Max(left + 2, XOf(line, span.Start + span.Length) - textView.ScrollOffset.X);   // where the other line has more: a thin line
+                double left = at.Left - textView.ScrollOffset.X, right = at.Right - textView.ScrollOffset.X, up = at.Top - textView.ScrollOffset.Y;
                 if (right < 0 || left > textView.ActualWidth) continue;
-                drawingContext.DrawRectangle(piece, null, new Rect(new Point(Math.Max(0, left), top), new Point(Math.Min(textView.ActualWidth, right), bottom)));
+                drawingContext.DrawRectangle(piece, null, new Rect(new Point(Math.Max(0, left), up), new Point(Math.Min(textView.ActualWidth, right), up + at.Height)));
             }
         }
+    }
+
+    /// <summary>Where characters of a line stand: one piece, or one on each row when the line goes on below itself.</summary>
+    /// <param name="line">The line.</param>
+    /// <param name="start">The first character, from 0.</param>
+    /// <param name="length">How many characters; with none, a thin piece where the other line has more.</param>
+    /// <returns>The places in the text, in device-independent units.</returns>
+    public static IReadOnlyList<Rect> PiecesOf(VisualLine line, int start, int length)
+    {
+        int last = line.LastDocumentLine.EndOffset - line.FirstDocumentLine.Offset;
+        int from = line.GetVisualColumn(Math.Clamp(start, 0, last)), to = line.GetVisualColumn(Math.Clamp(start + length, 0, last));
+        List<Rect> found = [];
+        foreach (System.Windows.Media.TextFormatting.TextLine row in line.TextLines)
+        {
+            int first = line.GetTextLineVisualStartColumn(row), end = first + row.Length;
+            bool lastRow = ReferenceEquals(row, line.TextLines[^1]);
+            if (from >= end && !lastRow) continue;
+            if (found.Count > 0 && to <= first) break;
+            double left = line.GetTextLineVisualXPosition(row, Math.Max(from, first)), right = line.GetTextLineVisualXPosition(row, Math.Min(to, end));
+            found.Add(new Rect(left, line.GetTextLineVisualYPosition(row, VisualYPosition.LineTop), Math.Max(2, right - left), row.Height));
+            if (to <= end) break;
+        }
+
+        return found;
     }
 
     /// <summary>Where a character of a line begins, from the left of the text.</summary>

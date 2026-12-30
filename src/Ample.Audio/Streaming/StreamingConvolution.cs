@@ -22,6 +22,36 @@ public static partial class StreamingEffects
     /// <summary>The partition of the approximate convolution (Z98): its look-ahead, about 23 ms at 44.1 kHz.</summary>
     public const int DefaultPartition = 1024;
 
+    /// <summary>The mix and the level of a convolution at a frame of its take: fixed, or on their curves as the build reads them. Asked by one thread at a time.</summary>
+    private sealed class ConvolutionBlend(ConvolutionImpulse impulse)
+    {
+        private LiveCurve? mixes, levels;
+        private StreamTiming? timing;
+        private int centi = int.MinValue;
+        private double level = impulse.Level;
+
+        /// <summary>The blend of a block with a curve on its mix or level, or null when it cannot be followed live.</summary>
+        public static ConvolutionBlend? Of(Func<string, string> text, ConvolutionImpulse impulse, StreamTiming? timing)
+        {
+            if (!Following(text("mix") ?? string.Empty, timing, 0, 100, out LiveCurve? mix)) return null;
+            return Following(text("level") ?? string.Empty, timing, -24, 12, out LiveCurve? gain)
+                ? new ConvolutionBlend(impulse) { mixes = mix, levels = gain, timing = timing } : null;
+        }
+
+        public (double Mix, double Level) At(long frame)
+        {
+            if (timing is null) return (impulse.Mix, level);
+            long sample = timing.SongSample(frame);
+            if (levels is not null && levels.At(sample) is int now && now != centi)
+            {
+                centi = now;
+                level = Dsp.DbToLinear(now / 100.0, impulse.Maths);
+            }
+
+            return (mixes is null ? impulse.Mix : mixes.At(sample) / 100.0 / 100, level);
+        }
+    }
+
     /// <summary>
     /// The exact convolution (W28, Z98): the input is gathered in the engine's blocks of the take (block k holds take frames k x block on); when a block is
     /// full, or a jump ends it early (the rest counts as silence, as past the end of the input), it is handed to a worker, which convolves it, overlap-adds
@@ -36,6 +66,7 @@ public static partial class StreamingEffects
         private const long Free = 0, Gathering = 1, Queued = 2, Running = 3, Done = 4, Cancelled = 5;
 
         private readonly ConvolutionImpulse impulse;
+        private readonly ConvolutionBlend blend;
         private readonly int channels;
         private readonly int block;
         private readonly bool worker;
@@ -67,8 +98,9 @@ public static partial class StreamingEffects
         private int scheduled;
         private long worked;   // the next job the worker looks at
 
-        public ConvolutionStream(ConvolutionImpulse impulse, int channels, bool worker, bool floats = false)
+        public ConvolutionStream(ConvolutionImpulse impulse, int channels, bool worker, bool floats = false, ConvolutionBlend? blend = null)
         {
+            this.blend = blend ?? new ConvolutionBlend(impulse);
             this.floats = floats;
             this.impulse = impulse;
             this.channels = channels;
@@ -352,8 +384,9 @@ public static partial class StreamingEffects
                     long w = j.BlockStart + i - impulse.Predelay;
                     int slot = w >= 0 ? (int)(w % kept.Length) : 0;
                     bool has = w >= 0 && wetFrame[slot] == w;
-                    if (floats) j.OutputF![((i - j.First) * channels) + ch] = (float)(ConvolutionImpulse.BlendD(xf[i], w >= 0, has ? kept[slot] : 0, impulse.Mix, impulse.Level) / 32768.0);
-                    else j.Output[((i - j.First) * channels) + ch] = impulse.Blend(x[i], w >= 0, has ? kept[slot] : 0);
+                    (double mix, double level) = blend.At(j.BlockStart + i);
+                    if (floats) j.OutputF![((i - j.First) * channels) + ch] = (float)(ConvolutionImpulse.BlendD(xf[i], w >= 0, has ? kept[slot] : 0, mix, level) / 32768.0);
+                    else j.Output[((i - j.First) * channels) + ch] = ConvolutionImpulse.Blend(x[i], w >= 0, has ? kept[slot] : 0, mix, level);
                 }
             }
 
@@ -400,6 +433,7 @@ public static partial class StreamingEffects
     private sealed class PartitionedConvolutionStream : IStreamingEffect, IFloatStreamingEffect
     {
         private readonly ConvolutionImpulse impulse;
+        private readonly ConvolutionBlend blend;
         private readonly int channels;
         private readonly int size;   // the partition
         private readonly int parts;
@@ -423,8 +457,9 @@ public static partial class StreamingEffects
         private int fill;
         private int newest;
 
-        public PartitionedConvolutionStream(ConvolutionImpulse impulse, int channels, int partition, bool floats = false)
+        public PartitionedConvolutionStream(ConvolutionImpulse impulse, int channels, int partition, bool floats = false, ConvolutionBlend? blend = null)
         {
+            this.blend = blend ?? new ConvolutionBlend(impulse);
             this.floats = floats;
             this.impulse = impulse;
             this.channels = channels;
@@ -603,8 +638,9 @@ public static partial class StreamingEffects
                     int slot = w >= 0 ? (int)(w % kept.Length) : 0;
                     bool has = w >= 0 && wetFrame[slot] == w;
                     int to = ((int)((partPosition + i) % outSize) * channels) + ch;
-                    if (floats) outRingF[to] = (float)(ConvolutionImpulse.BlendD(nowF[i], w >= 0, has ? kept[slot] : 0, impulse.Mix, impulse.Level) / 32768.0);
-                    else outRing[to] = impulse.Blend(now[i], w >= 0, has ? kept[slot] : 0);
+                    (double mix, double level) = blend.At(partStart + i);
+                    if (floats) outRingF[to] = (float)(ConvolutionImpulse.BlendD(nowF[i], w >= 0, has ? kept[slot] : 0, mix, level) / 32768.0);
+                    else outRing[to] = ConvolutionImpulse.Blend(now[i], w >= 0, has ? kept[slot] : 0, mix, level);
                 }
             }
 

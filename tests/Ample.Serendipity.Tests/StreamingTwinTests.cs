@@ -751,16 +751,15 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         FusePlan plan = FusePlan.For(doc!, session!.Spec, "loud")!;
         Assert.Equal("lead", plan.Source);   // a synth has no twin yet: its take feeds the chain
         Assert.Equal(["tone", "echo", "loud"], plan.Live);
-        // a delay on the beat runs live since W58; an automated feedback still has no twin, so the chain stops there
+        // a delay on the beat runs live since W58, and one whose feedback moves since L-01
         AmpleDocument synced = session.Parse(Song.Replace("time 130", "sync 1/8", StringComparison.Ordinal));
         Assert.Equal(["tone", "echo", "loud"], FusePlan.For(synced, session.Spec, "loud")!.Live);
         AmpleDocument automated = session.Parse(Song.Replace("feedback 55", "feedback auto(1:0, 2:50)", StringComparison.Ordinal));
-        FusePlan stopped = FusePlan.For(automated, session.Spec, "loud")!;
+        Assert.Equal(["tone", "echo", "loud"], FusePlan.For(automated, session.Spec, "loud")!.Live);
+        // a value that cannot be read has no twin: the chain stops there, and a value being dragged counts too
+        FusePlan stopped = FusePlan.For(doc!, session.Spec, "loud", ("echo", "feedback", "auto(1:0, 2:"))!;
         Assert.Equal("echo", stopped.Source);
         Assert.Equal("loud", Assert.Single(stopped.Live));
-        Assert.Contains("changes over time", FusePlan.For(automated, session.Spec, "echo")!.Why, StringComparison.Ordinal);
-        FusePlan dragged = FusePlan.For(doc!, session.Spec, "loud", ("echo", "feedback", "auto(1:0, 2:50)"))!;   // a value being dragged counts too
-        Assert.Equal("echo", dragged.Source);
     }
 
     [Fact]
@@ -1234,28 +1233,10 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     }
 
     [Fact]
-    public void An_effect_placed_at_another_bar_than_its_sound_plays_from_its_take()
-    {
-        // the build reads the sound of `filter f at 3 for 2` from bar 3 and over two bars (BuildEngine.InputShift); the live chain
-        // would play it from the sound's first frame, so the effect plays its take and the plan says why; placed where its sound
-        // starts, it stays live
-        static string Song(string at) => "composition \"placed fx\" { ample 1  tempo 120  master-seed 7 }\n"
-            + "midi-clip chords at 1 for 4 {\n  chords Am F C G\n}\n"
-            + "synth lead {\n  from chords.notes -> notes\n}\n"
-            + $"filter f {at} {{\n  type lowpass\n  cutoff 900 Hz\n  from lead.audio -> audio\n}}\n"
-            + "master out {\n  from f.audio -> audio\n}\n";
-        FusePlan shifted = FusePlan.For(session!.Parse(Song("at 3 for 2")), session.Spec, "f")!;
-        Assert.DoesNotContain("f", shifted.Live);
-        Assert.Equal("f", shifted.Source);
-        Assert.Contains("placed at another bar than the sound it reads", shifted.Why, StringComparison.Ordinal);
-        Assert.Contains("f", FusePlan.For(session.Parse(Song("at 1 for 4")), session.Spec, "f")!.Live);
-    }
-
-    [Fact]
     public void An_instrument_that_plays_from_its_take_says_why()
     {
-        // Z51: a drums block with a trigger input and an instrument placed apart from its notes play from their take, and the plan says why (and the
-        // guitar); W71: an instrument placed once where its notes start plays live (the mixer above places it, PlacedInput)
+        // Z51: a drums block with a trigger input plays from its take, and the plan says why (and the guitar); an instrument plays live wherever it is
+        // placed (the mixer above places it, PlacedInput; FusePlacesTests compares it with the build)
         string song = InstrumentSong.Replace("drums plain {\n  bars 2\n", "drums plain {\n  bars 2\n  from chords.notes -> trigger\n", StringComparison.Ordinal)
             .Replace("bass low {", "bass low at 2 for 1 {", StringComparison.Ordinal)
             .Replace("master out {", "guitar strum {\n  set samples/guitar\n  from chords.notes -> notes\n}\n\nmaster out {", StringComparison.Ordinal);
@@ -1264,8 +1245,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         Assert.False(trigger.PlaysOwn);
         Assert.Contains("trigger", trigger.Why, StringComparison.Ordinal);
         FusePlan placed = FusePlan.For(parsed, session.Spec, "low")!;
-        Assert.Null(placed.NotesFrom);
-        Assert.Contains("placed where its notes do not start", placed.Why, StringComparison.Ordinal);
+        Assert.Equal(("chords", "notes"), placed.NotesFrom);
         AmpleDocument once = session.Parse(song.Replace("bass low at 2 for 1 {", "bass low at 1 for 2 {", StringComparison.Ordinal));
         Assert.Equal(("chords", "notes"), FusePlan.For(once, session.Spec, "low")!.NotesFrom);
         FusePlan guitar = FusePlan.For(parsed, session.Spec, "strum")!;

@@ -38,6 +38,7 @@ public sealed class DiffView : DockPanel
     private readonly Button next = NeonParts.Small("↓", "Next change", "Next change (F7)");
     private readonly TextBlock count = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Opacity = 0.7 };
     private readonly List<CodeEditor> panes = [];
+    private readonly bool wrapLines;
     private DiffTable? table;
     private int line = 1;        // where the person is, in the lines of the view
     private bool following;      // one side moves the other now
@@ -137,6 +138,17 @@ public sealed class DiffView : DockPanel
         }
     }
 
+    /// <summary>Gets or sets a value indicating whether a long line goes on below itself, so its start stays in sight (set when the view is made).</summary>
+    public bool WrapLines
+    {
+        get => wrapLines;
+        init
+        {
+            wrapLines = value;
+            foreach (CodeEditor pane in panes) pane.Editor.WordWrap = value;
+        }
+    }
+
     private void Fill(DiffTable made)
     {
         table = made;
@@ -212,6 +224,7 @@ public sealed class DiffView : DockPanel
         pane.Children.Add(head);
         CodeEditor editor = new();
         editor.ShowComparison(side);
+        editor.Editor.WordWrap = wrapLines;
         editor.Editor.TextArea.Caret.PositionChanged += (_, _) =>
         {
             if (following) return;

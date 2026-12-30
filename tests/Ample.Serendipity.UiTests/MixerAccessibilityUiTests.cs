@@ -3,6 +3,7 @@ using FlaUI.Core.AutomationElements;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The mixer through UI Automation (gap E7): the gain of a strip is a real slider that can be read and set without the mouse.</summary>
+[StudioCloses]
 public sealed class MixerAccessibilityUiTests
 {
     [UiFact]

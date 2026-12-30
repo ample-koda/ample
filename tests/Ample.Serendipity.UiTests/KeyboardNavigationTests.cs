@@ -8,6 +8,7 @@ namespace Ample.Serendipity.UiTests;
 /// The board and the arrangement are worked with the keyboard alone: Tab goes through the blocks and the clips, the arrows move the selection, L picks a link and
 /// Delete removes it. What is selected is read from the item status the views give UI Automation.
 /// </summary>
+[StudioCloses]
 public sealed class KeyboardNavigationTests
 {
     private static string Status(AutomationElement view) => view.Properties.ItemStatus.ValueOrDefault ?? string.Empty;

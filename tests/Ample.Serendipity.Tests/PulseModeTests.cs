@@ -39,7 +39,8 @@ public sealed class PulseModeTests : IAsyncLifetime
           from low.notes -> notes
         }
 
-        reverse back {
+        pitch back {
+          semitones auto(1:0, 2:30)
           from pad.audio -> audio
         }
 
@@ -48,7 +49,8 @@ public sealed class PulseModeTests : IAsyncLifetime
           from melody.notes -> notes
         }
 
-        reverse gone {
+        pitch gone {
+          semitones auto(1:0, 2:30)
           from bell.audio -> audio
         }
 
@@ -98,7 +100,7 @@ public sealed class PulseModeTests : IAsyncLifetime
     {
         AmpleDocument parsed = session!.Parse(Song);
         int rate = FuseChainHost.ChainRate(parsed);
-        (WaveSource? built, string why) = await session.BuildBlockAsync(songPath, Song, "back");   // the take-only block whose take is in the cache
+        (WaveSource? built, string why) = await session.BuildBlockAsync(songPath, Song, "back");   // the take-only block whose take is in the cache (a pitch over two octaves has no live form, W34)
         Assert.True(built is not null, why);
         Assert.Null(await session.CachedBlockAsync(songPath, Song, "gone"));   // the dry run renders nothing
 
@@ -477,7 +479,8 @@ public sealed class PulseModeTests : IAsyncLifetime
           from wide.audio -> audio
         }
 
-        reverse back {
+        pitch back {
+          semitones auto(1:0, 2:30)
           from lead.audio -> audio
         }
 
@@ -561,7 +564,7 @@ public sealed class PulseModeTests : IAsyncLifetime
         FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
         int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
         int[] before = await PullAsync(pulse, parsed, plan, rate, 0, spb);
-        Assert.Equal(PulseTake.Rendering, pulse.States()["back"]);   // the reverse plays silent while it is built
+        Assert.Equal(PulseTake.Rendering, pulse.States()["back"]);   // the pitch plays silent while it is built
         Assert.Contains(before, s => s != 0);   // the live lead sounds at once
         pulse.Hold(false);
         Assert.True(await landing.WaitAsync(TimeSpan.FromSeconds(60)), "the missing take was not built");
@@ -717,7 +720,7 @@ public sealed class PulseModeTests : IAsyncLifetime
     [Fact]
     public async Task A_missing_take_comes_in_on_its_own_on_a_bar_line_and_the_rest_plays_on()
     {
-        // one tree, never made again: the reverse has no take, plays silent, is built in the background and comes in at bar 3
+        // one tree, never made again: the pitch has no take, plays silent, is built in the background and comes in at bar 3
         AmpleDocument parsed = session!.Parse(Placed);
         int rate = FuseChainHost.ChainRate(parsed);
         int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
@@ -761,25 +764,30 @@ public sealed class PulseModeTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task An_instrument_whose_notes_come_later_comes_in_on_its_own_and_is_the_build()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // under a reverse, which plays the instrument from its end
+    public async Task An_instrument_whose_notes_come_later_comes_in_on_its_own_and_is_the_build(bool turned)
     {
         // the pass is held back: every instrument starts silent (RENDER); when its notes come, each comes in at bar 3 without the tree being made again
-        AmpleDocument parsed = session!.Parse(Placed);
+        string song = turned ? Placed.Replace("pitch back {\n  semitones auto(1:0, 2:30)", "reverse back {", StringComparison.Ordinal) : Placed;
+        Assert.Equal(turned, song != Placed);
+        AmpleDocument parsed = session!.Parse(song);
         int rate = FuseChainHost.ChainRate(parsed);
         int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
-        short[][] expected = await TakeOf(Placed, "final");   // every take is in the cache: only the notes are late
+        short[][] expected = await TakeOf(song, "final");   // every take is in the cache: only the notes are late
         FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
         Gated gated = new(session);
         PulseProject pulse = new(gated) { SilentRate = rate, SilentFrames = (long)FuseChainHost.SongBars(parsed) * spb, NextLine = () => 2L * spb };
-        _ = pulse.Prepare(songPath, Placed, FuseChainHost.NotesOf(parsed));
+        _ = pulse.Prepare(songPath, song, FuseChainHost.NotesOf(parsed));
         List<Stream> opened = [];
-        FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(pulse, songPath, Placed, parsed, plan, rate, 2, opened))!;
+        FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(pulse, songPath, song, parsed, plan, rate, 2, opened))!;
         try
         {
             Assert.Equal(PulseTake.Rendering, pulse.States()["chime"]);
-            int late = pulse.Late;
-            Assert.True(late >= 3, $"{late} branches wait");   // lead, chime, bell (and the reverse of the lead)
+            // every branch that is not there yet says so once; the lead inside a branch that is made again as a whole goes with it, and says nothing
+            int late = pulse.States().Count(b => b.Value == PulseTake.Rendering);
+            Assert.True(late >= 3 && pulse.Late >= late, $"{late} branches wait");   // lead, chime, bell and what plays the lead another way
             using SemaphoreSlim came = new(0);
             pulse.CameIn += _ => came.Release();
             int frames = expected[0].Length;

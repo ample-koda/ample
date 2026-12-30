@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using static Ample.Serendipity.Tests.DialogParts;
 using static Ample.Serendipity.Tests.MainWindowRig;
@@ -102,6 +103,120 @@ public sealed class HistoryActsWindowTests
         Assert.Equal(Two, rig.Song.Text);
         Assert.Equal(Two, System.IO.File.ReadAllText(rig.File("song.amplet")));
     });
+
+    [Fact]
+    public void A_branch_is_merged_block_by_block_and_a_block_that_both_changed_is_chosen() => Check(rig =>
+    {
+        Type(rig, Song("saw", "saw"));
+        Do(rig.Session.CheckpointAsync("start"));
+        Do(rig.Session.ForkAsync("idea", null));
+        Type(rig, Song("square", "saw"));
+        Do(rig.Session.CheckpointAsync("of garage"));
+        Do(rig.Window.HistoryActs.GoToLineAsync("idea"));
+        Type(rig, Song("triangle", "sine") + Synth("extra", "saw"));
+        Do(rig.Session.CheckpointAsync("of idea"));
+        Do(rig.Window.HistoryActs.GoToLineAsync("garage"));
+        rig.Expect("Merge idea into garage", window =>
+        {
+            _ = Named<TextBlock>(window, "Comes from idea");
+            Assert.Contains("bass", All<TextBlock>(window).Select(t => t.Text));
+            Invoke(Named<Button>(window, "Merge"));
+            Assert.Equal("Choose a branch for lead.", Named<TextBlock>(window, "Problem").Text);
+            Named<RadioButton>(window, "lead (song.amplet): idea").IsChecked = true;
+            Assert.False(Named<RadioButton>(window, "lead (song.amplet): garage").IsChecked);
+            Assert.Equal(string.Empty, Named<TextBlock>(window, "Problem").Text);
+            Named<Expander>(window, "What differs in lead (song.amplet)").IsExpanded = true;
+            window.UpdateLayout();
+            Assert.All(Assert.Single(All<DiffView>(window)).Panes, p => Assert.True(p.Editor.WordWrap));
+            Assert.Equal(Math.Clamp(SystemParameters.WorkArea.Width - 60, 760, 1500), window.Width);   // room for the two texts side by side
+            Picture(window, "merge");
+            Invoke(Named<Button>(window, "Merge"));
+        });
+        Do(rig.Window.HistoryActs.MergeAsync("idea"));
+        Assert.Contains("idea is merged into garage.", rig.Window.Status.Text);
+        Assert.Equal(Song("triangle", "sine") + Synth("extra", "saw"), rig.Song.Text);
+        Assert.Equal("Merged idea into garage", Now(rig).Nodes[^1].Message);
+        Assert.Equal(Now(rig).Lines.Single(l => l.Name == "idea").Head, Now(rig).Nodes[^1].OtherId);   // the graph draws the line from there
+        rig.Window.ShowHistoryGraph();
+        WpfThread.PumpUntil(() => rig.Window.SourceControlView.Listed.Count == 0, 400);   // the merge is a checkpoint: nothing is left to keep
+        Picture(rig.Window, "merge-graph");
+        rig.Window.ShowBranches("garage");
+        Do(rig.Window.RefreshHistoryAsync());
+        rig.Window.UpdateLayout();
+        BranchesView branches = All<BranchesView>(rig.Window).Single();
+        ListBoxItem merged = All<ListBoxItem>(branches).Single(i => i.Tag as string == "idea");
+        Assert.Equal("merged into garage", AutomationProperties.GetItemStatus(merged));
+        Assert.Contains("merged into garage", All<TextBlock>(merged).Select(t => t.Text));
+        Assert.DoesNotContain(All<ListBoxItem>(branches).Except([merged]), i => AutomationProperties.GetItemStatus(i).Contains("merged", StringComparison.Ordinal));
+        Picture(rig.Window, "merge-branches");
+        Do(rig.Window.HistoryActs.MergeAsync("idea"));
+        Assert.Contains("garage has everything of idea already.", rig.Window.Status.Text);
+    });
+
+    [Fact]
+    public void Another_branch_or_checkpoint_lists_no_change_that_is_not_there() => Check(rig =>
+    {
+        Do(rig.Window.RefreshChangesAsync());
+        WpfThread.PumpUntil(() => rig.Window.SourceControlView.Listed.Count == 0, 0);
+        List<string> seen = [];
+        rig.Song.DirtyChanged += () => { if (!rig.Song.Dirty) seen.AddRange(rig.Window.SourceControlView.Listed); };
+        Do(rig.Window.HistoryActs.GoToLineAsync("studio"));
+        Assert.Equal(One, rig.Song.Text);
+        Do(rig.Window.HistoryActs.GoToLineAsync("garage"));
+        Assert.Equal(Two, rig.Song.Text);
+        rig.Expect("Restore a checkpoint", window => Invoke(All<Button>(window).Single(b => b.Content as string == "Restore the checkpoint")));
+        Do(rig.Window.HistoryActs.RestoreRevisionAsync(Now(rig).Nodes.Single(n => n.Message == "first snapshot").NodeId));
+        Assert.Equal(One, rig.Song.Text);
+        Assert.Empty(seen);   // the files are those of the branch: loading them is no save
+    });
+
+    [Fact]
+    public void After_a_restore_the_history_shows_the_checkpoint_it_made() => Check(rig =>
+    {
+        string first = Now(rig).Nodes.Single(n => n.Message == "first snapshot").NodeId;
+        rig.Window.ShowHistoryGraph(first);
+        HistoryGraphView graph = All<HistoryGraphView>(rig.Window).Single();
+        Do(rig.Window.RefreshHistoryAsync());
+        Assert.Equal(first, graph.Chosen);   // a history that is read again keeps the choice
+        rig.Expect("Restore a checkpoint", window => Invoke(All<Button>(window).Single(b => b.Content as string == "Restore the checkpoint")));
+        Do(rig.Window.HistoryActs.RestoreRevisionAsync(first));
+        Do(rig.Window.RefreshHistoryAsync());
+        string made = Now(rig).Nodes[^1].NodeId;
+        Assert.NotEqual(first, made);
+        Assert.Equal(made, graph.Chosen);
+        Do(rig.Session.CheckpointAsync("the next one"));
+        Do(rig.Window.RefreshHistoryAsync());
+        Assert.Equal(Now(rig).Lines.Single(l => l.Name == "garage").Head, graph.Chosen);   // it stood where the project is, and goes on with it
+    });
+
+    [Fact]
+    public void The_undo_of_a_drop_moves_nothing_in_the_window() => Check(rig =>
+    {
+        Do(rig.Session.ForkAsync("idea", null));
+        rig.Window.UpdateLayout();
+        Rect before = Place(rig.Window.Dock);
+        Do(rig.Window.HistoryActs.DropLineAsync("idea"));
+        rig.Window.UpdateLayout();
+        Assert.Equal(Visibility.Visible, rig.Window.HistoryNotice.Visibility);
+        Assert.Equal(before, Place(rig.Window.Dock));
+        Assert.True(before.Contains(Place(rig.Window.HistoryNotice)), "the notice lies in the window, over the documents");
+        Picture(rig.Window, "drop-undo");
+
+        Rect Place(FrameworkElement part) => part.TransformToAncestor(rig.Window).TransformBounds(new Rect(part.RenderSize));
+    });
+
+    private static void Type(MainWindowRig rig, string text)
+    {
+        rig.Song.RestoreText(text, "typed");
+        Do(rig.Song.SaveAsync());
+    }
+
+    private static string Song(string lead, string bass) => "composition \"m\" { ample 4  tempo 120  master-seed 1 }\n\n" + Synth("lead", lead) + Synth("bass", bass);
+
+    private static readonly string Many = string.Join(' ', Enumerable.Repeat("C4:1/32", 24));
+
+    private static string Synth(string name, string wave) =>
+        $"synth {name} at 1 for 1 {{\n  wave {wave}\n  notes {Many} {(wave == "triangle" ? "E" : "C")}4:1/4\n}}\n\n";
 
     [Fact]
     public void An_older_checkpoint_comes_back_as_a_new_one_and_what_was_on_the_disk_is_kept() => Check(rig =>

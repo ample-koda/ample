@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { freshServer, openApp, srcText } from '../../web/tests/support';
+import { freshServer, openApp, srcText, phoneView } from '../../web/tests/support';
 
 // On a phone the long press that selects code also opens the menu of the editor. The keyboard goes away while the menu is open, and the menu closes when the page scrolls or the keyboard opens.
 freshServer();
@@ -13,7 +13,7 @@ const open = (page) => page.locator('#se-ta').evaluate((e) => {
 
 test.beforeEach(async ({ page }) => {
   await openApp(page, { reset: false });
-  await page.click('#vs-source');
+  await phoneView(page, 'Source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);
 });
 

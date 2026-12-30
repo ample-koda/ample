@@ -50,7 +50,7 @@ public interface ILineActionProvider
 public static class LineActions
 {
     /// <summary>The providers, in the order their actions are listed.</summary>
-    public static IReadOnlyList<ILineActionProvider> Providers { get; } = [new NoteLineActions(), new DrumLineActions(), new SplitLineActions()];
+    public static IReadOnlyList<ILineActionProvider> Providers { get; } = [new NoteLineActions(), new DrumLineActions(), new SplitLineActions(), new SpreadBlockActions()];
 
     private static LineContext Context(string text, int line)
     {
@@ -170,13 +170,29 @@ public sealed class SplitLineActions : ILineActionProvider
         string line = context.Lines[context.Line];
         string t = line.Trim();
         // a block head or a line with a brace of its own is left alone
-        if (t.EndsWith('{') || t.StartsWith('}') || t.StartsWith("composition", StringComparison.Ordinal)) yield break;
+        if (OneLineBlock.Read(line) is not null || t.EndsWith('{') || t.StartsWith('}') || t.StartsWith("composition", StringComparison.Ordinal)) yield break;
         IReadOnlyList<Statement> parts = Statements.Split(line, context.Version);
         if (parts.Count < 2 || parts.Any(p => p.Text is "}" or "{")) yield break;
         string indent = line[..(line.Length - line.TrimStart().Length)];
         // a comment after the last statement is part of its text (Statements.Split), so it stays on the last line
         List<string> lines = [.. parts.Select(p => indent + p.Text)];
         yield return new LineAction("line.split", $"Split into {parts.Count} lines", context.Line, context.Line, lines);
+    }
+
+    /// <inheritdoc/>
+    public IEnumerable<GutterMark> Gutter(LineContext context) => [];
+}
+
+/// <summary>A block on one line (<see cref="OneLineBlock"/>): "Write the block over several lines".</summary>
+public sealed class SpreadBlockActions : ILineActionProvider
+{
+    /// <inheritdoc/>
+    public IEnumerable<LineAction> Actions(LineContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        string line = context.Lines[context.Line];
+        if (OneLineBlock.Read(line) is not { Problem: null } form || !SpreadText.Outside(context.Lines, context.Line)) yield break;   // a section is no block
+        yield return new LineAction("block.spread", "Write the block over several lines", context.Line, context.Line, OneLineBlock.Lines(line, form));
     }
 
     /// <inheritdoc/>

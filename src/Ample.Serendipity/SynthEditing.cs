@@ -74,6 +74,7 @@ public static class SynthEditing
     public static (string? Text, string? Error) Add(AmpleDocument doc, string text, string block, string kind, string? sectionText)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        if (Edits.OnLines(doc, text, block, (d, t) => Add(d, t, block, kind, sectionText)) is { } spread) return spread;
         IReadOnlyDictionary<string, string> table = doc.Blocks.FirstOrDefault(b => b.Name == block)?.Type == "sampler" ? NewSamplerSections : NewSections;
         if (!table.TryGetValue(kind, out string? body)) return (null, $"{kind} cannot be added.");
         if (sectionText is not null) body = sectionText;
@@ -96,6 +97,7 @@ public static class SynthEditing
     public static (string? Text, string? Error) AddNested(AmpleDocument doc, string text, string block, string parentPath, string kind)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        if (Edits.OnLines(doc, text, block, (d, t) => AddNested(d, t, block, parentPath, kind)) is { } spread) return spread;
         SectionNode? parent = Find(doc.Blocks.FirstOrDefault(b => b.Name == block)?.Sections, parentPath);
         if (parent is null) return (null, $"{block} has no section {parentPath}.");
         if (parent.Sections.Any(s => s.Kind == kind)) return (null, $"{parentPath} has {Grammar.Article(kind)} {kind} already.");
@@ -164,6 +166,7 @@ public static class SynthEditing
     public static (string? Text, string? Error) Remove(AmpleDocument doc, string text, string block, string path)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        if (Edits.OnLines(doc, text, block, (d, t) => Remove(d, t, block, path)) is { } spread) return spread;
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || Sections.Find(node.Sections, path) is not { } s) return (null, $"{path} is not a section of {block}.");
         string first = doc.Lines[s.Line], last = doc.Lines[s.CloseLine];
         if (first[..s.Column].Trim().Length > 0 || last[(s.CloseColumn + 1)..].Trim().Length > 0) return (null, $"{path} shares its line with other text: remove it in the source.");
@@ -201,6 +204,7 @@ public static class SynthEditing
     public static (string? Text, string? Error) ApplyPreset(AmpleDocument doc, string text, string block, string preset)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        if (Edits.OnLines(doc, text, block, (d, t) => ApplyPreset(d, t, block, preset)) is { } spread) return spread;
         if (!Presets.TryGetValue(preset, out string? body)) return (null, $"{preset} is not a preset.");
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { Sections.Count: > 0 } node) return (null, $"{block} has no sections.");
         SectionNode first = node.Sections.MinBy(s => s.Line)!, last = node.Sections.MaxBy(s => s.CloseLine)!;

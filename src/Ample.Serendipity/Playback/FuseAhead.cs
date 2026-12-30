@@ -384,6 +384,90 @@ public sealed class FuseBranch
     /// <summary>Gets whether a seek that was asked is not done yet (the worker still moves the chain to the place).</summary>
     public bool Seeking => Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen);
 
+    /// <summary>
+    /// Gets how often the reader got silence because a seek was still on its way. That is no underrun (what is heard live goes on in time), but whoever keeps the sound must know it.
+    /// </summary>
+    public long SeekGaps => Interlocked.Read(ref seekGaps);
+
+    private long seekGaps;
+
+    // What a ring that is kept whole waits for: the rings under it, the swaps its writer plays, and the branch each swap played when they were looked up. One object, made whole and
+    // then shown: the thread that asks for it and the writer are not the same one, and three fields were seen half set
+    private sealed record Kept(FuseBranch[] Under, SwapInput[] Swaps, FuseChainVoice[] Playing);
+
+    private Kept? kept;   // null until KeepWhole has looked
+    private int asked;   // 1: KeepWhole was asked
+
+    /// <summary>
+    /// What this ring gives is kept (a page), or its frames are counted (a cut), so it takes nothing from a ring under it that is still on its way to a place: it would be silence, and
+    /// all that comes after it would be late. What is only heard does not wait: there the other sounds go on. The rings under it do the same, all the way down, and so do those of a
+    /// Pulse branch that comes in later.
+    /// </summary>
+    internal void KeepWhole()
+    {
+        if (Interlocked.Exchange(ref asked, 1) == 0) LookUnder();
+    }
+
+    /// <summary>Gets a value indicating whether it was asked to keep its frames whole (<see cref="KeepWhole"/>).</summary>
+    internal bool KeepsWhole => Volatile.Read(ref asked) == 1;
+
+    // the rings this ring's writer reads, each one kept whole too, and the swaps it plays (off the audio thread, it allocates)
+    private void LookUnder()
+    {
+        // one look: each swap is marked before its branch is read, and that one read is what is remembered. A branch that its puller takes in meanwhile is
+        // then another one than the remembered one, so the writer looks again
+        List<FuseBranch> rings = [];
+        List<(SwapInput Swap, FuseChainVoice Plays)> found = [];
+        voice.Nearest(rings, found, whole: true);
+        foreach (FuseBranch ring in rings) ring.KeepWhole();
+        Volatile.Write(ref kept, new Kept([.. rings], [.. found.Select(f => f.Swap)], [.. found.Select(f => f.Plays)]));
+    }
+
+    // the writer, before it pulls: a branch that waits comes in here and not in the middle of a pull, so that its rings are waited for before its first frame
+    private void LetComeIn()
+    {
+        if (Volatile.Read(ref kept) is not { } now) return;
+        bool other = false;
+        for (int i = 0; i < now.Swaps.Length; i++)
+        {
+            now.Swaps[i].TakeIn();
+            other |= !ReferenceEquals(now.Swaps[i].Current, now.Playing[i]);
+        }
+
+        if (other) LookUnder();
+    }
+
+    // whether this ring, or one it waits for, is still being moved: it has nothing to give yet
+    private bool OnItsWay() => Seeking || Held();
+
+    private bool Held()
+    {
+        if (Volatile.Read(ref kept) is not { } now) return false;
+        foreach (FuseBranch ring in now.Under)
+        {
+            if (Volatile.Read(ref ring.retired) == 0 && ring.OnItsWay()) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Waits for the seek that was asked, and does it when no worker does. Only for a thread that may wait (<see cref="FuseWorkers.MayWait"/>), and no longer than that thread waits
+    /// for a chunk; what is read before the seek is done is silence.
+    /// </summary>
+    /// <returns>True when no seek is on its way.</returns>
+    internal bool Settle()
+    {
+        long end = Stopwatch.GetTimestamp() + FuseWorkers.Patience;
+        while (Seeking && Volatile.Read(ref retired) == 0)
+        {
+            if (!FuseWorkers.MayWait || Stopwatch.GetTimestamp() >= end) return false;
+            if (!TryFill()) Thread.Yield();
+        }
+
+        return true;
+    }
+
     /// <summary>Gets whether the ring is being filled: a seek is on its way or it holds less than half.</summary>
     public bool Filling => Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || FreshFrames() * 2 < CapacityFrames;
 
@@ -492,10 +576,10 @@ public sealed class FuseBranch
     /// <summary>Gets the share of the ring that is filled (0 to 1).</summary>
     public double FillShare => HeldFrames / (double)CapacityFrames;
 
-    /// <summary>Gets whether a ring should be made for a chain: one with live blocks, a live sum or a tracker under it (a bare take is only copied).</summary>
+    /// <summary>Gets whether a ring should be made for a chain: one with live blocks, a live sum, a tracker or a sound in another order under it (a bare take is only copied).</summary>
     /// <param name="voice">The chain.</param>
     /// <returns>True when it is worth a worker.</returns>
-    public static bool Heavy(FuseChainVoice voice) => voice is not null && (voice.StageCount > 0 || voice.Input is IBranched || voice.WorkerOnly);
+    public static bool Heavy(FuseChainVoice voice) => voice is not null && (voice.StageCount > 0 || voice.Input is IBranched or PlacedInput { Inner: TimeSource } || voice.WorkerOnly);
 
     /// <summary>
     /// The inputs of one mixer from which a live instrument without blocks gets a ring too. One instrument is cheap enough for the audio thread; hundreds of
@@ -546,12 +630,24 @@ public sealed class FuseBranch
     /// <summary>Copies the next frames (the reader): what the ring does not have is silence and an underrun, and is dropped when it comes.</summary>
     /// <param name="into">The samples, interleaved.</param>
     /// <param name="frames">How many frames.</param>
-    /// <returns>The frames (always all of them).</returns>
+    /// <returns>The frames: all of them, or fewer when they are kept (<see cref="KeepWhole"/>) and the ring is still being moved.</returns>
     public int Read(Span<int> into, int frames)
+    {
+        int got = ReadQuietly(into, frames, fewer: true);
+        AskForMore();
+        return got;
+    }
+
+    /// <summary>
+    /// Reads for a reader that cannot come back for frames (a sum, a key): what is not there is silence, and is dropped when it comes, so that the reader stays in time
+    /// with what it plays beside it. Also for a ring that is kept whole.
+    /// </summary>
+    /// <param name="into">The samples, interleaved.</param>
+    /// <param name="frames">How many frames: all of them are given.</param>
+    public void ReadInTime(Span<int> into, int frames)
     {
         ReadQuietly(into, frames);
         AskForMore();
-        return frames;
     }
 
     /// <summary>Wakes a worker when the ring has room for a chunk (the reader, after its read).</summary>
@@ -566,7 +662,9 @@ public sealed class FuseBranch
     /// <summary>The same read without waking a worker: a sum reads all its rings first and then asks for more (<see cref="AskForMore"/>).</summary>
     /// <param name="into">The samples, interleaved.</param>
     /// <param name="frames">How many frames.</param>
-    internal void ReadQuietly(Span<int> into, int frames)
+    /// <param name="fewer">Whether it may give fewer frames than asked.</param>
+    /// <returns>The frames.</returns>
+    internal int ReadQuietly(Span<int> into, int frames, bool fewer = false)
     {
         int done = 0;
         Waiting wait = default;
@@ -626,12 +724,15 @@ public sealed class FuseBranch
                 }
             }
 
+            // no silence for frames that are kept: the reader comes back for them
+            if (fewer && Volatile.Read(ref kept) is not null && Volatile.Read(ref retired) == 0 && OnItsWay()) return done;
             into[(done * channels)..(frames * channels)].Clear();
             if (Volatile.Read(ref doneGen) == wantedGen && !align)
             {
                 debt += frames - done;   // a seek still on its way is silence by design; an empty ring is a miss
                 Interlocked.Increment(ref underruns);
             }
+            else Interlocked.Increment(ref seekGaps);
 
             if (expect >= 0) expect += frames - done;
             if (heardAt >= 0) heardAt += frames - done;
@@ -641,6 +742,7 @@ public sealed class FuseBranch
         // a branch that fell behind by more than twice its ring and fills at real time would pay the debt with every chunk for good (a silent bus, Forever
         // Electric 2026-12-17): it stutters instead (the owner's default): it moves to a ring ahead of the reader, a short gap, and is heard in time again
         if (debt > 2L * CapacityFrames && heardAt >= 0 && !align) Resync();
+        return frames;
     }
 
     /// <summary>Asks the branch to play from a take frame (the reader's thread, or before anything reads): the worker moves the chain, the old frames are dropped.</summary>
@@ -712,6 +814,7 @@ public sealed class FuseBranch
     /// <returns>True when a worker should take it.</returns>
     internal bool Wants() =>
         Volatile.Read(ref retired) == 0 && Volatile.Read(ref busy) == 0
+        && (Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || !Held())
         && (Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || CapacityFrames - HeldFrames >= Math.Min(ChunkFrames, CapacityFrames));
 
     /// <summary>Pulls one chunk of the chain into the ring (the writer: whoever holds it; a worker, or a reader that may wait).</summary>
@@ -734,6 +837,8 @@ public sealed class FuseBranch
                 sought = true;
             }
 
+            LetComeIn();
+            if (Held()) return sought;
             long free = CapacityFrames - (written - Volatile.Read(ref read));   // Z106: a hot ring holds only its short depth
             if (free <= 0) return sought;
             FeedTakes();
@@ -745,8 +850,8 @@ public sealed class FuseBranch
             }
 
             // its takes are not read ahead yet: nothing is pulled, so it does not slip
-            int n = (int)Math.Min(Math.Min(ChunkFrames, free), Math.Max(1, voice.Input.Contiguous()));
-            long first = voice.Input.NextFrame();
+            int n = (int)Math.Min(Math.Min(ChunkFrames, free), Math.Max(1, voice.Contiguous()));
+            long first = voice.NextFrame();
             Span<int> s = scratch.AsSpan(0, n * channels);
             s.Clear();
             long began = Stopwatch.GetTimestamp();

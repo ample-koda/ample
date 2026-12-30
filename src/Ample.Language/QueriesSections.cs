@@ -117,7 +117,8 @@ public static partial class Queries
     /// the word is no path of a section of the block.</summary>
     private static Location? SectionDefinition(AmpleDocument doc, int line, int col)
     {
-        BlockNode? owner = doc.Blocks.FirstOrDefault(b => b.Line < line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1) && b.Sections.Count > 0);
+        BlockNode? owner = doc.Blocks.FirstOrDefault(
+            b => (b.Line < line - 1 || (b.Line == line - 1 && b.CloseLine == b.Line)) && (b.CloseLine < 0 || b.CloseLine >= line - 1) && b.Sections.Count > 0);
         if (owner is null) return null;
         string word = SectionWordAt(Line(doc, line), col);
         if (!word.Contains('.', StringComparison.Ordinal) && owner.Sections.SelectMany(s => s.All().Prepend(s)).All(s => s.Path != word)) return null;

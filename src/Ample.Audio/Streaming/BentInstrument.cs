@@ -57,6 +57,9 @@ internal sealed class BentInstrument : ISeekableInstrument
     /// <summary>Gets the straight twin that plays the notes without their bends.</summary>
     internal ISeekableInstrument Inner => inner;
 
+    /// <summary>Gets how many frames after a sample are read of the straight twin before that sample is given.</summary>
+    internal int Ahead => size;
+
     /// <inheritdoc/>
     public string BlockType => inner.BlockType;
 

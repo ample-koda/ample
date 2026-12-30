@@ -31,7 +31,7 @@ Serendipity (the desktop app) can show the song as moving light in a window of i
 
 The arrow keys or a click change the scene (a radial spectrum, a stem constellation, a ribbon and a tunnel); one scene flows into the next, and while a song plays the change lands on a beat. A turns on the automatic change at the start of each section. F11 or a double click make the window full screen, and Esc brings it back.
 
-There is also an experimental way to play without building the whole song first, described in [Pulse and its modes](pulse). A standard release does not have it.
+There is also an experimental way to play without building the whole song first, described in [Pulse and its modes](pulse). It is in Serendipity (the desktop app), not in AMPLE in the browser.
 
 ### The bar on top
 

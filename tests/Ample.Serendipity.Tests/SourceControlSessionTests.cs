@@ -216,6 +216,7 @@ public sealed class SourceControlSessionTests : IDisposable
             () => session.RunDangerAsync(DangerRequest.Cleanup(), new DangerPlan("a", [], "b", "c"), "c", "d"), () => session.WorkingChangesAsync(),
             () => session.SavedTextAsync("song.amplet"), () => session.CheckpointAsync("x", ["song.amplet"]),
             () => session.RestoreRevisionAsync("studio"), () => session.RenameLineAsync("a", "b"),
+            () => session.ReadMergeAsync("a"),
         ];
         foreach (Func<Task> act in all) Assert.Contains("Source control is off", (await Assert.ThrowsAsync<AmpleException>(act)).Message);
     }

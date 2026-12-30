@@ -56,13 +56,19 @@ public sealed partial class FuseChainVoice
             any = true;
         }
 
-        if (any) FuseBranch.MarkHot(Branches(), [block]);
+        if (any) HearSoon(block);
         return any;
     }
 
     // whether a synth 2.0 in this tree follows a key made from the block: its key take would stay the old one, so the tree is made again
     private bool FollowedBy(string block) =>
         Tree().Any(v => (v.input is PlacedInput placed ? placed.Inner : v.input) is InstrumentInput { KeyReads: { } reads } && reads.Contains(block));
+
+    /// <summary>Gets every place of this tree where an instrument plays live, with the name of its block.</summary>
+    /// <returns>The places.</returns>
+    internal IReadOnlyList<(string Block, InstrumentInput Played)> InstrumentInputs() =>
+        [.. Tree().Select(v => (Block: v.SourceBlock ?? string.Empty, Played: (v.input is PlacedInput placed ? placed.Inner : v.input) as InstrumentInput))
+            .Where(p => p.Block.Length > 0 && p.Played is not null).Select(p => (p.Block, p.Played!))];
 
     /// <summary>Gets the names of the instruments that play live in this tree (not from their take): a knob on one of them is turned while it plays.</summary>
     /// <returns>The block names.</returns>
@@ -115,7 +121,7 @@ public sealed partial class FuseChainVoice
             if (!place.Retune(twin)) return false;
         }
 
-        FuseBranch.MarkHot(Branches(), [block]);
+        HearSoon(block);
         return true;
     }
 
@@ -134,9 +140,16 @@ public sealed partial class FuseChainVoice
         return places;
     }
 
-    /// <summary>Makes the rings ahead of a block short, so that what it plays now is heard soon.</summary>
+    /// <summary>Makes the rings ahead of a block short, so that what it plays now is heard soon; what a source played ahead of it for another order is played again.</summary>
     /// <param name="block">The block.</param>
-    internal void HearSoon(string block) => FuseBranch.MarkHot(Branches(), [block]);
+    internal void HearSoon(string block)
+    {
+        FuseBranch.MarkHot(Branches(), [block]);
+        foreach (FuseChainVoice v in Tree())
+        {
+            if ((v.input is PlacedInput placed ? placed.Inner : v.input) is TimeSource turned) turned.Changed(block);
+        }
+    }
 
     /// <summary>
     /// Hands changed plugin parameters to the plugin-instrument twin of a block wherever it plays in this tree (any thread but the audio thread): no new twin and no
@@ -160,7 +173,7 @@ public sealed partial class FuseChainVoice
             any = true;
         }
 
-        if (any) FuseBranch.MarkHot(Branches(), [block]);
+        if (any) HearSoon(block);
         return any;
     }
 
@@ -192,14 +205,77 @@ public sealed partial class FuseChainVoice
             }
 
             if (!v.Makers.TryGetValue(node.Name, out Maker? make)) continue;
-            if (make(node, values, channelMode) is not { } fresh) return false;
+            if (StreamingEffects.WithPlaces(() => make(node, values, channelMode), out PlacesAhead ahead) is not { } fresh) return false;
             // under the top the branches are lined up by their look-ahead: a turn that changes it needs the tree made again
             Stage? now = Array.Find(Volatile.Read(ref v.stages), s => s.Block == node.Name);
             if (now is null || (v != this && now.Effect.LatencyFrames != fresh.LatencyFrames)) return false;
-            any |= v.Retune(node.Name, fresh);
+            any |= v.RetuneWhenKnown(node.Name, fresh, ahead, () => FuseBranch.MarkHot(Branches(), [node.Name]));
         }
 
-        if (any) FuseBranch.MarkHot(Branches(), [node.Name]);
+        if (any) HearSoon(node.Name);
         return any;
+    }
+
+    // the turns that wait for their running counts, by block
+    private readonly Dictionary<string, WaitingTurn> waitingTurns = new(StringComparer.Ordinal);
+
+    /// <summary>A twin that is worked out, and the newest one that came meanwhile.</summary>
+    private sealed class WaitingTurn
+    {
+        public (IStreamingEffect Fresh, PlacesAhead Ahead)? Next { get; set; }
+    }
+
+    /// <summary>
+    /// Retunes a block once the running counts of its new twin reach the place that is heard; until then the block plays on as it was. While a value is
+    /// dragged the twin that is worked out is heard when it is ready, and then the newest one: the ones between are left out.
+    /// </summary>
+    private bool RetuneWhenKnown(string block, IStreamingEffect fresh, PlacesAhead ahead, Action heard)
+    {
+        bool Known(PlacesAhead counts) => counts.Reach(Own(Interlocked.Read(ref lastFrame)));
+        WaitingTurn mine = new();
+        lock (waitingTurns)
+        {
+            if (Known(ahead))
+            {
+                waitingTurns.Remove(block);
+                return Retune(block, fresh);
+            }
+
+            if (Array.FindIndex(Volatile.Read(ref stages), s => s.Block == block) < 0) return false;
+            if (waitingTurns.TryGetValue(block, out WaitingTurn? waiting))
+            {
+                waiting.Next = (fresh, ahead);
+                return true;
+            }
+
+            waitingTurns[block] = mine;
+        }
+
+        async Task Later()
+        {
+            (IStreamingEffect Fresh, PlacesAhead Ahead) now = (fresh, ahead);
+            while (true)
+            {
+                now.Ahead.Ask();
+                long until = Environment.TickCount64 + 30_000;   // a hang limit: the twin then walks there itself
+                while (!Known(now.Ahead) && Environment.TickCount64 < until) await Task.Delay(5).ConfigureAwait(false);
+                bool more;
+                lock (waitingTurns)
+                {
+                    if (waitingTurns.GetValueOrDefault(block) != mine) return;   // a turn that had to wait for nothing went before it
+                    Retune(block, now.Fresh);
+                    more = mine.Next is not null;
+                    if (mine.Next is { } next) (now, mine.Next) = (next, null);
+                    else waitingTurns.Remove(block);
+                }
+
+                heard();
+                if (!more) return;
+            }
+        }
+
+        // fire-and-forget-ok: it only waits and hands the twin over; nothing in it throws
+        _ = Later();
+        return true;
     }
 }

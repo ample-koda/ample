@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 namespace Ample.Serendipity.UiTests;
 
 /// <summary>The language help of the source editor through the real window: IntelliSense while typing, find all references and rename.</summary>
+[StudioCloses]
 public sealed class SourceEditorAssistTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
@@ -135,7 +136,7 @@ public sealed class SourceEditorAssistTests(ITestOutputHelper output)
         studio.Keys(VirtualKeyShort.RETURN);
         studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Wait, Poll).Result);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_S);
-        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(song).Contains("kit ample-legacy-v0.1.32", StringComparison.Ordinal), Wait, Poll).Result, File.ReadAllText(song));
-        Assert.DoesNotContain("kit ample-circuit", File.ReadAllText(song), StringComparison.Ordinal);
+        UiAssert.True(Retry.WhileFalse(() => StudioApp.TextOf(song).Contains("kit ample-legacy-v0.1.32", StringComparison.Ordinal), Wait, Poll).Result, StudioApp.TextOf(song));
+        Assert.DoesNotContain("kit ample-circuit", StudioApp.TextOf(song), StringComparison.Ordinal);
     }
 }

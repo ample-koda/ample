@@ -15,15 +15,21 @@ import { addSound, asWav, barsFor, connectsNew, fileSeconds, placeSoundFile, set
 import { isSound } from '../lib/route-targets.mjs';
 import { CRUMB_ROOM, crumbScale } from '../lib/crumb-scale.mjs';
 import { clampZoom } from '../lib/board-zoom.mjs';
+import { frame } from './phone-frame.js';
 import { getZoomLimits, HEAD, ROW, W, baseWidth, sizes, compatible, fitView, fitPhoneView, fitReadableView, linkPath, nodeHeight, nodeWidth, nodesInRect, portPos, snap, toWorld, zoomAt, align, distribute, bounds } from './geometry.js';
 import { containerView } from './graph.js';
 import { expandGroup, exposeInput, exposeOutput, makeGroup, moveOnCanvas, nameGroupPort, playGroupOutput, removeGroups } from './view-edits.js';
 import { S, tplOf, bakeDynamicHelpers, blockReadsClock, quiet, saveSizeSoon, setPinned, subscribeProgress, build, container, pinUnplaced, current, edit, editAll, flat, notify, notifySelection, readOnly, songEdits, graphBroken, blockProblems, select, undo, redo, enterModule, setModuleLevel, applyText, openDoc, enterMidiVariant } from './store.js';
+import { runEdit } from './edit-acts.js';
+import { boardWhy, duplicateBlocks, initBoardEdit } from './board-edit.js';
 import { gotoSource, showBlockStatusError } from './panels.js';
 import { openBlock, openBlockEditor } from './open-block.js';
 import { behaviour } from './workflow.js';
 import { componentMenuItems } from './components.js';
 import { registerPlaybackAudio } from './playback-volume.js';
+import { blockWaveArt } from './block-wave-art.js';
+import { blockWaveStyle } from './block-waves.js';
+import { blockColour, groupColour, setBlockColour } from './block-colour.js';
 import { download, drawPeaks, peaksOf, playerState, seekTake, stop, toggle, playLivePreview, updateLivePreview, setAuditionBlock, onPlayer } from './player.js';
 import { liveEffectGraph } from './studio/preview/audio.js';
 import { previewSongBars } from '../lib/master-tail.mjs';
@@ -97,24 +103,114 @@ export function applyView() {
   cv.style.backgroundSize = `${g}px ${g}px`;
   cv.style.backgroundPosition = `${S.view.x}px ${S.view.y}px`;
   $('#z-pct').textContent = `${Math.round(S.view.k * 100)}%`;
+  // below this the words of a card cannot be read: the card shows its name alone, large
+  const far = S.view.k < 0.4;
+  world.classList.toggle('far', far);
+  if (far) world.style.setProperty('--k', S.view.k);
   drawMini();
+  placeHint();
+}
+
+/** The help at the foot gives way: it is not shown where it would lie over a block. */
+function placeHint() {
+  const hint = $('#hint'), { x, y, k } = S.view;
+  if (!hint?.offsetHeight) return;
+  const left = hint.offsetLeft, top = hint.offsetTop, right = left + hint.offsetWidth, bottom = top + hint.offsetHeight;
+  hint.classList.toggle('crowded', top < viewSwitchBand() || current().nodes.some((n) => n.x * k + x < right && (n.x + nodeWidth(n)) * k + x > left
+    && n.y * k + y < bottom && (n.y + nodeHeight(n)) * k + y > top));
 }
 
 // the view switcher (Blocks / Source / ...) floats at the top of the canvas: a fitted view keeps that band free so no block title ends up under it
-const VIEW_SWITCH_BAND = 44;
+// the room the row of views takes at the top of the board: it stands lower and is higher on a narrow screen with a finger
+function viewSwitchBand() {
+  const row = document.getElementById('vswitch')?.getBoundingClientRect(), board = canvasRect();
+  return row?.height && row.top - board.top < board.height / 2 ? Math.max(44, row.bottom - board.top + 4) : 44;
+}
+
+// the room of the same row where it stands at the foot of the board
+function footBand() {
+  const row = document.getElementById('vswitch')?.getBoundingClientRect(), board = canvasRect();
+  return row?.height && row.top - board.top >= board.height / 2 ? Math.max(0, board.bottom - row.top) : 0;
+}
+
+/** The map and the zoom buttons lie over the corner at the bottom right: a fitted graph with a block under them moves up as far as there is room above it. */
+function clearOfCorner() {
+  const board = canvasRect(), { x, y, k } = S.view, nodes = current().nodes;
+  const corner = [$('#mini'), $('#zoomctl')].filter((e) => e?.offsetHeight).map((e) => e.getBoundingClientRect());
+  if (!corner.length || !nodes.length) return;
+  const left = Math.min(...corner.map((r) => r.left)) - board.left, top = Math.min(...corner.map((r) => r.top)) - board.top;
+  const under = nodes.filter((n) => (n.x + nodeWidth(n)) * k + x > left).map((n) => (n.y + nodeHeight(n)) * k + y + 8 - top);
+  const room = bounds(nodes).y0 * k + y - viewSwitchBand();
+  S.view.y -= Math.max(0, Math.min(room, Math.max(0, ...under)));
+}
 
 /** all: the whole graph in view, however small; otherwise a phone starts at a readable zoom at the top left (the Fit button and the F key ask for all) */
 export function fit(all = false) {
   const r = canvasRect();
-  S.view = (all === true ? fitView : fitPhoneView)(current().nodes, { width: r.width, height: r.height }, 60, VIEW_SWITCH_BAND);
+  // a phone lying down is wide and low: the whole graph would be too small to read there too
+  const nodes = current().nodes, size = { width: r.width, height: r.height - footBand() };
+  S.view = (all === true || frame() ? fitView : fitPhoneView)(nodes, size, 60, viewSwitchBand());
+  // too small to read on a phone: a readable part of the graph instead of the whole of it
+  if (frame() && all !== true && nodes.length && S.view.k < 0.5) firstSight(r);
+  else startWhenCut(r, nodes);
+  if (!frame()) clearOfCorner();
+  if (all !== true) showSomething(r);   // a narrow board that starts at the top left of a wide graph can show bare canvas
+  fitted = viewText();
+  refit = () => fit(all);
   applyView();
+}
+
+// the view that the last fit made: while nobody moved it, a board that changes height (the mixer under it) is fitted again
+let fitted = '', refit = null;
+const viewText = () => `${S.view.x},${S.view.y},${S.view.k}`;
+
+/** A graph that even the smallest zoom cannot hold starts at its first block, not cut off at both ends. */
+function startWhenCut(r, nodes) {
+  const b = bounds(nodes), { k } = S.view;
+  if (!b) return;
+  if ((b.y1 - b.y0) * k > r.height - viewSwitchBand()) S.view.y = viewSwitchBand() + 4 - b.y0 * k;
+  if ((b.x1 - b.x0) * k > r.width) S.view.x = 16 - b.x0 * k;
 }
 
 export function fitInitialView() {
   const r = canvasRect();
-  S.view = fitReadableView(current().nodes, { width: r.width, height: r.height }, VIEW_SWITCH_BAND);
+  S.view = fitReadableView(current().nodes, { width: r.width, height: r.height - footBand() }, viewSwitchBand());
+  fitted = viewText();
+  refit = fitInitialView;
   applyView();
 }
+
+/** The chosen block, or the leftmost one, at a readable zoom with what stands beside it, in the middle of the board under its name. */
+function firstSight(r) {
+  const nodes = current().nodes, k = 0.7;
+  const first = nodes.find((n) => n.id === S.sel) ?? nodes.reduce((a, b) => (b.x < a.x ? b : a));
+  const wide = (r.width - 32) / k, high = (r.height - viewSwitchBand() - 16) / k;
+  const top = first.y + nodeHeight(first) / 2 - high / 2;
+  const inside = (at, from, size) => at >= from && at <= from + size;
+  const near = nodes.filter((n) => inside(n.x + nodeWidth(n) / 2, first.x, wide) && inside(n.y + nodeHeight(n) / 2, top, high));
+  const b = bounds(near.length ? near : [first]);
+  S.view = { k, x: (r.width - (b.x1 - b.x0) * k) / 2 - b.x0 * k,
+    y: viewSwitchBand() + (r.height - viewSwitchBand() - (b.y1 - b.y0) * k) / 2 - b.y0 * k };
+}
+
+/** A board panned to where no block is shows a readable part of the graph again. */
+function showSomething(r) {
+  const { x, y, k } = S.view, nodes = current().nodes;
+  const seen = (n) => n.x * k + x < r.width && (n.x + nodeWidth(n)) * k + x > 0 && n.y * k + y < r.height && (n.y + nodeHeight(n)) * k + y > 0;
+  if (nodes.length && !nodes.some(seen)) firstSight(r);
+}
+
+// a phone shows the blocks for the first time at a size that can be read, at the chosen block when there is one
+document.addEventListener('ample:view', (event) => {
+  if (event.detail !== 'blocks' || !frame()) return;
+  requestAnimationFrame(() => {
+    if (!world) return;
+    const chosen = current().nodes.find((n) => n.id === S.sel);
+    if (S.view.k < 0.5) { if (chosen) focusNode(chosen); else fit(); return; }
+    showSomething(canvasRect());
+    applyView();
+  });
+});
 
 // a change of the zoom settings: the board that is zoomed past the new limits comes back inside them at once
 document.addEventListener('ample:board-zoom', () => {
@@ -167,6 +263,7 @@ export function renderGraph() {
     return;
   }
   const focused = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('node') ? document.activeElement.dataset.id : null;
+  const typed = keptName();
   world.querySelectorAll('.node').forEach((n) => { n.querySelector('.volume-controls')?.dispose?.(); n.remove(); });
   v.nodes.forEach((n) => world.append(nodeEl(n)));
   if (focused) {
@@ -181,6 +278,7 @@ export function renderGraph() {
   $('#canvaswrap').classList.toggle('romode', readOnly());
   $('#canvaswrap').classList.toggle('broken', graphBroken());
   if (linkMark) linkMark();   // a link is being dragged: the new ports get their marks again
+  if (typed) typeOn(typed);
 }
 
 /** The sound lines of a group (the audio ones), each with the block behind it. */
@@ -321,9 +419,36 @@ function fitBlockTitle(element, text, width) {
   element.style.fontSize = `${size}px`;
 }
 
-function inlineRename(n, title, event) {
-  if (n.proxy || n.isGroup || n.isModule || readOnly() || n.flags.includes('lock')) return;
-  event.preventDefault(); event.stopPropagation();
+let renaming = null;   // { id, input, place }: the block whose name is being typed on the board, and the place it is in
+
+/** What the board shows: the project, the song and the module with the way into it. An id says which block only together with this. */
+const shownPlace = () => JSON.stringify([S.project?.id, S.path, S.modulePath, S.moduleStack.map((m) => m.instance)]);
+
+/**
+ * The name that is being typed, taken from its field before the board is drawn again: a field that goes would end the renaming with half
+ * a name. The board of another project, song or module does not get it, also not when it has a block of the same name.
+ */
+function keptName() {
+  if (!renaming) return null;
+  const { id, input, place } = renaming, { value, selectionStart, selectionEnd } = input, focused = document.activeElement === input;
+  input.onblur = null;
+  renaming = null;
+  return focused && place === shownPlace() ? { id, value, selectionStart, selectionEnd } : null;
+}
+
+/** Goes on with that name in the new card of the block; a block that is gone or locked now has no name to type. */
+function typeOn({ id, value, selectionStart, selectionEnd }) {
+  const n = nodeById(id), title = world.querySelector(`.node[data-id="${CSS.escape(id)}"] .nh .t`);
+  const input = n && title ? inlineRename(n, title) : null;
+  if (!input) return;
+  input.value = value;
+  input.oninput();
+  input.setSelectionRange(selectionStart, selectionEnd);
+}
+
+function inlineRename(n, title) {
+  if (n.proxy || n.isGroup || n.isModule || readOnly() || n.flags.includes('lock')) return null;
+  const place = shownPlace();
   const input = el('input', { type: 'text', value: n.id, className: 'node-title-editor', 'aria-label': 'Rename block' });
   title.replaceWith(input);
   const fitTitle = () => fitBlockTitle(input, input.value, baseWidth(n) - 40);
@@ -331,17 +456,20 @@ function inlineRename(n, title, event) {
   input.onpointerdown = (pointer) => pointer.stopPropagation();
   input.onkeydown = (key) => {
     key.stopPropagation();
-    if (key.key === 'Escape') { key.preventDefault(); renderGraph(); }
+    if (key.key === 'Escape') { key.preventDefault(); input.onblur = null; renaming = null; renderGraph(); }
     if (key.key === 'Enter') { key.preventDefault(); input.blur(); }
   };
   input.onblur = async () => {
+    renaming = null;
     const requested = input.value.trim();
-    if (!requested || requested === n.id) { renderGraph(); return; }
+    if (!requested || requested === n.id || place !== shownPlace()) { renderGraph(); return; }
     const unique = freeName(requested);
     if (unique !== requested) toast(`That name is already used; renamed this block to ${unique}.`);
     if (!await edit([{ type: 'rename', block: n.id, newName: unique }])) renderGraph();
   };
-  input.focus(); input.select();
+  renaming = { id: n.id, input, place };
+  input.focus({ preventScroll: true }); input.select();
+  return input;
 }
 
 /** A mixer grows lanes when its grip is dragged down and loses empty lanes when it is dragged up; lanes that are in use stay (never fewer than 4). */
@@ -535,6 +663,7 @@ function nodeEl(n) {
       d.append(el('span', { className: 'node-errmark', textContent: '!', title: errs.map((p) => `${p.code} ${p.message}${p.hint ? '\n' + p.hint : ''}`).join('\n\n'), 'aria-label': `${errs.length} error(s) in this block` }));
     } else if (problems.some((p) => p.severity === 'warning')) d.classList.add('warn');
   }
+  if (!n.proxy) setBlockColour(d, n.isGroup ? groupColour(n.id) : blockColour(n.id, n.params));
   d.tabIndex = n.proxy ? -1 : 0;
   d.setAttribute('role', 'group');
   { const tint = n.proxy ? '' : tintOf(n.params); if (tint) { d.classList.add('tinted'); d.style.setProperty('--tint', tintColour(tint)); d.dataset.tint = tint; } }
@@ -544,7 +673,7 @@ function nodeEl(n) {
   const head = el('div', { className: 'nh' });
   const title = el('span', { className: 't', textContent: n.title, title: n.title });
   fitBlockTitle(title, n.title, baseWidth(n) - 50);
-  title.ondblclick = (event) => { event.preventDefault(); event.stopPropagation(); inlineRename(n, title, event); };
+  title.ondblclick = (event) => { event.preventDefault(); event.stopPropagation(); inlineRename(n, title); };
   const status = statOf(n);
   const statusButton = el('button', { type: 'button', className: `node-status ${status.bad ? status.cls === 'blocked' ? 'blocked' : 'invalid' : status.cls}`,
       textContent: status.bad ? '!' : n.disabledBy || n.flags.includes('disabled') ? '-' : '',
@@ -832,11 +961,13 @@ function nodeEl(n) {
       bg.onpointerdown = (ev) => { ev.stopPropagation(); bg.setPointerCapture(ev.pointerId); seek(ev); bg.onpointermove = (move) => { if (move.buttons & 1) seek(move); }; bg.onpointerup = () => { bg.onpointermove = null; bg.onpointerup = null; }; };
       bg.onkeydown = (ev) => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return; ev.preventDefault(); const state = playerState(), fraction = state.take === take && state.duration ? state.time / state.duration : 0; seekTake(take, ev.key === 'Home' ? 0 : ev.key === 'End' ? 1 : fraction + (ev.key === 'ArrowRight' ? 0.02 : -0.02)).catch((e) => toast(e.message)); };
       pl.append(pb, more, bg);
+      d.dataset.waves = blockWaveStyle();
       f.append(pl);
       // the waveform is asked for when the block comes into view: a song with 40 blocks does not ask for 40 waveforms at once
       whenVisible(wave, () => peaksOf(take, 320).then(async (p) => {
         if (!wave.isConnected) return;
         drawPeaks(wave, p.peaks, getComputedStyle(document.documentElement).getPropertyValue('--acc').trim());
+        blockWaveArt(d, p.peaks);
         // the joins of a loop over the waveform, in the colour of the seam port, with their seconds on hover
         if (n.tpl !== 'import-audio') return;
         try {
@@ -1279,11 +1410,17 @@ function realLinksOf(l) {
   return flat().links.filter((real) => sourceMatches(real) && targetMatches(real));
 }
 
+/** Takes away the link that is chosen, if one is. */
+export async function deleteChosenLink() {
+  const l = current().links.find((x) => linkId(x) === S.selLink);
+  if (l) await deleteLink(l);
+}
+
 export async function deleteLink(l) {
   const real = realLinksOf(l);
-  if (!real.length) { toast('This connection could not be found in the song.'); return; }
+  if (!real.length) { toast('This connection could not be found in the song.'); return false; }
   S.selLink = null;
-  await edit([...pinUnplaced(), ...real.map((ref) => ({ type: 'disconnect', to: ref.to, input: ref.inName }))]);
+  return await edit([...pinUnplaced(), ...real.map((ref) => ({ type: 'disconnect', to: ref.to, input: ref.inName }))]);
 }
 
 /* ---------- blocks ---------- */
@@ -1389,7 +1526,7 @@ async function convertMidiToSong(n) {
   } catch (error) { toast(error.message || String(error)); }
 }
 
-async function importMidiBlock(x, y) {
+export async function importMidiBlock(x, y) {
   try {
     const files = (await api.get('/api/project/files')).map(f => f.path).filter(p => /\.midi?$/i.test(p));
     if (!files.length) { toast('Add a .mid or .midi file to this project first.'); return; }
@@ -1514,6 +1651,11 @@ async function dropOutsideFile(file, x, y, alone) {
   if (done[0]?.path) await useFileInSong(done[0].path, { x, y, alone });
 }
 
+const pasteRow = () => {
+  const why = boardWhy('paste');
+  return { label: 'Paste', hint: 'Ctrl+V', disabled: Boolean(why), reason: why ?? '', fn: () => runEdit('paste', $('#cv')) };
+};
+
 /** Delete removes the selected blocks (a block that another block still reads from is refused); with `force` (Ctrl+Delete) the links that leave the blocks are taken away first, so they can go. */
 export async function deleteSelected(force = false) {
   const ids = [...S.selSet].filter((id) => { const n = nodeById(id); return n && !n.proxy && !n.isGroup && !n.isMidiEventNode; });
@@ -1529,42 +1671,54 @@ export async function deleteSelected(force = false) {
 /** Copies a block (the menu item Duplicate); a clip with stable random names asks what the copy should do with them. */
 export const duplicateBlock = (n) => duplicate(n);
 
-/** Copies every selected block, as one step of Undo; the copies are selected, so the same key goes on from there. */
+/** Copies every selected block, as one step of Undo, with the links among them; the copies are selected, so the same key goes on from there. */
 export async function duplicateSelected() {
   if (readOnly()) { toast('The song has errors: it is read-only until they are fixed.'); return; }
   const chosen = [...S.selSet].map((id) => nodeById(id)).filter((n) => n && !n.proxy && !n.isGroup && !n.isMidiEventNode);
   if (!chosen.length) { toast('Select blocks first (Ctrl+A).'); return; }
   if (chosen.length === 1) { await duplicate(chosen[0]); return; }
-  const taken = new Set();
-  const named = chosen.map((n) => {
-    let name = freeName(`${n.id}-copy`);
-    for (let i = 2; taken.has(name); i++) name = freeName(`${n.id}-copy-${i}`);
-    taken.add(name);
-    return { n, name };
-  });
-  const ops = named.flatMap(({ n, name }) => [
-    { type: 'copyBlock', block: n.id, newName: name },
-    { type: 'setLayout', block: name, x: snap(n.x + 30), y: snap(n.y + 30) },
-  ]);
-  if (!(await editAll(ops))) return;
-  S.selSet = new Set(taken);
-  S.sel = named.at(-1).name;
+  await duplicateBlocks(chosen);
+}
+
+/** Delete of the key and of the palette: the chosen link, else the chosen blocks; says what went. */
+async function deleteChosen(withLinks) {
+  if (S.selLink) {
+    const link = current().links.find((x) => linkId(x) === S.selLink);
+    if (link && await deleteLink(link)) toast('Link removed. Press Ctrl+Z to undo.');
+    return;
+  }
+  const count = S.selSet.size;
+  if (await deleteSelected(withLinks) !== false) toast(`Removed ${count} item${count === 1 ? '' : 's'}. Press Ctrl+Z to undo.`);
+}
+
+function deselectBoard() {
+  if (!S.selSet.size && !S.selLink) toast('Nothing is selected.');
+  select(null);
   notify();
 }
 
 /** The keys of the board, listed with all the others (web/app/keymap.js). */
 function registerKeys() {
   const run = {
-    'board-delete': () => deleteSelected(false),
-    'board-delete-links': () => deleteSelected(true),
+    'board-delete': () => deleteChosen(false),
+    'board-delete-links': () => deleteChosen(true),
     'board-select-all': () => selectAll(),
     'board-fit': () => fit(true),
     'board-group': () => groupKey(false),
     'board-ungroup': () => groupKey(true),
     'board-up': () => up(),
   };
-  registerBoardCommands((id) => run[id]?.());
-  commandsOf('board', { active: () => V.mode === 'blocks', duplicate: duplicateSelected, deselect: () => { select(null); notify(); } });
+  // why a command of the palette can do nothing now: it is shown grey with this reason
+  const locked = () => (readOnly() ? 'The song is read-only.' : null);
+  const why = {
+    'board-delete': () => locked() ?? (S.selSet.size || S.selLink ? null : 'Choose a block or a link first.'),
+    'board-delete-links': () => locked() ?? (S.selSet.size ? null : 'Choose a block first.'),
+    'board-ungroup': () => locked() ?? (S.sel && nodeById(S.sel)?.isGroup ? null : 'Choose a group first.'),
+    'board-up': () => (S.moduleStack.length || S.stack.length > 1 ? null : 'You are not inside a group.'),
+  };
+  registerBoardCommands((id) => run[id]?.(), (id) => why[id]?.() ?? null);
+  initBoardEdit();
+  commandsOf('board', { active: () => V.mode === 'blocks', duplicate: duplicateSelected, deselect: deselectBoard });
 }
 
 async function duplicate(n) {
@@ -1851,6 +2005,8 @@ function nodeMenuItems(n, e) {
     const allPinned = ids.every((id) => S.pins.has(id));
     items.push(ed({ label: allPinned ? (ids.length > 1 ? `Unpin ${ids.length} blocks` : 'Unpin') : (ids.length > 1 ? `Pin ${ids.length} blocks in place` : 'Pin in place'),
       title: 'A pinned block keeps its place: it is not moved by dragging or by Auto format, and Auto format arranges the others around it', fn: () => setPinned(ids, !allPinned) }));
+    const act = (name, label, hint) => ({ label, hint, fn: () => { if (!S.selSet.has(n.id)) select(n.id); notify(); runEdit(name, $('#cv')); } });
+    items.push(ed(act('cut', 'Cut', 'Ctrl+X')), act('copy', 'Copy', 'Ctrl+C'), pasteRow());
     items.push(ed(many ? { label: `Duplicate ${count} blocks`, fn: duplicateSelected } : { label: 'Duplicate', fn: () => duplicate(n) }));
     if (many) items.push(ed({ label: `Group ${count} blocks`, hint: 'Ctrl+G', fn: groupSelected }));
     if (missingSetting(n)) items.push(ed({ label: `Use the project default (${missingSetting(n).key} ${missingSetting(n).value})`, fn: () => useProjectDefault(n) }));
@@ -1960,6 +2116,12 @@ function buildItems(n) {
   ];
 }
 
+// whether the middle of a block lies on a board of this size
+function inSight(n, { width, height }) {
+  const { x, y, k } = S.view, cx = (n.x + nodeWidth(n) / 2) * k + x, cy = (n.y + nodeHeight(n) / 2) * k + y;
+  return cx > 0 && cx < width && cy > 0 && cy < height;
+}
+
 /* ---------- canvas events ---------- */
 export function initCanvas() {
   registerKeys();
@@ -1971,7 +2133,22 @@ export function initCanvas() {
     fit();
   };
   document.addEventListener('ample:song-opened', () => { fitAfterLoad = true; requestAnimationFrame(fitLoadedSong); });
-  new ResizeObserver(() => { if (fitAfterLoad) requestAnimationFrame(fitLoadedSong); }).observe(cv);
+  let size = null;   // of the board when it was last drawn
+  new ResizeObserver(() => {
+    if (fitAfterLoad) requestAnimationFrame(fitLoadedSong);
+    else if (cv.clientHeight > 0) {
+      requestAnimationFrame(() => {
+        // on a phone that is turned the chosen block stays in sight
+        const chosen = frame() && size ? current().nodes.find((n) => n.id === S.sel) : null, was = chosen && inSight(chosen, size);
+        size = { width: cv.clientWidth, height: cv.clientHeight };
+        if (refit && viewText() === fitted) refit(); else placeHint();
+        if (!was || inSight(chosen, size)) return;
+        const { k } = S.view;
+        S.view = { k, x: size.width / 2 - (chosen.x + nodeWidth(chosen) / 2) * k, y: size.height / 2 - (chosen.y + nodeHeight(chosen) / 2) * k };
+        applyView();
+      });
+    }
+  }).observe(cv);
   let pinch = null, touchingCanvas = false;
   const touchPair = (touches) => {
     const [a, b] = touches, rect = canvasRect();
@@ -2118,6 +2295,7 @@ export function initCanvas() {
     const bake = !readOnly() && $('#btn-bake-dyn') && !$('#btn-bake-dyn').disabled;
     return [
       { label: 'Add block', children: add },
+      pasteRow(),
       { label: 'Select all', hint: 'Ctrl+A', fn: selectAll },
       { label: 'Fit to view', fn: () => fit() },
       ...(S.selSet.size > 1 ? [{ label: `Group ${S.selSet.size} blocks`, hint: 'Ctrl+G', edits: true, fn: groupSelected }] : []),
@@ -2176,11 +2354,7 @@ export function initCanvas() {
     if (V.mode !== 'blocks') return;
     const withLinks = pressed('board-delete-links', e, { anyShift: true });
     if ((withLinks || pressed('board-delete', e, { anyShift: true })) && (e.target === document.body || e.target === document.documentElement || e.target.closest?.('#cv'))) {
-      if (S.selLink) { const l = current().links.find((x) => linkId(x) === S.selLink); if (l) { deleteLink(l); toast('Link removed. Press Ctrl+Z to undo.'); } }
-      else if (!readOnly() && S.selSet.size) {
-        const count = S.selSet.size;
-        Promise.resolve(deleteSelected(withLinks)).then((done) => done !== false && toast(`Removed ${count} item${count === 1 ? '' : 's'}. Press Ctrl+Z to undo.`));
-      }
+      if (S.selLink || (!readOnly() && S.selSet.size)) void deleteChosen(withLinks);
     }
     if (pressed('board-fit', e)) fit(true);
     if (pressed('board-group', e)) { e.preventDefault(); groupKey(false); }
@@ -2206,3 +2380,6 @@ export function initCanvas() {
 }
 
 export { container };
+
+// another waveform style: the cards are drawn again
+document.addEventListener('ample:block-waves', () => notify());

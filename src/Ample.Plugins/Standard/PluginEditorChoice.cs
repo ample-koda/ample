@@ -29,8 +29,14 @@ internal sealed class PluginEditorHandle : IDisposable
     private readonly Func<PluginTaken, CancellationToken, Task> take;
     private readonly Action end;
     private readonly PluginWindowAnswer window;
+    private volatile bool closed;
 
-    private PluginEditorHandle(Func<CancellationToken, Task<PluginAnswer>> read, Func<PluginTaken, CancellationToken, Task> take, Action end, PluginWindowAnswer window)
+    /// <summary>Initializes a new instance of the <see cref="PluginEditorHandle"/> class.</summary>
+    /// <param name="read">Asks the plugin for its state and its values.</param>
+    /// <param name="take">Gives it a state and values.</param>
+    /// <param name="end">Closes the window.</param>
+    /// <param name="window">What the plugin says about its window.</param>
+    internal PluginEditorHandle(Func<CancellationToken, Task<PluginAnswer>> read, Func<PluginTaken, CancellationToken, Task> take, Action end, PluginWindowAnswer window)
     {
         this.window = window;
         this.read = read;
@@ -51,16 +57,21 @@ internal sealed class PluginEditorHandle : IDisposable
     public event Action? Closed;
 
     /// <summary>Gets a value indicating whether the window has closed: who listens a moment later asks here.</summary>
-    public bool HasClosed { get; private set; }
+    public bool HasClosed => closed;
 
     /// <summary>Waits until the plugin says whether its window is there.</summary>
     /// <param name="patience">The longest wait.</param>
     /// <returns>What it did.</returns>
     public Task<PluginWindowOutcome> OpenedAsync(TimeSpan patience) => window.WaitAsync(patience);
 
-    private void Close()
+    /// <summary>The plugin says that its state changed.</summary>
+    internal void TellState() => StateChanged?.Invoke();
+
+    /// <summary>The window has closed.</summary>
+    internal void Close()
     {
-        HasClosed = true;
+        if (closed) return;
+        closed = true;
         Closed?.Invoke();
     }
 
@@ -81,6 +92,7 @@ internal sealed class PluginEditorHandle : IDisposable
             handle.SizeChanged?.Invoke(w, h);
         };
         window.Closed += handle.Close;
+        if (window.HasClosed) handle.Close();   // before anyone listened
         return handle;
     }
 
@@ -98,6 +110,7 @@ internal sealed class PluginEditorHandle : IDisposable
             handle.SizeChanged?.Invoke(w, h);
         };
         live.EditorClosed += handle.Close;
+        if (!live.EditorInProcess) handle.Close();   // before anyone listened
         handle.Size ??= live.EditorSize;   // it can come before this handle listens
         return handle;
     }
