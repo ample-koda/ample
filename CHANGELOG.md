@@ -185,6 +185,11 @@ fixed only from this release on.
   so, and Odin 2 as CLAP has its window. Opening a window without touching it
   leaves the song as it is. The knobs of plugins that draw all the time, such as
   CHOW Tape Model, reach the song.
+- A VST3 plugin keeps the sound of its values after a jump. The azimuth of CHOW
+  Tape Model was lost there.
+- The web Studio: a song with hundreds of clips opens many times faster, Fit
+  keeps the blocks clear of the map, Properties stays where it was scrolled to
+  after an edit, and a clip with a waveform has its dark ground again.
 - A CLAP or VST3 effect no longer starts again at every turn of a knob while
   Quick plays, unless its delay changes with the value.
 - The playhead stays in place while an edit takes over in Quick, and it can be

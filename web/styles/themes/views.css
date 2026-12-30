@@ -61,7 +61,7 @@
 :root[data-native] .pl-clip:not(.lane,.st-failed,.silent,.ghost){
   background-color:color-mix(in srgb,var(--mc,var(--acc)) 40%,#18141c);border-color:var(--mc,var(--acc));color:#f4f1f8;
   border-radius:3px;border-top-width:5px}
-:root[data-native] .arr .bar:not(.dyn){background:oklch(from var(--mc,#bcb6c8) clamp(.74,l,.9) c h);color:#120e16;
+:root[data-native] .arr .bar:not(.dyn,:has(>.clip-wave)){background:oklch(from var(--mc,#bcb6c8) clamp(.74,l,.9) c h);color:#120e16;
   box-shadow:inset 0 1px 0 #ffffff59}
 
 /* mixer: a strip is brushed metal in the colour of its block, the name plate in that colour, the fader a cap in a groove */

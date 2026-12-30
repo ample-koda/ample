@@ -326,7 +326,24 @@ export function propertyChip(block, name, binding, disabled) {
   return chip;
 }
 
+let propsOf = null, propsRoom = 0;
+
+/** Draws the properties again. The panel stays where it was scrolled to while it shows the same thing: every edit draws it anew. */
 export function renderProps() {
+  const panel = $('#right'), box = $('#props'), shown = `${S.path}\n${S.sel ?? ''}`, top = shown === propsOf ? panel?.scrollTop ?? 0 : 0;
+  const high = box.offsetHeight;
+  propsOf = shown;
+  clearTimeout(propsRoom);
+  box.style.minHeight = '';
+  drawProps();
+  if (!top) return;
+  // the kit and the patterns of a drums block come a moment later: until then the room they had is kept, or there is nothing to scroll to
+  box.style.minHeight = `${high}px`;
+  panel.scrollTop = top;
+  propsRoom = setTimeout(() => { box.style.minHeight = ''; }, 1000);
+}
+
+function drawProps() {
   const box = $('#props');
   box.innerHTML = '';
   const v = current();

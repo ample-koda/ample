@@ -11,7 +11,6 @@ public sealed partial class ForeignPluginRealTests
     [RealPluginFact]
     public Task An_effect_that_plays_on_with_another_value_is_as_a_fresh_one() => WithPluginsAsync(async (plugins, _) =>
     {
-        SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
         InstalledPlugin[] effects = [.. plugins.Where(p => p.Kind == "effect" && p.Foreign is not null && !p.OldHost)];
         Assert.NotEmpty(effects);
         List<string> wrong = [];
@@ -22,11 +21,10 @@ public sealed partial class ForeignPluginRealTests
             float[] noise = [.. Enumerable.Range(0, 2 * Rate).Select(_ => (float)((random.NextDouble() * 0.6) - 0.3))];
             int wentOn = 0;
             float[] old;
-            using (IContinuousRun before = await renderer.StartRunAsync(Request(null), CancellationToken.None)) old = End(Sound(before, Request(null)));
+            using (IContinuousRun before = await renderer.StartRunAsync(EffectOf(plugin, null), CancellationToken.None)) old = End(Sound(before, EffectOf(plugin, null)));
             foreach (PluginParam p in plugin.Params.Take(40))
             {
-                double share = p.Default > (p.Min + p.Max) / 2 ? 0.2 : 0.8;
-                RenderRequest one = Request(null), two = Request(FormattableString.Invariant($"{p.Id} {p.Min + ((p.Max - p.Min) * share):0.####}"));
+                RenderRequest one = EffectOf(plugin, null), two = EffectOf(plugin, Turned(p));
                 using ContinuousRuns runs = new();
                 IContinuousRun first = await runs.BorrowAsync(renderer, one, CancellationToken.None);
                 Sound(first, one);
@@ -68,17 +66,106 @@ public sealed partial class ForeignPluginRealTests
                 for (int at = 0; at + piece <= noise.Length; at += piece) made.AddRange(run.Play(noise[at..(at + piece)], null));
                 return [.. made];
             }
-
-            RenderRequest Request(string? setting)
-            {
-                string text = $"plugin-effect p {{\n  from a.audio -> in\n  plugin \"{plugin.Id}\"\n" + (setting is null ? string.Empty : $"  settings {{\n    {setting}\n  }}\n") + "}\n";
-                return new RenderRequest(Parser.Parse(text, spec).Blocks.Single(b => b.Name == "p"), spec.Templates["plugin-effect"], Rate, Rate, 1, 1, new HashSet<int> { 1 },
-                    new Dictionary<string, byte[]>(), 5, NoProject);
-            }
         }
 
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     });
+
+    // Pins: CHOW Tape Model as VST3 went back to the sound without its azimuth after every jump, while the song and the window showed the azimuth
+    [RealPluginFact]
+    public Task An_effect_keeps_the_sound_of_its_values_after_a_jump() => WithPluginsAsync(async (plugins, _) =>
+    {
+        List<string> lost = [];
+        int moved = 0;
+        foreach (InstalledPlugin plugin in plugins.Where(p => p.Kind == "effect" && p.Foreign is not null && !p.OldHost))
+        {
+            StandardEffectRenderer renderer = new(plugin);
+            using IContinuousRun plain = await renderer.StartRunAsync(EffectOf(plugin, null), CancellationToken.None);
+            float[] without = LastQuarter(plain, EffectOf(plugin, null));
+            foreach (PluginParam p in plugin.Params.Take(40))
+            {
+                RenderRequest set = EffectOf(plugin, Turned(p));
+                using IContinuousRun run = await renderer.StartRunAsync(set, CancellationToken.None);
+                float[] before = LastQuarter(run, set);
+                if (Off(before, without) < 0.02) continue;   // this knob does nothing here
+                moved++;
+                float[] after = LastQuarter(run, set);
+                Say(FormattableString.Invariant($"{plugin.Id} {p.Name}: after a jump {Off(after, before):0.####} from before it, {Off(after, without):0.####} from the sound without the value"));
+                if (!MovesByItself.Contains(p.Name) && Off(after, before) > 0.05) lost.Add(plugin.Id + " " + p.Name);
+            }
+        }
+
+        Assert.NotEqual(0, moved);
+        Assert.True(lost.Count == 0, "another sound after a jump: " + string.Join(", ", lost));
+    });
+
+    // what turns in the plugin by its own clock is at another place after a jump, also as CLAP
+    private static readonly string[] MovesByItself = ["Flutter Depth", "Wow Depth", "FX Parameter 8", "FX Type"];
+
+    // Pins: a value that is only in the state of the plugin (a preset, no line in the song) keeps its sound too
+    [RealPluginFact]
+    public Task An_effect_keeps_the_sound_of_its_state_after_a_jump() => WithPluginsAsync(async (plugins, _) =>
+    {
+        int heard = 0;
+        foreach (InstalledPlugin plugin in plugins.Where(p => p.Kind == "effect" && p.Foreign is not null && !p.OldHost))
+        {
+            if (!plugin.Params.Any(p => p.Name == "Azimuth")) continue;
+            byte[]? own;
+            PluginSetup setup = new(Rate, 2048, 120, 0, new Dictionary<string, double>(), null);
+            using (PluginProcess running = await PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(60), CancellationToken.None)) own = await running.GetStateAsync(CancellationToken.None);
+            byte[] state = WithAzimuth(own!);
+
+            StandardEffectRenderer renderer = new(plugin);
+            RenderRequest none = EffectOf(plugin, null), preset = EffectOf(plugin, null, state);
+            using IContinuousRun plain = await renderer.StartRunAsync(none, CancellationToken.None);
+            using IContinuousRun run = await renderer.StartRunAsync(preset, CancellationToken.None);
+            float[] without = LastQuarter(plain, none), before = LastQuarter(run, preset), after = LastQuarter(run, preset);
+            Say(FormattableString.Invariant($"{plugin.Id} state: {Off(before, without):0.####} from the sound without it; after a jump {Off(after, before):0.####} from before it"));
+            Assert.True(Off(before, without) > 0.1, plugin.Id + ": the state is not heard at all");
+            Assert.True(Off(after, before) < 0.02, plugin.Id + ": the sound of the state is lost after a jump");
+            heard++;
+        }
+
+        Assert.NotEqual(0, heard);
+    });
+
+    // CHOW Tape Model writes a value into its state by a clock that runs only with its window, so the test writes it: the text of the state is behind "VC2!" and its length
+    private static byte[] WithAzimuth(byte[] state)
+    {
+        byte[] none = System.Text.Encoding.ASCII.GetBytes("<PARAM id=\"azimuth\"/>"), set = System.Text.Encoding.ASCII.GetBytes("<PARAM id=\"azimuth\" value=\"45.0\"/>");
+        int at = state.AsSpan().IndexOf(none), length = state.AsSpan().IndexOf("VC2!"u8) + 4;
+        Assert.True(at > 0 && length > 3, "the state of CHOW Tape Model looks different");
+        byte[] made = [.. state.AsSpan(0, at), .. set, .. state.AsSpan(at + none.Length)];
+        BitConverter.TryWriteBytes(made.AsSpan(length), BitConverter.ToInt32(state, length) + set.Length - none.Length);
+        // the glue's own mark, with the page of the window
+        if (made.AsSpan().StartsWith("AMPLE"u8)) BitConverter.TryWriteBytes(made.AsSpan(8), BitConverter.ToInt32(state, 8) + set.Length - none.Length);
+        return made;
+    }
+
+    // a value far from the one the plugin starts with
+    private static string Turned(PluginParam p) =>
+        FormattableString.Invariant($"{p.Id} {p.Min + ((p.Max - p.Min) * (p.Default > (p.Min + p.Max) / 2 ? 0.2 : 0.8)):0.####}");
+
+    private static RenderRequest EffectOf(InstalledPlugin plugin, string? setting, byte[]? state = null)
+    {
+        SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
+        string text = $"plugin-effect p {{\n  from a.audio -> in\n  plugin \"{plugin.Id}\"\n" + (setting is null ? string.Empty : $"  settings {{\n    {setting}\n  }}\n")
+            + (state is null ? string.Empty : "  state \"" + PluginBlobs.IdOf(state) + "\"\n") + "}\n";
+        if (state is not null) text = PluginBlobs.Put(text, state);
+        return new RenderRequest(Parser.Parse(text, spec).Blocks.Single(b => b.Name == "p"), spec.Templates["plugin-effect"], Rate, Rate, 1, 1, new HashSet<int> { 1 },
+            new Dictionary<string, byte[]>(), 5, NoProject);
+    }
+
+    // plays a second of noise from the start of the block and gives the last quarter of it
+    private static float[] LastQuarter(IContinuousRun run, RenderRequest request)
+    {
+        Random random = new(5);
+        run.Begin(request, Rate, 0);
+        int piece = 2 * run.BlockFrames;
+        List<float> made = [];
+        while (made.Count + piece <= 2 * Rate) made.AddRange(run.Play([.. Enumerable.Range(0, piece).Select(_ => (float)((random.NextDouble() * 0.6) - 0.3))], null));
+        return [.. made.Skip(made.Count * 3 / 4)];
+    }
 
     // how far two sounds are apart, as a share of the second
     private static double Off(float[] sound, float[] wanted)

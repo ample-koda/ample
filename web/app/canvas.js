@@ -127,15 +127,33 @@ function viewSwitchBand() {
   return row?.height && row.top - board.top < board.height / 2 ? Math.max(44, row.bottom - board.top + 4) : 44;
 }
 
+// the room of the same row where it stands at the foot of the board
+function footBand() {
+  const row = document.getElementById('vswitch')?.getBoundingClientRect(), board = canvasRect();
+  return row?.height && row.top - board.top >= board.height / 2 ? Math.max(0, board.bottom - row.top) : 0;
+}
+
+/** The map and the zoom buttons lie over the corner at the bottom right: a fitted graph with a block under them moves up as far as there is room above it. */
+function clearOfCorner() {
+  const board = canvasRect(), { x, y, k } = S.view, nodes = current().nodes;
+  const corner = [$('#mini'), $('#zoomctl')].filter((e) => e?.offsetHeight).map((e) => e.getBoundingClientRect());
+  if (!corner.length || !nodes.length) return;
+  const left = Math.min(...corner.map((r) => r.left)) - board.left, top = Math.min(...corner.map((r) => r.top)) - board.top;
+  const under = nodes.filter((n) => (n.x + nodeWidth(n)) * k + x > left).map((n) => (n.y + nodeHeight(n)) * k + y + 8 - top);
+  const room = bounds(nodes).y0 * k + y - viewSwitchBand();
+  S.view.y -= Math.max(0, Math.min(room, Math.max(0, ...under)));
+}
+
 /** all: the whole graph in view, however small; otherwise a phone starts at a readable zoom at the top left (the Fit button and the F key ask for all) */
 export function fit(all = false) {
   const r = canvasRect();
   // a phone lying down is wide and low: the whole graph would be too small to read there too
-  const nodes = current().nodes, size = { width: r.width, height: r.height };
+  const nodes = current().nodes, size = { width: r.width, height: r.height - footBand() };
   S.view = (all === true || frame() ? fitView : fitPhoneView)(nodes, size, 60, viewSwitchBand());
   // too small to read on a phone: a readable part of the graph instead of the whole of it
   if (frame() && all !== true && nodes.length && S.view.k < 0.5) firstSight(r);
   else startWhenCut(r, nodes);
+  if (!frame()) clearOfCorner();
   if (all !== true) showSomething(r);   // a narrow board that starts at the top left of a wide graph can show bare canvas
   fitted = viewText();
   refit = () => fit(all);
@@ -156,7 +174,7 @@ function startWhenCut(r, nodes) {
 
 export function fitInitialView() {
   const r = canvasRect();
-  S.view = fitReadableView(current().nodes, { width: r.width, height: r.height }, viewSwitchBand());
+  S.view = fitReadableView(current().nodes, { width: r.width, height: r.height - footBand() }, viewSwitchBand());
   fitted = viewText();
   refit = fitInitialView;
   applyView();

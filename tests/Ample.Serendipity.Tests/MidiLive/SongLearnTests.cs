@@ -110,6 +110,7 @@ public sealed class SongLearnTests
         ("FloatingHeader.cs", 2, "The volume and the playhead of the main window again, for a song in a window of its own."),
         ("AutomationEditorWindow.cs", 1, "The strength of a shape before it is put into a curve: nothing is written until the button."),
         ("MixerAccessibility.cs", 2, "The unseen copy of the mixer for a screen reader; the mixer itself learns (MixerLearn)."),
+        ("MergeListening.cs", 1, "The place in what the merge window plays: no value of a song."),
         ("Plugins/PluginControlDialog.cs", 6, "Pictures of controls to choose from, and the size of one."),
     ];
 

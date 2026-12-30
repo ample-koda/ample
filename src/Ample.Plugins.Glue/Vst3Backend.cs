@@ -419,9 +419,22 @@ internal sealed unsafe class Vst3Backend : IBackend
 
     public bool ResetsOnMain => true;
 
-    // VST3 has no reset: switched off and on is how a host asks a plugin to forget its echoes. A latency it asked for meanwhile is still told at the next block.
+    // VST3 has no reset. That the sound stops and goes on (setProcessing) is what a plugin takes as one: those made with JUCE clear themselves there, as their CLAP does in its reset.
     // The old host started the plugin again, and stays as it was
     public bool Reset()
+    {
+        if (old || !running) return false;
+        nint* p = *(nint**)processor;
+        ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 0);
+        ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 1);
+        return true;
+    }
+
+    public bool ResetsHarder => !old;
+
+    // Switched off and on: what a plugin has to forget its echoes at. Not the first choice: CHOW Tape Model starts without the sound of its azimuth then, while it still shows the value.
+    // A latency it asked for meanwhile is still told at the next block
+    public bool ResetHarder()
     {
         if (old || !running) return false;
         OffAndOn();

@@ -206,10 +206,17 @@ internal sealed class MergeListening
     {
         if (player.Bars <= 0) return;
         showing = true;
-        place.IsEnabled = true;
-        place.Maximum = 1 + player.Bars;
-        place.Value = player.Bar;
-        showing = false;
+        try
+        {
+            place.IsEnabled = true;
+            place.Maximum = 1 + player.Bars;
+            place.Value = player.Bar;
+        }
+        finally
+        {
+            showing = false;
+        }
+
         int bars = Math.Max(1, (int)Math.Ceiling(player.Bars - 0.01));
         where.Text = FormattableString.Invariant($"bar {Math.Clamp((int)Math.Floor(player.Bar), 1, bars)} of {bars}");
         if (player.Playing || !timer.IsEnabled) return;

@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { api, freshServer, openApp, srcText, setSrc, openSourceFile } from '../../web/tests/support';
+import { api, atRest, freshServer, openApp, openSourceFile, setSrc, srcText } from '../../web/tests/support';
 
 // Plan project-panel PP01 to PP08: the Add and Use menus, refactor renames, drops in the editor and fields, the file switcher and the save control.
 const SONG = 'composition "demo" { ample 1  tempo 92  master-seed 424242 }\nimport-audio rain {\n  file samples/rain.wav\n}\ndrums beat at 1 for 1 {\n  kit samples/kit\n  pattern beat-A\n}\ndrums synth at 1 for 1 {\n  pattern beat-A\n}\n';
@@ -20,6 +20,8 @@ const newCreate = (page: Page) => page.locator('dialog.new-file .project-picker-
 
 // the tests share one server: a song that an earlier test changed is saved first, so every test starts clean
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
+// this song names a sound that is not there: the card that says so comes a moment after the song and lies over the board
+test.beforeEach(async ({ page }) => { await page.addLocatorHandler(page.locator('#samples-card'), async (card) => { await card.getByRole('button', { name: 'Not now' }).click(); }); });
 
 test('the kinds endpoint lists what can be created and the new endpoint makes each with a skeleton', async () => {
   const kinds = await api('/api/project/kinds');
@@ -283,6 +285,7 @@ test('names that start with a dot are hidden unless asked for', async () => {
 
 test('dragging an item onto a folder moves it with the refactor preview, and onto the path at the top moves it out', async ({ page }) => {
   await openPanel(page);
+  await atRest(page.locator('.project-tile[data-path="notes"]'));
   await page.locator('.project-tile[data-path="notes"]').dragTo(page.locator('.project-tile[data-path="lyrics"]'));
   await expect(page.locator('#dlg-btns button', { hasText: 'Move' }).first()).toBeVisible();
   await expect(page.locator('#dlg')).toContainText('notes becomes lyrics/notes');

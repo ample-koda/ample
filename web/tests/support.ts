@@ -1,5 +1,5 @@
 // Helpers shared by the parity specs.
-import { expect, Page, test } from '@playwright/test';
+import { expect, Locator, Page, test } from '@playwright/test';
 import { ServerOptions, startServer } from './server';
 
 let override: string | null = null;
@@ -103,6 +103,32 @@ export const api = async (path: string, init?: { method?: string; body?: unknown
 // the working copy of a text file that is not a song: the write carries the version just read (#2729), as the app does (web/lib/working-copy.mjs)
 export const putWorkingCopy = async (path: string, text: string) =>
   api('/api/wc', { method: 'PUT', body: { path, text, baseVersion: (await api(`/api/wc?path=${encodeURIComponent(path)}`)).version } });
+
+/** Opens the menu of the board itself: a right click where nothing lies over it. */
+export async function openBoardMenu(page: Page) {
+  const spot = await emptySpot(page);
+  await page.mouse.click(spot.x, spot.y, { button: 'right' });
+}
+
+/** Waits until a part of the page stands still: what is drawn above it a moment later moves it, and a press at the old place hits something else. */
+export async function atRest(part: Locator) {
+  let last = '', same = 0;
+  await expect.poll(async () => {
+    const now = JSON.stringify(await part.boundingBox());
+    same = now === last && now !== 'null' ? same + 1 : 0;
+    last = now;
+    return same;
+  }, { intervals: [100] }).toBeGreaterThan(3);
+}
+
+/** Shows a block of the board at a zoom at which its buttons can be pressed: far out its name lies over them. */
+export async function showBlock(page: Page, id: string) {
+  await page.evaluate(async (name) => {
+    const [canvas, store] = await Promise.all([import('/app/canvas.js' as string), import('/app/store.js' as string)]);
+    canvas.focusNode(store.flat().nodes.find((n: { id: string }) => n.id === name));
+  }, id);
+  await page.waitForTimeout(450);   // the board glides there in 0.35 s
+}
 
 export async function addTemplateBlock(page: Page, type: string, name: string) {
   const doc = await api('/api/doc?path=song.amplet');

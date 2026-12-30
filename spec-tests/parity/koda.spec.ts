@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, srcText } from '../../web/tests/support';
+import { atRest, openApp, srcText } from '../../web/tests/support';
 
 // Koda, the helper (plan/pet): off until turned on; asks about a block, a piece of code or a field; the answers AMPLE can give itself come at once; hide, peek, appear and mute.
 test.beforeEach(async ({ page }) => { await openApp(page); });
@@ -439,6 +439,8 @@ test('Koda sways to the beat of whatever plays, and settles when it stops', asyn
 });
 
 async function pointKodaAt(page, locator, { ctrl = true } = {}) {
+  await locator.scrollIntoViewIfNeeded();
+  await atRest(locator);
   const koda = await page.locator('#koda-layer .pet').boundingBox();
   const box = await locator.boundingBox();
   await page.mouse.move(koda!.x + koda!.width / 2, koda!.y + koda!.height / 2);

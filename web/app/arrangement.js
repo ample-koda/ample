@@ -472,9 +472,11 @@ export function renderArrangement() {
   });
   box.append(shell);
   const alignLabels = () => {
-    labels.style.height = `${arr.clientHeight}px`;
-    labelContent.style.height = `${arr.scrollHeight}px`;
-    trackLabels.forEach(([lab, track]) => { lab.style.top = `${track.offsetTop}px`; });
+    // everything is read first and written after it: a write between two reads lays the whole page out again for each lane (seconds with some hundred clips)
+    const height = arr.clientHeight, full = arr.scrollHeight, tops = trackLabels.map(([, track]) => track.offsetTop);
+    labels.style.height = `${height}px`;
+    labelContent.style.height = `${full}px`;
+    trackLabels.forEach(([lab], i) => { lab.style.top = `${tops[i]}px`; });
     labels.scrollTop = arr.scrollTop;
   };
   labelsObserver = new ResizeObserver(alignLabels);

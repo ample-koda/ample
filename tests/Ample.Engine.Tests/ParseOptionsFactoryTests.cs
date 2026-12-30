@@ -409,7 +409,7 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
     {
         ["src/Ample.Audio/Engine/BlockFileScan.cs"] = (2, "a component file of the other project is read only for the files it imports; "
             + "the blocks of a copy are found again after its files got other names (the song with the paste is read with the options of the caller)"),
-        ["src/Ample.Cli/DrumVoiceCommands.cs"] = (1, "finds the block an edit writes to"),
+        ["src/Ample.Cli/DrumVoiceCommands.cs"] = (2, "finds the block an edit writes to, once more after a block on one line is written over several lines"),
         ["src/Ample.Cli/LibraryCommands.cs"] = (1, "finds the blocks a bundle or a library item takes"),
         ["src/Ample.Cli/MidiCommands.cs"] = (1, "reads the tempo and the clips of an export"),
         ["src/Ample.Cli/QualityCreditsCommands.cs"] = (1, "lists what a song uses"),

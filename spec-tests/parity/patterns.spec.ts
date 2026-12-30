@@ -113,6 +113,7 @@ test('the section timeline: drag an edge to change the bars, drag a block to mov
   const blocks = page.locator('#seq-song .sectl-block');
   await expect(blocks).toHaveCount(3);
   await expect(blocks.nth(0)).toContainText('verse');
+  await blocks.nth(0).scrollIntoViewIfNeeded();   // the timeline stands below the kit in a panel that scrolls
   // the edge of the first block, three bars wide, dragged two bars to the right
   const b0 = (await blocks.nth(0).boundingBox())!, px = b0.width / 3;
   await page.mouse.move(b0.x + b0.width - 3, b0.y + b0.height / 2); await page.mouse.down(); await page.mouse.move(b0.x + b0.width - 3 + px * 2, b0.y + b0.height / 2, { steps: 6 }); await page.mouse.up();

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { api, chooseMenu, emptySpot, freshServer, node, openApp } from '../../web/tests/support';
+import { api, chooseMenu, emptySpot, freshServer, node, openApp, openBoardMenu } from '../../web/tests/support';
 
 // Plan bundles BU04: save a chain as a bundle, see it in the library, place it under new names with its saved audio.
 freshServer({
@@ -21,7 +21,7 @@ test('a block is saved as a bundle, listed in the library and placed under a pre
   expect(saved.takes.length).toBeGreaterThan(0);
   expect(String(saved.seeds.drums)).toMatch(/^[0-9]+$/);
 
-  await page.mouse.click(800, 560, { button: 'right' });
+  await openBoardMenu(page);
   await page.locator('#menu div', { hasText: 'Bundle library' }).first().click();
   await expect(page.locator('#bundle-list option')).toHaveCount(1);
   await page.locator('dialog[open] button', { hasText: 'Place in the song' }).click();
@@ -40,7 +40,7 @@ test('a name the song already has is refused and the library can delete a bundle
   const refused = await api('/api/bundles/place', { method: 'POST', body: { path: 'song.amplet', id, prefix: '' } });
   expect(JSON.stringify(refused)).toContain('already has a block');
   await openApp(page, { reset: false });
-  await page.mouse.click(800, 560, { button: 'right' });
+  await openBoardMenu(page);
   await page.locator('#menu div', { hasText: 'Bundle library' }).first().click();
   await page.locator('#bundle-list').selectOption(id);
   await page.locator('dialog[open] button', { hasText: 'Delete' }).click();
@@ -50,7 +50,7 @@ test('a name the song already has is refused and the library can delete a bundle
 
 test('the add-block menu lists categories A to Z, and effect groups contain alphabetized blocks', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
-  await page.mouse.click(900, 560, { button: 'right' });
+  await openBoardMenu(page);
   const add = page.locator('#menu > .sub', { hasText: /^Add block ›/ });
   await add.hover();
   const subs = add.locator(':scope > .flyout > .sub');
@@ -108,6 +108,7 @@ test('a block can be made smaller or bigger by its grip, the size is kept and a 
   await expect(async () => {   // the canvas can be drawn again between the two clicks of a double click: try again (the normal size is the same every time)
     await node(page, 'drums').hover();
     await node(page, 'drums').locator('.size-grip').dblclick({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();   // the smaller block had let Fit zoom in: the widths compare at one zoom only
     await expect.poll(async () => Math.round((await node(page, 'drums').boundingBox())?.width ?? 0), { timeout: 3000 }).toBe(Math.round(before));
   }).toPass({ timeout: 25000 });
 });

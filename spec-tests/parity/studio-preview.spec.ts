@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, chooseMenu, freshServer, openApp } from '../../web/tests/support';
+import { addTemplateBlock, chooseMenu, freshServer, openApp, showBlock } from '../../web/tests/support';
 
 // a box that is there: the canvas and the panels are drawn again now and then, and a measurement taken in between finds nothing
 const boxOf = async (target: import('@playwright/test').Locator) => { let found: { x: number; y: number; width: number; height: number } | null = null; await expect.poll(async () => { found = await target.boundingBox(); return found !== null; }).toBe(true); return found!; };
@@ -10,6 +10,7 @@ freshServer();
 test('unbuilt effects do not request a preview without a source take', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp');
+  await showBlock(page, 'comp');
   const node = page.locator('.node[data-id="comp"]');
   await expect(node.getByRole('button', { name: 'Edit in source' })).toBeVisible();
   await expect(node.getByRole('button', { name: 'Advanced', exact: true })).toHaveText('↗');
@@ -68,6 +69,7 @@ test('an audio node lists its connected effects and focuses the chosen block and
   await page.getByRole('button', { name: 'Fit', exact: true }).click();   // the new blocks can sit under the side panel
   const arrow = page.locator('.node[data-id="chain-source"]').getByRole('button', { name: 'Go to effects of chain-source' });
   await expect(arrow).toBeVisible();
+  await showBlock(page, 'chain-source');
   await arrow.click();
   const options = page.getByRole('listbox', { name: 'Connected effects' }).getByRole('option');
   await expect(async () => {   // the list can close and be drawn again between looking at it and choosing: open it again when it is gone, then choose
@@ -132,6 +134,7 @@ test('built-in advanced controls expose accessible editable controls', async ({ 
 test('compressor transfer curve follows its keyboard-editable threshold', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'curve-comp');
+  await showBlock(page, 'curve-comp');
   const node = page.locator('.node[data-id="curve-comp"]');
   await node.getByRole('button', { name: 'Advanced', exact: true }).click();
   const dialog = page.locator('#studio');
@@ -144,6 +147,7 @@ test('compressor transfer curve follows its keyboard-editable threshold', async 
 test('a knob pointer gesture commits once and can be undone once', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'gesture-comp');
+  await showBlock(page, 'gesture-comp');
   await page.locator('.node[data-id="gesture-comp"]').getByRole('button', { name: 'Advanced', exact: true }).click();
   const knob = page.locator('#studio').getByRole('slider', { name: 'Threshold' }).last();
   const before = Number(await knob.getAttribute('aria-valuenow'));
@@ -176,6 +180,7 @@ test('Studio knobs respect reduced-motion preferences', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'reduced-motion-comp');
+  await showBlock(page, 'reduced-motion-comp');
   const node = page.locator('.node[data-id="reduced-motion-comp"]');
   await node.getByRole('button', { name: 'Advanced', exact: true }).click();
   const knob = page.locator('#studio').getByRole('slider', { name: 'Threshold' }).last();

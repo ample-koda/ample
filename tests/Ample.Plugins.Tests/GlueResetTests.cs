@@ -83,6 +83,47 @@ public sealed class GlueResetTests
         Assert.Equal(0, FakeVst3Plugin.References);
     }
 
+    // Pins: CHOW Tape Model as VST3 lost the sound of its azimuth at every jump, because it was switched off and on; now only a plugin that sounds on after the first way is
+    [Theory]
+    [InlineData("", false, 1, 1)]
+    [InlineData("processing", true, 1, 1)]
+    [InlineData("activate", true, 2, 1)]
+    public void A_VST3_plugin_is_switched_off_only_when_it_still_sounds(string forgets, bool drones, int started, int made)
+    {
+        using GlueOnPipes glue = Start("vst3");
+        FakeVst3Plugin.Forgets = forgets;
+        FakeVst3Plugin.Voice.Drones = drones;
+        glue.Block([]);
+        Jump(glue);
+        Assert.All(glue.Block([]), v => Assert.Equal(0, v));
+        Assert.Equal((started, made), (FakeVst3Plugin.Started, FakeVst3Plugin.Made));
+    }
+
+    // Pins: a value of before a preset went over the preset when the plugin was made again at a jump; one that came after it still has to
+    [Fact]
+    public void A_plugin_that_is_made_again_gets_no_value_that_is_older_than_its_state()
+    {
+        using GlueOnPipes glue = Start("vst3");
+        Set(glue, 0.2);
+        glue.Block([]);
+        glue.Send(new JsonObject { ["type"] = "state.set", ["data"] = "AAAA" });
+        FakeVst3Plugin.Voice.Drones = true;
+        FakeVst3Plugin.Blocks.Clear();
+        Jump(glue);
+        glue.Block([]);
+        Assert.Equal(2, FakeVst3Plugin.Made);
+        Assert.Empty(FakeVst3Plugin.Blocks.SelectMany(b => b));
+        Set(glue, 0.6);
+        glue.Block([]);
+        FakeVst3Plugin.Blocks.Clear();
+        Jump(glue);
+        glue.Block([]);
+        Assert.Equal(3, FakeVst3Plugin.Made);
+        Assert.Equal([(7u, 0.6)], FakeVst3Plugin.Blocks.SelectMany(b => b));
+    }
+
+    private static void Set(GlueOnPipes glue, double value) => glue.Send(new JsonObject { ["type"] = "param", ["id"] = "7", ["value"] = value });
+
     private static GlueOnPipes Start(string format)
     {
         nint made = format == "clap" ? FakeClapPlugin.Fresh() : FakeVst3Plugin.Fresh();

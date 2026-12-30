@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { api, chooseMenu, freshServer, node, openApp } from '../../web/tests/support';
+import { api, chooseMenu, freshServer, node, openApp, openBoardMenu } from '../../web/tests/support';
 
 // Connections at the ports of a group (a server of its own, apart from bundles.spec.ts).
 freshServer({
@@ -116,7 +116,7 @@ test('a built group has the scrub player of every block, and its menu renders th
 
 test('a menu closes when the canvas behind it is zoomed, and stays when its own list is scrolled', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
-  await page.mouse.click(900, 560, { button: 'right' });
+  await openBoardMenu(page);
   await expect(page.locator('#menu')).toBeVisible();
   await page.locator('#menu').hover();
   await page.mouse.wheel(0, 40);

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { addTemplateBlock, api, chooseMenu, freshServerPerTest, openApp, ownServer } from '../../web/tests/support';
+import { addTemplateBlock, api, chooseMenu, freshServerPerTest, openApp, ownServer, showBlock } from '../../web/tests/support';
 
 freshServerPerTest();
 
@@ -238,6 +238,7 @@ test('the canvas effect picker searches connected branches and focuses the chose
   const source = page.locator('.node[data-id="picker-source"]');
   const arrow = source.getByRole('button', { name: 'Go to effects of picker-source' });
   await expect(arrow).toHaveAttribute('aria-haspopup', 'listbox');
+  await showBlock(page, 'picker-source');
   await arrow.click();
   const search = source.getByRole('combobox', { name: 'Search connected effects' });
   await search.fill('picker-reverb');
@@ -273,6 +274,7 @@ test('an effect node Advanced opens its own controls and an unconnected generato
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'eq', 'root-eq');
   await addTemplateBlock(page, 'reverb', 'downstream-reverb');
+  await showBlock(page, 'downstream-reverb');
   await connect(page, 'root-eq', 'downstream-reverb');
   await page.locator('.node[data-id="root-eq"]').getByRole('button', { name: 'Advanced', exact: true }).click();
   const effectDialog = page.locator('#studio');

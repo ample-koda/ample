@@ -46,6 +46,7 @@ internal static unsafe class FakeVst3Plugin
             8, nothing, (2, letGo), (3, (nint)(delegate* unmanaged[Cdecl]<nint, ulong*, int, ulong*, int, int>)&Arrange),
             (4, (nint)(delegate* unmanaged[Cdecl]<nint, int, int, ulong*, int>)&Arrangement),
             (6, (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&GetLatency), (7, (nint)(delegate* unmanaged[Cdecl]<nint, int*, int>)&SetUp),
+            (8, (nint)(delegate* unmanaged[Cdecl]<nint, byte, int>)&SetProcessing),
             (9, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&Process), (10, (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&Zero));
         Controller = made(
             15, nothing, (2, letGo), (4, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Fine0), (6, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&LoadPage),
@@ -84,6 +85,9 @@ internal static unsafe class FakeVst3Plugin
 
     /// <summary>Gets the value the controller shows.</summary>
     public static double Shown => Volatile.Read(ref shown);
+
+    /// <summary>Gets or sets where the plugin forgets what it sounds: "processing" (the sound stops), "activate" (it is switched off), or empty.</summary>
+    public static string Forgets { get; set; } = string.Empty;
 
     /// <summary>Gets how often the plugin was switched on.</summary>
     public static int Started => Volatile.Read(ref started);
@@ -124,6 +128,7 @@ internal static unsafe class FakeVst3Plugin
         InputsOn.Clear();
         Heard.Clear();
         AtState = null;
+        Forgets = string.Empty;
         Late = 0;
         Sound = [1, 2, 3];
         Page = [9];
@@ -299,6 +304,14 @@ internal static unsafe class FakeVst3Plugin
     {
         ByMain("activate");
         if (on != 0) Interlocked.Increment(ref started);
+        else if (Forgets == "activate") Voice.Drones = false;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetProcessing(nint self, byte on)
+    {
+        if (on == 0 && Forgets == "processing") Voice.Drones = false;
         return 0;
     }
 

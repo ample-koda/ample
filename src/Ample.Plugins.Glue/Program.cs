@@ -20,6 +20,7 @@ internal static class Program
     private static bool mainApart;   // the thread of the window is also the one that makes, keeps and ends the plugin (every format asks for one main thread)
     private static volatile bool mainHeld;   // the main thread did not come to a job in time and had no turn since: a menu of the plugin is open
     private static byte[]? initialState;
+    private static volatile bool stateCameLate;   // a state that waited for the main thread is in now: what was set meanwhile is newer and goes over it again
     private static readonly Dictionary<string, double> applied = new(StringComparer.Ordinal);   // what the host set since setup (also inside blocks): a reset puts it back
     private static bool dirty;
     private static readonly TimeSpan PumpFor = TimeSpan.FromMilliseconds(10);
@@ -156,6 +157,7 @@ internal static class Program
                             ? Convert.FromBase64String(state) : null;
                         Make(open, sampleRate, maxFrames, tempo);
                         applied.Clear();
+                        stateCameLate = false;
 
                         if (message["params"] is JsonObject values)
                         {
@@ -210,8 +212,15 @@ internal static class Program
                             byte[] given = Convert.FromBase64String(setText);
                             initialState = given;
                             soundsOn = false;   // another sound, which may well end
+                            applied.Clear();   // older than the state: what the song says over it comes after it
                             // a menu of the plugin holds its main thread: the state then waits there, and the blocks go on
-                            TryOnMain(() => backend?.SetState(given), later: true);
+                            if (TryOnMain(
+                                () =>
+                                {
+                                    backend?.SetState(given);
+                                    stateCameLate = true;
+                                },
+                                later: true)) stateCameLate = false;
                         }
 
                         break;
@@ -373,20 +382,39 @@ internal static class Program
         List<Ev> letGo = [.. pedals.Select(p => new Ev(0, "cc", p.Number, 0, string.Empty, 0) { Channel = p.Channel }),
             .. held.Select(h => new Ev(0, "off", h.Note, 0, string.Empty, 0) { Channel = h.Channel })];
         if (letGo.Count > 0) backend.Process(maxFrames, letGo, nothing, null, output);
-        if (!ResetInPlace()) return false;
+        bool silent = false, harder = true;
+        if (!soundsOn || !backend.ResetsHarder)
+        {
+            bool? cleared = ResetInPlace(backend.Reset);
+            if (cleared == false) return false;
+            harder = cleared is not null;
+            silent = RunsOut(sampleRate, maxFrames, nothing, output);
+        }
 
+        if (!silent && harder && backend.ResetsHarder)
+        {
+            if (ResetInPlace(backend.ResetHarder) == false) return false;
+            silent = RunsOut(sampleRate, maxFrames, nothing, output);
+        }
+
+        if (told is { } place) backend.SetTransport(place);
+        soundsOn = !silent;
+        return silent;
+    }
+
+    // lets what still rings run out unheard
+    private static bool RunsOut(int sampleRate, int maxFrames, float[]? nothing, float[] output)
+    {
         long since = System.Diagnostics.Stopwatch.GetTimestamp(), quiet = 0;
         bool silent;
         do
         {
-            backend.Process(maxFrames, [], nothing, null, output);
+            backend!.Process(maxFrames, [], nothing, null, output);
             silent = IsSilent(output) && backend.Aux.All(IsSilent);
             quiet = silent ? quiet + maxFrames : 0;
         }
         while (quiet < SilentSeconds * sampleRate && System.Diagnostics.Stopwatch.GetElapsedTime(since) < SilentWithin);
 
-        if (told is { } place) backend.SetTransport(place);
-        soundsOn = !silent;
         return silent;
     }
 
@@ -406,11 +434,12 @@ internal static class Program
     }
 
     // clears what rings with the call of the format. A plugin that wants it on its main thread and has a menu open keeps ringing
-    private static bool ResetInPlace()
+    // Null: it was left out for that
+    private static bool? ResetInPlace(Func<bool> reset)
     {
-        if (!backend!.ResetsOnMain) return backend.Reset();
+        if (!backend!.ResetsOnMain) return reset();
         bool cleared = false;
-        return !TryOnMain(() => cleared = backend.Reset(), later: false) || cleared;
+        return TryOnMain(() => cleared = reset(), later: false) ? cleared : null;
     }
 
     // does work on the thread the plugin sees as its main thread and waits for it; the thread that renders asks for no block meanwhile
@@ -605,6 +634,12 @@ internal static class Program
         }
 
         RestartWhenAsked();
+        if (stateCameLate)
+        {
+            stateCameLate = false;
+            foreach ((string id, double value) in applied) backend.SetParam(id, value);
+        }
+
         events = [.. events.OrderBy(e => e.At)];   // stable: at one frame a note off the host sent first stays before a note on
         events.ForEach(Remember);
         float[] output = new float[frames * 2];

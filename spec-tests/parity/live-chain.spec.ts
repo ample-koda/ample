@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, api, freshServerPerTest, openApp, addServerDrums } from '../../web/tests/support';
+import { addServerDrums, addTemplateBlock, api, freshServerPerTest, openApp, showBlock } from '../../web/tests/support';
 
 freshServerPerTest();
 
@@ -119,6 +119,7 @@ test('@audio built-in drums and a buffer operation are made in the browser witho
 test('@audio the Advanced window says for every parameter whether it moves live, re-renders or needs a build', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'convolution', 'echo');
+  await showBlock(page, 'echo');
   await page.locator('.node[data-id="echo"]').getByRole('button', { name: 'Advanced', exact: true }).click();
   const dialog = page.locator('#studio');
   await expect(dialog.locator('.live-badge').first()).toBeVisible();

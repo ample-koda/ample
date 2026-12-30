@@ -254,6 +254,36 @@ public sealed class GlueClapTests
         glue.Wait("gui.closed");
     }
 
+    // Pins: a state that waited for a menu of the plugin loaded over a value that was set after it
+    [Fact]
+    public void A_value_that_is_set_while_the_state_waits_goes_over_the_state()
+    {
+        using ManualResetEventSlim closes = new();
+        using GlueOnPipes glue = Started();
+        Show(glue);
+        FakeClapPlugin.Menu = closes;
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => FakeClapPlugin.Mains.ContainsKey("menu"), TimeSpan.FromSeconds(20)), "the menu did not open");
+            glue.Send(new JsonObject { ["type"] = "state.set", ["data"] = "AAAA" });
+            glue.Send(new JsonObject { ["type"] = "param", ["id"] = "7", ["value"] = 0.6 });
+            glue.Block([]);
+            Assert.False(FakeClapPlugin.Mains.ContainsKey("state"));
+        }
+        finally
+        {
+            FakeClapPlugin.Menu = null;
+            closes.Set();
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => FakeClapPlugin.Mains.ContainsKey("state"), TimeSpan.FromSeconds(20)), "the state was not loaded");
+        glue.Send(new JsonObject { ["type"] = "state.get" });   // answered after the state was loaded whole
+        Assert.NotNull(glue.Wait("state")["data"]);
+        FakeClapPlugin.Blocks.Clear();
+        glue.Block([]);
+        Assert.Contains(FakeClapPlugin.Blocks.SelectMany(b => b), change => (change.Number, change.Value) == (7, 0.6));
+    }
+
     [Fact]
     public void A_move_reaches_the_host_when_nothing_plays_and_is_not_given_back_to_the_plugin()
     {
