@@ -3,7 +3,7 @@ title: Changelog
 order: 120
 lead: What changed in each release, newest first.
 ---
-## 0.4.0 (31 December 2026)
+## 0.4.0 (1 January 2027)
 
 The first release with `ample 4`. The Windows Studio has new menus, settings
 and a start window, songs can be played live from a keyboard, and trackers,
