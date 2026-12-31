@@ -79,6 +79,22 @@ public sealed class TypingKeysUiTests
         UiAssert.True(typed, last);
     });
 
+    // the tip beside the list is a window of its own without an owner: a request to close that looks for "the" window of the process finds the tip
+    [RealInputUiFact]
+    public void The_Studio_closes_while_the_suggestions_and_their_tip_are_open() => InSong(studio =>
+    {
+        studio.Menu("View", "Source");
+        studio.FocusForKeys(studio.WaitFor("Source editor"));
+        studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.END);
+        studio.Keys(VirtualKeyShort.KEY_Z);
+        studio.WaitFor("Suggestions list");
+        int process = studio.Main.Properties.ProcessId.Value;
+        bool tip = Retry.WhileFalse(() => studio.Automation.GetDesktop().FindAllChildren(studio.By.ByProcessId(process)).Length > 1, Patience, Poll).Result;
+        UiAssert.True(tip, "no tip beside the suggestions");
+        studio.CloseApp();
+        Assert.StartsWith("closed in ", studio.CloseReport, StringComparison.Ordinal);
+    });
+
     [RealInputUiFact]
     public void A_note_ends_when_the_window_loses_the_keyboard() => InSong(studio =>
     {

@@ -194,6 +194,7 @@ public sealed class LateInstrumentTests : IAsyncLifetime
             {
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
                 FuseChainHost? shared = FuseChainHost.Shared;
+                StudioAudioOutput.Shared.SilentDevice = false;   // this test hears what the device gets, whatever a test before it left
                 device = StudioAudioOutput.Shared.AttachForTests(new AudioMix(44100, 2));
                 Assert.True(StudioAudioOutput.Shared.AddAsync(new KeepsOpen()).GetAwaiter().GetResult());
                 FuseChainHost host = new(() => gate, () => { });

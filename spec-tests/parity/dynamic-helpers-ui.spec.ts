@@ -79,28 +79,6 @@ test('an open roll follows a build: the new clock gives new notes, with the same
   await expect.poll(pitch, { timeout: 15000 }).toBe(60 + (second % 4));   // what the roll shows is what the build made
 });
 
-test('Bake clock values asks where, bakes helpers, direct clock reads and calls with parameters, and undo takes it back', async ({ page }) => {
-  await openMore(page);
-  await expect(bakeItem(page)).toHaveCount(0);   // nothing built yet
-  await page.keyboard.press('Escape');
-  await built(page);
-  await openMore(page);
-  await expect(bakeItem(page)).toBeVisible();
-  await bakeItem(page).click();
-  await expect(page.locator('#dlg')).toContainText('In a new song');
-  await page.locator('#dlg').getByRole('button', { name: 'In this song' }).click();
-  await expect.poll(async () => (await state(page)).text).toMatch(/dynamic helper phase\(\) -> Int bake as [0-3] \{/);
-  const text = (await state(page)).text as string;
-  expect(text).toMatch(/transpose\(bake currentTime\(\)\.second % 4 as [0-3]\)/);   // read the clock directly: baked where it stands
-  expect(text).toMatch(/transpose\(bake shiftBy\(2\) as [0-9]+\)/);                   // a call with parameters
-  expect(text).toMatch(/dynamic helper shiftBy\(Int base\) -> Int \{/);               // its helper stays dynamic
-  await openMore(page);
-  await expect(bakeItem(page)).toHaveCount(0);   // baked: nothing left to bake
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Control+z');
-  await expect.poll(async () => (await state(page)).text).toMatch(/dynamic helper phase\(\) -> Int \{/);
-});
-
 test('a block can bake its own clock values from its menu and the helpers stay dynamic', async ({ page }) => {
   await built(page);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
@@ -145,4 +123,36 @@ test('Bake clock values can write a new song and leaves the open one dynamic', a
   expect(baked).toMatch(/transpose\(bake shiftBy\(2\) as [0-9]+\)/);
   const original = (await api('/api/doc?path=song.amplet')).text as string;                 // the seed is untouched
   expect(original).toMatch(/dynamic helper phase\(\) -> Int \{/);
+});
+
+// This one asks for a song that was never built. The page shows what an earlier build made without a press on Build, so on the server of the tests above the item is there, rightly,
+// as soon as that answer has come. At the end of the file, because freshServer gives its server up after the group.
+test.describe('a song that was not built yet', () => {
+  freshServer({ song: SONG });
+
+  test('Bake clock values asks where, bakes helpers, direct clock reads and calls with parameters, and undo takes it back', async ({ page }) => {
+    // the page asks the server what was built before, 0.3 s after a change: the item stays away after that answer too (asked for again here, so the answer cannot be missed)
+    const answer = page.waitForResponse((r) => r.url().includes('/api/build/status'));
+    await page.evaluate(async () => { (await import('/app/store.js')).refreshBuildStatus(); });
+    await answer;
+    await openMore(page);
+    await expect(bakeItem(page)).toHaveCount(0);   // nothing built yet
+    await page.keyboard.press('Escape');
+    await built(page);
+    await openMore(page);
+    await expect(bakeItem(page)).toBeVisible();
+    await bakeItem(page).click();
+    await expect(page.locator('#dlg')).toContainText('In a new song');
+    await page.locator('#dlg').getByRole('button', { name: 'In this song' }).click();
+    await expect.poll(async () => (await state(page)).text).toMatch(/dynamic helper phase\(\) -> Int bake as [0-3] \{/);
+    const text = (await state(page)).text as string;
+    expect(text).toMatch(/transpose\(bake currentTime\(\)\.second % 4 as [0-3]\)/);   // read the clock directly: baked where it stands
+    expect(text).toMatch(/transpose\(bake shiftBy\(2\) as [0-9]+\)/);                   // a call with parameters
+    expect(text).toMatch(/dynamic helper shiftBy\(Int base\) -> Int \{/);               // its helper stays dynamic
+    await openMore(page);
+    await expect(bakeItem(page)).toHaveCount(0);   // baked: nothing left to bake
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await state(page)).text).toMatch(/dynamic helper phase\(\) -> Int \{/);
+  });
 });

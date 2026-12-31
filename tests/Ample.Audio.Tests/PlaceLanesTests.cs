@@ -3,6 +3,8 @@ using Ample.Audio.Streaming;
 namespace Ample.Audio.Tests;
 
 /// <summary>The threads that work out the places of running counts: a count that throws does not take one of them away, and its fault can be read.</summary>
+// alone: PlaceLanes.Running counts the threads of the whole process, and the counts of another test class keep them busy
+[Collection("Wall-clock limits (measured alone)")]
 public sealed class PlaceLanesTests
 {
     [Fact]

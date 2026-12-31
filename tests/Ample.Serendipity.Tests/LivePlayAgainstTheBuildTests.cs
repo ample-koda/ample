@@ -1232,6 +1232,7 @@ public sealed class LivePlayAgainstTheBuildTests : IDisposable
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             FuseChainHost? shared = FuseChainHost.Shared;
             int passWaitOfTheStudio = FuseChainHost.PassWaitMs;
+            StudioAudioOutput.Shared.SilentDevice = false;   // this test hears what the device gets, whatever a test before it left
             IWaveProvider device = StudioAudioOutput.Shared.AttachForTests(new AudioMix(Rate, 2, song: new global::Ample.Serendipity.MidiLive.SongSpeed()));
             Assert.True(StudioAudioOutput.Shared.AddAsync(new KeepsOpen()).GetAwaiter().GetResult());   // a jump takes the song away for a moment: the device stays
             FuseChainHost? made = null;

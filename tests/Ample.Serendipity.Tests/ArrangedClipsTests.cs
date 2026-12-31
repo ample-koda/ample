@@ -103,7 +103,9 @@ public sealed class ArrangedClipsTests
         SongEditResult made = ArrangedClips.With(song, Context, "lead", [new(0, 3, 2)]);
         Assert.True(made.Ok, made.Error);
         Assert.Equal("synth lead at 3 for 2 as a, 5 for 4 as b, 9 for 4 as c {", Header(made.Text!, "lead"));
-        Assert.Equal("notes 1:0:1:40:90 3:0:3:52:96 7:0:2:47:90", Notes(made.Text!));
+        // the notes stay in the text, and the clip hides its first two bars
+        Assert.StartsWith("notes 1:0:2:45:96 3:0:1:40:90 5:0:3:52:96", Notes(made.Text!), StringComparison.Ordinal);
+        Assert.Contains("\n  offset -2bars\n", made.Text!, StringComparison.Ordinal);
     }
 
     // the timing box: another start moves the clip, the new length is cut at the end

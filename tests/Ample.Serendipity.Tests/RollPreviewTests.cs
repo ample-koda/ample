@@ -44,6 +44,7 @@ public sealed class RollPreviewTests : IAsyncLifetime
 
     public Task DisposeAsync()
     {
+        StudioAudioOutput.Shared.SilentDevice = false;   // the output is the one of the whole process: a test after this one listens to it
         session?.Dispose();
         try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
         return Task.CompletedTask;

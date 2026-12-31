@@ -166,10 +166,17 @@ public sealed class PeqLinearLiveTests(ITestOutputHelper output)
         ((IFloatStreamingEffect)LiveTwinRig.Twin(other, At(4), Tone)!).ProcessFloat(new float[1024], 512, 0);
         ((IRetunableEffect)twin).TryRetune(fresh);
         Play(50);
-        ((IRetunableEffect)twin).TryRetune(LiveTwinRig.Twin(block, At(4), Tone)!);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Play(50);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        // the least of a few turns: what playing takes, it takes at every turn; what the runtime takes once on this thread is not that
+        long least = long.MaxValue;
+        for (int turn = 0; turn < 4 && least > 0; turn++)
+        {
+            ((IRetunableEffect)twin).TryRetune(LiveTwinRig.Twin(turn % 2 == 0 ? block : other, At(4), Tone)!);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Play(50);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, least);
     }
 
     [Fact]

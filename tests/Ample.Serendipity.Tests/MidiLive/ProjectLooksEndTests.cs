@@ -184,7 +184,8 @@ public sealed partial class ProjectLooksEndTests : IAsyncLifetime
         string[] files =
         [
             .. Directory.EnumerateFiles(source, "*.cs"),
-            .. Folders.SelectMany(f => Directory.EnumerateFiles(Path.Combine(source, f), "*.cs")),
+            // a folder that is not in every copy of the sources is looked at where it is
+            .. Folders.Select(f => Path.Combine(source, f)).Where(Directory.Exists).SelectMany(f => Directory.EnumerateFiles(f, "*.cs")),
         ];
         string[] found = [.. files.SelectMany(f => Endless(File.ReadAllText(f)).Select(l => Path.GetFileName(f) + ":" + l)).Order(StringComparer.Ordinal)];
         Assert.True(found.Select(l => l.Split(':')[0]).SequenceEqual(WithoutEnd), "without an end: " + string.Join(", ", found));
