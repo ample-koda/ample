@@ -1,5 +1,7 @@
 # Serendipity on Ubuntu and in WSL 2
 
+**Status:** the package is not part of release 0.4.0. In its test on Ubuntu 24.04 a song was built, but drawing the window to a picture crashed under Wine.
+
 Serendipity, the native Studio of AMPLE, is a Windows program (WPF). The Debian package `ample-serendipity` runs it on Ubuntu through Wine:
 apt brings Wine and the fonts, and the first start makes everything else. **Beta.**
 
