@@ -3,7 +3,7 @@ title: Changelog
 order: 120
 lead: What changed in each release, newest first.
 ---
-## 0.4.0 (31 December 2026)
+## 0.4.0 (1 January 2027)
 
 The first release with `ample 4`. The Windows Studio has new menus, settings
 and a start window, songs can be played live from a keyboard, and trackers,
@@ -129,8 +129,6 @@ fixed only from this release on.
   is wrong with the open song and its project, with a button to each line.
 - **`tail-bars` of `import-audio`:** how many bars a file sounds on after its
   placement, without making the song longer.
-- **Serendipity on Ubuntu (beta):** the Windows Studio through Wine, as the
-  Debian package `ample-serendipity`.
 - **Live, not ready in time:** a new project setting says what Live does when a
   filter is late: go on without it (the default), go on and not exact, or wait.
   A build and an export are always exact.
