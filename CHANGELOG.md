@@ -4,7 +4,7 @@ What reached this repository, release by release, newest first. Version
 numbers match the release tags (`ample-v<version>`). For how to migrate a song
 from an older `ample N` version, see `ample migrate` and the guide.
 
-## 0.4.0 (not released yet)
+## 0.4.0 (31 December 2026)
 
 The first release with `ample 4`. The Windows Studio has new menus, settings
 and a start window, songs can be played live from a keyboard, and trackers,
@@ -114,6 +114,27 @@ fixed only from this release on.
 - **Paths show `~` for your user folder,** so the name of your account is not on
   the screen. *Settings > Appearance & layout > User folder in paths* takes a
   text of your own or the full path.
+- **Transport, tempo and metronome.** One transport bar in the web Studio, a
+  tempo box in both Studios (drag, wheel, type or tap) and a metronome with a
+  song and with a take; its clicks are not exported. A click on the ruler while
+  the song stands still sets where Play starts.
+- **More from every knob.** A right-click on a knob or fader opens the same
+  menu everywhere, and every value that can follow a curve can get one from its
+  knob. A plain synth has sounds to start from, sounds you save yourself and a
+  button that turns it into a synth with sections; a plain sampler has a window
+  of its own.
+- **Bring a song from another program:** one MIDI file and a WAV per track
+  become a connected song.
+- **Analyse and Doctor on the web.** *Analyse* gives the key, the tempo, the
+  loudness and a spectrum of the last build or of one block. *Doctor* says what
+  is wrong with the open song and its project, with a button to each line.
+- **`tail-bars` of `import-audio`:** how many bars a file sounds on after its
+  placement, without making the song longer.
+- **Serendipity on Ubuntu (beta):** the Windows Studio through Wine, as the
+  Debian package `ample-serendipity`.
+- **Live, not ready in time:** a new project setting says what Live does when a
+  filter is late: go on without it (the default), go on and not exact, or wait.
+  A build and an export are always exact.
 
 ### Changed
 
@@ -207,6 +228,25 @@ fixed only from this release on.
   lines first. An older AMPLE refuses a song with such a block.
   A version in the type of a block (`alex.notes.up@1.2 lead`) is an error that
   says where it belongs: `lead pinned@1.2`.
+- **A bent note over a bar line is one glide in `ample 4`,** and a bend lies on
+  its note in every meter: in 3/4 it came too early and was too short. Older
+  songs keep their sound, and migrating writes `bends ample-legacy-v0.3.1`
+  where you keep it.
+- **A free LFO or oscillator of a synth or sampler counts from bar 1 of the
+  song in `ample 4`.** Older songs keep their sound, and migrating writes
+  `free-phase ample-legacy-v0.3.2`.
+- **`offset` of `import-audio` waits before a WAV of 24 bits or more in
+  `ample 4`,** as it does for a 16-bit file. Older songs keep their sound, and
+  migrating writes `file-start ample-legacy-v0.3.2`.
+- **Keys of the Windows Studio:** the second key profile is now called Nectar.
+  In it Ctrl+B duplicates instead of building; Build is Ctrl+Shift+B, and
+  Build and play is Ctrl+Shift+Enter.
+- Quantize of a recording begins at *Off* (it began at 1/16). A grid that is in
+  your settings stays.
+- Pulse in `quick` uses all physical cores unless the song or the project says
+  otherwise with `pulse.parallel`. It can take up to about 1 GB more memory.
+- From `ample 4` the old spellings `kit builtin` and `kit kit/tape` give the
+  warning AMP1156.
 
 ### Security
 
@@ -229,6 +269,8 @@ fixed only from this release on.
   than it needs.
 - The copy of a project in which a proposal of the assistant is built no longer
   takes along what a link in the project points to outside it.
+- **Server.** The token or the sign-in is asked on every route, however the
+  address is spelled. Update a server that others can reach.
 
 ### Fixed
 
@@ -345,6 +387,28 @@ fixed only from this release on.
   editor, from two warnings and from `ample seeds --pick`.
 - The names under a narrow panel in the look *AMPLE Metal* are not cut off: what
   does not fit goes to a second row.
+- The language server of the VS Code extension starts again, so problems,
+  completion and the colours work.
+- Fuse, Pulse and the browser play a bend of notes on every instrument that the
+  build bends.
+- An encoder or decoder that hangs is ended at its time limit, and a build to
+  `.mp3` can be stopped while it encodes.
+- A knob is heard under the keys while it moves, in the note that is held, also
+  when the value has a curve. A key that is held goes on while a value of its
+  instrument changes, and the keys no longer wait for a normalize, denoise or
+  vocoder after the instrument.
+- A block without a live sound says why, and names the sound pack or file that
+  is missing.
+- An instrument that comes in after Play takes its knobs live too.
+- "Reset to default" and a double click no longer write over a curve, and a
+  click on a knob without moving it writes nothing.
+- An audio device that goes away stops the song and says so; Play starts on the
+  device Windows has then.
+- A jump no longer freezes the window in a song with a denoise, and a track of a
+  mixer or a send stays in time after a jump.
+- The encoders of a Launchkey turn what a synth with sections plays.
+- Play of the piano roll counts the bars of the song in its note steps.
+- A normalize after an instrument without a mixer says when its gain is old.
 
 ## 0.3.2 (24 December 2026)
 

@@ -14,13 +14,39 @@ public sealed class PlaceLanesTests
     {
         Clear(typeof(StreamingEffects), "RingPlaces");
         Clear(typeof(StreamingEffects).GetNestedType("RunningCount", BindingFlags.NonPublic)!, "Shared");
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
+        EndAll();
         Assert.True(SpinWait.SpinUntil(() => PlaceLanes.Running == 0, TimeSpan.FromSeconds(30)), "counts of other tests are still worked out");   // test-pattern-ok: a hang limit
     }
 
+    // a count with a fault is left alone. Collecting the garbage is not enough: the thread holds the count that it works on
+    private static void EndAll()
+    {
+        lock ((Lock)Of("Gate"))
+        {
+            foreach (string list in new[] { "Waiting", "Busy" })
+            {
+                foreach (WeakReference<PlaceLanes.IFill> held in (List<WeakReference<PlaceLanes.IFill>>)Of(list))
+                {
+                    if (held.TryGetTarget(out PlaceLanes.IFill? fill)) fill.Fault ??= "ended by PlaceLanesTests";
+                }
+            }
+        }
+
+        static object Of(string field) => typeof(PlaceLanes).GetField(field, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+    }
+
     private static void Clear(Type owner, string cache) => ((IDictionary)owner.GetField(cache, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).Clear();
+
+    [Fact]
+    public void Counts_that_somebody_still_holds_are_ended_before_a_test_begins()
+    {
+        Endless[] left = [.. Enumerable.Range(0, 20).Select(_ => new Endless())];
+        foreach (Endless count in left) PlaceLanes.Add(count);
+        Assert.True(SpinWait.SpinUntil(() => left.Any(c => c.Done > 0), TimeSpan.FromSeconds(30)), "no count was begun");   // test-pattern-ok: a hang limit
+        EndAll();
+        Assert.True(SpinWait.SpinUntil(() => PlaceLanes.Running == 0, TimeSpan.FromSeconds(30)), $"{PlaceLanes.Running} threads still run");   // test-pattern-ok: a hang limit
+        GC.KeepAlive(left);
+    }
 
     [Fact]
     public void A_count_that_throws_takes_no_worker_away_and_the_next_count_is_worked_out()
@@ -115,6 +141,32 @@ public sealed class PlaceLanesTests
         {
             Interlocked.Increment(ref calls);
             throw new InvalidOperationException("the curve was readable");
+        }
+    }
+
+    private sealed class Endless : PlaceLanes.IFill
+    {
+        private int done;
+
+        public long Order { get; set; }
+
+        public int Done => Volatile.Read(ref done);
+
+        public bool More => Fault is null;
+
+        public string? Fault { get; set; }
+
+        public bool Reaches(long sample) => false;
+
+        public void Want(long sample)
+        {
+        }
+
+        public bool FillOne()
+        {
+            Interlocked.Increment(ref done);
+            Thread.Yield();
+            return Fault is null;
         }
     }
 

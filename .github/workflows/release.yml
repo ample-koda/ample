@@ -123,7 +123,7 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          $v = ([xml](Get-Content Directory.Build.props)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           if (-not $v -or $v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$') { throw "The version '$v' in Directory.Build.props is not x.y.z or x.y.z-suffix." }
           "version=$v" >> $env:GITHUB_OUTPUT
       - name: Install AMPLE web and editor test dependencies

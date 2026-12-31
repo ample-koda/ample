@@ -17,7 +17,7 @@ Set-StrictMode -Version Latest
 $ample = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $dist = Join-Path $ample 'dist'
 $cli = Join-Path $ample 'src\Ample.Cli\Ample.Cli.csproj'
-$version = ([xml](Get-Content -LiteralPath (Join-Path $ample 'Directory.Build.props'))).Project.PropertyGroup.Version
+$version = ([xml](Get-Content -LiteralPath (Join-Path $ample 'Directory.Build.props'))).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 if (-not $version) { throw 'No <Version> in Directory.Build.props.' }
 Remove-Item -LiteralPath $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $dist | Out-Null

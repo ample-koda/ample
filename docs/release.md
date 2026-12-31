@@ -1,6 +1,6 @@
 # Release
 
-Status (2026-12-28): this page is the release process as it is now. The 0.1.0 measurements it once held were taken on 2026-10-03 and are gone; the performance budgets live in `docs/perf-budgets.json`. The program is at version 0.4.0, which is not released yet (`Directory.Build.props`); the releases so far are tagged `ample-v<version>` in the public repository.
+Status (2026-12-28): this page is the release process as it is now. The 0.1.0 measurements it once held were taken on 2026-10-03 and are gone; the performance budgets live in `docs/perf-budgets.json`. The program is at version 0.4.0 (`Directory.Build.props`); the releases so far are tagged `ample-v<version>` in the public repository.
 
 ## Release criteria
 
