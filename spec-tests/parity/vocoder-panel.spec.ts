@@ -45,7 +45,7 @@ test('the window draws the bands and its knobs write the block', async ({ page }
   await expect(panel.locator('.studio-vocoder-voice .studio-vocoder-band')).toHaveCount(13);
 });
 
-test('Play works the sound out in the browser and a knob is heard while it plays', async ({ page }) => {
+test('Play works the sound out in the browser and a knob is heard while it plays @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();

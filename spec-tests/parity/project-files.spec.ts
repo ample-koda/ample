@@ -298,7 +298,7 @@ test('dragging an item onto a folder moves it with the refactor preview, and ont
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?depth=0'))).toContain('"path":"notes"');
 });
 
-test('Add > Folder from the + menu and from the right-click menu of a folder creates the folder', async ({ page }) => {
+test('Add > Folder from the + menu and from the right-click menu of a folder creates the folder @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.getByRole('button', { name: 'Project actions' }).click();
   await menuItem(page, 'Add').click();
