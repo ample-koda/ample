@@ -70,7 +70,10 @@ public sealed class TruePeakFilterTests
             + "limiter safe {\n  ceiling -1.5 dB\n  detector { true-peak $peaks }\n  from sound -> audio\n}\n";
         BlockNode safe = Parser.Parse(module, EngineRig.Spec).Blocks.Single(b => b.Type == "limiter");
         Assert.True(TruePeakFilter.CountsTruePeaks(safe));
-        Assert.Contains(Keep.Trim(), AmpleMigration.Plan(module, EngineRig.Spec).Text, StringComparison.Ordinal);
+        // a module is not migrated: its own "ample 3" keeps the sound, also in a song of ample 4
+        Assert.Throws<InvalidOperationException>(() => AmpleMigration.Plan(module, EngineRig.Spec));
+        BlockNode built = AmpleVersions.UpgradeBlock(safe, 3);
+        Assert.Contains(built.Parameters, p => Keep.Trim() == p.Name + " " + p.Value);
     }
 
     // the live limiter and master read the words of the block as the build does: without a word, with it, and with a comment behind it

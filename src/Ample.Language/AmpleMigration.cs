@@ -440,7 +440,8 @@ public static partial class AmpleMigration
         HashSet<string> names = [.. choices.Where(c => c.NewSound).Select(c => c.Block)];
         Func<BlockNode, bool>? takesNew = names.Count == 0 ? null : b => names.Contains(b.Name);
         List<(string Where, string Line)> want = Reading(AmpleVersions.ForBuild(before, null, context.SetShift, takesNew, context.SequenceBends, context.SfzOffsets, asWritten: true), spec),
-            got = Reading(AmpleVersions.ForBuild(after, null, context.SetShift, sequenceBends: context.SequenceBends, sfzOffsets: context.SfzOffsets));
+            // as written too: a song that goes to an older version than the current one gets the later words only where they are heard, on both sides
+            got = Reading(AmpleVersions.ForBuild(after, null, context.SetShift, sequenceBends: context.SequenceBends, sfzOffsets: context.SfzOffsets, asWritten: true));
         for (int i = 0; i < Math.Max(want.Count, got.Count); i++)
         {
             if (i < want.Count && i < got.Count && want[i] == got[i]) continue;

@@ -147,7 +147,8 @@ public sealed class ClipLoopRenderTests
         int bars = Ample.Engine.Engine.BuildEngine.EffectiveBars(block, doc, Ample.Audio.Engine.BuildFiles.None, EngineRig.Spec);
         Assert.True(bars > 4);
         string[] heard = await Rendered(block, bars);
-        string[] seen = Seen(NoteFlow.Analyze(doc.Blocks, "120", 100000, null)["reader"].Result.Notes);
+        // an ample 1 song, in which a bar without a clip keeps its notes (gap-notes)
+        string[] seen = Seen(NoteFlow.Analyze(doc.Blocks, "120", 100000, null, version: AmpleVersions.Of(doc))["reader"].Result.Notes);
         Assert.NotEmpty(heard);
         Assert.Equal(heard, seen);
     }

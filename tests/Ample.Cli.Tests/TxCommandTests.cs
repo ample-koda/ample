@@ -45,8 +45,10 @@ public sealed class TxCommandTests : IDisposable
 
     private static string Sha(string file) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
 
+    // the empty lock file of whoever uses the takes stays where locks do not go with their file; it says nothing about the project
     private static Dictionary<string, string> Snapshot(string root) =>
-        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).ToDictionary(f => Path.GetRelativePath(root, f), Sha, StringComparer.Ordinal);
+        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != "takes-in-use.lock")
+            .ToDictionary(f => Path.GetRelativePath(root, f), Sha, StringComparer.Ordinal);
 
     private static Dictionary<string, string> Entries(string package)
     {

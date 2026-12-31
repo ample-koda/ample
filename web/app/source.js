@@ -394,6 +394,17 @@ function draftApplied(text) {
   if (!draft) return;
   try { saveRecoveryDraft(localStorage, project, SE.file, text, draft.baseText, Date.now(), S.project?.opening); } catch { /* storage can be full */ }
 }
+/**
+ * The song has the text that was sent to it. That is not always what the editor shows now: a person types on while it is on its way, and
+ * that newer text is still to be sent. Taken for text of the song, it was put back to the older text by the next message, and lost.
+ */
+function textApplied(sent, file) {
+  if (SE.file !== file || SE.textFile !== file) return;   // another file is open by now
+  draftApplied(sent);
+  holdText(sent);
+  SE.syncedText = sent;
+  if (($('#se-ta')?.value ?? sent) !== sent) saveSourceDraftSoon();   // the draft holds the newer text again
+}
 function saveSourceDraftSoon() { clearTimeout(draftTimer); draftTimer = setTimeout(saveSourceDraft, 250); }
 function clearSourceDraft(path) { try { removeRecoveryDraft(localStorage, S.project?.id || '', path); } catch { /* local storage can be unavailable */ } }
 /** Stops what goes on by itself a moment after typing: keeping the draft, and bringing the text into the song. */
@@ -1730,12 +1741,16 @@ export async function apply() {
   SE.text = ta.value;
   if (!SE.edit) return false;
   if (isModuleSource()) {
+    const sent = SE.text, file = SE.file;
     try {
-      S.moduleDoc = await api.put('/api/module/source', { path: SE.file, text: SE.text, baseVersion: S.moduleDoc.version });
+      S.moduleDoc = await api.put('/api/module/source', { path: file, text: sent, baseVersion: S.moduleDoc.version });
       await refreshActiveModule();
-      holdText(SE.text);
-      clearSourceDraft(SE.file);
-      toast(`Applied ${SE.file} to the working copy.`);
+      clearSourceDraft(file);
+      if (SE.file === file) {
+        holdText(sent);
+        if (ta.value !== sent) saveSourceDraftSoon();   // typed on meanwhile
+      }
+      toast(`Applied ${file} to the working copy.`);
     }
     catch (e) { toast(e.message); return false; }
   } else if (isSong()) {
@@ -1754,11 +1769,10 @@ export async function apply() {
       if (choice === 'merge') SE.text = ta.value = text;
     }
     if (SE.lsp) { await SE.lsp.change(SE.text); await new Promise((r) => setTimeout(r, 150)); }
-    const doc = await applyText(SE.text);
+    const sent = SE.text, file = SE.file;
+    const doc = await applyText(sent);
     if (!doc) return false;
-    draftApplied(SE.text);
-    holdText(SE.text);
-    SE.syncedText = SE.text;
+    textApplied(sent, file);
     toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a checkpoint).');
   } else {
     try { if (!(await applyFile(ta))) return false; } catch (e) { toast(e.message); return false; }
@@ -2345,11 +2359,10 @@ async function syncSong({ quiet = true } = {}) {
   SE.text = ta.value;
   if (SE.text === SE.orig) return true;
   if (S.doc.text !== SE.orig && SE.text !== S.doc.text) return quiet ? false : apply();
-  const doc = await applyText(SE.text);
+  const sent = SE.text, file = SE.file;
+  const doc = await applyText(sent);
   if (!doc) return false;
-  draftApplied(SE.text);
-  holdText(SE.text);
-  SE.syncedText = SE.text;
+  textApplied(sent, file);
   return true;
 }
 const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => { if (V.mode === 'src') syncSong({ quiet: true }).catch(() => {}); }, 1500); };

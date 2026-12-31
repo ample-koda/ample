@@ -176,7 +176,7 @@ body[data-sides]:not([data-frame]) #work:is(.dr-L,.dr-R) :is(#left,#right,#drawe
   body[data-sides]:not([data-frame]) #bottom.min>#btabs{padding-bottom:0}
   body[data-sides]:not([data-frame]) #bottom.min>#btabs button{min-height:40px;height:40px}
   body[data-sides]:not([data-frame]) #b-mixer.mix-host:not(.on){display:none}
-  body[data-sides]:not([data-frame]) .mix-host .mixfaders .mixfw{max-height:max(62px,calc(100cqh - 250px))}   /* M and S are higher for a finger */
+  body[data-sides]:not([data-frame]) .mix-host .mixfaders .mixfw{min-height:66px;max-height:max(66px,calc(100cqh - 250px))}   /* a fader of 60 px for a finger; M and S are higher too */
 }
 /* a drawer is as wide as the screen allows, not as wide as its column was dragged: no grip to resize it (it took the swipe), the handle moves along to its
    side, and a message stays at the top so that it never lies over a list */

@@ -1,4 +1,3 @@
-using System.IO;
 using Ample.Audio.Streaming;
 using Ample.Serendipity.Playback;
 using NAudio.Wave;
@@ -9,7 +8,7 @@ namespace Ample.Serendipity.Tests;
 /// What throws while a buffer for the sound card is filled never reaches the output, and is told once. The test is the device: no sound card is opened.
 /// </summary>
 [Collection(MeasuredAlone.Name)]   // it listens to every fault that is told
-public sealed class SoundCardFaultTests : IDisposable
+public sealed partial class SoundCardFaultTests : IDisposable
 {
     private readonly List<string> told = [];
     private readonly Action<string, Exception>? before = LiveFault.Told;
@@ -78,37 +77,6 @@ public sealed class SoundCardFaultTests : IDisposable
         {
             Heard();
             Assert.False(output.SongSilent);
-        }
-    }
-
-    // a part that was lost is silence of the same length in the recording: a gap would make the rest come too early
-    [Fact]
-    public void A_recording_keeps_its_time_and_counts_what_was_lost()
-    {
-        string file = Path.Combine(Path.GetTempPath(), "ample-lost-" + Guid.NewGuid().ToString("N") + ".wav");
-        try
-        {
-            using Performance.MasterRecorder recorder = Performance.MasterRecorder.Start(file, 48000, 2)!;
-            output.Tap = recorder;
-            mix.Add(new Tone(0.25f));
-            int at = 0;
-            output.Filling = after =>
-            {
-                if (at is 3 or 4 && !after) throw new InvalidOperationException("the mix fails");
-                if (at == 6 && after) throw new InvalidOperationException("the meters fail");
-            };
-            for (; at < 10; at++) Heard();
-            output.Tap = null;
-            Assert.Equal((10 * 480, 0), recorder.Stop());
-            Assert.Equal(2 * 480, recorder.Silenced);
-            using WaveFileReader read = new(file);
-            float[] sound = new float[10 * 480 * 2];
-            Assert.Equal(sound.Length, read.ToSampleProvider().Read(sound, 0, sound.Length));
-            for (int i = 0; i < sound.Length; i++) Assert.Equal(i / (480 * 2) is 3 or 4 ? 0f : 0.25f, sound[i], 0.001f);
-        }
-        finally
-        {
-            File.Delete(file);
         }
     }
 

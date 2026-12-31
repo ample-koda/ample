@@ -68,6 +68,7 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
         ["chorus_send"] = "50",
         ["cc"] = "\"74=auto(1:20, 3:100) 67=127\"",
         ["pressure_events"] = "key",
+        ["offset"] = "-1bars",
     };
 
     // these are the notes themselves, or say nothing about the sound
@@ -263,7 +264,8 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
         string[] silent = ["enabled", "tint", "math", "channels", "level-decimals", "level-curves"];   // they sound only through a level: ClipLevelsRenderTests
         // they say something of notes that are a pipeline only: A_pipeline_with_a_loop_plays_live_as_often_as_in_the_build; helper-bars is about the notes, before any twin: HelperBarsMeterTests
         string[] pipelines = ["loop-count", "helper-bars"];
-        string[] readings = [OpenLength.Parameter, NoteSteps.Parameter, LongNotes.Parameter, GapNotes.Parameter];   // A_reading_of_the_notes_sounds_live_as_in_the_build
+        // A_reading_of_the_notes_sounds_live_as_in_the_build, and TiedNotesTests for the last one
+        string[] readings = [OpenLength.Parameter, NoteSteps.Parameter, LongNotes.Parameter, GapNotes.Parameter, TiedNotes.Parameter];
         string[] chordWords = [ClipChords.Parameter];   // how the chords are read, into the notes the live tree gets too: ClipChordsTests
         Assert.Empty(parameters.Except(Music).Except(Written.Keys).Except(silent).Except(pipelines).Except(readings).Except(chordWords));   // a new parameter: say what a clip writes there
         Built plain = await BuildAsync(rig, Song(type, string.Empty));
@@ -277,7 +279,9 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
             Assert.True(P.Differ(Play(Twin(built)!, built.Keys[0].Length), built.Keys, 0, built.Keys[0].Length) == 0, $"{type}: {name} {value} sounds otherwise live");
         }
 
-        Assert.Equal(["bend", "bend_range", "expression", "pan", "volume"], heard.Order(StringComparer.Ordinal));
+        // the drums play their own pattern: which notes the clip hides is not heard there
+        string[] wanted = type == "drums" ? ["bend", "bend_range", "expression", "pan", "volume"] : ["bend", "bend_range", "expression", "offset", "pan", "volume"];
+        Assert.Equal(wanted, heard.Order(StringComparer.Ordinal));
     }
 
     // one bar of notes with loop 2 in a clip of five bars: twice from ample 4 on, four times before it, and the word decides (spec-tests/clip-loop). Pulse opens the song in a project without

@@ -247,6 +247,8 @@ fixed only from this release on.
   is taken back, the branch can be merged again with all its work.
 - A take that you choose while a clean-up runs stays, with its sound.
 - Koda on the web leaves what another tab or window did since its proposal.
+- Source editor on the web: what you type while your text is being written into the
+  song is no longer put back to the older text.
 - The Windows Studio no longer closes by itself during a slow start.
 - `ample build --cache` takes a folder inside the folder of the song.
 - A word of a choice, as in `scale(E, major, snap=down)`, gives no warning

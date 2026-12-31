@@ -71,8 +71,8 @@ public sealed class ClipPlacementTests
         [
             .. made.RootElement.GetProperty("notes").EnumerateArray().Select(n => (
                 Bar: n.GetProperty("bar").GetInt32(),
-                Text: $"{n.GetProperty("bar").GetInt32()}:{(n.TryGetProperty("beat", out JsonElement b) ? b.GetDecimal() : 0m):0.######}:"
-                    + $"{n.GetProperty("beats").GetDecimal():0.######}:{n.GetProperty("pitch").GetInt32()}",
+                Text: FormattableString.Invariant($"{n.GetProperty("bar").GetInt32()}:{(n.TryGetProperty("beat", out JsonElement b) ? b.GetDecimal() : 0m):0.######}:")
+                    + FormattableString.Invariant($"{n.GetProperty("beats").GetDecimal():0.######}:{n.GetProperty("pitch").GetInt32()}"),
                 Tie: n.TryGetProperty("tie", out JsonElement t) && t.GetBoolean())),
         ];
     }
