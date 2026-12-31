@@ -90,8 +90,13 @@ if [[ -d "$repository_root/metrics/test" ]]; then
 fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/validate-spec.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-all.test.mjs"
-node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quick-checks.test.mjs"
-node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/build.test.mjs"
+# these two test tools that a public tree does not have
+if [[ -f "$repository_root/tools/quick-checks.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quick-checks.test.mjs"
+fi
+if [[ -f "$repository_root/tools/build.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/build.test.mjs"
+fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quarantine-failed.test.mjs"
 # a public project builds only when every project it refers to is public too; the guard and the list are private, so it runs where they are
 if [[ -f "$repository_root/tools/release-paths-references.test.mjs" ]]; then

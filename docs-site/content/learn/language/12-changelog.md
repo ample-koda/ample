@@ -3,7 +3,7 @@ title: Changelog
 order: 120
 lead: What changed in each release, newest first.
 ---
-## 0.4.0 (not released yet)
+## 0.4.0 (31 December 2026)
 
 The first release with `ample 4`. The Windows Studio has new menus, settings
 and a start window, songs can be played live from a keyboard, and trackers,
@@ -47,7 +47,9 @@ fixed only from this release on.
 - **Live everywhere.** The `sequencer`, `miauw`, `join`, `import-amplet`,
   plugin effects and plugin instruments play live in Fuse and Pulse. A knob is
   heard at once. Quick begins at once, also with plugins, and a jump back to a
-  place that was played is heard at once.
+  place that was played is heard at once. A `filter` with a `model` plays live in
+  both Studios too, and its knobs are heard while they turn. In songs of `ample 1` and `2`,
+  Dynamic waits for a plugin as Quick does, so its sound has no gaps.
 - **Windows Studio, new look and menus.** A start window with a project
   chooser, a new menu bar and right-click menus in one order, a command
   palette that knows the chosen file, settings with a search and pages for the
@@ -60,6 +62,8 @@ fixed only from this release on.
   and curves on the level and the pan of one input.
 - **Piano roll.** A strip of tools, notes over a bar line, triplets, notes of
   other clips in grey, and the same keys in both Studios.
+- **Patterns panel** (Windows Studio). The strum of the chosen guitar as big
+  steps beside the mixer, with its patterns and the sections of the song.
 - **Packages.** `ample tx export`, `info`, `check` and `import` work without a
   server, and Remix opens an `.ampletx`. A package brings its `.sfz` maps, its
   samples and the settings of its plugins. An import goes in whole or not at
@@ -68,32 +72,180 @@ fixed only from this release on.
   *Paste special*, and colours of your own for a block.
 - **Sound packs in the Studio.** *Get sound packs* shows the size and the
   licence before a download.
+- **More of a song plays live in the Windows Studio,** where it played from its
+  take before: curves and moving values on effects and instruments, `speech`,
+  choke groups, `granular`, `autotune`, plugins with pitch bend, a `peq` with
+  linear phase, effects on other bars than their sound, and an instrument that
+  stands in a song more than once. A few blocks play live as a near match of the
+  build, and the Studio says which. What still plays from its take is shown with
+  the reason.
+- **The web Studio looks and works like the Windows Studio.** It has the same
+  menu bar, view tabs, panels and right-click menus, and the themes AMPLE Metal,
+  Neon and Dark. A phone and a tablet have a layout of their own, upright and on
+  their side. Blocks can be copied to another song or project, with their sounds.
+- **A Live button on the web** in the window of an effect, next to Play: it plays
+  the block in its place in the song while you turn the knobs.
 - **Source control in Serendipity, when you want it.** It is off in every
   project until you turn it on. Then it has checkpoints, branches as a tree,
-  the revisions as a graph and a comparison of two states.
+  the checkpoints as a graph with a search box, and a comparison of two texts
+  that marks what changed in a line. You can restore a checkpoint, choose the
+  files that go into one, and make any branch the main branch. *Look only*
+  opens an older song and plays it, with *Then* and *Now* at the same bar.
+- **Merge a branch into the open one, block by block,** in the Windows Studio or
+  with `ample merge`. What only one branch changed goes along. When both changed
+  a block you choose, and you can hear each side and the result first. Nothing in
+  the project changes before *Merge*.
+- **AMPLE Flux** is the name of the source control that comes with AMPLE, with
+  a mark of its own. `ample flux` holds the commands you know, such as
+  `ample flux checkpoint`. **AMPLE Redux** is the record of every edit, for
+  undo and recovery.
+- **A checkpoint knows its samples.** AMPLE keeps the name and checksum of each
+  sample, and says which ones are missing or changed when you go to a branch
+  or restore a checkpoint. The samples themselves are not copied.
 - **The assistant** can use Claude or Codex. A change is taken over only as it
   was shown, and what you take back in Settings holds at once.
 - **VLC plugin (alpha)** that plays songs and packages in VLC.
+- **A clip hides bars at its beginning:** `offset -2bars` on a `midi-clip`, or
+  drag its left edge in the Playlist. The notes stay in the song. An older AMPLE
+  does not know the word.
+- **A note of a `midi-clip` may run over the bar line in `ample 4`:**
+  `1:3:2:60:100` is one note of two beats from beat 3.
+- **Paths show `~` for your user folder,** so the name of your account is not on
+  the screen. *Settings > Appearance & layout > User folder in paths* takes a
+  text of your own or the full path.
+- **Transport, tempo and metronome.** One transport bar in the web Studio, a
+  tempo box in both Studios (drag, wheel, type or tap) and a metronome with a
+  song and with a take; its clicks are not exported. A click on the ruler while
+  the song stands still sets where Play starts.
+- **More from every knob.** A right-click on a knob or fader opens the same
+  menu everywhere, and every value that can follow a curve can get one from its
+  knob. A plain synth has sounds to start from, sounds you save yourself and a
+  button that turns it into a synth with sections; a plain sampler has a window
+  of its own.
+- **Bring a song from another program:** one MIDI file and a WAV per track
+  become a connected song.
+- **Analyse and Doctor on the web.** *Analyse* gives the key, the tempo, the
+  loudness and a spectrum of the last build or of one block. *Doctor* says what
+  is wrong with the open song and its project, with a button to each line.
+- **`tail-bars` of `import-audio`:** how many bars a file sounds on after its
+  placement, without making the song longer.
+- **Serendipity on Ubuntu (beta):** the Windows Studio through Wine, as the
+  Debian package `ample-serendipity`.
+- **Live, not ready in time:** a new project setting says what Live does when a
+  filter is late: go on without it (the default), go on and not exact, or wait.
+  A build and an export are always exact.
 
 ### Changed
 
+- **A stereo sound file stays stereo in `ample 4`.** `import-audio` and
+  `ambience` keep both channels at every sample rate and in every format. Before, a stereo file at
+  48 kHz was mixed to mono. Older songs keep their sound, and migrating writes
+  `file-read ample-legacy-v0.3.2` where you keep it.
+- **A narrow pulse has no low thump in `ample 4`.** A `pulse` of a synth that
+  is not 50 % wide lies around zero, so its notes begin and end clean. Its
+  peaks are up to 6 dB higher at the same loudness. Older songs keep their sound, and migrating writes
+  `pulse-offset ample-legacy-v0.3.2` where you keep it.
+- **Merged clips keep their ties apart in `ample 4`.** Two clips that number
+  their ties alike and are merged gave a `choke` input one cut too few and a
+  plugin one `pressure` too few. Older songs keep their sound, and migrating
+  writes `tied-notes ample-legacy-v0.3.2` where that can be heard. A `gm` channel
+  of a sequencer struck the second of two such notes again at the bar line; the
+  same goes for it.
+- **`true-peak on` in the `master`** keeps the peaks between the samples under
+  its ceiling too. It is off unless you write it.
+- `ample build` says the **true peak** of the master and warns when it is over
+  the ceiling.
+- **A `limiter` with `true-peak on` holds bright sound better in `ample 4`.**
+  Older songs keep their sound, and migrating writes
+  `true-peak-filter ample-legacy-v0.3.2` where you keep it.
+- **An instrument that begins later than bar 1 plays in its own bars in the
+  browser**, in the preview and live. It played too early there, and a guitar
+  was silent; the built song was right.
+- **A sound that begins later stays there behind a `send` in `ample 4`.** An
+  instrument at bar 5 was heard from bar 1 behind a send, and so was its echo.
+  Now both are heard at bar 5. Older songs keep their sound, and migrating
+  writes `input-place ample-legacy-v0.3.2` where you would hear a difference.
+- **A `crossfade` begins with the earlier of its two sounds in `ample 4`.** A
+  pad in bars 1 to 4 and a lead in bars 5 to 8 were laid on top of each other
+  at bar 1. Now each is heard at its own bars, and `start` counts from the bar
+  where the crossfade begins. Older songs keep their sound, and migrating
+  writes the same word as for a send.
+- **A `vocoder` speaks in the bars of its carrier in `ample 4`.** A carrier at
+  bar 5 was heard from bar 1, with the words of bar 1. Now it is heard at bar 5,
+  with the voice of those bars. Older songs keep their sound, and migrating
+  writes `input-place ample-legacy-v0.3.2` where you would hear a difference.
+- **Studio, Live: a key of another length than its block is heard where the
+  build has it.** A compressor at bar 2 with a kick of one bar ducked in other
+  bars than the built song did. The built song was right.
+- **A key works in the bars where it lies in `ample 4`.** A kick that begins
+  at bar 5 and is the `key` of a compressor ducked from bar 1. Now it ducks from
+  bar 5, also when the compressor is behind a mixer or the key comes through a
+  bus. It holds for `compressor`, `gate`, `limiter`, `talkbox`, `plugin-effect`
+  and the sound inputs of `synth`, `modal` and `macro`. An `ample 4` song with
+  such a key sounds different now; songs of `ample 1` to `3` keep their sound.
+- **A bar without a clip is silent in `ample 4`.** Delete a clip of a synth
+  from the middle and its notes in that bar are gone too, and so are those
+  of a `midi-clip` for every instrument that reads it. Older songs keep
+  their sound, and migrating writes `gap-notes ample-legacy-v0.3.2` where you
+  keep it.
+- **A louder drum voice is louder in `ample 4`.** A `drum-voice` over full scale
+  is no longer cut before the mix. Older songs keep their sound, and migrating
+  writes `voice-peaks ample-legacy-v0.3.2`. New: `gain` in a `voice` section,
+  on top of its level.
+- **`kit 909` is in balance in `ample 4`.** It plays the new `909 balanced`: the
+  snare and the clap 6 dB and the hats 10 dB under the kick. Songs of `ample 1`
+  to `3` keep their sound; migrating writes the name, `kit 909 modern`. A song
+  you already made in `ample 4` with a plain `kit 909` sounds different: write
+  `kit 909 modern` for the sound it had.
+- **`delay sync` takes dotted notes** (`1/2d`, `1/4d`, `1/8d`, `1/16d`).
 - `ample check` and the editors say more of what stops a build, with the line:
   options in sections, drum grids, sequences, curve points and chord names.
 - `.sfz` files: `default_path`, `note_offset` and `octave_offset` are read. The
   offsets move the keys from `ample 4` on. `sfz-keys linuxsampler` reads a new
   `<control>` as LinuxSampler does.
-- A VST3 plugin is hosted right from `ample 4` on; an older song keeps its
-  sound. A build tells CLAP and VST3 plugins that it renders.
+- A VST3 plugin is hosted right from `ample 4` on, also when a knob gets several
+  values in one block; an older song keeps its sound. A build tells CLAP and
+  VST3 plugins that it renders.
 - From ample 4 a `fail` is never caught: a `try` in the process of an audio
   component no longer handles it, and the build stops with AMP6002.
 - The `variants` block is gone in ample 4 (AMP2118); it built nothing.
   Migrating takes it out.
+- *Welcome to AMPLE* in Remix is a song of `ample 4` and sounds the same. The help
+  of AMP1118 and AMP1150 names `ample 4` too.
 - The version of the language definition is `4.0`: its first number is now the
   `ample N` of the songs.
 - Builds of songs with silence are faster, two Studios no longer write over
   each other's settings, and a damaged settings file costs one value and not
   all of them.
 - A build plans its memory by what is free, and gives it back while you work.
+- The build of a long song takes much less memory, with the same samples: a song
+  of 10 minutes peaks at about 0.5 GB in `ample 1` (it was 2.4) and at 1.6 GB in
+  `ample 4` (it was 2.9).
+- **A block may stand on one line,** in every version of the language:
+  `midi-clip a at 1 for 4 { notes "1:0:1:60:100" }`. Between two settings stands
+  a `;` or two spaces. An edit in the Studio writes that block over several
+  lines first. An older AMPLE refuses a song with such a block.
+  A version in the type of a block (`alex.notes.up@1.2 lead`) is an error that
+  says where it belongs: `lead pinned@1.2`.
+- **A bent note over a bar line is one glide in `ample 4`,** and a bend lies on
+  its note in every meter: in 3/4 it came too early and was too short. Older
+  songs keep their sound, and migrating writes `bends ample-legacy-v0.3.1`
+  where you keep it.
+- **A free LFO or oscillator of a synth or sampler counts from bar 1 of the
+  song in `ample 4`.** Older songs keep their sound, and migrating writes
+  `free-phase ample-legacy-v0.3.2`.
+- **`offset` of `import-audio` waits before a WAV of 24 bits or more in
+  `ample 4`,** as it does for a 16-bit file. Older songs keep their sound, and
+  migrating writes `file-start ample-legacy-v0.3.2`.
+- **Keys of the Windows Studio:** the second key profile is now called Nectar.
+  In it Ctrl+B duplicates instead of building; Build is Ctrl+Shift+B, and
+  Build and play is Ctrl+Shift+Enter.
+- Quantize of a recording begins at *Off* (it began at 1/16). A grid that is in
+  your settings stays.
+- Pulse in `quick` uses all physical cores unless the song or the project says
+  otherwise with `pulse.parallel`. It can take up to about 1 GB more memory.
+- From `ample 4` the old spellings `kit builtin` and `kit kit/tape` give the
+  warning AMP1156.
 
 ### Security
 
@@ -114,19 +266,148 @@ fixed only from this release on.
 - **Sign-in.** `ample auth set-password` counts at once in a running server and
   ends the open sessions. An opened page can no longer reach more addresses
   than it needs.
+- The copy of a project in which a proposal of the assistant is built no longer
+  takes along what a link in the project points to outside it.
+- **Server.** The token or the sign-in is asked on every route, however the
+  address is spelled. Update a server that others can reach.
 
 ### Fixed
 
+- **The clips behind a clip that you delete, cut, move or shorten sound as they
+  did.** They played other notes when it was the first clip of the line. A clip
+  that is moved takes its notes along.
+- Playlist: Cut for a clip in the Windows Studio, and a cut clip can be pasted on
+  any free bar, more than once.
+- A block on one line stays whole when it is edited. An edit of its notes could
+  write over the rest of the line, and the song no longer loaded.
+- Text in quotes is read the same everywhere: after a backslash the next
+  character belongs to the text. A formula can name a block in quotes
+  (`"my riff".notes`).
+- Source control: going to a branch, a merge, a restore and a clean-up wait for
+  each other, so none works on files that another one is changing. After a merge
+  is taken back, the branch can be merged again with all its work.
+- A take that you choose while a clean-up runs stays, with its sound.
+- Koda on the web leaves what another tab or window did since its proposal.
+- Source editor on the web: what you type while your text is being written into the
+  song is no longer put back to the older text.
+- The Windows Studio no longer closes by itself during a slow start.
+- `ample build --cache` takes a folder inside the folder of the song.
+- A word of a choice, as in `scale(E, major, snap=down)`, gives no warning
+  inside a helper.
 - Fuse and Pulse play the volume, the expression, the pan and the bends of a
   clip as the build does, for every instrument.
 - A sound file that starts later in a song plays on time while you listen, and
   the limiter of the master is right after a jump.
+- Plugins that print text at their start, such as Dexed and OB-Xf, are found and
+  play.
+- Quick is silent for a shorter time after a jump in a song with a plugin. A note
+  that was held at the jump no longer plays on, and a VST3 plugin that ends gives
+  its memory back.
+- Turning a knob in Live while the song plays gives no click any more.
+- An error while a song plays no longer stops the sound for good: the part it is
+  in is silent, and AMPLE says so.
+- Every key and every pad plays a voice of a `drum-voice` block, and the name of
+  the voice stands on the key. A voice with a name of its own, such as `tick`,
+  had no key and was silent. Keys that had a voice keep it. A take that you keep
+  writes its keys into the `map` of the block. From `ample 4` on the build names
+  the notes that no voice plays. The pads and the display of a Launchkey show the
+  names too, and a voice with a name of its own has its own colour.
+- A song that is built again while it plays comes in at the same level. It was
+  louder for a moment at the bar line, whatever you changed.
+- In Live, the plain synth (without sections) is ready sooner after a jump late
+  in a song.
+- In Live, a plugin instrument is heard soon after a jump, also late in a long
+  song. It was silent for seconds there.
+- A VST3 plugin keeps the sound of its values after a jump. The azimuth of CHOW
+  Tape Model was lost there.
+  After a preset that waited for an open menu, automated values start at their own place.
+  A jump while a menu of the plugin is open no longer costs it such a value at the next jump.
+- A preset that is chosen in the window of a plugin stays after a jump, and when
+  the plugin stops and starts again.
+- The window of a plugin that stopped can be opened again. A plugin window that
+  is a window of its own keeps the last settings when it closes.
+- A knob in the window of a plugin is heard sooner while Quick plays. A song
+  starts up to 4 of its plugins twice, so the first turn does not wait for the
+  plugin to start; that takes more memory, and the setting Plugins started twice
+  changes the number (0 is off). When a plugin gives no window the Studio says
+  so, and Odin 2 as CLAP has its window. Opening a window without touching it
+  leaves the song as it is. The knobs of plugins that draw all the time, such as
+  CHOW Tape Model, reach the song.
+- A CLAP or VST3 effect no longer starts again at every turn of a knob while
+  Quick plays, unless its delay changes with the value.
+- The playhead stays in place while an edit takes over in Quick.
 - Another tempo or meter is heard at once while a song plays live.
+- The first recording of a song begins in the bar where the song begins. In a
+  song that is not at 120 BPM it could land on another bar.
+- Notes that only the pedal held end in a recording where you heard them end, also
+  when the device is unplugged or you use All notes off.
+- The tracker editor on the web does not close over a change that could not be
+  saved, and it goes on saving after a conflict. It tries again by itself, also
+  when the connection comes back, and the browser asks before you close the page.
+  If the page closes all the same, the browser has kept your changes: open the
+  file again and AMPLE asks whether to put them back.
+- The Source, lyrics and sequence editors on the web no longer write over a text
+  file that another window, another program or the assistant changed while it was
+  open: AMPLE asks what to keep.
+- An import of a package puts its files on the disk step by step, so that a power
+  cut should leave it whole, gone, or ready to finish. A package with a broken
+  character in a name is called damaged instead of stopping AMPLE.
+- A file that you removed while a proposal of the assistant was accepted does not
+  come back when that fails, and an import stops when a file of the project that
+  it uses again changes meanwhile.
+- A knob that is turned slowly is no longer let go by itself. The menu of an
+  option and of a segment in the automation editor opens with the right mouse
+  button, and no longer when the left one is held.
+- The values of an effect follow each other while a knob is turned: the knob, the
+  list and the curve, also for the bands of an `eq` or a `peq`. A long value
+  under a small knob is readable in full, and in
+  the channel rack a sound without notes says where its notes come from.
 - The channel rack, the sequencer and the piano roll no longer lose steps,
   bends, pan or ties when a note is drawn or a page is loaded again.
 - Undo and Redo show at once, and Escape and the F keys do what the menu says
   in every window.
 - The web Studio fits a phone again, with one row of buttons at the top.
+- The Windows Studio under Wine sounds when you play the keys, also with small
+  buffers or exclusive mode chosen, which Wine does not have.
+- The meters of the Studio, and what it does by itself after a moment, could stop
+  while a tooltip was open, seen under Wine.
+- A control lane that is chosen in the arrangement stays chosen when the song
+  changes.
+- A block on one line that cannot be read gets a message that says why, and a
+  quick fix that writes it over several lines.
+- The web Studio: a song with hundreds of clips opens many times faster, Fit
+  keeps the blocks clear of the map, Properties stays where it was scrolled to
+  after an edit, and a clip with a waveform has its dark ground again.
+- On Windows another program can save or delete a file of a project while the
+  Studio reads it for source control.
+- The history says branch and checkpoint everywhere, and shows times in the time
+  of your computer.
+- A note with a sharp (`G#5`) no longer hides the rest of its line from the
+  editor, from two warnings and from `ample seeds --pick`.
+- The names under a narrow panel in the look *AMPLE Metal* are not cut off: what
+  does not fit goes to a second row.
+- The language server of the VS Code extension starts again, so problems,
+  completion and the colours work.
+- Fuse, Pulse and the browser play a bend of notes on every instrument that the
+  build bends.
+- An encoder or decoder that hangs is ended at its time limit, and a build to
+  `.mp3` can be stopped while it encodes.
+- A knob is heard under the keys while it moves, in the note that is held, also
+  when the value has a curve. A key that is held goes on while a value of its
+  instrument changes, and the keys no longer wait for a normalize, denoise or
+  vocoder after the instrument.
+- A block without a live sound says why, and names the sound pack or file that
+  is missing.
+- An instrument that comes in after Play takes its knobs live too.
+- "Reset to default" and a double click no longer write over a curve, and a
+  click on a knob without moving it writes nothing.
+- An audio device that goes away stops the song and says so; Play starts on the
+  device Windows has then.
+- A jump no longer freezes the window in a song with a denoise, and a track of a
+  mixer or a send stays in time after a jump.
+- The encoders of a Launchkey turn what a synth with sections plays.
+- Play of the piano roll counts the bars of the song in its note steps.
+- A normalize after an instrument without a mixer says when its gain is old.
 
 ## 0.3.2 (24 December 2026)
 

@@ -171,7 +171,9 @@ public sealed class RemoteClient : System.IDisposable
 #endif
         {
             if (taken.Length + read > maxBytes) throw TooLong(path, maxBytes);
+#pragma warning disable VSTHRD103   // into memory: nothing waits
             taken.Write(chunk, 0, read);
+#pragma warning restore VSTHRD103
         }
 
         return taken.ToArray();

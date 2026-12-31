@@ -399,7 +399,7 @@ public sealed class AmpleHighlighter
 
         int name = SkipSpace(code, end);
         if (name == end || name >= code.Length) return false;
-        int after = code[name] == '"' ? name + Statements.QuotedLength(code[name..]) : NameEnd(code, name);
+        int after = code[name] == '"' ? StringEnd(code, name) : NameEnd(code, name);
         return after > name && code.IndexOf('{', after) >= 0;
     }
 
@@ -415,7 +415,7 @@ public sealed class AmpleHighlighter
         return StartsHeader(code, 0) && (HighlightTable.BlockTypes.Contains(type) || type.IndexOf('.') > 0) && !IsDigit(CharAt(code, SkipSpace(code, type.Length)));
     }
 
-    /// <summary>Whether a setting of a block on one line starts here: two spaces, and a letter (<see cref="OneLineBlock"/>).</summary>
+    /// <summary>Whether a setting of a block on one line starts here: two spaces, and a letter (see <c>OneLineBlock</c>).</summary>
     private static bool IsSetting(string text, int at) => at > 1 && IsLetter(CharAt(text, at)) && IsSpace(text[at - 1]) && IsSpace(text[at - 2]);
 
     /// <summary>Whether the value of a parameter is an expression: a pipe, a call, a bracket, or a field of another block (lfo.level). In a section on one line it ends at the next option.</summary>

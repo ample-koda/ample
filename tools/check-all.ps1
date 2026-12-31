@@ -123,9 +123,15 @@ try {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-all.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quick-checks.test.mjs')
-  node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\build.test.mjs')
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  # these two test tools that a public tree does not have
+  if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'tools\quick-checks.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quick-checks.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+  if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'tools\build.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\build.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quarantine-failed.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   # a public project builds only when every project it refers to is public too; the guard and the list are private, so it runs where they are
