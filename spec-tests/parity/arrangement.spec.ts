@@ -1,7 +1,24 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { bottomTab, node, openApp, state } from '../../web/tests/support';
 
-test.beforeEach(async ({ page }) => { await openApp(page); await bottomTab(page, 'arr'); await page.evaluate(() => document.querySelector<HTMLElement>('#bottom')!.style.setProperty('--bh', '560px')); });
+/**
+ * Waits until the arrangement was drawn for the last time after the page opened. It is drawn again after every message of the store, and a clip or a ruler that is replaced while it is
+ * measured has no box; one that is replaced while it is dragged ends the drag. What still comes when the page says it is ready: the history, the components of the song, and what is built.
+ */
+async function drawn(page: Page) {
+  await page.waitForFunction(async () => { const { S } = await import('/app/store.js'); return !!S.history && Array.isArray(S.componentFiles); });
+  const answer = page.waitForResponse((r) => r.url().includes('/api/build/status'));
+  await page.evaluate(async () => { (await import('/app/store.js')).refreshBuildStatus(); });   // asked for again, so the answer cannot be missed
+  await answer;
+  await page.evaluate(async () => { await (await fetch('/api/health')).text(); });   // one more question to the server: the page has dealt with the answer before it
+}
+
+test.beforeEach(async ({ page }) => {
+  await openApp(page);
+  await bottomTab(page, 'arr');
+  await page.evaluate(() => document.querySelector<HTMLElement>('#bottom')!.style.setProperty('--bh', '560px'));
+  await drawn(page);
+});
 
 test('lanes are generated from the blocks and their parts', async ({ page }) => {
   await expect(page.locator('#arr .track')).toHaveCount(4);

@@ -186,7 +186,9 @@ public sealed class FuseAheadTests
         FuseBranch ring = new(new FuseChainVoice(new Ramp(), [("bad one", broken, new BlockMeter())]), pool, Ring);
         try
         {
-            Assert.True(SpinWait.SpinUntil(() => broken.Calls == 3 && ring.HeldFrames > 0, 10_000), "the chain did not throw in its third part");
+            // also that the ring knows of it: the call is counted before it throws, and what is read in between is a miss
+            bool threw = SpinWait.SpinUntil(() => broken.Calls == 3 && ring.Faulted && ring.HeldFrames > 0, 10_000);
+            Assert.True(threw, "the chain did not throw in its third part");
             long underruns = ring.Underruns;
             int[] sound = new int[Read * 2];
             bool heard = false;
