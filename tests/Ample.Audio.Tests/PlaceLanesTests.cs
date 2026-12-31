@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using Ample.Audio.Streaming;
 
 namespace Ample.Audio.Tests;
@@ -7,6 +9,19 @@ namespace Ample.Audio.Tests;
 [Collection("Wall-clock limits (measured alone)")]
 public sealed class PlaceLanesTests
 {
+    // the counts that other tests made are worked out for ten minutes of song each, and a cache keeps them: on four processors one thread does them all, for minutes
+    public PlaceLanesTests()
+    {
+        Clear(typeof(StreamingEffects), "RingPlaces");
+        Clear(typeof(StreamingEffects).GetNestedType("RunningCount", BindingFlags.NonPublic)!, "Shared");
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.True(SpinWait.SpinUntil(() => PlaceLanes.Running == 0, TimeSpan.FromSeconds(30)), "counts of other tests are still worked out");   // test-pattern-ok: a hang limit
+    }
+
+    private static void Clear(Type owner, string cache) => ((IDictionary)owner.GetField(cache, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).Clear();
+
     [Fact]
     public void A_count_that_throws_takes_no_worker_away_and_the_next_count_is_worked_out()
     {
