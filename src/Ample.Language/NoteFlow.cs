@@ -371,7 +371,7 @@ public static class NoteFlow
                 // a note that hangs over the end of its placement stops there: the next placement begins with the first note
                 IReadOnlyList<PipeNote> once = hidden == 0 ? events
                     : [.. ClipWindow.WithoutHeld(rounds, NotePipeline.BarStart(hidden + 1),
-                        e => (e.Note.At, e.Note.At + e.Note.Len, GapNotes.TieOf(e.Note) is { } tie ? (tie, e.Note.Pitch, e.Round) : null)).Select(e => e.Note)];
+                        e => new(GapNotes.TieOf(e.Note) ?? -1, e.Note.Pitch, GapNotes.ChannelOf(e.Note), e.Round, e.Note.At, e.Note.Len)).Select(e => e.Note)];
                 events =
                 [
                     .. ClipPlaces.Apply(places, once, e => NotePipeline.PlaceOf(e.At).Bar - 1).Select(n => Copy(n.Note, n.Offset) is { } note

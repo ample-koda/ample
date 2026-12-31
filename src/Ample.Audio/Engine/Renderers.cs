@@ -514,9 +514,8 @@ public static partial class BuiltInRenderers
                     IReadOnlyList<(StructuredMidiNote Note, int Copy, int Offset)> once = [.. played];
                     if (places[0].From > 0)
                     {
-                        long At((StructuredMidiNote Note, int Copy, int Offset) n) => meter.Start(n.Note.Bar + n.Offset) + n.Note.BeatMicrobeats;
                         once = ClipWindow.WithoutHeld(once, meter.Start(places[0].From + 1),
-                            n => (At(n), At(n) + n.Note.LengthMicrobeats, n.Note.TieId >= 0 ? (n.Note.TieId, n.Note.Pitch, n.Copy) : null));
+                            n => TiedNotes.PieceOf(n.Note, n.Copy, meter.Start(n.Note.Bar + n.Offset)));
                     }
 
                     played = ClipPlaces.Apply(places, once, n => n.Note.Bar + n.Offset - 1)

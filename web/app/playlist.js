@@ -35,7 +35,7 @@ import { addableParams, automatedParams, curvePath, curveStart } from '../lib/pl
 import { openAutomationEditor } from './automation-editor.js';
 import { barBeats } from '../lib/meter.mjs';
 import { BarAxis, drawBarLines, labelledBars } from '../lib/bar-axis.mjs';
-import { songPlaces } from './song-time.js';
+import { songPlaces, ticksOfClip } from './song-time.js';
 import { tempoLane } from './tempo-lane.js';
 import { barInside } from '../lib/seq-model.mjs';
 import { keyTurns } from '../lib/key-turns.mjs';
@@ -1385,7 +1385,8 @@ function drawNotes(clipEl2, line, at, length, origin = at, gaps = []) {
   const begins = restarts(src.params) && src.parts?.length > 1 ? src.parts.find((p) => at >= p.at && at < p.at + p.length)?.at ?? origin : origin;
   // a list with a loop goes round before its first bars are hidden
   const loop = /^\s*"?\d+:/.test(src.params.notes) ? readLoop(src.params.loop) : null;
-  const played = heardRows(loopNotes(notes, loop, Math.ceil(hidden + at - begins + length)), hidden);
+  const ppq = Number(src.params.ppq) || 1_000_000;
+  const played = heardRows(loopNotes(notes, loop, Math.ceil(hidden + at - begins + length)), hidden, { ppq, bars: ticksOfClip(src, ppq) });
   const pitches = notes.map((row) => row.pitch), lo = Math.min(...pitches), hi = Math.max(...pitches, lo + 1);
   const canvas = el('canvas', { className: 'pl-notes', width: Math.max(8, Math.round(axis.width(at, length))), height: 22, 'aria-hidden': 'true' });
   const g = canvas.getContext('2d');

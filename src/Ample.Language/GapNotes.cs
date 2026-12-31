@@ -148,6 +148,12 @@ public static partial class GapNotes
         return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int tie) ? tie : null;
     }
 
+    /// <summary>The channel of a piece.</summary>
+    /// <param name="note">The piece.</param>
+    /// <returns>The channel from 0, or -1 when the note says none.</returns>
+    internal static int ChannelOf(PipeNote note) =>
+        int.TryParse(note.Tail.Split(':').ElementAtOrDefault(1), NumberStyles.None, CultureInfo.InvariantCulture, out int channel) ? channel : -1;
+
     // pieces of one held note have the same tie: those behind a gap get one of their own, or they would go on with a note that has stopped
     private static List<PipeNote> Untied(List<PipeNote> notes, (long From, long To)[] gaps)
     {

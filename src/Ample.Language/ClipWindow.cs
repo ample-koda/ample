@@ -53,22 +53,13 @@ public static partial class ClipWindow
     /// <typeparam name="T">A piece of a note.</typeparam>
     /// <param name="pieces">The pieces.</param>
     /// <param name="edge">Where the window begins.</param>
-    /// <param name="read">Where a piece begins and ends, and the tie it belongs to with its pitch and the round of the loop (null when it is not tied).</param>
+    /// <param name="read">The piece as the ties of a clip read it (<see cref="TiedNotes.Piece"/>): what makes two pieces one note is said there, once.</param>
     /// <returns>The pieces that may be heard, in their order; those before the edge are still there.</returns>
-    public static IReadOnlyList<T> WithoutHeld<T>(IReadOnlyList<T> pieces, long edge, Func<T, (long At, long End, (int Tie, int Pitch, int Copy)? Tie)> read)
+    public static IReadOnlyList<T> WithoutHeld<T>(IReadOnlyList<T> pieces, long edge, Func<T, TiedNotes.Piece> read)
     {
         ArgumentNullException.ThrowIfNull(pieces);
         ArgumentNullException.ThrowIfNull(read);
-        HashSet<int> gone = [];
-        HashSet<((int Tie, int Pitch, int Copy) Tie, long End)> held = [];
-        foreach ((long at, long end, (int, int, int) tie, int index) in pieces.Select((p, i) => (Read: read(p), Index: i)).Where(p => p.Read.Tie is not null)
-            .Select(p => (p.Read.At, p.Read.End, p.Read.Tie!.Value, p.Index)).OrderBy(p => p.At))
-        {
-            if (at >= edge && !held.Contains((tie, at))) continue;
-            held.Add((tie, end));
-            if (at >= edge) gone.Add(index);
-        }
-
+        HashSet<int> gone = TiedNotes.HeldOver([.. pieces.Select(read)], edge);
         return gone.Count == 0 ? pieces : [.. pieces.Where((_, i) => !gone.Contains(i))];
     }
 
@@ -86,9 +77,8 @@ public static partial class ClipWindow
         string[] words = text.Trim().Trim('"').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         // a text the build refuses (a note while it is typed) is still shown: then only the bars of its words are looked at
         IReadOnlyList<StructuredMidiNote> read = StructuredMidiNotes.TryParse(text, ppq, out IReadOnlyList<StructuredMidiNote> found, bars) ? found : [];
-        long At(StructuredMidiNote n) => bars.Start(n.Bar) + n.BeatMicrobeats;
         HashSet<int> heard = [.. WithoutHeld([.. Enumerable.Range(0, read.Count)], bars.Start(hidden + 1),
-            i => (At(read[i]), At(read[i]) + read[i].LengthMicrobeats, read[i].TieId < 0 ? null : (read[i].TieId, read[i].Pitch, 0)))];
+            i => TiedNotes.PieceOf(read[i], 0, bars.Start(read[i].Bar)))];
         List<string> seen = [];
         for (int i = 0; i < words.Length; i++)
         {

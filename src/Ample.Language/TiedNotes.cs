@@ -151,9 +151,27 @@ public static partial class TiedNotes
         }
 
         return found;
-
-        static (int, int, int, int) KeyOf(Piece p) => (p.Tie, p.Pitch, Math.Max(0, p.Channel), p.Pass);
     }
+
+    /// <summary>The pieces at or behind an edge that go on with a note from before it, straight away or through other pieces (<see cref="ClipWindow.WithoutHeld"/>).</summary>
+    /// <param name="pieces">The pieces.</param>
+    /// <param name="edge">The edge, in millionths of a beat from the start of the clip.</param>
+    /// <returns>Their places in the list.</returns>
+    internal static HashSet<int> HeldOver(IReadOnlyList<Piece> pieces, long edge)
+    {
+        HashSet<int> held = [];
+        EndsByPlace ends = new();
+        foreach (IGrouping<long, int> together in Enumerable.Range(0, pieces.Count).Where(i => pieces[i].Tie >= 0).GroupBy(i => pieces[i].Start).OrderBy(g => g.Key))
+        {
+            int[] goOn = [.. together.Where(i => together.Key < edge || ends.Near(KeyOf(pieces[i]), together.Key))];
+            foreach (int i in goOn) ends.Add(KeyOf(pieces[i]), together.Key + pieces[i].Length);
+            if (together.Key >= edge) held.UnionWith(goOn);
+        }
+
+        return held;
+    }
+
+    private static (int, int, int, int) KeyOf(Piece p) => (p.Tie, p.Pitch, Math.Max(0, p.Channel), p.Pass);
 
     // where pieces end, per voice: in steps as wide as the tolerance only the first and the last end of a step count, so a look is three lookups however many notes there are
     private sealed class EndsByPlace
