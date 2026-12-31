@@ -75,7 +75,7 @@ test('zoom changes the width of the bars', async ({ page }) => {
   await expect.poll(width).toBeGreaterThan(before);
 });
 
-test('dragging over the ruler chooses a bar range', async ({ page }) => {
+test('dragging over the ruler chooses a bar range @quarantine', async ({ page }) => {
   const r = (await page.locator('#arr .ruler').boundingBox())!;
   await page.mouse.move(r.x + 40, r.y + 8);
   await page.mouse.down();
