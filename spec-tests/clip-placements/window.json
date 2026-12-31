@@ -20,7 +20,15 @@
     { "name": "a note in ticks that is held over the edge", "header": "at 1 for 1", "read": false, "body": ["offset -1bars", "ppq 480", "notes 1:960:960:60:96;tie=3 2:0:480:60:96;tie=3 2:480:480:62:96"], "notes": ["1:1:1:62"] },
     { "name": "a song in 3/4", "head": "meter 3/4", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:2:1:60:96;tie=1 2:0:1:60:96;tie=1 2:1:2:62:96"], "notes": ["1:1:2:62"] },
     { "name": "a bar that is seen in a longer one", "head": "meter 3/4  meter 4/4 at 2  meter 3/4 at 3", "header": "at 2 for 2", "body": ["offset -1bars", "notes 1:0:1:60:96 2:0:1:62:96 2:2:1:64:96"], "notes": ["1:0:1:62", "1:2:1:64"] },
-    { "name": "a bar that is seen in a shorter one is cut at its end", "head": "meter 3/4  meter 4/4 at 2", "header": "at 1 for 2", "body": ["offset -1bars", "notes 1:0:1:60:96 2:0:1:62:96 2:2:2:64:96 2:3:1:65:96 3:0:4:67:96"], "notes": ["1:0:1:62", "1:2:1:64", "2:0:4:67"] }
+    { "name": "a bar that is seen in a shorter one is cut at its end", "head": "meter 3/4  meter 4/4 at 2", "header": "at 1 for 2", "body": ["offset -1bars", "notes 1:0:1:60:96 2:0:1:62:96 2:2:2:64:96 2:3:1:65:96 3:0:4:67:96"], "notes": ["1:0:1:62", "1:2:1:64", "2:0:4:67"] },
+    { "name": "a note of another channel is not the rest of the held one", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:3:1:60:96:0:0:0:7 2:0:1:60:96:1:0:0:7 2:2:1:62:96:0:0:0"], "notes": ["1:0:1:60", "1:2:1:62"] },
+    { "name": "nine fields: the rest of a held note goes on in its own channel", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:3:1:60:96:2:0:5:7 2:0:1:60:96:2:0:5:7 2:2:1:62:96:2:0:5"], "notes": ["1:2:1:62"] },
+    { "name": "a note without a channel is of the first one", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:3:1:60:96;tie=7 2:0:1:60:96:0:0:0:7 2:2:1:62:96"], "notes": ["1:2:1:62"] },
+    { "name": "a rest between two pieces of one number: the second is struck", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:0:1:60:96;tie=7 2:0:1:60:96;tie=7"], "notes": ["1:0:1:60"] },
+    { "name": "a held note over the line of a shorter bar", "head": "meter 3/4  meter 4/4 at 2", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:2:1:60:96;tie=1 2:0:1:60:96;tie=1 2:2:1:62:96"], "notes": ["1:2:1:62"] },
+    { "name": "a rest before the line of a longer bar", "head": "meter 3/4  meter 4/4 at 2", "header": "at 2 for 1", "body": ["offset -1bars", "notes 1:2:1:60:96;tie=1 2:0:1:60:96;tie=1 2:2:1:62:96"], "notes": ["1:0:1:60", "1:2:1:62"] },
+    { "name": "a held triplet in ticks", "header": "at 1 for 1", "read": false, "body": ["offset -1bars", "ppq 480", "notes 1:1760:160:60:96;tie=3 2:0:480:60:96;tie=3 2:480:480:62:96"], "notes": ["1:1:1:62"] },
+    { "name": "a held note whose end was rounded", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:3.33333:0.66666:60:96;tie=1 2:0:1:60:96;tie=1 2:2:1:62:96"], "notes": ["1:2:1:62"] }
   ],
   "curves": [
     { "name": "on its way at the edge and at the end", "points": [[0, 0], [400, 100]], "places": [[0, 2, 1]], "again": [[0, 25], [200, 75]] },

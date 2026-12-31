@@ -1,10 +1,14 @@
 // `offset -2bars` on a midi-clip: the clip begins two bars later in its notes; the bars before are hidden and stay in the text. The twin of ClipWindow (src/Ample.Language).
 // The server gives most notes with the window on them (/api/midi/clip-notes); this is for what the browser counts itself. spec-tests/clip-placements/window.json holds both to it.
 // Pure: no DOM. @ample:clip-window
+import { BarTicks } from './bar-ticks.mjs';
+import { barBeats } from './meter.mjs';
+import { TIE_TOLERANCE } from './preview-note-sources.mjs';
 
 /** The parameter. */
 export const WINDOW = 'offset';
 const MOST = 100_000;
+const MICRO = 1_000_000;
 
 /** ClipWindow.Read: the bars a value hides, or null when it is not zero or a negative number of whole bars. */
 export function readWindow(value) {
@@ -36,28 +40,31 @@ export function withoutHeld(pieces, edge, read, slack = 0) {
   return gone.size ? pieces.filter((piece) => !gone.has(piece)) : pieces;
 }
 
-/** Rows { bar, beat, length, pitch, tie, copy } without the bars that are hidden and without the rest of a tied note that begins in one: a tie goes on at the bar line or where a piece ends. */
-export function heardRows(rows, hidden) {
+/** Which pieces can be one note, as TiedNotes.Piece reads them: the number, the pitch, the channel (none is the first one) and the round of the loop. */
+const voiceOf = ({ tie, pitch, channel = 0, copy = 0 }) => `${tie}:${pitch}:${channel}:${copy}`;
+const ppqOf = (params) => (Number(params?.ppq) > 0 ? Number(params.ppq) : MICRO);
+
+/**
+ * Rows { bar, beat, length, pitch, tie, channel, copy } without the bars that are hidden and without the rest of a tied note that begins in one: a piece goes on where another one ends.
+ * bars: the ticks of the bars of the clip (BarTicks), which can differ in length; ppq: the ticks of a quarter note that the text is written in.
+ */
+export function heardRows(rows, hidden, { ppq = MICRO, bars = BarTicks.ofBeats(barBeats(), ppq) } = {}) {
   if (!hidden) return rows;
-  const gone = new Map(), kept = new Set();
-  for (const row of [...rows].sort((a, b) => a.bar - b.bar || a.beat - b.beat)) {
-    const key = `${row.tie}:${row.pitch}:${row.copy ?? 0}`, last = row.tie === undefined ? null : gone.get(key);
-    const goesOn = last && (row.bar === last.bar ? Math.abs(row.beat - last.beat - last.length) < 1e-3 : row.bar === last.bar + 1 && row.beat === 0);
-    if (row.bar > hidden && !goesOn) kept.add(row); else if (row.tie !== undefined) gone.set(key, row);
-  }
-  return rows.filter((row) => kept.has(row));
+  const unit = ppq === MICRO ? MICRO : 1, at = (row) => bars.start(row.bar) + row.beat * unit;   // a text without ppq counts in beats
+  return withoutHeld(rows, bars.start(hidden + 1), (row) => ({ at: at(row), end: at(row) + row.length * unit, key: voiceOf(row), goesOn: row.tie !== undefined }), (TIE_TOLERANCE * ppq) / MICRO)
+    .filter((row) => row.bar > hidden);
 }
 
-/** A word of a notes text (bar:beat:length:pitch:velocity;tie=1) as a row for heardRows; null when it is not a note. */
+/** A word of a notes text (bar:beat:length:pitch:velocity;tie=1, or the nine fields with the channel and the tie) as a row for heardRows; null when it is not a note. */
 export function rowOfWord(word) {
-  const [bar, beat, length, pitch] = word.split(':').map((part) => parseFloat(part)), tie = /;tie=([^;:]+)/.exec(word)?.[1];
-  return [bar, beat, length, pitch].every(Number.isFinite) ? { bar, beat, length, pitch, tie, word } : null;
+  const fields = word.split(';', 1)[0].split(':'), [bar, beat, length, pitch] = fields.map((part) => parseFloat(part)), tie = /;tie=([^;:]+)/.exec(word)?.[1] ?? fields[8];
+  return [bar, beat, length, pitch].every(Number.isFinite) ? { bar, beat, length, pitch, tie, channel: Number(fields[5] ?? 0), word } : null;
 }
 
-/** The words of a notes text (bar:beat:...) that the clip plays, counted from the bar where it begins: for an excerpt of it. */
-export const windowWords = (text, params) => {
-  const hidden = hiddenBars(params);
-  return hidden ? heardRows(text.split(/\s+/).map(rowOfWord).filter(Boolean), hidden).map(({ word }) => word.replace(/^\d+/, (bar) => String(bar - hidden))).join(' ') : text;
+/** The words of a notes text (bar:beat:...) that the clip plays, counted from the bar where it begins: for an excerpt of it. bars: as in heardRows. */
+export const windowWords = (text, params, bars) => {
+  const hidden = hiddenBars(params), ppq = ppqOf(params);
+  return hidden ? heardRows(text.split(/\s+/).map(rowOfWord).filter(Boolean), hidden, { ppq, bars }).map(({ word }) => word.replace(/^\d+/, (bar) => String(bar - hidden))).join(' ') : text;
 };
 
 /**
@@ -67,6 +74,6 @@ export const windowWords = (text, params) => {
 export function windowRows(rows, params, barTicks) {
   const hidden = hiddenBars(params), edge = typeof barTicks === 'number' ? hidden * barTicks : barTicks.start(hidden + 1);
   if (!edge) return rows;
-  return withoutHeld(rows, edge, (n) => ({ at: n.at, end: n.at + n.length, key: `${n.tie}:${n.pitch}`, goesOn: n.tie !== undefined }), 2)
+  return withoutHeld(rows, edge, (n) => ({ at: n.at, end: n.at + n.length, key: voiceOf(n), goesOn: n.tie !== undefined }), (TIE_TOLERANCE * ppqOf(params)) / MICRO)
     .filter((n) => n.at >= edge).map((n) => ({ ...n, at: n.at - edge }));
 }

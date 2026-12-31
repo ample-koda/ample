@@ -63,7 +63,7 @@ function microbeats(text) {
 }
 
 /** How far an end and a start may lie apart, in microbeats: as wide as the widest gap an instrument joins (twin of TiedNotes.Tolerance, which says why). */
-const TIE_TOLERANCE = 500;
+export const TIE_TOLERANCE = 500;
 
 /** Marks each piece that goes on with one of its voice that starts before it and ends where it starts (twin of TiedNotes.GoOn). */
 function markTies(pieces) {

@@ -2,6 +2,7 @@
 // src/Ample.Language/ClipPlaces.cs; spec-tests/clip-placements/cases.json holds both to it. Pure: no DOM. @ample:placements
 
 import { hiddenBars, withoutHeld } from './clip-window.mjs';
+import { TIE_TOLERANCE } from './preview-note-sources.mjs';
 
 const word = (value) => String(value ?? '').trim().replace(/^"|"$/g, '').trim();
 
@@ -60,7 +61,8 @@ export function notePlaces(parts, params) {
 export function placeNotes(notes, places, beats = 4) {
   if (!places || !notes) return notes;
   const hidden = places[0]?.from ?? 0, at = (n) => ((n.bar - 1) * beats) + n.beat;
-  const heard = hidden ? withoutHeld(notes, hidden * beats, (n) => ({ at: at(n), end: at(n) + n.beats, key: `${n.pitch}:${n.copy ?? 0}`, goesOn: n.tie === true }), 1e-5) : notes;
+  const read = (n) => ({ at: at(n), end: at(n) + n.beats, key: `${n.pitch}:${n.channel ?? 0}:${n.copy ?? 0}`, goesOn: n.tie === true });
+  const heard = hidden ? withoutHeld(notes, hidden * beats, read, TIE_TOLERANCE / 1e6) : notes;
   return places.flatMap(({ offset, bars, from = 0 }) => heard.filter((n) => n.bar > from && n.bar <= from + bars)
     .map((n) => (offset === from ? n : { ...n, bar: n.bar + offset - from })));
 }

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { BarTicks } from '../bar-ticks.mjs';
+import { ClipBars } from '../clip-bars.mjs';
 import { curveAgain } from '../clip-curves.mjs';
 import { pipelineLoop } from '../clip-loop.mjs';
 import { clipPlaces, notePlaces, placementOf, placeNotes } from '../clip-places.mjs';
@@ -17,7 +19,9 @@ const partsOf = (header) => [...header.matchAll(/(\d+) for (\d+)/g)].map((m) => 
 const paramsOf = (body) => Object.fromEntries(body.map((line) => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)]));
 const beatsOf = (c) => (c.head ? 3 : 4);
 // the server reads a melody, chords and a song that changes its meter; a pipeline is worked out by the evaluator, which has its own cases
-const here = cases.filter((c) => !/ at /.test(c.head ?? '') && paramsOf(c.body).notes && !isExpression(paramsOf(c.body).notes));
+// and so are notes with a channel
+const channel = (c) => /\d(:\d+){7}/.test(paramsOf(c.body).notes);
+const here = cases.filter((c) => !/ at /.test(c.head ?? '') && paramsOf(c.body).notes && !isExpression(paramsOf(c.body).notes) && !channel(c));
 
 test('most of the cases are read by the browser too', () => assert.ok(here.length >= 12, String(here.length)));
 
@@ -29,6 +33,28 @@ for (const c of here) {
     const notes = placeNotes(pipelineLoop(read, params, parts, places), places, beatsOf(c)).filter((n) => n.bar <= last && !gap.has(n.bar));
     assert.deepEqual(notes.map((n) => `${n.bar}:${n.beat}:${n.beats}:${n.pitch}`), c.notes);
     assert.ok(!notes[0].tie);
+  });
+}
+
+// an excerpt (the audition of a gm block, the small roll of a clip) and the rows of a view read the text themselves, in every meter and with a channel
+const lists = cases.filter((c) => paramsOf(c.body).notes && !isExpression(paramsOf(c.body).notes) && !paramsOf(c.body).loop && !paramsOf(c.body).placements && partsOf(c.header).length === 1
+  && !/cut at its end/.test(c.name));   // an excerpt does not cut a note at the end of a shorter bar
+const projectOf = (c) => {
+  const meters = [...(c.head ?? 'meter 4/4').matchAll(/meter (\d+)\/(\d+)(?: at (\d+))?/g)].map((m) => m.slice(1).map(Number));
+  const [first, ...later] = meters.map(([top, bottom, bar]) => ({ kind: 'meter', top, bottom, bar }));
+  return { beatsPerBar: (4 * first.top) / first.bottom, timeline: later };
+};
+test('the excerpts read most of the cases', () => assert.ok(lists.length >= 16, String(lists.length)));
+for (const c of lists) {
+  test(`excerpt: ${c.name}`, () => {
+    const params = paramsOf(c.body), [part] = partsOf(c.header), ppq = Number(params.ppq ?? 1_000_000), bars = new BarTicks(ClipBars.of(projectOf(c), part.at), ppq);
+    const wanted = c.notes.map((n) => n.split(':')).map(([bar, beat, , pitch]) => `${bar}:${beat}:${pitch}`), unit = ppq === 1_000_000 ? 1 : ppq;
+    const seen = (word) => { const [bar, beat, , pitch] = word.split(/[:;]/); return `${bar}:${beat / unit}:${pitch}`; };
+    assert.deepEqual(windowWords(params.notes, params, bars).split(' ').filter((word) => parseInt(word, 10) <= part.length).map(seen), wanted);
+    const model = parse(params.notes, ppq, bars), edge = bars.start(hiddenBars(params) + 1), places = new Set(windowRows(absolute(model), params, bars).map((n) => n.index));
+    const rows = model.notes.filter((n, i) => places.has(i) && n.note.bar - hiddenBars(params) <= part.length).map((n) => n.note);
+    assert.equal(rows.length, wanted.length);
+    assert.ok(rows.every((n) => bars.start(n.bar) + n.start >= edge));
   });
 }
 
