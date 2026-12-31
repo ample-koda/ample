@@ -16,8 +16,10 @@ internal static class TrackPreview
         string text, SongEditContext context, IReadOnlyList<TrackClip> clips, IReadOnlySet<int> muted, Func<string, BlockNode, string?> sequenceOf)
     {
         SongEditResult last = SongEditResult.Of(text);
+        AmpleDocument first = context.Parse(text);
         HashSet<string> off = [];
-        foreach (IGrouping<string, TrackClip> block in clips.GroupBy(c => c.Block, StringComparer.Ordinal))
+        // the instruments first: a midi-clip takes the clips of its instrument along
+        foreach (IGrouping<string, TrackClip> block in clips.GroupBy(c => c.Block, StringComparer.Ordinal).OrderBy(g => first.Blocks.Any(b => b.Name == g.Key && b.Type == "midi-clip")))
         {
             List<TrackClip> silent = [.. block.Where(c => muted.Contains(c.Track))];
             if (silent.Count == 0) continue;
@@ -42,7 +44,9 @@ internal static class TrackPreview
             }
             else
             {
-                last = WithoutParts(last.Text!, context, block.Key, [.. silent.Select(c => c.Index)], block.Any(c => c.Fine));
+                bool fine = block.Any(c => c.Fine);
+                int[] gone = [.. silent.Select(c => c.Index)];
+                last = WithoutParts(last.Text!, context, block.Key, gone, fine, first.Blocks.FirstOrDefault(b => b.Name == block.Key)?.Parts);
             }
 
             if (!last.Ok) return (null, last.Error);
@@ -73,8 +77,9 @@ internal static class TrackPreview
     /// <param name="block">The block.</param>
     /// <param name="parts">The clips that go.</param>
     /// <param name="fine">Whether a clip of the block begins or ends inside a bar.</param>
+    /// <param name="seen">The clips that the numbers belong to, when an edit of another block in the same step can have changed them; else null.</param>
     /// <returns>The result.</returns>
-    public static SongEditResult WithoutParts(string text, SongEditContext context, string block, IReadOnlyCollection<int> parts, bool fine)
+    public static SongEditResult WithoutParts(string text, SongEditContext context, string block, IReadOnlyCollection<int> parts, bool fine, IReadOnlyList<Part>? seen = null)
     {
         if (fine)
         {
@@ -84,14 +89,6 @@ internal static class TrackPreview
                 : SongEditResult.Refuse($"{block} changed: try again.");
         }
 
-        SongEditResult last = SongEditResult.Of(text);
-        foreach (int part in parts.Distinct().OrderDescending())
-        {
-            (string? next, string? error) = TimelineEdits.WithoutPart(context.Parse(last.Text!), last.Text!, block, part);
-            if (next is null) return SongEditResult.Refuse(error ?? "The clip could not be removed.");
-            last = SongEditResult.Of(next);
-        }
-
-        return last;
+        return ArrangedClips.Without(text, context, block, parts, seen);
     }
 }

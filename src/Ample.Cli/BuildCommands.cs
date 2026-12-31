@@ -188,7 +188,7 @@ internal static class BuildCommands
             // the first time a song is built with a component, that component is pinned in ample.lock (a later change of its code is AMP2203)
             if (modules.LockWithNewComponents(modules.Expand(await File.ReadAllTextAsync(song, token), spec)) is { } pinned)
             {
-                await File.WriteAllTextAsync(Path.Combine(projectRoot, Ample.Engine.Library.LockFile.FileName), pinned, token);
+                Ample.Audio.IO.ProjectText.Write(Path.Combine(projectRoot, Ample.Engine.Library.LockFile.FileName), pinned);
             }
 
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, stateRoot, readOnly: false, token);
@@ -269,6 +269,8 @@ internal static class BuildCommands
                 string length = frames.ToString(CultureInfo.InvariantCulture), hertz = rate.ToString(CultureInfo.InvariantCulture);
                 float[] floatAll = [.. floatChannels.SelectMany(c => c)];
                 string peak = AudioMeter.Format(floatMaster ? AudioMeter.PeakDbfs(floatAll) : AudioMeter.PeakDbfs(all));
+                double truePeakDb = floatMaster ? Loudness.TruePeakDb(floatChannels) : Loudness.TruePeakDb(channels);
+                string truePeak = double.IsFinite(truePeakDb) ? truePeakDb.ToString("0.0", CultureInfo.InvariantCulture) + " dBTP" : "silent";
                 string rms = AudioMeter.Format(floatMaster ? AudioMeter.RmsDbfs(floatAll) : AudioMeter.RmsDbfs(all));
                 // legacy maths: the printed analysis of the CLI, never a sample
                 double? lufs = !floatMaster
@@ -277,7 +279,11 @@ internal static class BuildCommands
                         ? null
                         : Loudness.IntegratedLufsOfWeighted([.. floatChannels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], rate, SampleMath.Legacy))], rate, SampleMath.Legacy);
                 string loudness = lufs is { } l ? l.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a";
-                output.WriteLine($"master: {length} samples at {hertz} Hz, peak {peak}, rms {rms}, loudness {loudness}; written to {target}");
+                output.WriteLine($"master: {length} samples at {hertz} Hz, peak {peak}, true peak {truePeak}, rms {rms}, loudness {loudness}; written to {target}");
+                if (doc.Blocks.LastOrDefault(b => b.Type == "master" && !b.Skipped) is { } ceilingOf && MasterTruePeak.Warning(ceilingOf, truePeakDb) is { } overCeiling)
+                {
+                    output.WriteLine($"warning: {ceilingOf.Name}: {overCeiling}");
+                }
             }
 
             if (only is not null && outFile is not null && !bakeFlag && report.Blocks.FirstOrDefault(b => b.Block == only)?.TakeId is { } blockTake)

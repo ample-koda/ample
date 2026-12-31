@@ -34,6 +34,8 @@ import { appendHistoryStructure } from './history.js';
 import { renderDrumGrid, renderStrum } from './stepseq.js';
 import { meter } from './studio/meter.js';
 import { fieldFor, kindOf } from './fields.js';
+import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
+import { wordPlayed } from '../lib/sound-words.mjs';
 import { renderEffectCard } from './effects-ui.js';
 import { mixerTrackRow } from './mixer-track.js';
 import { automatable } from './automation-editor.js';
@@ -285,7 +287,8 @@ function renderMasterMeter() {
       if (!result.master) { text.textContent = 'No master take yet - build the song first.'; return; }
       peakBar.setMeterValue(result.master.peakDbfs);
       lufsBar.setMeterValue(result.master.lufs ?? -60);
-      text.textContent = `Peak ${result.master.peakDbfs.toFixed(1)} dBFS · RMS ${result.master.rmsDbfs.toFixed(1)} dBFS · Loudness ${result.master.lufs != null ? `${result.master.lufs.toFixed(1)} LUFS` : 'n/a'}`;
+      const said = (value, unit) => (value != null ? `${value.toFixed(1)} ${unit}` : 'n/a'), { peakDbfs, truePeakDb, rmsDbfs, lufs } = result.master;
+      text.textContent = `Peak ${said(peakDbfs, 'dBFS')} · True peak ${said(truePeakDb, 'dBTP')} · RMS ${said(rmsDbfs, 'dBFS')} · Loudness ${said(lufs, 'LUFS')}`;
     } catch (error) { text.textContent = error.message || String(error); }
   };
   refresh.onclick = load;
@@ -557,6 +560,7 @@ function drawProps() {
     pad.append(laid.element);
   }
   if (hasActions && Object.keys(params).length) pad.append(el('h4', { textContent: 'Parameters', style: 'padding-left:0' }));
+  const readAs = blockVersion(n, songVersion(S.doc?.project));
   Object.entries(params).forEach(([k, val]) => {
     if (effect || laidOut.has(k)) return;
     const meta = t && t.parameters ? t.parameters.find((p) => p.name === k) : null;
@@ -581,7 +585,7 @@ function drawProps() {
     const tip = locked ? 'Locked: unlock the block to change its parameters' : fixed ? `Fixed by the chosen model: a turbo model works with ${k} ${params[k]} only. Choose a Base or SFT model in the plugin settings to change it.` : (meta && meta.documentation ? meta.documentation : '');
     const conflict = fixed && String(n.params[k] ?? '').trim() !== '' && String(n.params[k]).trim() !== String(params[k]);   // stored value the turbo model refuses: stays editable so it can be repaired
     const saveText = (text) => saveField(n, k, meta, toStored, text);   // the engine field writes its own quotes
-    const field0 = fieldFor(k, meta, display, { disabled: ro || locked, title: tip, tpl: n.tpl, params: n.params, save: saveText });
+    const field0 = fieldFor(k, meta, wordPlayed(meta, display, readAs), { disabled: ro || locked, title: tip, tpl: n.tpl, params: n.params, save: saveText });
     let field = field0;
     if (field0 && fixed) {
       const noteId = `fixed-${n.id}-${k}`;

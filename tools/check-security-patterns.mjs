@@ -162,6 +162,14 @@ export const RULES = [
     use: 'Library.FileInMount(mount, relPath) (the physical path, inside the linked folder)',
   },
   {
+    id: 'cli-text-written-directly',
+    // a command that writes a text file of a project over drops its mark and destroys one that is not UTF-8 (read with U+FFFD, written back).
+    // Of the Studio only AssistantTools* and Remote/ are covered: the rest writes logs, demo output, settings and files picked in a dialog
+    pattern: /File\.(WriteAllText|WriteAllLines|AppendAllText)(Async)?\(|(Save|WriteNew)\([^;]*UTF8\.GetBytes\(/,
+    only: /(^|\/)src\/(Ample\.(Cli|Server|Storage)\/|Ample\.Serendipity\/(AssistantTools|Remote\/))/,
+    use: 'Ample.Audio.IO.ProjectText.Write(path, text); a file that is not one of the project says so with "// security-ok: <reason>"',
+  },
+  {
     id: 'private-folder-text-copy',
     // a copy of the private-folder rule on the text drifts (backslashes, '.ample.', AMPLE~1 got through; finding 119)
     pattern: /\.Any\(\s*\w+\s*=>[^;]*\.Equals\("\.ample"/,

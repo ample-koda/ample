@@ -61,7 +61,7 @@
     {"line":"mixer m { from a.audio ->  gain 2 }","lines":["mixer m {","  from a.audio ->  gain 2","}"]},
     {"line":"mixer m { from a ->  gain 2 }","lines":["mixer m {","  from a ->","  gain 2","}"]}
   ],
-  "prefixes": "7bfe2851d5518e032ef36aa85aaa820ad9502c66d70d8918f6988e1579b84cd1",
+  "prefixes": "09a7a6fa2a527e3610bacb90d356ee635efed5bb973393b83ee903b491d18ae2",
   "songs": [
     {
       "about": "a text with an escaped quote: the blocks after it are read (an odd number of quotes on the line)",
@@ -78,6 +78,14 @@
       "places": [[1, 2, 1, 2], [5, 13, 6, 2], [5, 21, 7, 2]],
       "edit": ["attack 5 ms", "attack 6 ms"],
       "after": ["speech voice {", "  text \"He said \\\"hello }\"", "  text \"a \\\" { b\"  # \"", "  gain 2", "}", "synth lead {", "  gain 2", "  attack 6 ms", "}"]
+    },
+    {
+      "about": "an escaped quote and an open brace in one text: the blocks after it are found (review of 2026-12-30, round 10)",
+      "lines": ["speech a { text \"hello \\\" {\" }", "synth b { attack 5 ms; release 200 ms }"],
+      "spread": ["speech a {", "  text \"hello \\\" {\"", "}", "synth b {", "  attack 5 ms", "  release 200 ms", "}"],
+      "places": [[0, 11, 1, 2], [1, 10, 4, 2], [1, 23, 5, 2]],
+      "edit": ["attack 5 ms", "attack 6 ms"],
+      "after": ["speech a { text \"hello \\\" {\" }", "synth b {", "  attack 6 ms", "  release 200 ms", "}"]
     },
     {
       "about": "a text that ends with an escaped backslash: its closing quote is not escaped",

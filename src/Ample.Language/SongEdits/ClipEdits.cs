@@ -1,11 +1,12 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Ample.Language;
 
 /// <summary>
 /// The edits of a clip of the Playlist: a part of a block (<c>at 5 for 2</c>) that is added, or goes to another line, and a block that is copied from a clip.
 /// </summary>
-public static class ClipEdits
+public static partial class ClipEdits
 {
     /// <summary>The last bar a clip may end at.</summary>
     public const int LastBar = 256;
@@ -14,10 +15,15 @@ public static class ClipEdits
     internal static IEnumerable<KeyValuePair<string, SongEditRule>> Rules { get; } =
     [
         new("clip.add", (text, op, ctx) => Add(text, ctx, op.Text("block"), op.Whole("at"), op.Whole("length"), op.WholeOrNull("bars"))),
+        new("clip.paste", (text, op, ctx) => Paste(
+            text, ctx, op.Text("block"), op.Whole("at"), op.Text("copied"), op.Whole("part"), op.FlagOrNull("restart") ?? false, op.FlagOrNull("cut") ?? false)),
         new("clip.place", (text, op, ctx) => Place(text, ctx, op.Text("block"), op.Whole("at"), op.Whole("length"))),
         new("clip.to-line", (text, op, ctx) => ToLine(text, ctx, Move(op), op.WholeOrNull("bars"))),
         new("clip.copy-block", (text, op, ctx) => CopyBlock(text, ctx, op.Text("block"), op.TextOrNull("bus"))),
         new("clip.layout", (text, op, ctx) => ClipRepeats.Layout(text, ctx, op.Text("block"), [.. op.Objects("clips").Select(Wish)])),
+        new("clip.arrange", (text, op, ctx) => ClipRepeats.Arrange(
+            text, ctx, op.Text("block"), [.. op.Objects("clips").Select(c => new ClipBarsWish(c.Whole("clip"), c.Whole("at"), c.Whole("bars"), c.FlagOrNull("moved") == true))],
+            op.Objects("seen") is { Count: > 0 } seen ? [.. seen.Select(c => new Part(c.Whole("at"), c.Whole("bars"), string.Empty))] : null)),
         new("clip.unique", (text, op, ctx) => ClipRepeats.Unique(text, ctx, op.Text("block"), op.WholeOrNull("part") ?? 0)),
         new("clip.repeat", (text, op, ctx) => ClipRepeats.Repeat(
             text,
@@ -49,8 +55,226 @@ public static class ClipEdits
         if (!Fits(at, length)) return SongEditResult.Refuse($"A clip starts at bar 1 or later and ends by bar {LastBar}.");
         List<Part> parts = Playing(node, bars);
         if (Overlaps(parts, at, length)) return Taken(node, at, length);
-        steps.Do(d => Edits.SetParts(d, block, Sorted([.. parts, new Part(at, length, string.Empty)])));
-        return steps.Result();
+        return ClipRepeats.Added(steps, context, block, parts, [new Part(at, length, string.Empty)]);
+    }
+
+    /// <summary>
+    /// Pastes a clip from the song as it was when the clip was copied or cut, not by a number in a list that the next edit changes.
+    /// A copied clip that is still there gives a new clip of its length (<c>clip.add</c>), or is played again (<c>clip.repeat</c>) where asked.
+    /// One that is gone, or was cut, sounds as it did: on its own bar the placement goes back, on other bars the notes it played are written there.
+    /// The notes are those of the song now, so it is refused when they changed since.
+    /// </summary>
+    /// <param name="text">The song.</param>
+    /// <param name="context">The language data and the parser.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="at">The first bar of the pasted clip.</param>
+    /// <param name="copied">The song at the Copy or the Cut.</param>
+    /// <param name="part">Which part of the block in <paramref name="copied"/>, 0 for the first.</param>
+    /// <param name="restart">Whether a clip that is still there is repeated with <c>placements restart</c>, as <c>clip.repeat</c> takes it.</param>
+    /// <param name="cut">Whether the clip was cut: every paste of it plays its notes, also the second one.</param>
+    /// <returns>The result.</returns>
+    public static SongEditResult Paste(
+        string text, SongEditContext context, string block, int at, string copied, int part, bool restart = false, bool cut = false)
+    {
+        EditSteps steps = new(text, context), before = new(copied, context);
+        if (steps.Doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return NoBlock(block);
+        if (before.Doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } then || part < 0 || part >= then.Parts.Count)
+        {
+            return SongEditResult.Refuse($"The copy has no such clip of {block}.");
+        }
+
+        Part clip = then.Parts[part];
+        if (node.Parts.Contains(clip))
+        {
+            // a plain Copy means what it meant: a new clip of that length that goes on in the notes, unless the clips of this block are repeated
+            if (!restart && !cut) return Add(text, context, block, at, clip.Length);
+            int there = ClipRepeats.Counted(steps, node).Parts.ToList().IndexOf(clip);
+            if (there < 0) return SongEditResult.Refuse($"The clips of {block} and of the block that plays it differ; repeat the clip instead.");
+            return Named(ClipRepeats.Repeat(text, context, block, at, null, there, false, null, restart), context, block, at, cut ? clip.Name : string.Empty);
+        }
+
+        if (!Fits(at, clip.Length)) return SongEditResult.Refuse($"A clip starts at bar 1 or later and ends by bar {LastBar}.");
+        if (node.Parts.Count == 0 || Overlaps(node.Parts, at, clip.Length)) return Taken(node, at, clip.Length);
+
+        BlockNode? notes = ClipRepeats.NotesOf(steps, node), were = ClipRepeats.NotesOf(before, then);
+        bool same = notes is null || were is null ? notes == were : notes.Name == were.Name && Says(steps.Doc, notes).SequenceEqual(Says(before.Doc, were));
+
+        // on its own bar among the same clips the placement says it all, and the text is what it was
+        if (same && at == clip.At && node.Parts.SequenceEqual(then.Parts.Where((_, k) => k != part)))
+        {
+            steps.Do(d => Edits.SetParts(d, block, Sorted([.. node.Parts, clip])));
+            return steps.Result();
+        }
+
+        bool again = Restarts(steps.Doc, node);
+        if ((notes is null || were is null) && again)
+        {
+            // a block with its own sound that begins again in every clip
+            steps.Do(d => Edits.SetParts(d, block, Sorted([.. node.Parts, clip with { At = at }])));
+            return steps.Result();
+        }
+
+        if (notes is null || were is null)
+        {
+            return SongEditResult.Refuse($"The notes of {block} cannot be written on other bars, so a cut clip of it goes back to bar {Text(clip.At)} only.");
+        }
+
+        if (PlacedClips.Of(steps.Doc, node) is not null)
+        {
+            return SongEditResult.Refuse($"{block} has a clip that begins inside a bar now, so a cut clip of it cannot be pasted. Undo brings it back.");
+        }
+
+        if (!same)
+        {
+            if (Back(new EditSteps(text, context), context, block, at, before, part) is { } back) return back;
+            return SongEditResult.Refuse($"The notes of {were.Name}, or what they are made of, changed since the clip was cut, so it would play other notes. Undo brings it back.");
+        }
+
+        ClipBars now = ClipBars.Of(steps.Doc.Project, 1), was = ClipBars.Of(before.Doc.Project, 1);
+        if (Enumerable.Range(0, clip.Length).Any(k => now.Length(at + k) != was.Length(clip.At + k)))
+        {
+            return SongEditResult.Refuse($"The bars there are not as long as the bars the clip was cut from (another meter), so it would not sound the same.");
+        }
+
+        int from = again ? 0 : clip.At - then.Parts.Min(p => p.At);
+        return Named(ClipRepeats.Again(text, context, block, at, from, clip.Length, again), context, block, at, clip.Name);
+    }
+
+    // the first clip was cut: the notes of those that stayed were written on other bars, and those of the clip are in the copy only. The notes of the copy come back, and all
+    // clips are placed in them. Null when the notes are not what the Cut left
+    private static SongEditResult? Back(EditSteps steps, SongEditContext context, string block, int at, EditSteps before, int part)
+    {
+        SongEditResult gone = ClipRepeats.Without(before.Text, context, block, part);
+        if (!gone.Ok) return null;
+        EditSteps after = new(gone.Text!, context);
+        BlockNode then = before.Doc.Blocks.First(b => b.Name == block), left = after.Doc.Blocks.First(b => b.Name == block), node = steps.Doc.Blocks.First(b => b.Name == block);
+        if (ClipRepeats.NotesOf(steps, node) is not { } now || ClipRepeats.NotesOf(before, then) is not { } were || ClipRepeats.NotesOf(after, left) is not { } cut) return null;
+        if (now.Name != cut.Name || !Says(steps.Doc, now).SequenceEqual(Says(after.Doc, cut))) return null;
+        if (cut.Name == were.Name)
+        {
+            string old = string.Join('\n', before.Doc.Lines.Skip(were.Line).Take(were.CloseLine - were.Line + 1));
+            steps.Do(d => EditResult.Of(new TextEdit(now.Line + 1, 1, now.CloseLine + 1, d.Lines[now.CloseLine].Length + 1, old)));
+        }
+        else
+        {
+            // the clip that the Cut put between the notes and the instrument goes again
+            if (steps.Doc.Blocks.FirstOrDefault(b => b.Name == were.Name) is not { } source || !Says(steps.Doc, source).SequenceEqual(Says(before.Doc, were))) return null;
+            foreach (string reader in steps.Doc.Blocks.Where(b => b.Froms.Any(f => f.Block == now.Name)).Select(b => b.Name).ToList()) Reread(steps, reader, now.Name, were.Name);
+            steps.Do(d => Edits.RemoveBlock(d, now.Name));
+        }
+
+        if (steps.Error is not null) return null;
+        Part clip = then.Parts[part];
+        int origin = then.Parts.Min(p => p.At), moved = left.Parts.Min(p => p.At) - origin, first = node.Parts.Min(p => p.At);
+        List<ClipRepeats.Put> put = [.. node.Parts.Select(p => new ClipRepeats.Put(p, p.At - first + moved, true)), new(clip with { At = at }, clip.At - origin, at == clip.At)];
+        SongEditResult made = ClipRepeats.Arranged(steps, context, block, [.. put.OrderBy(p => p.Part.At)], origin, strict: true);
+        // a block that was taken out leaves its empty line: the song that is back is the song that was copied
+        return made.Text?.TrimEnd() == before.Text.TrimEnd() ? made with { Text = before.Text } : made;
+    }
+
+    // a clip leaves a block; the others sound as they did
+    private static string? Leave(EditSteps steps, SongEditContext context, string block, int part)
+    {
+        string? said = null;
+        steps.Take((text, _) =>
+        {
+            SongEditResult made = ClipRepeats.Without(text, context, block, part);
+            said = made.Summary;
+            return (made.Text, made.Error);
+        });
+        return said;
+    }
+
+    private static string Text(int bar) => bar.ToString(CultureInfo.InvariantCulture);
+
+    // what the notes of a midi-clip are written as; notes that are worked out (a pipeline) also depend on the blocks they name, on what stands outside the blocks (a
+    // constant, a helper, a section, the meter) and on the blocks that are named there
+    private static List<string> Says(AmpleDocument doc, BlockNode clip)
+    {
+        List<string> says = [];
+        HashSet<string> seen = new(StringComparer.Ordinal) { clip.Name };
+        List<string>? outside = null;
+        for (Queue<BlockNode> todo = new([clip]); todo.TryDequeue(out BlockNode? now);)
+        {
+            if (now != clip) says.Add(now.Type + " " + now.Name + " " + string.Join(',', now.Parts) + " " + string.Join(',', now.Froms.Select(f => f.Block + "." + f.Output)));
+            says.AddRange(now.Parameters.Select(p => p.Name + " " + p.Value));
+            string[] made = [.. now.Parameters.Where(p => p.Name == "notes" && NotePipeline.IsExpression(p.Value)).Select(p => p.Value)];
+            string[] read = made.Length > 0 && outside is null ? [.. made, .. outside = Outside(doc)] : made;
+            foreach (BlockNode other in doc.Blocks.Where(b => !seen.Contains(b.Name) && (now.Froms.Any(f => f.Block == b.Name) || read.Any(line => Names(line, b.Name)))))
+            {
+                if (seen.Add(other.Name)) todo.Enqueue(other);
+            }
+        }
+
+        if (outside is null) return says;
+        says.AddRange(outside);
+        // a tempo only counts for notes that are moved or cut in seconds; what an imported file does is not seen here
+        return doc.ComponentImports.Count + doc.Uses.Count > 0 || says.Any(line => Seconds().IsMatch(line)) ? says : [.. says.Select(line => Tempo().Replace(line, string.Empty))];
+    }
+
+    // whether a text has the name as a word of its own
+    private static bool Names(string text, string name)
+    {
+        static bool Part(char c) => char.IsLetterOrDigit(c) || c is '_' or '-';
+        for (int at = text.IndexOf(name, StringComparison.Ordinal); at >= 0; at = text.IndexOf(name, at + 1, StringComparison.Ordinal))
+        {
+            int end = at + name.Length;
+            if ((at == 0 || !Part(text[at - 1])) && (end == text.Length || !Part(text[end]))) return true;
+        }
+
+        return false;
+    }
+
+    [GeneratedRegex(@"[0-9]\s*m?s\b|\btime\s*\(", RegexOptions.CultureInvariant)]
+    private static partial Regex Seconds();
+
+    [GeneratedRegex(@"\btempo\s+[0-9.]+(\s+at\s+[0-9]+)?\s*", RegexOptions.CultureInvariant)]
+    private static partial Regex Tempo();
+
+    // the lines outside the blocks, without comments, empty lines and the view block (groups, names, order), which no note depends on
+    internal static List<string> Outside(AmpleDocument doc)
+    {
+        List<string> lines = [];
+        string[] all = SongLineEnds.Plain(doc.Text).Split('\n');
+        for (int i = 0, open = 0; i < all.Length; i++)
+        {
+            if (doc.Blocks.Any(b => i >= b.Line && i <= b.CloseLine)) continue;   // both count from 0
+            string line = NotePipeline.StripComments(all[i]).Trim();
+            if (open == 0 && !line.StartsWith("view {", StringComparison.Ordinal))
+            {
+                if (line.Length > 0) lines.Add(line);
+                continue;
+            }
+
+            open += line.Count(c => c == '{') - line.Count(c => c == '}');
+        }
+
+        return lines;
+    }
+
+    // the pasted clip has the name of the clip it was
+    private static SongEditResult Named(SongEditResult made, SongEditContext context, string block, int at, string name)
+    {
+        if (!made.Ok || name.Length == 0) return made;
+        EditSteps steps = new(made.Text!, context);
+        if (steps.Doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || node.Parts.All(p => p.At != at)) return made;
+        steps.Do(d => Edits.SetParts(d, block, [.. node.Parts.Select(p => p.At == at ? p with { Name = name } : p)]));
+        SongEditResult named = steps.Result(made.Selection);
+        return named.Ok ? named with { Summary = made.Summary } : named;
+    }
+
+    // whether the notes of a block begin again at every clip (placements restart), on the block or on the midi-clip it reads
+    private static bool Restarts(AmpleDocument doc, BlockNode node)
+    {
+        BlockNode? now = node;
+        for (int steps = 0; now is not null && steps < 16; steps++)
+        {
+            if (now.Parameters.LastOrDefault(p => p.Name == "placements")?.Value.Trim() == "restart") return true;
+            string? from = now.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "notes")?.Block;
+            now = doc.Blocks.FirstOrDefault(b => b.Name == from);
+        }
+
+        return false;
     }
 
     /// <summary>Gives a block without a placement its first one.</summary>
@@ -109,9 +333,10 @@ public static class ClipEdits
         Part moved = from.Parts[part];
         List<Part> playing = Playing(other, bars);
         if (Overlaps(playing, moved.At, moved.Length)) return Taken(other, moved.At, moved.Length);
-        steps.Do(d => Edits.SetParts(d, block, [.. from.Parts.Where((_, k) => k != part)]));
-        steps.Do(d => Edits.SetParts(d, to, Sorted([.. playing, moved])));
-        return steps.Result();
+        string? said = Leave(steps, context, block, part);
+        if (steps.Error is not null) return steps.Result();
+        SongEditResult made = ClipRepeats.Added(steps, context, to, playing, [moved]);
+        return made with { Summary = made.Ok && string.Join(' ', new[] { said, made.Summary }.OfType<string>()) is { Length: > 0 } both ? both : null };
     }
 
     private static SongEditResult ToBus(string text, SongEditContext context, ClipMove clip, string bus)
@@ -149,9 +374,9 @@ public static class ClipEdits
             (before, copied) = (step, name);
         }
 
-        steps.Do(d => Edits.SetParts(d, clip.Block, Sorted([.. from.Parts.Where((_, k) => k != clip.Part)])));
+        string? said = Leave(steps, context, clip.Block, clip.Part);
         LineEdits.Plug(steps, copied!, LineEdits.Output(steps, copied!, null), bus, free);
-        return steps.Result();
+        return steps.Result() with { Summary = steps.Error is null ? said : null };
     }
 
     // the blocks from the one that holds the clip to the instrument that plays it, or null when the instrument does not hear it

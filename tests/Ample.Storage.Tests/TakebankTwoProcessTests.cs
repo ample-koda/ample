@@ -51,6 +51,7 @@ public sealed class TakebankTwoProcessTests
             try
             {
                 if (!process.HasExited) process.Kill();
+                process.WaitForExit(10_000);   // its files are let go of before the test deletes the project
             }
             catch (InvalidOperationException)
             {
@@ -288,6 +289,51 @@ public sealed class TakebankTwoProcessTests
         {
             TakeFixtures.Cleanup(root);
         }
+    }
+
+    // The clean-up of the history has the lock of the history for its whole run, also against another process: a checkpoint there does not land in the middle.
+    // The clean-up here is stopped just before its file goes; the checkpoint of the other process has the same content as that file.
+    [Fact]
+    public async Task A_checkpoint_of_another_process_waits_for_a_clean_up_of_the_history_here_and_lands_whole()
+    {
+        using SemaphoreSlim reached = new(0), go = new(0);
+        string? stopAt = null;
+        using HistoryRig r = await HistoryRig.CreateWithBankAsync(
+            disk => new Ample.Testing.HookedFileSystem(disk)
+            {
+                BeforeDelete = path =>
+                {
+                    if (Path.GetFileName(path) != Volatile.Read(ref stopAt)) return;
+                    Volatile.Write(ref stopAt, null);
+                    reached.Release();
+                    go.Wait(TimeSpan.FromMinutes(1));
+                },
+            },
+            ("song.amplet", "base"));
+        const string Text = "what the dropped branch held, and what the other process saves again\n";
+        await r.History.ForkAsync("experiment");
+        await r.History.GoAsync("experiment");
+        r.Write("song.amplet", Text);
+        await r.History.CheckpointAsync("experiment work");
+        await r.History.GoAsync("garage");
+        await r.History.DropLineAsync("experiment", "done");
+        string shared = r.History.PlanCleanup().Blobs.Single();
+        Volatile.Write(ref stopAt, shared["sha256:".Length..]);
+        // the clean-up itself, without its record in the journal: a project has one writer of the journal, and here that is the other process
+        Ample.Storage.History.CleanupPlan plan = r.History.PlanCleanup();
+        Task clean = Task.Run(() => r.History.ExecuteCleanup(plan, "space"));
+        Assert.True(await reached.WaitAsync(TimeSpan.FromMinutes(1)));
+
+        r.Write("song.amplet", Text);
+        using Other history = Other.Start("checkpoint", r.Root, "-");   // it stops nowhere of its own
+        Task<string> line = history.LineAsync();
+        await Task.Delay(1500);   // test-pattern-ok: a checkpoint that does not wait is done long before this
+        Assert.False(line.IsCompleted, "the checkpoint of the other process landed in the middle of the clean-up");
+        go.Release();
+        await clean.WaitAsync(TimeSpan.FromMinutes(1));
+        Assert.StartsWith("checkpointed node:", await line, StringComparison.Ordinal);
+        Assert.Equal(Text, await r.History.ReadFileAsync("garage", "song.amplet"));   // put again after the clean-up removed the file
+        Assert.Contains(shared, Another(r.Root).HistoryData());
     }
 
     private static bool CanHaveAlone(string root, string dataId)

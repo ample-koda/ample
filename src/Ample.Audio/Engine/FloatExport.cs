@@ -31,14 +31,15 @@ public static class FloatExport
     /// <param name="dither">Whether the last step adds TPDF dither (ignored for float).</param>
     /// <param name="seed">The seed of the dither.</param>
     /// <param name="firstFrame">The frame of the song where the mix starts.</param>
+    /// <param name="truePeak">Whether the ceiling of the limiter holds the peaks between the samples too (<c>true-peak on</c> of the master).</param>
     /// <returns>A WAV file.</returns>
-    public static byte[] Render(byte[] mix, int ceilingCentiDb, bool limiter, ExportDepth depth, bool dither, ulong seed, long firstFrame)
+    public static byte[] Render(byte[] mix, int ceilingCentiDb, bool limiter, ExportDepth depth, bool dither, ulong seed, long firstFrame, bool truePeak = false)
     {
         (float[] left, float[] right, bool stereo, int rate) = FloatTake.Decode(mix);
         if (limiter || depth != ExportDepth.FloatingPoint32)
         {
             // limiter off with an integer depth: the ceiling of 0 dB still keeps the values inside the range (only 32-bit float may leave it)
-            float[][] limited = stereo ? FloatMaster.Limit(limiter ? ceilingCentiDb : 0, rate, left, right) : FloatMaster.Limit(limiter ? ceilingCentiDb : 0, rate, left);
+            float[][] limited = FloatMaster.Limit(limiter ? ceilingCentiDb : 0, rate, limiter && truePeak, stereo ? [left, right] : [left]);
             left = limited[0];
             right = stereo ? limited[1] : left;
         }

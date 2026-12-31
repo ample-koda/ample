@@ -39,7 +39,7 @@ internal static class SynthCommands
             foreach (string note in result.Notes) output.WriteLine("- " + note);
             if (parse.GetValue(write))
             {
-                File.WriteAllText(path, result.Text);
+                Ample.Audio.IO.ProjectText.Write(path, result.Text);
                 output.WriteLine($"{name} is a synth 2.0 block now.");
             }
             else

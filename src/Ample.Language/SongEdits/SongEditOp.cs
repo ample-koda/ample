@@ -5,7 +5,11 @@ namespace Ample.Language;
 /// <summary>What an edit may read besides the text: the language data and the parser of the caller (the project's own options live in it).</summary>
 /// <param name="Spec">The language data.</param>
 /// <param name="Parse">Parses a text of this song (an edit of the view block or of a sequence never calls it).</param>
-public sealed record SongEditContext(SpecData Spec, Func<string, AmpleDocument> Parse)
+/// <param name="NoteOptions">
+/// Gives the options that work out the notes of a pipeline of this project (its files, its MIDI files, its capabilities and the note limit), from the factory of
+/// the host: an edit that writes out the notes of a clip needs them. It has no default, so that no host can leave it out.
+/// </param>
+public sealed record SongEditContext(SpecData Spec, Func<string, AmpleDocument> Parse, Func<ParseOptions> NoteOptions)
 {
     /// <summary>Gets what stops a list of edits (the page that asked for it went away): looked at before every edit and before every parse.</summary>
     public CancellationToken Cancellation { get; init; }

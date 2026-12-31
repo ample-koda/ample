@@ -96,6 +96,9 @@ public sealed class LspTests
         JsonNode drums = types.First(i => (string?)i!["label"] == "drums")!;
         Assert.Equal(2, (int)drums["insertTextFormat"]!);
         Assert.StartsWith("drums ${1:drums} {", (string?)drums["insertText"], StringComparison.Ordinal);   // v1 header: no class and number
+        string master = (string)types.First(i => (string?)i!["label"] == "master")!["insertText"]!;
+        Assert.Contains("  limiter ${2:-1 dB}\n", master, StringComparison.Ordinal);
+        Assert.DoesNotContain("true-peak", master, StringComparison.Ordinal);   // an option marked unwritten: not a line of a new block
         JsonArray outs = (JsonArray)(await c.RequestAsync("textDocument/completion", At(5, 14)))!["items"]!;
         Assert.Contains(outs, i => (string?)i!["label"] == "notes");
     }
@@ -188,6 +191,27 @@ public sealed class LspTests
         await c.NotifyAsync("textDocument/didChange", new { textDocument = new { uri = Uri, version = 2 }, contentChanges = new[] { new { text = formatted } } });
         await c.NextAsync("textDocument/publishDiagnostics");
         Assert.Empty((JsonArray)(await c.RequestAsync("textDocument/formatting", new { textDocument = new { uri = Uri }, options = new { tabSize = 2 } }))!);
+    }
+
+    // the door of an editor: a rename follows a value that reads the block, in a block on one line and in one over several lines
+    [Fact]
+    public async Task Rename_follows_a_value_that_reads_the_block()
+    {
+        const string song = "composition \"demo\" { ample 4  tempo 92  master-seed 1 }\nmidi-clip theme at 1 for 4 { notes 1:0:1:60:100 }\n"
+            + "midi-clip echo at 1 for 4 { notes theme.notes |> transpose(+7) }\nmidi-clip echo2 at 1 for 4 {\n  notes theme.notes\n}\n";
+        await using LspClient c = await LspClient.StartAsync();
+        await c.DiagnosticsAfterOpenAsync(Uri, song);
+        JsonNode edit = (await c.RequestAsync("textDocument/rename", new { textDocument = new { uri = Uri }, position = new { line = 1, character = 11 }, newName = "tune" }))!;
+        JsonArray changes = (JsonArray)edit["changes"]![Uri]!;
+        // a block on one line comes back written over several lines, so the new texts are read together
+        string written = string.Join("\n", changes.Select(ch => (string?)ch!["newText"]));
+        Assert.DoesNotContain("theme", written, StringComparison.Ordinal);
+        Assert.Contains("notes tune.notes |> transpose(+7)", written, StringComparison.Ordinal);
+        Assert.Equal(1, written.Split("midi-clip tune ").Length - 1);
+        // the value in the block over several lines is changed in its place: the name alone, on its line
+        JsonNode inPlace = Assert.Single(changes, ch => (string?)ch!["newText"] == "tune")!;
+        Assert.Equal(4, (int)inPlace["range"]!["start"]!["line"]!);
+        Assert.Equal((8, 13), ((int)inPlace["range"]!["start"]!["character"]!, (int)inPlace["range"]!["end"]!["character"]!));
     }
 
     [Fact]

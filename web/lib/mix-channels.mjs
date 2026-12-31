@@ -4,7 +4,7 @@
 // The cases both sides must give: spec-tests/nectar/channel-curves.json.
 import { gainFromCentiDb, hundredths } from './fixed-math.mjs';
 import { panGainsQ15, panPoints } from './live-pan-auto.mjs';
-import { looksLikeExpression } from './control-expression.mjs';
+import { bareExpression, looksLikeExpression } from './control-expression.mjs';
 import { faderGain, volumeCurve } from './volume-auto.mjs';
 
 /** The most inputs a mixer or bus has (MixChannels.Most); the templates list the first LISTED_INPUTS (MixChannels.Listed). */
@@ -36,7 +36,7 @@ export const isChannelCurve = (text) => CURVE.test(bare(text));
 export const channelsMove = (params) => Object.entries(params ?? {}).some(([name, value]) => channelOf(name) && isChannelCurve(value));
 
 /** Whether a control moves the level or pan of an input (all of them, or one: name): an expression that reads one, or a cable into it. Twin of MixChannels.Steered. */
-export const channelSteered = (params, links, id, name = null) => Object.entries(params ?? {}).some(([key, value]) => (name === null ? channelOf(key) : key === name) && looksLikeExpression(bare(value)))
+export const channelSteered = (params, links, id, name = null) => Object.entries(params ?? {}).some(([key, value]) => (name === null ? channelOf(key) : key === name) && looksLikeExpression(bareExpression(value)))
   || (links ?? []).some((l) => l.to === id && l.type === 'control' && !l.disabled && (name === null ? channelOf(l.inName) : l.inName === name));
 
 /** The items of a list as the build counts them, without its quotes. */
@@ -96,7 +96,8 @@ function alongPoints(points, valueOf, origin) {
   };
 }
 
-const originOf = (timing) => (Math.max(1, timing.firstBar || 1) - 1) * timing.samplesPerBar;
+// a send whose sounds begin later than the loop counts from its own first bar, so the loop begins before bar 1 of the curve (0 and lower)
+const originOf = (timing) => ((timing.firstBar ?? 1) - 1) * timing.samplesPerBar;
 /** The points of the curve of an input, or null when it follows none; a fade or a text that is no curve the build reads throws, as the build refuses it. */
 function curvePoints(params, kind, input, timing, rate) {
   const text = channelOwn(params, kind, input);

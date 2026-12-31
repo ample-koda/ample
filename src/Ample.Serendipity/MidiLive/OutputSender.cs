@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using Ample.Audio.Streaming;
 
 namespace Ample.Serendipity.MidiLive;
 
@@ -12,6 +14,7 @@ internal sealed class OutputSender
     /// <summary>The most messages that wait; more are refused.</summary>
     public const int MostWaiting = 4096;
 
+    private static readonly ConcurrentDictionary<string, bool> Told = new(StringComparer.Ordinal);   // the ports whose fault was told
     private readonly object gate = new();   // the queue and the flags; never held while the driver works
     private readonly LinkedList<Item> queue = new();
     private readonly Func<IMidiOutput> open;
@@ -135,17 +138,29 @@ internal sealed class OutputSender
         }
         catch (MidiPortException)
         {
-            // the port is tried again at the next look at the list (MidiPorts.Refresh)
-            lock (gate)
-            {
-                refused = true;
-                queue.Clear();
-            }
+            Refuse();
+        }
+#pragma warning disable CA1031 // this is the whole work of a thread: an exception that leaves it ends the program
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Refuse();
+            if (Told.TryAdd(thread.Name!, true)) LiveFault.Tell(thread.Name + " failed; the output is tried again", ex);   // once for a port, or every new try would say it
         }
         finally
         {
             Free();
             Close(device);
+        }
+    }
+
+    // the port is tried again at the next look at the list (MidiPorts.Refresh)
+    private void Refuse()
+    {
+        lock (gate)
+        {
+            refused = true;
+            queue.Clear();
         }
     }
 
@@ -178,7 +193,9 @@ internal sealed class OutputSender
         {
             sent(message);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.IO.IOException)
+#pragma warning disable CA1031 // whatever the listener does
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
             Trace.TraceError("MIDI out, a listener failed: " + ex.Message);
         }
@@ -193,6 +210,12 @@ internal sealed class OutputSender
         catch (MidiPortException)
         {
             // it was pulled out
+        }
+#pragma warning disable CA1031 // the end of the thread: nobody is above it
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Trace.TraceError("MIDI out, a port did not close: " + ex.Message);
         }
     }
 

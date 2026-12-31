@@ -80,7 +80,14 @@ public sealed class TakeInput(TakeStream take, int maxFrames = 16384) : IFuseInp
     private bool givesFloat;   // a float take to a reader of floats: the build's floats as float bit patterns, not 16-bit steps
     private long owed;   // Z110: frames given as silence on the audio thread that the take still has to skip, so it keeps its time
     private long next;   // the take frame after the last frame given (counts the silence)
+    private bool gone;   // the take is let go of and what it had is played (Gone)
     private bool fresh = true;   // after a seek, until the take gave frames: a short read waits (the warm-up needs the real frames), as before
+
+    /// <summary>
+    /// Gets or sets a value indicating whether other inputs play beside it in a sum, which goes on without it: the frames it misses are then counted right after a seek too.
+    /// Set before it plays. Alone, a take that was not read yet waits, and nothing of it is lost.
+    /// </summary>
+    public bool Beside { get; set; }
 
     /// <summary>Gets the frames this input gave as silence because the take had not read ahead far enough (Z110), and skipped once they came.</summary>
     public long Padded { get; private set; }
@@ -97,15 +104,36 @@ public sealed class TakeInput(TakeStream take, int maxFrames = 16384) : IFuseInp
     /// <inheritdoc/>
     public int Contiguous()
     {
-        if (Owing()) return (int)Math.Max(1, Math.Min(TakeStream.ChunkFrames, ToLoopEnd(next)));
-        return take.Contiguous();
+        if (Owing()) return Run();
+        return Gone() ? AtEnd ? 0 : Run() : take.Contiguous();
     }
 
     /// <inheritdoc/>
-    public long NextFrame() => Owing() ? next : take.NextFrame() is var at and >= 0 ? at : CanPad ? next : -1;
+    public long NextFrame() => Owing() || Gone() ? next : take.NextFrame() is var at and >= 0 ? at : CanPad ? next : -1;
 
-    // whether a short read is given as silence here (Z110): on the audio thread, once the take gave frames since the last seek
-    private bool CanPad => !fresh && !FuseWorkers.MayWait && !take.Ended;
+    // the frames of silence in one run: a chunk, and not over the end of the loop, or of a take without one
+    private int Run() => (int)Math.Max(1, Math.Min(TakeStream.ChunkFrames, Left()));
+
+    private long Left() => take.LoopEnd > 0 ? ToLoopEnd(next) : Math.Max(0, take.LengthFrames - next);
+
+    // whether the take cannot be read any more and what it had read is played: from here on it is silence that keeps its place, on every thread, or the sum it plays in would wait for it
+    private bool Gone()
+    {
+        if (gone) return true;   // for good, until a jump: a read that was under way when the take was let go of can still put a chunk in the ring
+        if (!take.IsRetired || take.Contiguous() > 0) return false;
+        gone = true;
+        // it never gave a frame since the last jump: from where it was asked to play, unless silence was given in its place (Beside): that is counted in next
+        if (fresh && owed == 0) next = take.PlayedFrame;
+        fresh = false;
+        owed = 0;
+        return true;
+    }
+
+    // a take without a loop ends where it always did
+    private bool AtEnd => Left() == 0;
+
+    // whether a short read is given as silence here (Z110): on the audio thread, once the take gave frames since the last seek, or beside others in a sum
+    private bool CanPad => (!fresh || Beside) && !FuseWorkers.MayWait && !take.Ended;
 
     // whether the take is behind what was given: it skips what it can first; true while it still owes frames
     private bool Owing()
@@ -139,10 +167,18 @@ public sealed class TakeInput(TakeStream take, int maxFrames = 16384) : IFuseInp
         Span<float> f = floats.AsSpan(0, n * take.Channels);
         f.Clear();
         bool owing = Owing();
-        long first = owing ? next : take.NextFrame() is var at and >= 0 ? at : next;
         // a thread that may wait (a worker, a warm-up, a test) reads the take itself when the feeder is late, as it fills a ring: without it a sum would hear silence here,
         // and the take would stay behind the other inputs by those frames
-        if (!owing && FuseWorkers.MayWait && take.FillNow()) first = take.NextFrame();
+        if (!owing && FuseWorkers.MayWait) take.FillNow();
+        if (Gone())
+        {
+            int silent = (int)Math.Min(n, Left());
+            into[..(silent * take.Channels)].Clear();
+            next = After(next, silent);
+            return silent;
+        }
+
+        long first = owing ? next : take.NextFrame() is var at and >= 0 ? at : next;
         int got = owing ? 0 : take.ReadAdd(f, n);
         if (got > 0) fresh = false;
         // the 16-bit step a block reads from a take (FloatTake.Round: halves away from zero); a 16-bit take comes back as it is
@@ -175,10 +211,10 @@ public sealed class TakeInput(TakeStream take, int maxFrames = 16384) : IFuseInp
     {
         owed = 0;
         fresh = true;
-        SeekTake(frame);
+        gone = false;
+        next = take.LengthFrames > 0 ? ((frame % take.LengthFrames) + take.LengthFrames) % take.LengthFrames : 0;   // Z67: its own loop
+        take.Seek(next);
     }
-
-    private void SeekTake(long frame) => take.Seek(take.LengthFrames > 0 ? ((frame % take.LengthFrames) + take.LengthFrames) % take.LengthFrames : 0);   // Z67: its own loop
 }
 
 /// <summary>
@@ -396,6 +432,8 @@ public sealed class InstrumentInput(Ample.Audio.Streaming.IStreamingInstrument f
         // a twin that finds its place itself (its voices from the notes and their age) does so exactly; only one that says it cannot plays from the start up to
         // it (a seek of Transcendence to 3:00 played every instrument from bar 1 here: 7.7 s of silence, 2026-12-16)
         if (instrument is Ample.Audio.Streaming.ISeekableInstrument seekable && (seekable.SkipTo(target) || seekable.WalkTo(target))) return;
+        // a program that plays on its own time goes there itself (a plugin was asked for the whole song up to the place: 5 to 10 s of silence at 3:50)
+        if (instrument is Ample.Audio.Streaming.IPlacedInstrument placed && placed.BeginAt(target)) return;
         instrument.Restart();
         int[] scratch = new int[4096 * channels];
         while (instrument.Position < target) instrument.Render(scratch, (int)Math.Min(4096, target - instrument.Position), channels);
@@ -530,6 +568,7 @@ public sealed class SendSource : IFuseInput, IBranched
     private readonly StreamTiming? timing;
     private Levels levels;   // the audio thread's
     private Levels? turned;   // a turn that waits for it
+    private bool ran;   // whether it was pulled since it was made
     private long expected;   // the take frame after the last pull, for an input that does not say where it is
     private readonly int[] scratch;
     private readonly int[] sum;
@@ -583,6 +622,7 @@ public sealed class SendSource : IFuseInput, IBranched
         if (floats) inputFloats = [.. this.inputs.Select(v => v.GiveFloat())];   // before the rings fill: a ring carries what its chain gives
 
         rings = [.. this.inputs.Select(v => FuseBranch.For(v, workers))];
+        for (int k = 0; k < rings.Length && rings.Length > 1; k++) if (rings[k] is null) this.inputs[k].PlaysBeside();   // alone it waits, and loses nothing
         ports = [.. list.Select(l => l.Item2)];
         levels = LevelsOf(value);
         Channels = this.inputs.Length > 0 ? this.inputs[0].Channels : 2;
@@ -634,7 +674,8 @@ public sealed class SendSource : IFuseInput, IBranched
     private (Levels Was, Levels Now, long Start) Begin(int frames)
     {
         Levels was = levels, now = Interlocked.Exchange(ref turned, null) ?? was;
-        levels = now;
+        if (!ran) (was, off) = (now, silent?.Now ?? SilentSet.None);   // before the first frame there is no level it could go over from
+        (levels, ran) = (now, true);
         long frame = NextFrame(), start = frame < 0 ? expected : frame;
         expected = start + frames;
         return (was, now, start);
@@ -800,6 +841,7 @@ public sealed class MixSource : IFuseInput, IBranched
     private readonly int[] ports;
     private Levels levels;   // the audio thread's
     private Levels? turned;   // a turn that waits for it
+    private bool ran;   // whether it was pulled since it was made
     private readonly Levels first;   // as the tree was made
     private readonly MixMotion? motion;   // the curves of the block: the level and the pan of an input, the gain of a bus, the fader
     private readonly SteeredValues? steered;
@@ -987,6 +1029,7 @@ public sealed class MixSource : IFuseInput, IBranched
         }
 
         rings = [.. this.inputs.Select(v => FuseBranch.For(v, workers, this.inputs.Length))];
+        for (int k = 0; k < rings.Length && rings.Length > 1; k++) if (rings[k] is null) this.inputs[k].PlaysBeside();   // alone it waits, and loses nothing
         Name = mixer.Name;
         ports = [.. list.Select(l => l.Item2)];
         meters = [.. ports.Select(_ => new BlockMeter())];   // made with the sum: the audio thread only writes its peaks
@@ -1073,7 +1116,8 @@ public sealed class MixSource : IFuseInput, IBranched
         Span<double> acc = floatSum.AsSpan(0, n * c);
         acc.Clear();
         Levels was = levels, now = Interlocked.Exchange(ref turned, null) ?? was;
-        levels = now;
+        if (!ran) (was, off) = (now, silent?.Now ?? SilentSet.None);   // before the first frame there is no level it could go over from
+        (levels, ran) = (now, true);
         SilentSet wasOff = off, nowOff = off = silent?.Now ?? SilentSet.None;   // read once per pull
         long start = Here();   // before the inputs move on
         expected = start + n;
@@ -1185,7 +1229,8 @@ public sealed class MixSource : IFuseInput, IBranched
         Span<long> acc = sum.AsSpan(0, n * c);
         acc.Clear();
         Levels was = levels, now = Interlocked.Exchange(ref turned, null) ?? was;
-        levels = now;
+        if (!ran) (was, off) = (now, silent?.Now ?? SilentSet.None);   // before the first frame there is no level it could go over from
+        (levels, ran) = (now, true);
         SilentSet wasOff = off, nowOff = off = silent?.Now ?? SilentSet.None;   // read once per pull
         long start = Here();   // before the inputs move on
         expected = start + n;

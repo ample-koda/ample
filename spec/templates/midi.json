@@ -100,6 +100,7 @@
       "name": "placements",
       "type": "text",
       "default": "continue",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "continue",

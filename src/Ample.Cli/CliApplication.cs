@@ -26,6 +26,11 @@ public static class CliApplication
 
             return parsed.Invoke(configuration);
         }
+        catch (Ample.Core.Abstractions.AmpleException ex)
+        {
+            output.WriteLine($"{ex.DiagnosticCode}: {ex.Message}");
+            return 1;
+        }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException or IOException)
         {
             output.WriteLine("error: " + ex.Message);

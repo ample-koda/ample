@@ -65,6 +65,15 @@ public static class DrumKitSources
         return block.Parameters.LastOrDefault(p => p.Name == "kit")?.Value.Trim().Trim('"').Trim() ?? string.Empty;
     }
 
+    /// <summary>The kit value of a block as its song wrote it, before a step wrote out the name an older song played (<see cref="KitDefaults"/>).</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The value without quotes.</returns>
+    public static string WrittenKitOf(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return Unquoted(block.Parameters.LastOrDefault(p => p.Name == "kit")?.Identity ?? string.Empty);
+    }
+
     /// <summary>Whether the source of voices can be found: a built-in kit, a file that is there, or a drum-voice block of the song.</summary>
     /// <param name="value">The kit value.</param>
     /// <param name="projectRoot">The project folder, or null.</param>
@@ -170,11 +179,12 @@ public static class DrumKitSources
     /// <param name="value">The source (or the kit of a block).</param>
     /// <param name="projectRoot">The project folder, or null.</param>
     /// <param name="blocks">The drum-voice blocks of the song, or null.</param>
+    /// <param name="written">The value as the song wrote it (<see cref="Parameter.Identity"/>), or null when it is the same: a built-in kit is labelled with it.</param>
     /// <returns>Pairs of a label and a text hash; empty when nothing but built-in kits is involved.</returns>
-    public static IReadOnlyList<(string Label, string Hash)> PlanOf(string value, string? projectRoot, IReadOnlyDictionary<string, BlockNode>? blocks)
+    public static IReadOnlyList<(string Label, string Hash)> PlanOf(string value, string? projectRoot, IReadOnlyDictionary<string, BlockNode>? blocks, string? written = null)
     {
         List<(string, string)> found = [];
-        Walk(value, projectRoot, blocks, [], found);
+        Walk(value, written ?? value, projectRoot, blocks, [], found);
         return found;
     }
 
@@ -191,9 +201,9 @@ public static class DrumKitSources
         IReadOnlyDictionary<string, BlockNode> voiceBlocks = VoiceBlocks(blocks);
         List<(string, string)> found = [];
         HashSet<string> seen = [];
-        foreach (string source in SectionSources(block))
+        foreach (Parameter named in SourceLines(block))
         {
-            string bare = Bare(source);
+            string source = Unquoted(named.Value), written = Unquoted(named.Identity), bare = Bare(source);
             BlockNode? synth = IsSynth(source) ? blocks.FirstOrDefault(b => !b.Skipped && b.Type == "synth" && b.Name == bare) : null;
             if (synth is not null)
             {
@@ -201,9 +211,15 @@ public static class DrumKitSources
                 continue;
             }
 
-            int dot = source.LastIndexOf('.');
-            Walk(source, projectRoot, voiceBlocks, seen, found);
-            if (dot > 0) Walk(source[..dot], projectRoot, voiceBlocks, seen, found);
+            if (DrumKitCatalog.VoiceOf(source) is { } one)
+            {
+                Walk(one.Kit, DrumKitCatalog.VoiceOf(written)?.Kit ?? one.Kit, projectRoot, voiceBlocks, seen, found);
+                continue;
+            }
+
+            int dot = source.LastIndexOf('.'), writtenDot = written.LastIndexOf('.');
+            Walk(source, written, projectRoot, voiceBlocks, seen, found);
+            if (dot > 0) Walk(source[..dot], writtenDot > 0 ? written[..writtenDot] : written, projectRoot, voiceBlocks, seen, found);
         }
 
         return found;
@@ -215,17 +231,22 @@ public static class DrumKitSources
     public static IEnumerable<string> SectionSources(BlockNode block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        return block.Sections.Where(s => s.Kind == "voice")
-            .Select(s => s.Parameters.LastOrDefault(p => p.Name == "source")?.Value.Trim().Trim('"').Trim() ?? string.Empty).Where(v => v.Length > 0);
+        return SourceLines(block).Select(p => Unquoted(p.Value));
     }
 
+    private static IEnumerable<Parameter> SourceLines(BlockNode block) =>
+        block.Sections.Where(s => s.Kind == "voice").Select(s => s.Parameters.LastOrDefault(p => p.Name == "source")).OfType<Parameter>().Where(p => Unquoted(p.Value).Length > 0);
+
+    private static string Unquoted(string value) => value.Trim().Trim('"').Trim();
+
+    // written is the value as the song wrote it (Parameter.Identity): a kit is labelled with that, its hash says which voices it has.
     // depth is the length of the chain followed so far (a block that starts from a kit or names a file); seen keeps each source once and stops a loop
-    private static void Walk(string value, string? projectRoot, IReadOnlyDictionary<string, BlockNode>? blocks, HashSet<string> seen, List<(string, string)> found, int depth = 0)
+    private static void Walk(string value, string written, string? projectRoot, IReadOnlyDictionary<string, BlockNode>? blocks, HashSet<string> seen, List<(string, string)> found, int depth = 0)
     {
         if (value.Length == 0 || depth > MaxDepth + 1) return;
         if (DrumKits.IsVoiceKit(value))
         {
-            if (seen.Add("kit:" + value)) found.Add(("kit:" + value, DrumKits.Fingerprint(value)));
+            if (seen.Add("kit:" + written + "=" + value)) found.Add(("kit:" + written, DrumKits.Fingerprint(value)));
             return;
         }
 
@@ -238,9 +259,9 @@ public static class DrumKitSources
 
         if (blocks is null || !blocks.TryGetValue(bare, out BlockNode? other) || !seen.Add("block:" + bare)) return;
         found.Add(("block:" + bare, Hash(Canonical(other))));
-        Walk(KitOf(other), projectRoot, blocks, seen, found, depth + 1);
+        Walk(KitOf(other), WrittenKitOf(other), projectRoot, blocks, seen, found, depth + 1);
         string file = other.Parameters.LastOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') ?? string.Empty;
-        if (file.Length > 0) Walk(file, projectRoot, blocks, seen, found, depth + 1);
+        if (file.Length > 0) Walk(file, file, projectRoot, blocks, seen, found, depth + 1);
     }
 
     private static string? FileText(string projectRoot, string path)
@@ -264,7 +285,7 @@ public static class DrumKitSources
     {
         ArgumentNullException.ThrowIfNull(block);
         StringBuilder text = new();
-        foreach (Parameter p in block.Parameters.Where(p => all || p.Name is "kit" or "file")) text.Append(p.Name).Append(' ').Append(p.Value.Trim()).Append('\n');
+        foreach (Parameter p in block.Parameters.Where(p => all || p.Name is "kit" or "file")) text.Append(p.Name).Append(' ').Append(p.Identity.Trim()).Append('\n');
         foreach (SectionNode s in block.Sections.Where(s => all || s.Kind == "voice")) Append(text, s);
         return text.ToString();
     }
@@ -272,7 +293,7 @@ public static class DrumKitSources
     private static void Append(StringBuilder text, SectionNode section)
     {
         text.Append(section.Kind).Append(' ').Append(section.Label).Append(" {");
-        foreach (Parameter p in section.Parameters) text.Append(' ').Append(p.Name).Append(' ').Append(p.Value.Trim()).Append(';');
+        foreach (Parameter p in section.Parameters) text.Append(' ').Append(p.Name).Append(' ').Append(p.Identity.Trim()).Append(';');
         foreach (SectionNode inner in section.Sections) Append(text, inner);
         text.Append("}\n");
     }

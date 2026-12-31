@@ -6,7 +6,7 @@ namespace Ample.Language.Tests;
 /// <summary>The shared cases of the song edits (spec-tests/song-edits) on <see cref="SongEdits"/>; Ample.Server.Tests runs the same cases through the routes the web calls.</summary>
 public sealed class SongEditVectorTests
 {
-    private static readonly SongEditContext Context = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec));
+    private static readonly SongEditContext Context = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec), () => new ParseOptions());
 
     [Fact]
     [Trait("Speed", "Slow")]

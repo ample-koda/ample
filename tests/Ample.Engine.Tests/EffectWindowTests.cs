@@ -86,6 +86,21 @@ public sealed class EffectWindowTests
         }
     }
 
+    /// <summary>The control of such an effect is no sound that is cut to its bars (the build stopped on it): it counts from the first bar of the effect, as on the instrument itself.</summary>
+    [Fact]
+    public async Task A_control_on_the_effect_counts_from_its_first_bar()
+    {
+        string song = Song(3).Replace(".audio -> audio\n}\nvolume xi", ".audio -> audio\n  from moves.level -> gain\n}\nvolume xi", StringComparison.Ordinal)
+            .Replace("from lead.audio -> audio\n}", "from lead.audio -> audio\n  from moves.level -> gain\n}", StringComparison.Ordinal) + "curve moves {\n  value auto(1:300, 3:700)\n}\n";
+        (EngineRig rig, BuildReport built, _) = await BuildAsync(song);
+        using (rig)
+        {
+            short[][] fx = P.Take(rig, built, "fx"), band = P.Take(rig, built, "band");
+            Assert.Equal(0, P.Differ(fx, P.Take(rig, built, "xi"), 0, 2L * P.Bar));
+            Assert.NotEqual(0, P.Differ(fx, Slice(band, 4L * P.Bar, 6L * P.Bar), 0, 2L * P.Bar));   // the control does something
+        }
+    }
+
     [Fact]
     public async Task Moving_the_effect_makes_a_new_take_of_the_bars_it_moved_to()
     {

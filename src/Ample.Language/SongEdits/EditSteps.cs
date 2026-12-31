@@ -19,6 +19,13 @@ internal sealed class EditSteps(string text, SongEditContext context)
     /// <summary>Gets the language data of the song, with its own components.</summary>
     public SpecData Spec => Doc.Spec ?? context.Spec;
 
+    /// <summary>Gets the options of the project that work out the notes of a pipeline (<see cref="SongEditContext.NoteOptions"/>).</summary>
+    /// <returns>The options.</returns>
+    public ParseOptions NoteOptions() => context.NoteOptions();
+
+    /// <summary>Gets what stops the edit.</summary>
+    public CancellationToken Cancellation => context.Cancellation;
+
     /// <summary>Makes one step; nothing happens after a refusal.</summary>
     /// <param name="edit">The step.</param>
     /// <returns>True when it was made.</returns>

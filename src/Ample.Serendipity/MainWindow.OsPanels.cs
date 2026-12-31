@@ -52,6 +52,7 @@ public partial class MainWindow
         Open = id =>
         {
             if (id == "audio-setup") AudioLatencyClick(this, new RoutedEventArgs());
+            else if (id == "sound-packs") ShowPacks([]);
             else ShowPanel(id);
         },
         Effects = () => settings.Playback.LiveEffects,
@@ -61,6 +62,7 @@ public partial class MainWindow
             UsePlayback();
         },
         Says = () => LiveInstruments.Shared.SaysOf(LiveTarget.Melody),
+        Drums = DrumsOfKeys,
         EffectsReport = () => LiveInstruments.Shared.EffectsOf(LiveTarget.Melody),
         OutputLatency = () => (LiveOutputLatency() * 1000, false),
         PlaysPlugin = () => LiveInstruments.Shared.PlaysPlugin(LiveTarget.Melody),

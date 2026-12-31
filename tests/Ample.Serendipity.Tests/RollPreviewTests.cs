@@ -44,6 +44,7 @@ public sealed class RollPreviewTests : IAsyncLifetime
 
     public Task DisposeAsync()
     {
+        StudioAudioOutput.Shared.SilentDevice = false;   // the output is the one of the whole process: a test after this one listens to it
         session?.Dispose();
         try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
         return Task.CompletedTask;
@@ -84,6 +85,32 @@ public sealed class RollPreviewTests : IAsyncLifetime
         Assert.NotEqual(key, RollPreviewLaps.KeyOf(Two, Song.Replace("synth lead {", "synth lead {\n  cutoff 800 Hz", StringComparison.Ordinal), 4, 4));
         Assert.NotEqual(key, RollPreviewLaps.KeyOf(Two, Song, 4, 8));
         Assert.NotEqual(key, RollPreviewLaps.KeyOf([Two[0]], Song, 4, 4));
+    }
+
+    [Fact]
+    public void An_open_song_has_its_text_for_the_views_and_the_reading_of_the_build_for_the_sound()
+    {
+        const string Old = "composition \"old\" { ample 2  tempo 120 }\n\ndrum-voice beat at 1 for 1 {\n  voice snare { preset 909-snare }\n  pattern snare:x...\n}\n";
+        string? written = "none", played = null;
+        int line = -1, playedLine = -2;
+        WpfThread.Run(() =>
+        {
+            SongDocument doc = new(session!, songPath, Old);
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                if (!Until(() => doc.AsPlayed is not null, TimeSpan.FromSeconds(30))) return;
+                string? Peaks(Ample.Language.AmpleDocument song) => song.Blocks.Single(b => b.Name == "beat").Parameters.LastOrDefault(p => p.Name == "voice-peaks")?.Value;
+                (written, played) = (Peaks(doc.Parsed!), Peaks(doc.AsPlayed!));
+                (line, playedLine) = (doc.Parsed!.Blocks[0].Line, doc.AsPlayed!.Blocks[0].Line);
+            }
+            finally
+            {
+                doc.Close();
+            }
+        });
+        Assert.Equal((null, "ample-legacy-v0.3.2"), (written, played));
+        Assert.Equal(line, playedLine);
     }
 
     [Fact]

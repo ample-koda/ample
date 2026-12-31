@@ -120,6 +120,7 @@ internal static class KodaBrowserInstall
             }
 
             // the version of AMPLE that installed it: the Tune-up offers an update when the installed AMPLE is newer (see AssistantCheck.BrowserStatus)
+            // security-ok: the version stamp of an installed program
             File.WriteAllText(Path.Combine(stage, VersionStampName), version);
 
             // 4. switch: the old pack (if any) is moved aside first and removed only when the new one is in place

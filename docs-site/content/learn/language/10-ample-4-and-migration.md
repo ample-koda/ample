@@ -17,6 +17,7 @@ New songs write `ample 4` on the composition line. An older song keeps its versi
 | Bends | a bent note over a bar line is one glide, in every meter | `bends ample-legacy-v0.3.1` |
 | Loops | `loop 2` in a clip whose notes come from a pipeline plays them twice | `loop-count ample-legacy-v0.3.1` |
 | Meter | a `sequencer`, and lengths such as `4bars` in a helper, count the bars of the song. Only a song that is not in 4/4 differs | `meter ample-legacy-v0.3.0`, `helper-bars ample-legacy-v0.3.2` |
+| Sound files | A stereo file at 48 kHz, or deeper than 16 bits in a loop, stays stereo | `file-read ample-legacy-v0.3.2` |
 | Sample maps | `note_offset` and `octave_offset` of an `.sfz` file move its keys | `sfz-keys ample-legacy-v0.3.2` |
 | Plugins | a VST3 plugin is hosted right, and a build tells a CLAP plugin that it renders | `vst3-host ample-legacy-v0.3.1`, `clap-render ample-legacy-v0.3.2` |
 

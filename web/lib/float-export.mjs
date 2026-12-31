@@ -25,9 +25,9 @@ export function sample24(x, key, channel, frame, dither) {
 }
 
 /** Renders a float mix: channels [left] or [left, right]; depth 16, 24 or 32 (float); see FloatExport.Render. */
-export function floatExport(channels, rate, { ceilingCentiDb = -100, limiter = true, depth = 24, dither = true, seed = 0n, firstFrame = 0 } = {}) {
+export function floatExport(channels, rate, { ceilingCentiDb = -100, limiter = true, depth = 24, dither = true, seed = 0n, firstFrame = 0, truePeak = false } = {}) {
   let sides = channels;
-  if (limiter || depth !== 32) sides = floatMasterLimit(limiter ? ceilingCentiDb : 0, rate, channels);
+  if (limiter || depth !== 32) sides = floatMasterLimit(limiter ? ceilingCentiDb : 0, rate, channels, limiter && truePeak);
   const stereo = sides.length === 2, count = sides[0].length, n = stereo ? 2 : 1;
   if (depth === 32) return encodeFloatTake(sides[0], stereo ? sides[1] : null, rate);
   if (depth === 16) {

@@ -39,6 +39,26 @@ public sealed record FusePlan(
     public int PlacedBar { get; init; }
 
     /// <summary>
+    /// This chain at a bar of the song. The keys of its blocks run at the same frames, so they lie there too: a key that did not went on from the start of the song, and was right only when
+    /// the bars before the chain were a whole number of its laps.
+    /// </summary>
+    /// <param name="bar">The bar, or 0 for a chain that is not placed.</param>
+    /// <param name="within">The send that the bar is counted in, or null for the song.</param>
+    /// <returns>The plan.</returns>
+    public FusePlan At(int bar, string? within = null) => this with
+    {
+        PlacedBar = bar,
+        PlacedIn = within,
+        Keys = bar < 1 ? Keys : Keys?.ToDictionary(k => k.Key, k => k.Value.PlacedBar > 0 ? k.Value : k.Value.At(bar, within), StringComparer.Ordinal),
+    };
+
+    /// <summary>
+    /// Gets the send that <see cref="PlacedBar"/> is counted in, when the sum is a send: the sound lies on the time of that send, which begins with the earliest of its sounds
+    /// (<see cref="InputPlaces"/>; up to ample 3 at bar 1, with every sound there), and goes round with it. Null: on the time of the song.
+    /// </summary>
+    public string? PlacedIn { get; init; }
+
+    /// <summary>
     /// Gets the bars of the source that the chain reads, when its lowest block is an effect placed at another bar than its sound or one with at/for after a mixer
     /// (BuildEngine.InputCut): the source is then its own chain, the only one of <see cref="Inputs"/> (<see cref="CutPort"/>), read through a <see cref="CutSource"/>.
     /// </summary>
@@ -230,11 +250,23 @@ public sealed record FusePlan(
             // a block placed at another bar than its sound, or an effect with at/for after a mixer (EffectWindow, from ample 3), reads its own bars of that sound in the
             // build (BuildEngine.InputCut): the sound is then a chain of its own, and this block reads those bars of it (CutSource). A sum has no such form, and what is
             // measured first would be measured on bars it does not read
-            bool cuts = node.Froms.Any(f => !f.Disabled && Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, f) is not null);
+            // a send without a placement: its sounds are placed live, as in a mixer (MixInputs), by a host that can
+            bool places = node.Type == "send" && policy.Gives.HasFlag(HostGives.PlacedSends) && InputPlaces.Places(node, AmpleVersions.Of(doc));
+            bool cuts = !places && node.Froms.Any(f => !f.Disabled && (Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, f) is not null
+                || (node.Type == "vocoder" && Ample.Engine.Engine.BuildEngine.SoundLap(doc, node, f) is not null)));
             if (cuts && (node.Type is "send" or "join" || (StreamingEffects.Measured(node.Type) && node.Type != "convolution")))
             {
                 why = node.Type is "send" or "join" ? $"{at} is placed at another bar than the sound it reads: it plays from its take."
                     : $"{at} plays only its own bars of the sound it reads and measures them first: it plays from its take.";
+                break;
+            }
+
+            // the older way lays a sound on another bar than its own. In a song with later tempos its bars are not as long there: the build cuts it off, or it ends early
+            if (node.Type is "send" or "crossfade" or "vocoder" && node.Parts.Count == 0 && !InputPlaces.Places(node, AmpleVersions.Of(doc)) && TimingOf(doc, rate).Song is not null
+                && node.Froms.Any(f => !f.Disabled && SoundInput(spec, node, f.Input) && doc.Blocks.FirstOrDefault(b => b.Name == f.Block) is { } laid
+                    && Ample.Engine.Engine.BuildEngine.TakeStartBar(doc, laid) != Ample.Engine.Engine.BuildEngine.TakeStartBar(doc, node)))
+            {
+                why = $"{at} lays a sound on another bar than its own (input-place) in a song with later tempos or meters: it plays from its take.";
                 break;
             }
 
@@ -309,7 +341,22 @@ public sealed record FusePlan(
             if (key.Length == 1)
             {
                 // the sidechain: the key has its own plan (its take and its live blocks) that runs beside the main chain at the same take frames
-                (int InputStart, int First, int Bars)? keyCut = Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, key[0]);
+                (int InputStart, int First, int Bars)? keyCut = Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, key[0])
+                    ?? Ample.Engine.Engine.BuildEngine.SoundLap(doc, node, key[0]);
+                // not a vocoder: with a late sound of another length it plays its take (above)
+                if (keyCut is null && node.Type != "vocoder" && InputPlaces.IsKey(node, key[0]) && Ample.Engine.Engine.BuildEngine.KeyPlacedAt(doc, node, key[0]) == 0
+                    && doc.Blocks.FirstOrDefault(b => b.Name == key[0].Block) is { } listened)
+                {
+                    if (timing.Song is not null
+                        && Ample.Engine.Engine.BuildEngine.TakeStartBar(doc, listened) != Ample.Engine.Engine.BuildEngine.TakeStartBar(doc, node))
+                    {
+                        why = $"{at} hears its key on another bar than its own (input-place) in a song with later tempos or meters: it plays from its take.";
+                        break;
+                    }
+
+                    keyCut = Ample.Engine.Engine.BuildEngine.KeyLap(doc, node, listened);
+                }
+
                 if ((keyCut is null ? For(doc, spec, key[0].Block, draft, rate, policy) : For(doc, spec, key[0].Block, key[0].Output, draft, rate, policy)) is not { } keyPlan)
                 {
                     why = $"the key of {at} is not in the song: {at} plays from its take.";
@@ -319,6 +366,14 @@ public sealed record FusePlan(
                 // the output that the key line names (drums.kick -> key): a source has no block above it to say so, as with the inputs of a mixer
                 keys[at] = keyCut is not null ? OfCut(key[0].Block, keyPlan, keyCut.Value)
                     : keyPlan.Live.Count == 0 ? keyPlan with { SourceOutput = key[0].Output } : keyPlan;
+                // behind a mixer or a bus this block is on the time of the song, and so is its key: at its bar, as an input of a mixer
+                if (Ample.Engine.Engine.BuildEngine.KeyPlacedAt(doc, node, key[0]) is var bar and > 0) keys[at] = keys[at].At(bar);
+                // up to ample 3, and with the older word, it lies at bar 1 there: heard once in the song, and silent after its end
+                else if (keyCut is null && InputPlaces.IsKey(node, key[0]) && EffectWindow.IsArranged(node, doc.Blocks, [])
+                    && doc.Blocks.FirstOrDefault(b => b.Name == key[0].Block) is { } once && !EffectWindow.IsArranged(once, doc.Blocks, []))
+                {
+                    keys[at] = keys[at].At(1);
+                }
             }
 
             if (sound.Length != 1)
@@ -328,7 +383,7 @@ public sealed record FusePlan(
                 break;
             }
 
-            if (Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, sound[0]) is { } own)
+            if ((Ample.Engine.Engine.BuildEngine.InputCut(doc, spec, node, sound[0]) ?? Ample.Engine.Engine.BuildEngine.SoundLap(doc, node, sound[0])) is { } own)
             {
                 // the bottom of this chain: its own bars of the sound, which is a chain of its own
                 if (For(doc, spec, sound[0].Block, sound[0].Output, draft, rate, policy) is not { } under)
@@ -457,7 +512,7 @@ public sealed record FusePlan(
 
         s.Append(Target).Append('|').Append(Source).Append('|').Append(SourceOutput).Append('|').Append(string.Join(",", Live));
         s.Append("|n=").Append(NotesFrom is { } n ? n.Block + "." + n.Output : string.Empty);
-        s.Append("|key=").Append(KeyFrom is { } kf ? kf.Block + "." + kf.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar);
+        s.Append("|key=").Append(KeyFrom is { } kf ? kf.Block + "." + kf.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar).Append(PlacedIn);
         if (Cut is { } c) s.Append(System.Globalization.CultureInfo.InvariantCulture, $"|cut={c.InputStart}>{c.First}+{c.Bars}");
         s.Append("|a=").Append(string.Join(",", Approximate ?? []));
         Map("st", Stepped, v => v.Name + ":" + v.Value);
@@ -576,6 +631,8 @@ public sealed record FusePlan(
             return null;
         }
 
+        // every sound of a send is placed on the time of the send, on the bar the build lays it (InputPlaces): a short one is silent after its end and does not begin again
+        bool send = mixer.Type == "send";
         Dictionary<string, FusePlan> plans = new(StringComparer.Ordinal);
         foreach (FromLine f in ins)
         {
@@ -584,11 +641,8 @@ public sealed record FusePlan(
             // a block is placed by the live sum as the build places it (PlacedBar). One with several parts has one take too, from its first part to its last, with the parts in it
             if (doc.Blocks.All(b => b.Name != f.Block) || For(doc, spec, f.Block, draft, rate, policy) is not { } sub) return null;
             // the build places it there; a block that is its own source (a send) is read at the output the sum names (feed.send): its plan has no block above it to say so
-            plans["in" + k] = sub with
-            {
-                PlacedBar = Ample.Engine.Engine.BuildEngine.PlacedAt(doc, spec, mixer, f),
-                SourceOutput = sub.Live.Count == 0 ? f.Output : sub.SourceOutput,
-            };
+            int bar = send ? Ample.Engine.Engine.BuildEngine.BeginsInSend(doc, mixer, f) : Ample.Engine.Engine.BuildEngine.PlacedAt(doc, spec, mixer, f);
+            plans["in" + k] = sub.At(bar, send ? mixer.Name : null) with { SourceOutput = sub.Live.Count == 0 ? f.Output : sub.SourceOutput };
         }
 
         return plans;
@@ -688,8 +742,11 @@ public enum HostGives
     /// <summary>The inputs of a join, one after the other (<see cref="JoinSource"/>).</summary>
     Joins = 4,
 
+    /// <summary>The sounds of a send on their own bars, counted from the bar where the send begins (<see cref="FusePlan.PlacedIn"/>).</summary>
+    PlacedSends = 8,
+
     /// <summary>Everything.</summary>
-    All = Controls | HeldNotes | Joins,
+    All = Controls | HeldNotes | Joins | PlacedSends,
 }
 
 /// <summary>

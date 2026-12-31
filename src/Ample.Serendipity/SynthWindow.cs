@@ -324,6 +324,7 @@ public sealed partial class SynthWindow : Window
         string unit = level ? "%" : "ms";
         FaderControl fader = new() { Position = Pos(value), Accent = accent, HorizontalAlignment = HorizontalAlignment.Center };
         AutomationProperties.SetName(fader, name + " fader of " + section);
+        fader.Differs = level ? value is < 0 or > 100 : value is < 1 or > 10000;   // shown at an end: a move there is a change
         TextBlock label = new() { Text = name, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 2) };
         label.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         TextBlock shown = new()
@@ -336,7 +337,17 @@ public sealed partial class SynthWindow : Window
         };
         // the fader has no automation peer yet: the value under it carries the name
         AutomationProperties.SetName(shown, name + " fader of " + section);
-        fader.Moving += pos => shown.Text = SectionRows.Written(Val(pos), unit);
+        Action<string, string> hear = OptionCard.Hear(block, FuseChainHost.Preview);
+        fader.Moving += pos =>
+        {
+            shown.Text = SectionRows.Written(Val(pos), unit);
+            hear(section + "." + name, shown.Text);   // heard while it moves, as the knobs of the card (written on release)
+        };
+        fader.Returned += () =>
+        {
+            shown.Text = SectionRows.Written(value, unit);
+            KnobTape.Back(block, section + "." + name);
+        };
         fader.Committed += pos => song.SetParameter(block, section + "." + name, SectionRows.Written(Val(pos), unit));
         SongLearn.For(song, block)?.Invoke(fader, section + "." + name, (_, text) => (fader.Position, shown.Text) = (Pos(SectionRows.NumberIn(text, unit) ?? value), text));
         StackPanel cell = new() { Width = 64, Margin = new Thickness(0, 0, 6, 8), VerticalAlignment = VerticalAlignment.Bottom };
@@ -590,9 +601,33 @@ public sealed partial class SynthWindow : Window
                 EnvEditor env = new() { Accent = accent };
                 env.SetValues(Num("attack", 5), Num("decay", 300), Num("sustain", 80), Num("release", 200));
                 string p = s.Path;
-                env.Commit += v => song.SetParameters(block,
-                [(p + ".attack", SectionRows.Written(v.A, "ms")), (p + ".decay", SectionRows.Written(v.D, "ms")),
-                 (p + ".sustain", SectionRows.Written(v.S, "%")), (p + ".release", SectionRows.Written(v.R, "ms"))]);
+                (string Name, string Value)[] Texts((double A, double D, double S, double R) v) =>
+                [
+                    (p + ".attack", SectionRows.Written(v.A, "ms")), (p + ".decay", SectionRows.Written(v.D, "ms")),
+                    (p + ".sustain", SectionRows.Written(v.S, "%")), (p + ".release", SectionRows.Written(v.R, "ms")),
+                ];
+                EnvelopeHand hand = new(Texts);
+                hand.Start((Num("attack", 5), Num("decay", 300), Num("sustain", 80), Num("release", 200)));
+                Action<string, string> hear = OptionCard.Hear(block, FuseChainHost.Preview);
+                env.Moving += v =>
+                {
+                    foreach ((string path, string text) in hand.Moved(v)) hear(path, text);   // a handle moves one or two of them
+                };
+                env.Commit += v =>
+                {
+                    (string Name, string Value)[] changes = hand.Written(v);
+                    if (changes.Length > 0)
+                    {
+                        song.SetParameters(block, changes);
+                        return;
+                    }
+
+                    foreach (string path in hand.Paths) KnobTape.Back(block, path);   // moved by less than a written step: what was heard is taken back
+                };
+                env.Returned += () =>
+                {
+                    foreach (string path in hand.Paths) KnobTape.Back(block, path);
+                };
                 if (displays.Children.Count == 1) displays.Children[0].SetValue(Grid.ColumnSpanProperty, 1);
                 Display(env);
                 foreach (string name in new[] { "attack", "decay", "sustain", "release" }) envFaders.Add(EnvFader(p, name, Num(name, name == "sustain" ? 80 : 100), accent));

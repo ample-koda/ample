@@ -2,6 +2,7 @@
 // as the curves of a midi-clip. The same take gives the same text as the native Studio: the twin of src/Ample.Serendipity/MidiLive/TakeWriter.cs (with
 // src/Ample.Serendipity/MidiLive/TakeEdit.cs and src/Ample.Serendipity/MidiLive/ClipCurve.cs); spec-tests/twins/live-take.json holds them. Pure.
 import { swingOffset } from './swing.mjs';
+import { hiddenBars } from './clip-window.mjs';
 import { formatCurve, percentOf, reduceCurve, simplifyCurve, MAX_MICRO } from './note-curves.mjs';
 
 export const BEND = -1, PEDAL = 64;
@@ -377,10 +378,11 @@ export function takesNotes(params) {
 /**
  * A part of a take in a clip that is there: { values: [[name, value]], entries (what was added, to take it out again), pedal, left (the curves that stay as they are written) }, or { error }.
  * start: the beat of the song the clip starts at (for a part with places in the song); replace: the notes in the bars of the take make room, else they stay; earlier: the entries that the same
- * take added before; everything: as newClip.
+ * take added before; everything: as newClip. The bars that the clip hides at its start (clip-window.mjs) are in front of the place where it begins, and are not in its length.
  */
 export function intoClip(part, params, { beatsPerBar, bendRange = 2, everything = true, start = 0, replace = false, earlier = [] }) {
-  const from = part.inSong ? part.at - start : 0, to = from + part.to, gone = new Set(earlier), beatOf = (n) => (n.bar - 1) * beatsPerBar + n.beat;
+  const hidden = hiddenBars(params), from = (part.inSong ? part.at - start : 0) + hidden * beatsPerBar, to = from + part.to;
+  const gone = new Set(earlier), beatOf = (n) => (n.bar - 1) * beatsPerBar + n.beat;
   const pedal = part.drums || everything ? null : part.lanes.find((l) => l.number === PEDAL);
   let had = [];
   const unread = [];
@@ -399,7 +401,7 @@ export function intoClip(part, params, { beatsPerBar, bendRange = 2, everything 
   if (bars > MOST_BARS) return { error: `A clip holds ${MOST_BARS} bars and the take ends in bar ${bars}.` };
   const all = [...had, ...added.map((n, i) => ({ ...n, text: entries[i] }))].sort((a, b) => a.bar - b.bar || a.beat - b.beat || a.pitch - b.pitch);
   const values = [['notes', `"${[...all.map((n) => n.text), ...unread].join(' ')}"`]], length = /^\d+$/.test(plain(params.bars)) ? Number(plain(params.bars)) : DEFAULT_BARS;
-  if (bars > length) values.push(['bars', String(bars)]);
+  if (bars - hidden > length) values.push(['bars', String(bars - hidden)]);
   const lanes = part.lanes.filter((l) => l.number !== PEDAL || (everything && !part.drums)).map((l) => ({ ...l, points: l.points.map(([beat, value]) => [beat + from, value]) }));
   const after = had.some((n) => beatOf(n) >= to), curves = clipCurves(lanes, { from, to, after, beatsPerBar, bendRange, clip: (name) => params[name] ?? '' });
   return { values: [...values, ...curves.values], entries, pedal: Boolean(pedal), left: curves.left };

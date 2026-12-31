@@ -57,14 +57,16 @@ public static class FuseInstruments
     /// </param>
     /// <param name="trackers">The players the trackers of the tree share, or null: a tracker then has one of its own.</param>
     /// <param name="steered">What the controls of the block steer; a block that a control steers has no twin without it, or when it says something else by now.</param>
+    /// <param name="oneKey">Whether the notes are one key that is tried and not those of the song, so the gaps of the song say nothing about them.</param>
     public static IStreamingInstrument? Create(
         SpecData spec, string projectRoot, AmpleDocument doc, BlockNode block, byte[]? notes, int rate, TwinMeasures? measures = null, byte[]? key = null,
-        IReadOnlyDictionary<string, byte[]>? chokeInputs = null, string? output = null, Ample.Audio.Tracker.TrackerTileTable? trackers = null, SteeredValues? steered = null)
+        IReadOnlyDictionary<string, byte[]>? chokeInputs = null, string? output = null, Ample.Audio.Tracker.TrackerTileTable? trackers = null, SteeredValues? steered = null, bool oneKey = false)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(block);
         if (!spec.Templates.TryGetValue(block.Type, out TemplateSpec? template)) return null;
+        if (!oneKey) notes = PlayedNotes.WithStops(block, notes, doc);
         int length = BuildEngine.EffectiveBars(block, doc, BuildFiles.Of(projectRoot, StudioSession.FindAmpleRoot()), spec);
         ulong seed = BuildEngine.RenderSeed(doc, block);   // as Build: a seed-free type (the synth) renders with 0
         StreamTiming timing = FusePlan.From(FusePlan.TimingOf(doc, rate), block, doc, spec);   // a song with later tempos: the clock from the bar the block starts at

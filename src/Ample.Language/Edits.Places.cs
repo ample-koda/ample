@@ -43,7 +43,8 @@ public static partial class Edits
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(player);
-        return ClipPlaces.Of(player.Type is "midi-clip" or "midi" ? player : NotesOf(doc, player) ?? player) is not null;
+        BlockNode notes = player.Type is "midi-clip" or "midi" ? player : NotesOf(doc, player) ?? player;
+        return ClipPlaces.Restarts(notes) && ClipPlaces.Of(notes) is { Count: > 1 };
     }
 
     private static bool Same(Part a, Part b) => a.At == b.At && a.Length == b.Length;

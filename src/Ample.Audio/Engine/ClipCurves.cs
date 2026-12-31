@@ -22,21 +22,29 @@ public static class ClipCurves
         List<(long Sample, int Value)> made = [];
         foreach (ClipPlace place in places)
         {
-            long start = (long)place.Offset * samplesPerBar, length = (long)place.Bars * samplesPerBar;
+            // the samples of the curve that the placement shows: from its first bar on, or from behind the bars that are hidden (ClipWindow)
+            long start = (long)place.Offset * samplesPerBar, hidden = (long)place.From * samplesPerBar, length = hidden + ((long)place.Bars * samplesPerBar);
             if (made.Count > 0 && made[^1].Sample < start) made.Add((start, made[^1].Value));
             int next = 0;
-            while (next < points.Count && points[next].Sample <= 0) next++;
-            // what the curve has at the first sample: the last point on it, else the first point of all
-            made.Add((start, points[Math.Max(0, next - 1)].Value));
-            for (; next < points.Count && points[next].Sample < length; next++) made.Add((start + points[next].Sample, points[next].Value));
+            while (next < points.Count && points[next].Sample <= hidden) next++;
+            // what the curve has at the first sample: the last point on it, else the first point of all, or on its way to the next point when the window begins there
+            bool onTheWay = hidden > 0 && next > 0 && next < points.Count && points[next - 1].Sample < hidden;
+            made.Add((start, onTheWay ? Between(next, hidden) : points[Math.Max(0, next - 1)].Value));
+            for (; next < points.Count && points[next].Sample < length; next++) made.Add((start + points[next].Sample - hidden, points[next].Value));
             if (next == points.Count || next == 0) continue;
             // the curve is on its way to a point behind the end of the placement
-            (long from, int low) = points[next - 1];
-            (long to, int high) = points[next];
-            made.Add((start + length, (int)(low + ((high - (long)low) * (length - Math.Max(0, from)) / Math.Max(1, to - Math.Max(0, from))))));
+            made.Add((start + length - hidden, Between(next, length)));
         }
 
         return made;
+
+        // what the curve has at a sample between a point and the one before it
+        int Between(int next, long at)
+        {
+            (long from, int low) = points[next - 1];
+            (long to, int high) = points[next];
+            return (int)(low + ((high - (long)low) * (at - Math.Max(0, from)) / Math.Max(1, to - Math.Max(0, from))));
+        }
     }
 
     /// <summary>The text of a curve that begins again, or the text as it is: a number, a control or a fade counts in the song, and so does a point in seconds when the tempo changes.</summary>

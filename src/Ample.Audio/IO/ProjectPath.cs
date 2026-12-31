@@ -338,19 +338,63 @@ public static class ProjectPath
     /// <param name="full">The full path, already resolved inside the project.</param>
     /// <param name="max">The most bytes that are read.</param>
     /// <returns>The text, or null.</returns>
-    public static string? ReadImportText(string full, long max = MaxTextBytes)
+    public static string? ReadImportText(string full, long max = MaxTextBytes) => ReadImportText(full, max, out _);
+
+    /// <summary>The same, and why there is no text: a file that is there and cannot be read is not a file that is missing.</summary>
+    /// <param name="full">The full path, already resolved inside the project.</param>
+    /// <param name="max">The most bytes that are read.</param>
+    /// <param name="why">What to say of a file that is there and gave no text (no path in it), or null when it is read or is not there.</param>
+    /// <returns>The text, or null.</returns>
+    public static string? ReadImportText(string full, long max, out string? why)
     {
+        why = null;
+        string tooLarge = $"it holds more than {max / 1024 / 1024} MB";
         try
         {
             FileInfo info = new(full);
-            if (!info.Exists || info.Length > max) return null;
+            if (!info.Exists) return null;
+            // a pipe or a device has no end and its open can wait for ever: only a plain file is opened
+            if (!PlainFile.Is(full)) why = "it is not a plain file (a pipe, a device or a folder)";
+            else if (info.Length > max) why = tooLarge;
+            if (why is not null) return null;
             using FileStream stream = AtomicFile.OpenShared(full);
-            return ReadBoundedText(stream, max);
+            string? text = ReadBoundedText(stream, max);
+            if (text is null) why = tooLarge;
+            return text;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
         {
-            return null;
+            why = "AMPLE has no right to read it";
         }
+        catch (IOException)
+        {
+            why = "the system does not give it now (another program holds it, or it is in online storage that cannot be reached)";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether two paths of one folder tree that differ in capitals only are two things on the disk. A folder that lists both names has two; on a disk that does not
+    /// tell capitals apart (Windows, and a Mac as it comes) it lists one, and both paths open the same file.
+    /// </summary>
+    /// <param name="one">A full path.</param>
+    /// <param name="other">Another full path that differs from it in capitals only.</param>
+    /// <param name="names">The names of what is in a folder; null asks the disk.</param>
+    /// <returns>True when they are two.</returns>
+    public static bool AreTwoOnDisk(string one, string other, Func<string, IEnumerable<string?>>? names = null)
+    {
+        names ??= folder => Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName);
+        string[] a = Path.GetFullPath(one).Split(Path.DirectorySeparatorChar), b = Path.GetFullPath(other).Split(Path.DirectorySeparatorChar);
+        if (a.Length != b.Length) return true;
+        for (int i = 1; i < a.Length; i++)
+        {
+            if (string.Equals(a[i], b[i], StringComparison.Ordinal)) continue;
+            HashSet<string?> listed = [.. names(string.Join(Path.DirectorySeparatorChar, a[..i]) + Path.DirectorySeparatorChar)];
+            if (listed.Contains(a[i]) && listed.Contains(b[i])) return true;
+        }
+
+        return false;
     }
 
     /// <summary>Reads a stream as text (UTF-8, a byte-order mark is honoured), at most <paramref name="max"/> bytes: more than that gives null.</summary>

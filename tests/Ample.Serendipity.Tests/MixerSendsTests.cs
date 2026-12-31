@@ -17,7 +17,7 @@ public sealed class MixerSendsTests
     [Fact]
     public void The_row_under_the_strips_has_a_send_knob_per_kind_that_tells_its_level_and_chips_for_the_effects()
     {
-        string sent = SendEdits.Level(Song, new SongEditContext(Spec, Parse), "mix", 1, "reverb", -12).Text!;
+        string sent = SendEdits.Level(Song, new SongEditContext(Spec, Parse, () => new ParseOptions()), "mix", 1, "reverb", -12).Text!;
         List<string> told = [];
         string? made = null;
         Exception? failure = null;
@@ -32,7 +32,7 @@ public sealed class MixerSendsTests
                 row.SongEdited += (edit, done) =>
                 {
                     told.Add(done);
-                    made = edit(sent, new SongEditContext(Spec, Parse)).Text;
+                    made = edit(sent, new SongEditContext(Spec, Parse, () => new ParseOptions())).Text;
                 };
                 row.Show(() => doc, Spec);
                 List<Knob> knobs = [.. Find<Knob>(row)];

@@ -54,13 +54,15 @@ export const blend = (outgoing, incoming, w) => clamp(roundEven(outgoing * 32768
 /** The weights of a crossfade of `fade` samples, for `placeLoop`: worked out once for a file that is placed many times. */
 export const loopWeights = (curve, fade, exact = false) => Array.from({ length: fade }, (_, j) => fadeWeights(curve, (j + 0.5) / fade, exact));
 
-/** The crossfade that `placeLoop` really uses, in samples: at most half of the part that repeats. */
-export function loopFade(stretchLength, crossfade, loopFrom = 0, loopTo = -1) {
-  if (stretchLength === 0) return 0;
+/** The part of a stretch that repeats and the crossfade that is really used, at most half of that part (twin of AudioCut.LoopOf). */
+export function loopPart(stretchLength, crossfade, loopFrom = 0, loopTo = -1) {
   const from = clamp(Math.trunc(loopFrom), 0, stretchLength - 1);
   const to = loopTo < 0 ? stretchLength : clamp(Math.trunc(loopTo), from + 1, stretchLength);
-  return clamp(Math.trunc(crossfade), 0, Math.floor((to - from) / 2));
+  return { from, to, fade: clamp(Math.trunc(crossfade), 0, Math.floor((to - from) / 2)) };
 }
+
+/** The crossfade that `placeLoop` really uses, in samples: at most half of the part that repeats. */
+export const loopFade = (stretchLength, crossfade, loopFrom = 0, loopTo = -1) => (stretchLength === 0 ? 0 : loopPart(stretchLength, crossfade, loopFrom, loopTo).fade);
 
 /**
  * Samples at the places offset, offset + 1 and so on (relative to the start of the stretch): silence beyond its end, or repeating it when `loop` is set. `seam`, when given (a Uint8Array as long as

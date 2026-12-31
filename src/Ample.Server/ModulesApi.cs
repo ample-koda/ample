@@ -150,8 +150,18 @@ internal static class ModulesApi
         lock (state)
         {
             Check(state.Document, b);
-            s.PasteFiles.Write(Str(b, "text"), s.Root, c.RequestAborted);
-            ProjectSession.UpdateModuleDoc(state, Str(b, "text"));
+            PasteMadeFor made = new(PasteMadeFor.Name(true, Str(b, "path")), state.Document.Version, Str(b, "text"));
+            PendingPasteFiles.TakenPaste? taken = s.PasteFiles.Write(Opt(b, "paste"), made, s.Root, s.Clock.UtcNow, c.RequestAborted);
+            try
+            {
+                ProjectSession.UpdateModuleDoc(state, Str(b, "text"));
+            }
+            catch
+            {
+                // the text did not come into the module: its files go again and the paste waits for a second try
+                s.PasteFiles.PutBack(taken);
+                throw;
+            }
         }
         events!.Publish("doc.changed", new { state.Document.Path, state.Document.Version });
         return Ok(ModuleDocView(state, s));

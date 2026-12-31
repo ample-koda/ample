@@ -21,6 +21,10 @@ public class MidiMeterTests
         return new SmfFile(1, Ppq, [new SmfTrack([.. events.OrderBy(e => e.Tick)])]);
     }
 
+    /// <summary>A module of two bars of 4/4 with a note in each.</summary>
+    /// <returns>Its text.</returns>
+    internal static string Module() => MidiModuleConverter.Convert(File(4, 2, (0, 240, 60), (4 * Ppq, 4 * Ppq + 240, 62)), "m").Text;
+
     private static string Clip(string moduleText)
     {
         string[] lines = moduleText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
@@ -61,6 +65,24 @@ public class MidiMeterTests
         (long Start, int Pitch)[] after = [.. exported.Tracks.SelectMany(t => t.Events).Where(e => e.Kind == SmfEventKind.NoteOn).Select(e => (e.Tick, e.Data1)).OrderBy(x => x.Tick)];
         Assert.Equal(before, after);
         Assert.Contains(exported.TimeSignatures, t => t.Numerator == numerator && t.DenominatorPower == denominatorPower);   // the retained meter event travels with it
+    }
+
+    /// <summary>A note that was made longer by hand, over the bar line, is one note in the MIDI file, as its tied pieces are.</summary>
+    [Theory]
+    [InlineData(4, 2)]
+    [InlineData(3, 2)]
+    [InlineData(7, 3)]
+    public void A_note_over_the_bar_line_is_exported_as_one_note(int numerator, int denominatorPower)
+    {
+        long barTicks = (long)Math.Round(4.0 * numerator / (1 << denominatorPower) * Ppq);
+        string text = MidiModuleConverter.Convert(File(numerator, denominatorPower, (barTicks - 240, barTicks, 60), (barTicks + 480, barTicks + 720, 64)), "long").Text;
+        string entry = $"1:{barTicks - 240}:240:60:90";
+        Assert.Contains(entry, text, StringComparison.Ordinal);
+        string song = text.Replace(entry, $"1:{barTicks - 240}:480:60:90", StringComparison.Ordinal);
+        SmfFile exported = SmfReader.Parse(MidiModuleExporter.Export(song, EngineRig.Spec).Bytes, SmfLimits.Standard);
+        (long, SmfEventKind)[] made = [.. exported.Tracks.SelectMany(t => t.Events)
+            .Where(e => e.Data1 == 60 && e.Kind is (SmfEventKind.NoteOn or SmfEventKind.NoteOff)).Select(e => (e.Tick, e.Kind))];
+        Assert.Equal([(barTicks - 240, SmfEventKind.NoteOn), (barTicks + 240, SmfEventKind.NoteOff)], made);
     }
 
     [Fact]

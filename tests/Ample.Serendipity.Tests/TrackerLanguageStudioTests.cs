@@ -12,9 +12,9 @@ public sealed class TrackerLanguageStudioTests
 
     private static string Inside(string lines = "") => "composition \"t\" { ample 4  tempo 125  master-seed 1 }\ntracker t {\n" + lines + TrackerSongs.Inline("tiny") + "}\n";
 
-    private static SongLanguage Song() => new(Spec, t => Parser.Parse(t, Spec));
+    private static SongLanguage Song() => new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
 
-    private static SongLanguage File() => new(Spec, t => Parser.Parse(t, Spec)) { TrackerFile = "trackers/tiny.ampletracker" };
+    private static SongLanguage File() => new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions()) { TrackerFile = "trackers/tiny.ampletracker" };
 
     private static (int Line, int Col) At(string text, string what, int further = 0)
     {

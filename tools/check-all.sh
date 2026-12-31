@@ -91,7 +91,12 @@ fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/validate-spec.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-all.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quick-checks.test.mjs"
+node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/build.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quarantine-failed.test.mjs"
+# a public project builds only when every project it refers to is public too; the guard and the list are private, so it runs where they are
+if [[ -f "$repository_root/tools/release-paths-references.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/release-paths-references.test.mjs"
+fi
 # #2522: every container job that runs fetch-gm-soundfont.mjs installs the programs it starts (unzip); the guard ships with the tool (release-paths.txt)
 if [[ -f "$repository_root/tools/fetch-gm-soundfont.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/fetch-gm-soundfont.test.mjs"
@@ -131,6 +136,15 @@ if [[ -f "$repository_root/tools/check-test-patterns.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-test-patterns.test.mjs"
   node "$repository_root/tools/check-test-patterns.mjs"
 fi
+# a reader that keeps "inside a text" by itself asks the one rule for an escaped quote (Quotes.Escape, web/lib/quotes.mjs)
+if [[ -f "$repository_root/tools/check-user-folder.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-user-folder.test.mjs"
+  node "$repository_root/tools/check-user-folder.mjs"
+fi
+if [[ -f "$repository_root/tools/check-quotes.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-quotes.test.mjs"
+  node "$repository_root/tools/check-quotes.mjs"
+fi
 # two rules on the source of the Studio that only its Windows tests check, read without Windows
 if [[ -f "$repository_root/tools/check-studio-source.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-studio-source.test.mjs"
@@ -148,6 +162,11 @@ fi
 if [[ -f "$repository_root/tools/check-twin-vectors.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-twin-vectors.test.mjs"
   node "$repository_root/tools/check-twin-vectors.mjs"
+fi
+# a clip can hide bars at its start (offset -2bars): every place that reads the notes of a clip is in a table, so a new one cannot forget them
+if [[ -f "$repository_root/tools/check-clip-note-readers.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-clip-note-readers.test.mjs"
+  node "$repository_root/tools/check-clip-note-readers.mjs"
 fi
 # #2515: an older lesson (plan/lessons-older.md) names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
 if [[ -f "$repository_root/tools/check-lesson-guards.mjs" ]]; then
@@ -191,6 +210,11 @@ fi
 if [[ -f "$repository_root/tools/check-sample-math-js.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-math-js.test.mjs"
   node "$repository_root/tools/check-sample-math-js.mjs"
+fi
+# every security finding has one row and one section with the same score (the register is private: without it the check has nothing to read)
+if [[ -f "$repository_root/tools/check-security-findings.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-security-findings.test.mjs"
+  node "$repository_root/tools/check-security-findings.mjs"
 fi
 # every id of the test matrix of the tracker has a test (the plan is private: without it the check has nothing to read)
 if [[ -f "$repository_root/tools/check-tracker-matrix.mjs" ]]; then

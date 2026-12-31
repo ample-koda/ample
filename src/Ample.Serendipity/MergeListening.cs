@@ -25,6 +25,7 @@ internal sealed class MergeListening
     private Key? sounding;     // what is loaded: it is shown again when the making of another one is stopped
     private int turn;
     private bool showing;      // the slider follows the sound: not a move of the person
+    private bool closed;       // the window closed: no step that was waiting writes to it any more
 
     /// <summary>Initializes a new instance of the <see cref="MergeListening"/> class.</summary>
     /// <param name="merge">The merge.</param>
@@ -121,6 +122,8 @@ internal sealed class MergeListening
     /// <summary>The window closed.</summary>
     public void Close()
     {
+        closed = true;
+        turn++;   // what is being made has no window to tell
         timer.Stop();
         player.Changed -= Show;
         player.Dispose();
@@ -158,14 +161,27 @@ internal sealed class MergeListening
         Show();
     }
 
+    // async void: nothing awaits this, so no failure may leave it (it would end the program through the dispatcher)
     private async void Start(Key key)
     {
-        (string of, IReadOnlySet<MergeChoice>? theirs) = key.Version();
-        string version = Version(key);
         int mine = ++turn;
-        Say($"Making {key.What}…");
-        string? why = await player.PlayAsync(version, of, theirs is null ? merge.Sides.Mine : merge.Files(theirs));
-        if (mine != turn) return;   // something else was pressed since
+        string version = string.Empty;
+        string? why;
+        try
+        {
+            (string of, IReadOnlySet<MergeChoice>? theirs) = key.Version();
+            version = Version(key);
+            Say($"Making {key.What}…");
+            why = await player.PlayAsync(version, of, theirs is null ? merge.Sides.Mine : merge.Files(theirs));
+        }
+#pragma warning disable CA1031 // see above: PlayAsync names the kinds it knows; any other is told in the window as well
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            why = $"It could not be played: {ex.Message}";
+        }
+
+        if (closed || mine != turn) return;   // the window closed, or something else was pressed since
         if (player.Heard == version && why is null)
         {
             sounding = key;
@@ -190,6 +206,7 @@ internal sealed class MergeListening
 
     private void Show()
     {
+        if (closed) return;
         foreach (Key key in keys)
         {
             bool mine = ReferenceEquals(key, pressed), making = mine && player.Making is not null, sounds = mine && !making && player.Playing;
@@ -204,7 +221,7 @@ internal sealed class MergeListening
 
     private void ShowPlace()
     {
-        if (player.Bars <= 0) return;
+        if (closed || player.Bars <= 0) return;
         showing = true;
         try
         {

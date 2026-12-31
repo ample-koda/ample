@@ -1,3 +1,4 @@
+using Ample.Audio.Streaming;
 using Ample.Language;
 
 namespace Ample.Audio.Live;
@@ -12,6 +13,9 @@ public sealed record LiveKitVoice(string Name, IReadOnlyList<int> Velocities, IR
     /// Gets the gain (Q15) of each hit, left and right; empty when the samples are at their level. The samples can be shared with other kits: a level or a pan is only here.
     /// </summary>
     public IReadOnlyList<(int Left, int Right)> Gains { get; init; } = [];
+
+    /// <summary>Gets a value indicating whether a hit louder than full scale keeps its peaks (a synthesized voice, <see cref="VoicePeaks"/>); else they are cut.</summary>
+    public bool Wide { get; init; }
 
     /// <summary>Gets the group of an SFZ kit each hit is in and the group it closes (0 for none); empty for a kit without groups.</summary>
     public IReadOnlyList<(int Group, int OffBy)> Regions { get; init; } = [];
@@ -53,6 +57,7 @@ public sealed class LiveKit : LiveEngine, IDisposable
     private readonly object filling = new();   // one thread reads ahead at a time
     private volatile LiveKitStream[] streams = [];   // made with the first long hit, and there before the sounds that need them
     private Thread? reader;
+    private int failed;   // 1 when a fault of a long hit was told
     private bool reads;   // StartReading was asked
     private bool given;   // another kit owns the sounds now
     private volatile bool over;
@@ -139,7 +144,7 @@ public sealed class LiveKit : LiveEngine, IDisposable
     {
         lock (filling)
         {
-            foreach (LiveKitStream stream in streams) stream.Fill();
+            foreach (LiveKitStream stream in streams) Each(stream, s => s.Fill());
         }
     }
 
@@ -193,7 +198,22 @@ public sealed class LiveKit : LiveEngine, IDisposable
     {
         lock (filling)
         {
-            foreach (LiveKitStream stream in streams) stream.Close();
+            foreach (LiveKitStream stream in streams) Each(stream, s => s.Close());
+        }
+    }
+
+    // one long hit: whatever goes wrong with it, the others are read and closed, and the thread of the kit goes on
+    private void Each(LiveKitStream stream, Action<LiveKitStream> work)
+    {
+        try
+        {
+            work(stream);
+        }
+#pragma warning disable CA1031 // the thread of the kit has nobody above it: an exception that leaves it ends the program
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            if (Interlocked.Exchange(ref failed, 1) == 0) LiveFault.Tell("A long hit of a pad is silent or its file stays open", ex);
         }
     }
 
@@ -327,6 +347,7 @@ public sealed class LiveKit : LiveEngine, IDisposable
     {
         (short[] left, short[] right) = h.Of.Voices[h.Voice].Hits[h.Layer];
         (int leftGain, int rightGain) = h.Of.GainOf(h.Voice, h.Layer);
+        bool wide = h.Of.Voices[h.Voice].Wide;
         int length = h.Of.Lengths[h.Voice][h.Layer];
         int pressed = mode is LivePressure.Volume or LivePressure.Filter or LivePressure.Pitch ? PressureOf(h.Channel, h.Pitch) : 0;
         double step = RatioOf(h.Channel);
@@ -345,11 +366,11 @@ public sealed class LiveKit : LiveEngine, IDisposable
             }
 
             double part = h.At - at;
-            (double l, double r) = at < length ? (At(left, at, leftGain), At(right, at, rightGain)) : h.Stream!.At(at, leftGain, rightGain);
+            (double l, double r) = at < length ? (At(left, at, leftGain, wide), At(right, at, rightGain, wide)) : h.Stream!.At(at, leftGain, rightGain);
             if (part > 0 && (at + 1 < length || (h.Stream is not null && at + 1 < h.Stream.Frames)))
             {
                 (double nextLeft, double nextRight) = at + 1 < length
-                    ? (At(left, at + 1, leftGain), At(right, at + 1, rightGain))
+                    ? (At(left, at + 1, leftGain, wide), At(right, at + 1, rightGain, wide))
                     : h.Stream!.At(at + 1, leftGain, rightGain);
                 l += (nextLeft - l) * part;
                 r += (nextRight - r) * part;
@@ -383,7 +404,7 @@ public sealed class LiveKit : LiveEngine, IDisposable
     }
 
     // the sample as the pattern of the block plays it: the gain in whole steps, then the one clip
-    private static int At(short[] side, int at, int gain) => at < side.Length ? AtGain(side[at], gain) : 0;
+    private static int At(short[] side, int at, int gain, bool wide) => at >= side.Length ? 0 : wide ? (int)(((long)side[at] * gain) >> 15) : AtGain(side[at], gain);
 
     /// <summary>A sample at a gain (Q15), as a pattern adds it.</summary>
     internal static int AtGain(short sample, int gain) => (int)Math.Clamp(((long)sample * gain) >> 15, short.MinValue, short.MaxValue);
@@ -397,7 +418,7 @@ public sealed class LiveKit : LiveEngine, IDisposable
         {
             (Voices, VoiceOf, Cuts, ChokeFrames, Gain) = (voices, voiceOf, cuts, chokeFrames, gain);
             Dictionary<short[], (int Low, int High)> extremes = new(ReferenceEqualityComparer.Instance);
-            peaks = [.. voices.Select((v, i) => v.Hits.Select((hit, layer) => PeakOf(hit, GainOf(i, layer), extremes)).ToArray())];
+            peaks = [.. voices.Select((v, i) => v.Hits.Select((hit, layer) => PeakOf(hit, GainOf(i, layer), v.Wide, extremes)).ToArray())];
             // a hit that goes on in a file is read to the end of its part in memory, also when that part ends in silence
             Lengths = [.. voices.Select((v, i) => v.Hits.Select((hit, layer) =>
                 v.Tail is not null && layer == v.Hits.Count - 1 ? hit.Left.Length : LengthOf(hit, GainOf(i, layer))).ToArray())];
@@ -454,7 +475,7 @@ public sealed class LiveKit : LiveEngine, IDisposable
             return Math.Clamp((low + ((high - low) * share)) / high, 0, 1);
         }
 
-        private static double PeakOf((short[] Left, short[] Right) hit, (int Left, int Right) gain, Dictionary<short[], (int Low, int High)> extremes)
+        private static double PeakOf((short[] Left, short[] Right) hit, (int Left, int Right) gain, bool wide, Dictionary<short[], (int Low, int High)> extremes)
         {
             int Of(short[] side, int q15)
             {
@@ -465,7 +486,7 @@ public sealed class LiveKit : LiveEngine, IDisposable
                     extremes[side] = found;
                 }
 
-                return Math.Max(Math.Abs(At([(short)found.Low], 0, q15)), Math.Abs(At([(short)found.High], 0, q15)));
+                return Math.Max(Math.Abs(At([(short)found.Low], 0, q15, wide)), Math.Abs(At([(short)found.High], 0, q15, wide)));
             }
 
             return Math.Max(Of(hit.Left, gain.Left), Of(hit.Right, gain.Right));

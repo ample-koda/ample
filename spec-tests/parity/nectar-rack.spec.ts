@@ -483,6 +483,23 @@ test('a clip that is moved takes its notes along, and one that is made unique ha
   expect(await songText()).toContain('synth bass-own at 10 for 4 {');
 });
 
+// the fault: with ONE clip the split wrote two plain parts, and with `placements restart` the second part played the notes of bars 1 and 2 again
+test('a split of the only clip of notes that begin again goes on where the first part stops', async ({ page }) => {
+  await choose(page);
+  const again = song.replace('4:0:1:43:96\n', '4:0:1:43:96\n  placements restart\n');
+  const doc = await api('/api/doc?path=song.amplet');
+  await api('/api/doc', { method: 'PUT', body: { path: 'song.amplet', baseVersion: doc.version, text: again } });
+  await page.evaluate(async () => (await import('/app/playlist.js')).openPlaylist());
+  await expect(page.locator('#b-playlist .pl-clip[data-key="bass:0"]')).toBeVisible();
+  const done = await page.evaluate(async () => (await import('/app/playlist-actions.js')).splitClip({ block: 'bass', index: 0, at: 1, length: 4 }, 3, 4));
+  expect(done).toBe(true);
+  const text = await songText();
+  expect(text).toContain('synth bass at 1 for 2, 3 for 2 {');
+  // the second clip plays bars 3 and 4 of the notes, not bars 1 and 2 again: what is heard is what was heard before the split
+  expect(text).toContain('riff.notes |> bars(1..=2) |> shift(0bars, of=clip) |> merge(riff.notes |> bars(3..=4) |> shift(2bars, of=clip))');
+  expect(text).not.toContain('placements restart');
+});
+
 test('the curve of a block that begins at bar 9 is drawn from bar 9', async ({ page }) => {
   await choose(page);
   const curved = song.replace('drums beat at 1 for 4 {', 'volume swell {\n  gain auto(1:-24, 3:0)\n  from beat.audio -> audio\n}\n\ndrums beat at 9 for 4 {').replace('from beat.audio -> audio2',

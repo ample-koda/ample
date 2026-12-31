@@ -109,10 +109,13 @@ public static partial class ForeignPlugins
 
     /// <summary>Writes the scan folders of this machine.</summary>
     /// <param name="folders">The folders.</param>
+    /// <exception cref="ArgumentException">One is no whole path: nothing is written, so no folder leaves the list without a word.</exception>
     public static void SetFolders(IEnumerable<string> folders)
     {
         ArgumentNullException.ThrowIfNull(folders);
-        Write(folders, FileEnabled());
+        List<string> all = [.. folders];
+        if (all.FirstOrDefault(f => !Path.IsPathRooted(f)) is { } wrong) throw new ArgumentException($"\"{wrong}\" is not a whole folder path. Nothing was saved.");
+        Write(all, FileEnabled());
     }
 
     private static void Write(IEnumerable<string> folders, bool enabled)

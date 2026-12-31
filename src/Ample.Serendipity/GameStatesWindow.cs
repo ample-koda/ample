@@ -17,7 +17,7 @@ internal sealed class GameStatesWindow : Window
 {
     private readonly string projectRoot;
     private readonly string relative;
-    private readonly TextBlock status = new() { Margin = new Thickness(8, 6, 8, 8), TextWrapping = TextWrapping.Wrap };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(8, 6, 8, 8), TextWrapping = TextWrapping.Wrap };
     private readonly ScrollViewer body = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
     private readonly Action<string?, IReadOnlyDictionary<string, double>?>? showState;
@@ -193,11 +193,11 @@ internal sealed class GameStatesWindow : Window
 
         try
         {
-            File.WriteAllText(full, next);
+            Ample.Audio.IO.ProjectText.Write(full, next);
             status.Text = $"{layer} in {state} is {Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture)} now ({relative}).";
             Overlay();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
         {
             status.Text = $"{relative} cannot be written: {ex.Message}";
         }

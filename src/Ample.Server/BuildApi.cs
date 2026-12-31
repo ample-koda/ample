@@ -244,7 +244,7 @@ internal static class BuildApi
             ok = true,
             notBuilt,
             findings = found.Select(f => new { f.Severity, f.Code, f.Block, f.Message, f.Fix }),
-            master = master is null ? null : new { master.PeakDbfs, master.RmsDbfs, master.Lufs },
+            master = master is null ? null : new { master.PeakDbfs, TruePeakDb = double.IsFinite(master.TruePeakDb) ? master.TruePeakDb : (double?)null, master.RmsDbfs, master.Lufs },
         });
     }
 

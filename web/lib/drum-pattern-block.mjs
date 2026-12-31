@@ -1,6 +1,7 @@
 // The expanded drum pattern of a drums block (ample 2): pattern { ... } with one voice per line, the steps in groups and the options as words.
 // Twin of src/Ample.Language/DrumPatternBlock.cs; the shared table spec-tests/drum-pattern-block/cases.json runs both. Pure: no DOM, no store.
 import { parseGridLenient } from './drum-grid.mjs';
+import { escapesFrom4 } from './quotes.mjs';
 
 export const DOUBLE_BAR = 'AMP1145';
 export const UNREADABLE = 'AMP1146';
@@ -26,6 +27,7 @@ const wordChar = (c) => /[\p{L}\p{N}]/u.test(c);
 export function withoutComment(text) {
   let quoted = false;
   for (let k = 0; k < text.length; k++) {
+    if (escapesFrom4(text, k, quoted)) { k++; continue; }
     if (text[k] === '"') quoted = !quoted;
     else if (!quoted && text[k] === '#' && !(k > 0 && wordChar(text[k - 1]))) return text.slice(0, k).trimEnd();
   }

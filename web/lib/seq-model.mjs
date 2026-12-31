@@ -19,6 +19,7 @@ const words = (line) => {
   const out = [];
   let cur = '', quoted = false;
   for (const c of line) {
+    // quotes-ok: a sequence has no escape
     if (c === '"') { quoted = !quoted; cur += c; } else if (/\s/.test(c) && !quoted) { if (cur) { out.push(cur); cur = ''; } } else cur += c;
   }
   if (cur) out.push(cur);

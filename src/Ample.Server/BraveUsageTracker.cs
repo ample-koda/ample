@@ -48,6 +48,7 @@ internal static class BraveUsageTracker
             if (used >= limit) return new BraveUsageEstimate(limit, used, 0, month);
             used++;
             string temporaryPath = Path.Combine(directory, fingerprint + "." + Guid.NewGuid().ToString("N") + ".tmp");
+            // security-ok: a counter of this machine
             await File.WriteAllTextAsync(temporaryPath, JsonSerializer.Serialize(new UsageState(month, used)), ct).ConfigureAwait(false);
             Ample.Audio.IO.AtomicFile.MoveOver(temporaryPath, statePath);
             return new BraveUsageEstimate(limit, used, Math.Max(0, limit - used), month);

@@ -54,7 +54,8 @@ public sealed record CodeAction(string Title, string NewText, bool Preferred)
 /// <param name="projectFiles">The files of the project (relative, '/'), for file and sample-set values; null when not known.</param>
 /// <param name="special">Proposals that come before the language's own at a place (the attributes of a component file), or null.</param>
 public sealed partial class SongLanguage(
-    SpecData spec, Func<string, AmpleDocument> parse, Func<IReadOnlyList<string>>? projectFiles = null, Func<string, int, int, (IReadOnlyList<CodeCompletion> Items, int WordStart)?>? special = null)
+    SpecData spec, Func<string, AmpleDocument> parse, Func<ParseOptions> noteOptions, Func<IReadOnlyList<string>>? projectFiles = null,
+    Func<string, int, int, (IReadOnlyList<CodeCompletion> Items, int WordStart)?>? special = null)
 {
     private readonly object gate = new();   // the editor asks from the thread pool while the check of the song tells a model from the UI thread
     private string? lastText;
@@ -288,7 +289,7 @@ public sealed partial class SongLanguage(
         AmpleDocument doc = Model(text);
         if (RenameTarget(text, line, col) is not { } target) return (null, "There is no block or helper name here.");
         string name = newName ?? string.Empty;
-        EditResult result = Queries.HelperAt(doc, line, col) is { } helper ? Edits.RenameHelper(doc, helper.Name, name) : Edits.RenameBlock(doc, target.Name, name);
+        EditResult result = Queries.HelperAt(doc, line, col) is { } helper ? Edits.RenameHelper(doc, helper.Name, name) : Edits.RenameBlock(doc, target.Name, name, doc.Spec ?? spec);
         return result.Ok ? (Edits.Apply(text, result.Edits), null) : (null, result.Error ?? "The name cannot be used.");
     }
 
@@ -342,7 +343,7 @@ public sealed partial class SongLanguage(
         BlockNode? block = doc.Blocks.FirstOrDefault(b => b.Line + 1 >= firstLine && b.Line + 1 <= lastLine && !b.Skipped);
         if (block is not null)
         {
-            if (SynthSectionEdits.Action(text, new SongEditContext(spec, t => string.Equals(t, text, StringComparison.Ordinal) ? doc : parse(t)), doc, block) is { } sections)
+            if (SynthSectionEdits.Action(text, new SongEditContext(spec, t => string.Equals(t, text, StringComparison.Ordinal) ? doc : parse(t), noteOptions), doc, block) is { } sections)
             {
                 actions.Add(new CodeAction(sections.Title, LineActions.Apply(text, sections), false) { Id = sections.Id, Items = sections.Items, Question = sections.Question });
             }
@@ -408,7 +409,7 @@ public sealed partial class SongLanguage(
         string indent = lineBefore;
         StringBuilder sb = new();
         sb.Append(item.Label).Append(' ').Append(item.Label).Append(" {\n");
-        foreach (KeyValuePair<string, string> parameter in template.Parameters.Where(p => p.Value.Length > 0))
+        foreach (KeyValuePair<string, string> parameter in template.NewLines)
         {
             sb.Append(indent).Append("  ").Append(parameter.Key).Append(' ').Append(parameter.Value).Append('\n');
         }

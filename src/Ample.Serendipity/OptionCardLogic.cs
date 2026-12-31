@@ -155,13 +155,14 @@ public static class OptionCardLogic
     /// <summary>The actions of the context menu of an option (right click): id and text.</summary>
     /// <param name="row">The option.</param>
     /// <param name="advanced">True when the card shows raw text input.</param>
+    /// <param name="moved">True when a curve or a control moves the value: no action takes the option away.</param>
     /// <returns>The actions in order; the help line comes last when the template has a doc.</returns>
-    public static IReadOnlyList<(string Id, string Text)> MenuActions(SectionRow row, bool advanced)
+    public static IReadOnlyList<(string Id, string Text)> MenuActions(SectionRow row, bool advanced, bool moved = false)
     {
         ArgumentNullException.ThrowIfNull(row);
         List<(string, string)> items = [];
-        if (row.Written) items.Add(("remove", "Remove option"));
-        if (row.Written && !string.IsNullOrEmpty(row.Default)) items.Add(("reset", "Reset to " + row.Default));
+        if (row.Written && !moved) items.Add(("remove", "Remove option"));
+        if (row.Written && !moved && !string.IsNullOrEmpty(row.Default)) items.Add(("reset", "Reset to " + row.Default));
         items.Add(("raw", advanced ? "Show controls" : "Raw value"));
         if (row.Doc.Length > 0) items.Add(("help", row.Doc));
         return items;

@@ -12,20 +12,41 @@ public static class BlockOrigin
         return block.Type is "mixer" or "bus" or "master";
     }
 
-    /// <summary>The bar of the song a block starts at: its first placement, else the one of the block that feeds it, else 1.</summary>
+    /// <summary>
+    /// The bar of the song a block starts at: its first placement, else the one of the block that feeds it, else 1. A block without a main sound (<see cref="InputPlaces"/>) starts with
+    /// the earliest of its sounds.
+    /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="blocks">The blocks of the song.</param>
-    /// <param name="visited">The names that were looked at already (a loop of wires ends here).</param>
+    /// <param name="songVersion">The version the blocks are in (<see cref="AmpleVersions.Of(AmpleDocument)"/>): a block that says nothing is read as that version reads it.</param>
     /// <returns>The bar, from 1.</returns>
-    public static int Of(BlockNode block, IReadOnlyList<BlockNode> blocks, HashSet<string> visited)
+    public static int Of(BlockNode block, IReadOnlyList<BlockNode> blocks, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(blocks);
-        ArgumentNullException.ThrowIfNull(visited);
-        if (IsTimeline(block) || !visited.Add(block.Name)) return 1;
-        if (block.Parts.Count > 0) return block.Parts.Min(p => p.At);
-        FromLine? input = block.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in" or "notes");
-        BlockNode? parent = blocks.FirstOrDefault(b => b.Name == input?.Block);
-        return parent is null ? 1 : Of(parent, blocks, visited);
+        // the earliest beginning of all ways back from the block: each block is looked at once, so a song with many ways costs no more (and a loop of wires ends)
+        int? earliest = null;
+        HashSet<string> seen = new(StringComparer.Ordinal) { block.Name };
+        Stack<BlockNode> open = new([block]);
+        while (open.TryPop(out BlockNode? at))
+        {
+            List<BlockNode> feeding = IsTimeline(at) || at.Parts.Count > 0 ? [] : [.. Feeding(at, songVersion).Select(f => blocks.FirstOrDefault(b => b.Name == f.Block)).OfType<BlockNode>()];
+            if (feeding.Count == 0)
+            {
+                int bar = IsTimeline(at) || at.Parts.Count == 0 ? 1 : at.Parts.Min(p => p.At);
+                earliest = Math.Min(earliest ?? bar, bar);
+            }
+
+            foreach (BlockNode source in feeding.Where(b => seen.Add(b.Name))) open.Push(source);
+        }
+
+        return earliest ?? 1;
+    }
+
+    // what says where a block without a placement begins
+    private static IEnumerable<FromLine> Feeding(BlockNode block, int songVersion)
+    {
+        IEnumerable<FromLine> lines = block.Froms.Where(f => !f.Disabled);
+        return InputPlaces.BeginsWithEarliest(block, songVersion) ? lines.Where(f => InputPlaces.IsSound(block, f)) : lines.Where(f => f.Input is "in" or "render_in" or "notes").Take(1);
     }
 }

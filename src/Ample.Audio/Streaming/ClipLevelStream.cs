@@ -68,7 +68,8 @@ internal static class ClipLevelStream
     private static Levelled Of(IStreamingInstrument twin, ITakeLevels levels, long origin) =>
         twin is ISeekableInstrument seekable ? new SeekableLevelled(seekable, levels, origin) : new Levelled(twin, levels, origin);
 
-    private class Levelled(IStreamingInstrument inner, ITakeLevels levels, long origin) : IFloatInstrument, IMeasuredInstrument, ILiveParameters, IDisposable
+    private class Levelled(IStreamingInstrument inner, ITakeLevels levels, long origin)
+        : IFloatInstrument, IMeasuredInstrument, ILiveParameters, IPlacedInstrument, IDisposable
     {
         private const int Piece = 1024;
         private readonly float[] scratch = inner is IFloatInstrument { GivesFloat: true } ? new float[2 * Piece] : [];
@@ -143,6 +144,8 @@ internal static class ClipLevelStream
         }
 
         public void Restart() => inner.Restart();
+
+        public bool BeginAt(long frame) => inner is IPlacedInstrument placed && placed.BeginAt(frame);
 
         public bool NoteOn(int pitch, int velocity) => inner.NoteOn(pitch, velocity);
 

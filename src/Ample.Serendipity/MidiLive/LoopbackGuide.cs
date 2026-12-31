@@ -137,6 +137,7 @@ public sealed class LoopbackGuide
         LoopbackProblem.NoOutput => "No audio output could be opened. Choose another output, then measure again.",
         LoopbackProblem.NoInput => "No recording device could be opened. Connect one or allow the microphone in Windows, then measure again.",
         LoopbackProblem.SongPlays => "The Studio plays something. Stop it, then measure again.",
+        LoopbackProblem.OutputChanged => "The output changed during the measurement. Measure again.",
         _ => $"No click came back{(input.Length > 0 ? " on " + input : string.Empty)}. Check the cable and the input, then measure again.",
     };
 

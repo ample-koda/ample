@@ -1,0 +1,18 @@
+composition "Old song gm-ties a3" { ample 3  takes 16  tempo 120  master-seed 2515 }
+
+# Two notes with one tie number over the bar line in a gm channel of a sequencer (TiedNotes): the second is struck again there.
+
+sequencer band at 1 for 2 {
+  sequence {
+    sequencer 1
+    channel keys gm file=files/plain.sf2 program=5
+    pattern a bars=2
+      keys 1:2:2:72:100;tie=0 1:3:1:60:100;tie=0 2:0:2:60:100;tie=0 2:0:2:72:100;tie=0
+    playlist
+      clip a track=1 at=1 for=2
+  }
+}
+
+master out {
+  from band.audio -> audio
+}

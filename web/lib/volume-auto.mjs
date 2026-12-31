@@ -30,9 +30,12 @@ function parseFade(text, samplesPerBar, rate) {
 }
 const shapeOf = (shape, p) => (shape === 'equal' ? Math.floor(Math.sqrt(p * 32768)) : shape === 'exp' ? Math.floor(p * p / 32768) : p);
 
-/** The gain (Q15 / 32768) at sample i of a take that starts at bar `firstBar` of the song, as a function cheap to call in order; null when the text is not an automation the server reads. */
+/**
+ * The gain (Q15 / 32768) at sample i of a take that starts at bar `firstBar` of the song, as a function cheap to call in order; null when the text is not an automation the server reads.
+ * `firstBar` is 0 or less in a live loop that begins before the block does: the curve then holds its first value until the block begins.
+ */
 export function volumeCurve(text, samplesPerBar, rate, firstBar = 1) {
-  const fade = parseFade(text, samplesPerBar, rate), origin = (Math.max(1, firstBar) - 1) * samplesPerBar;
+  const fade = parseFade(text, samplesPerBar, rate), origin = (firstBar - 1) * samplesPerBar;
   if (fade) {
     const end = fade.start + fade.span;
     return (i) => {
@@ -96,7 +99,7 @@ export function faderGain(text, curve, samplesPerBar, rate, firstBar = 1) {
   const points = steered ? text : panPoints(t.replaceAll('%', ''), samplesPerBar, rate, true);
   if (!points) throw new Error(`The fader '${t}' must look like auto(1:100, 5:37.5).`);
   const samples = points.map((p) => p.sample), knobs = points.map((p) => Math.max(0, Math.min(FULL, Math.round(p.value * 100))));
-  const origin = (Math.max(1, firstBar) - 1) * samplesPerBar;
+  const origin = (firstBar - 1) * samplesPerBar;
   let segment = 0;
   return (i) => {
     const absolute = origin + i;

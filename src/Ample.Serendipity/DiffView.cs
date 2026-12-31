@@ -36,7 +36,7 @@ public sealed class DiffView : DockPanel
     private readonly ToggleButton unified = new() { Content = "Unified", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(4, 0, 0, 0) };
     private readonly Button previous = NeonParts.Small("↑", "Previous change", "Previous change (Shift+F7)");
     private readonly Button next = NeonParts.Small("↓", "Next change", "Next change (F7)");
-    private readonly TextBlock count = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Opacity = 0.7 };
+    private readonly Controls.PathTextBlock count = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Opacity = 0.7 };
     private readonly List<CodeEditor> panes = [];
     private readonly bool wrapLines;
     private DiffTable? table;

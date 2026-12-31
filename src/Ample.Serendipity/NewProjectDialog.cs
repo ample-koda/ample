@@ -9,7 +9,7 @@ public sealed class NewProjectDialog : Window
 {
     private readonly TextBox name = new() { MinWidth = 300 };
     private readonly TextBox parent = new() { MinWidth = 300 };
-    private readonly TextBlock problem = new() { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 460 };
+    private readonly Controls.PathTextBlock problem = new() { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 460 };
 
     internal NewProjectDialog(string lastParent)
     {
@@ -23,7 +23,7 @@ public sealed class NewProjectDialog : Window
         problem.SetResourceReference(TextBlock.ForegroundProperty, "Error");
         FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
         FontSize = 12;
-        parent.Text = StartFolder(lastParent);
+        parent.Text = UserFolderText.Shown(StartFolder(lastParent));
         System.Windows.Automation.AutomationProperties.SetName(name, "Name");
         System.Windows.Automation.AutomationProperties.SetName(parent, "Folder");
 
@@ -45,6 +45,9 @@ public sealed class NewProjectDialog : Window
         Content = root;
         Loaded += (_, _) => name.Focus();
     }
+
+    // what the box of the folder holds, for a test
+    internal string ParentText => parent.Text;
 
     /// <summary>Gets the folder of the new project, after Create.</summary>
     public string? Target { get; private set; }
@@ -86,13 +89,13 @@ public sealed class NewProjectDialog : Window
 
     private void Browse()
     {
-        Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Choose the folder the new project goes in", InitialDirectory = StartFolder(parent.Text) };
-        if (dialog.ShowDialog(this) == true) parent.Text = dialog.FolderName;
+        Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Choose the folder the new project goes in", InitialDirectory = StartFolder(UserFolderText.Real(parent.Text)) };
+        if (dialog.ShowDialog(this) == true) parent.Text = UserFolderText.Shown(dialog.FolderName);
     }
 
     private void Create()
     {
-        (string? path, string? why) = NewProjectRules.Target(parent.Text.Trim(), name.Text.Trim(), p => File.Exists(p) || Directory.Exists(p));
+        (string? path, string? why) = NewProjectRules.Target(UserFolderText.Real(parent.Text), name.Text.Trim(), p => File.Exists(p) || Directory.Exists(p));
         if (path is null)
         {
             problem.Text = why ?? "That is not a project folder.";

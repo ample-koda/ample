@@ -325,7 +325,7 @@ public sealed class ErrorListPanel : DockPanel
             VerticalAlignment = VerticalAlignment.Center,
         });
         AddCell(grid, 1, Cell(d.Code ?? "", TextBrush));
-        AddCell(grid, 2, Cell(d.Message ?? "", TextBrush));
+        AddCell(grid, 2, Cell(UserFolderText.InText(d.Message), TextBrush));
         AddCell(grid, 3, Cell(d.Line > 0 ? d.Line.ToString(CultureInfo.InvariantCulture) : "", TextBrush));
         Border row = new()
         {
@@ -368,7 +368,7 @@ public sealed class ErrorListPanel : DockPanel
         if (d.Line > 0) text += "\nLine " + d.Line.ToString(CultureInfo.InvariantCulture) + ", column " + Math.Max(1, d.Col).ToString(CultureInfo.InvariantCulture);
         return new ToolTip
         {
-            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 480, Foreground = TextBrush, FontFamily = UiFont, FontSize = 12 },
+            Content = new TextBlock { Text = UserFolderText.InText(text), TextWrapping = TextWrapping.Wrap, MaxWidth = 480, Foreground = TextBrush, FontFamily = UiFont, FontSize = 12 },
             Background = HeaderBack,
             Foreground = TextBrush,
             BorderBrush = LineBrush,

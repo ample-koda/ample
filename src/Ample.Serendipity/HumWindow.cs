@@ -23,7 +23,7 @@ public sealed class HumWindow : Window
     private readonly Button add = new() { Content = "Add to the song", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
     private readonly ComboBox grid = new() { Width = 110, Margin = new Thickness(0, 0, 8, 0) };
     private readonly ComboBox key = new() { Width = 130 };
-    private readonly TextBlock status = new()
+    private readonly Controls.PathTextBlock status = new()
     {
         Text = "No notes",
         Margin = new Thickness(0, 8, 0, 0),

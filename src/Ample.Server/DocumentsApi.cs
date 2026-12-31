@@ -121,7 +121,8 @@ internal static class DocumentsApi
         string text = Str(b, "text");
         ChangeDoc(d, b, versionRequired: true, basis: null, _ =>
         {
-            s.PasteFiles.Write(text, s.Root, c.RequestAborted);
+            // the last thing that can refuse: after it the text is put into the document and the version is counted, and neither can fail
+            s.PasteFiles.Write(Opt(b, "paste"), new(PasteMadeFor.Name(false, d.Path), d.Version, text), s.Root, s.Clock.UtcNow, c.RequestAborted);
             return text;
         }, events);
         return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
@@ -233,8 +234,11 @@ internal static class DocumentsApi
             events!.Publish("doc.changed", new { d.Path, d.Version });
         }
 
-        await s.AutoCheckpoint!.SaveAsync(d, "Saved", b.TryGetProperty("suppressCheckpoint", out JsonElement suppress) && suppress.ValueKind == JsonValueKind.True, c.RequestAborted);
-        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
+        bool quiet = b.TryGetProperty("suppressCheckpoint", out JsonElement suppress) && suppress.ValueKind == JsonValueKind.True;
+        await s.AutoCheckpoint!.SaveAsync(d, "Saved", quiet, c.RequestAborted);
+        object view = DocView(d, s.Parse(d, c.RequestAborted), s);
+        // saved, with something to say beside it for as long as it holds: the page shows it at its save line, whoever asked for the save
+        return Ok(s.AutoCheckpoint.WithWarning(view, quiet));
     }
 
     /// <summary>Throws the changes of the working copy away: the song goes back to the saved text. (POST /api/doc/revert)</summary>
@@ -318,7 +322,7 @@ internal static class DocumentsApi
         bool suppress = body.TryGetProperty("suppressCheckpoint", out JsonElement quiet) && quiet.ValueKind == JsonValueKind.True;
         await s.AutoCheckpoint!.SaveTextAsync(path, "Saved", suppress, c.RequestAborted);
         (string text, string saved, long version, bool dirty) = s.Texts.Get(path);
-        return Ok(new { path, version, dirty, saved });
+        return Ok(s.AutoCheckpoint.WithWarning(new { path, version, dirty, saved }, suppress));
     }
 
     /// <summary>Throws the unsaved changes of a text file away. (POST /api/wc/revert)</summary>

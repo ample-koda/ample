@@ -192,4 +192,97 @@ public sealed class PluginLiveEffectTests
         Assert.Null(PluginEffectLiveRules.Refusal(true, "vendor.reverb", 4410, 4410, 44100));
         Assert.Equal("latency 100 ms over the budget, its take plays", PluginEffectLiveRules.Refusal(true, "vendor.reverb", 8820, 4410, 44100));
     }
+
+    private static double[] Sent(FakePluginEffectBlocks fake, string key) =>
+        [.. fake.Events.SelectMany(e => e).Where(e => (string?)e!["type"] == "param" && (string?)e["id"] == key).Select(e => (double)e!["value"]!)];
+
+    // Pins: an effect takes its new values where the song is played, and waited there for a lock that the window's thread holds
+    [Fact]
+    public void New_values_do_not_wait_for_a_turn_in_the_window()
+    {
+        FakePluginEffectBlocks fake = new(Latency);
+        using PluginLiveSession session = SessionOf(fake);
+        using PluginLiveEffect effect = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.1, ["size"] = 0.5 });
+        using PluginLiveEffect fresh = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.3, ["size"] = 0.5 });
+        using ManualResetEventSlim held = new(), go = new();
+        session.BeforeSend = () =>
+        {
+            session.BeforeSend = null;
+            held.Set();
+            go.Wait(TimeSpan.FromSeconds(30));
+        };
+        Thread window = new(() => session.WindowEdited("other", 0.9, "change"));
+        window.Start();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(20)));
+        bool taken = false;
+        Thread audio = new(() => taken = effect.TryRetune(fresh));
+        audio.Start();
+        bool through = audio.Join(TimeSpan.FromSeconds(5));
+        go.Set();
+        audio.Join();
+        window.Join();
+        Assert.True(through, "the thread that plays waited for the window");
+        Assert.True(taken);
+
+        effect.ProcessFloat(Constant(2048, 0.8f), 2048, 0);
+        WaitFor(() => effect.ProducedFrames >= 1792);
+        Assert.Equal([0.3], Sent(fake, "mix"));
+        Assert.Empty(Sent(fake, "size"));   // it did not change
+    }
+
+    // what the window or a state brought after the new values stays
+    [Theory]
+    [InlineData("nothing", 0.3)]
+    [InlineData("window", 0.7)]
+    [InlineData("again", 0.4)]
+    public void The_newest_value_is_the_one_the_plugin_ends_on(string after, double last)
+    {
+        FakePluginEffectBlocks fake = new(Latency);
+        using PluginLiveSession session = SessionOf(fake);
+        using PluginLiveEffect effect = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.1 });
+        using PluginLiveEffect fresh = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.3 });
+        using PluginLiveEffect newer = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.4 });
+        Assert.True(effect.TryRetune(fresh));
+        if (after == "window") session.WindowEdited("mix", 0.7, "change");
+        if (after == "again") Assert.True(effect.TryRetune(newer));
+        effect.ProcessFloat(Constant(2048, 0.8f), 2048, 0);
+        WaitFor(() => effect.ProducedFrames >= 1792);
+        Assert.Equal(last, Sent(fake, "mix")[^1]);
+    }
+
+    // the text of the song is older than a turn in the window until that turn is written: an edit of something else does not put the old value back
+    [Fact]
+    public void An_older_value_that_a_turn_in_the_window_went_over_is_not_sent_by_the_next_edit()
+    {
+        FakePluginEffectBlocks fake = new(Latency);
+        using PluginLiveSession session = SessionOf(fake);
+        using PluginLiveEffect effect = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.1, ["size"] = 0.5 });
+        using PluginLiveEffect fresh = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.3, ["size"] = 0.5 });
+        using PluginLiveEffect other = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = 0.3, ["size"] = 0.8 });
+        Assert.True(effect.TryRetune(fresh));
+        session.WindowEdited("mix", 0.7, "change");
+        effect.ProcessFloat(Constant(2048, 0.8f), 2048, 0);
+        WaitFor(() => effect.ProducedFrames >= 1792);
+        Assert.True(effect.TryRetune(other));
+        effect.ProcessFloat(Constant(2048, 0.8f), 2048, 2048);
+        WaitFor(() => effect.ProducedFrames >= 3840);
+        Assert.Equal([0.7], Sent(fake, "mix"));
+        Assert.Equal([0.8], Sent(fake, "size"));
+    }
+
+    // a plugin that plays nothing takes nothing: only the newest values of each twin wait
+    [Fact]
+    public void Values_that_nobody_takes_do_not_pile_up()
+    {
+        using PluginLiveSession session = SessionOf(new FakePluginEffectBlocks(Latency) { AuxCount = 1 });
+        using PluginLiveEffect one = new(session, floats: true), two = new(session, floats: true, output: "out2");
+        for (int i = 0; i < 50; i++)
+        {
+            using PluginLiveEffect fresh = new(session, floats: true, values: new Dictionary<string, double> { ["mix"] = i }), aux = new(session, floats: true, output: "out2");
+            Assert.True(one.TryRetune(fresh));
+            Assert.True(two.TryRetune(aux));
+        }
+
+        Assert.Equal(2, one.WaitingRetunes);
+    }
 }

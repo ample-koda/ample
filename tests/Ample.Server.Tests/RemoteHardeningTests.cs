@@ -272,7 +272,7 @@ public sealed class RemoteHardeningTests
     }
 
     /// <summary>Security finding 259: a file in the project folder that is a link to a file elsewhere is not sent to the server.</summary>
-    [Fact]
+    [FileLinkFact]
     public async Task A_push_does_not_follow_a_link_file_out_of_the_project()
     {
         string parent = NewFolder();
@@ -283,14 +283,7 @@ public sealed class RemoteHardeningTests
         await File.WriteAllTextAsync(Path.Combine(cache, "own.txt"), "mine");
         try
         {
-            try
-            {
-                File.CreateSymbolicLink(Path.Combine(cache, "notes.txt"), outside);
-            }
-            catch (Exception ex) when (OperatingSystem.IsWindows() && ex is UnauthorizedAccessException or IOException)
-            {
-                return;   // not tested here: Windows makes a file link only with the developer mode on or elevated
-            }
+            File.CreateSymbolicLink(Path.Combine(cache, "notes.txt"), outside);
 
             List<string> uploaded = [];
             using RemoteClient client = ClientFor(new Handler(request =>

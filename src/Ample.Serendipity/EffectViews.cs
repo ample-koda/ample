@@ -29,6 +29,7 @@ public sealed class Knob : FrameworkElement
     private double committed;
     private Point dragStart;
     private double dragFrom;
+    private bool heard;   // a value was previewed since the last write
     private bool dragging;
 
     /// <summary>Initializes a new instance of the <see cref="Knob"/> class.</summary>
@@ -70,6 +71,9 @@ public sealed class Knob : FrameworkElement
 
     /// <summary>The value when a gesture ends (once per gesture, only when it changed).</summary>
     public event Action<double>? Committed;
+
+    /// <summary>The movement was taken back with Esc: what was heard before it is heard again.</summary>
+    internal event Action? Cancelled;
 
     /// <summary>The value another control of the same parameter moved it to (<see cref="Follow"/>): it is shown, not heard or written again.</summary>
     internal event Action<double>? Followed;
@@ -366,6 +370,7 @@ public sealed class Knob : FrameworkElement
             case Key.Escape:
                 Move(committed);
                 if (Learn is { } moved) KnobTape.Cancel(moved.Block, moved.Name);   // a recording forgets the movement
+                Cancelled?.Invoke();
                 break;
             default: return;
         }
@@ -429,13 +434,27 @@ public sealed class Knob : FrameworkElement
         double snapped = Snap(next);
         if (snapped == value) return;
         value = snapped;
+        heard = true;
         InvalidateVisual();
         Previewed?.Invoke(value);
     }
 
     private void Commit()
     {
-        if (value == committed) return;
+        if (value == committed)
+        {
+            // back where it began: what was heard of the way there is taken back; a recording keeps the movement
+            if (heard && !KnobTape.IsOpen)
+            {
+                Cancelled?.Invoke();
+                if (Learn is { } turned) KnobTape.Back(turned.Block, turned.Name);
+            }
+
+            heard = false;
+            return;
+        }
+
+        heard = false;
         committed = value;
         Committed?.Invoke(value);
     }

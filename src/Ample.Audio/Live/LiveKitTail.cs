@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Ample.Audio.Streaming;
 
 namespace Ample.Audio.Live;
 
@@ -11,6 +12,7 @@ public sealed class LiveKitTail
     private static readonly List<Shared> Known = [];
 
     private readonly FileStream file;
+    private int failed;   // 1 when it was told that it cannot be read
     private int holds = 1;   // of whoever made it; at 0 it is gone for good
     private (short[] Left, short[] Right) first;   // the part in memory, for the next kit that plays it
 
@@ -136,9 +138,12 @@ public sealed class LiveKitTail
             {
                 read = RandomAccess.Read(file.SafeFileHandle, bytes[done..], ((long)(at - Head) * 4) + done);
             }
-            catch (IOException)
+#pragma warning disable CA1031 // on the thread of the kit, which has nobody above it: an exception that leaves it ends the program
+            catch (Exception ex)
+#pragma warning restore CA1031
             {
-                // a disk that fails gives silence: this runs on a thread of its own, where nobody else would catch it
+                // a disk that fails gives silence for this piece; the next one is asked again. Told once for a file
+                if (Interlocked.Exchange(ref failed, 1) == 0) LiveFault.Tell("A long hit is silent where its file cannot be read", ex);
             }
 
             if (read <= 0)
@@ -223,8 +228,14 @@ internal sealed class LiveKitStream
         int now = Volatile.Read(ref state);
         if (now == Left)
         {
-            LetGo();
-            Volatile.Write(ref state, Free);
+            try
+            {
+                LetGo();
+            }
+            finally
+            {
+                Volatile.Write(ref state, Free);   // also when the file does not close: the next hit needs the place
+            }
         }
 
         if (now != Taken) return;

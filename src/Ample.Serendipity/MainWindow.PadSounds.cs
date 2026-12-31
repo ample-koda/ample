@@ -1,3 +1,4 @@
+using Ample.Audio.Live;
 using Ample.Language;
 using Ample.Serendipity.MidiLive;
 
@@ -11,7 +12,22 @@ public partial class MainWindow
     private void LookAtPads()
     {
         (BlockNode? block, string kit) = KitOfPads();
-        padLooks = PadLooks.Of(block, kit, settings.Midi, HasPadSound);
+        padLooks = PadLooks.Of(block, kit, settings.Midi, HasPadSound, KeysOfPads().Keys is { } keys ? new VoiceLooks(keys) : null);
+    }
+
+    private (AmpleDocument Of, string Block, DrumKeys? Keys, string Stamp)? padKeys;   // of the song as it was read last: read again only when its text changed
+
+    // the voice of each key of the drum-voice block the pads play, and what tells that it changed; null and an empty text for another kit
+    private (DrumKeys? Keys, string Stamp) KeysOfPads()
+    {
+        if (KitOfPads().Block is not { Type: "drum-voice" } block || (ActiveSong ?? lastSong)?.Parsed is not { } song) return (null, string.Empty);
+        if (padKeys is not { } had || !ReferenceEquals(had.Of, song) || had.Block != block.Name)
+        {
+            DrumKeys? keys = KeysOfDrums(song, block);
+            padKeys = had = (song, block.Name, keys, KitPads.StampOf(keys));
+        }
+
+        return (had.Keys, had.Stamp);
     }
 
     private bool HasPadSound(PadSound sound) => session is { } project && PadSoundFile.IsThere(project.ProjectRoot, sound);

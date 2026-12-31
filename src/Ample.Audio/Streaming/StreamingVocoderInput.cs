@@ -197,6 +197,12 @@ public sealed class VocoderAgain(Func<Func<string, string>, VocoderInput> measur
             {
                 // the takes are gone (the tree is made again): the twins keep the scales they have and stay marked as not exact
             }
+#pragma warning disable CA1031 // whatever it is, the next values are still measured: without this no turn of the vocoder was measured again
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                LiveFault.Tell("A vocoder keeps the levels of the values before", e);
+            }
         }
     }
 }

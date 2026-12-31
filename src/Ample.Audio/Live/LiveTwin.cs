@@ -33,14 +33,18 @@ public sealed class LiveTwin : LivePreparedEngine
     private const double MostRatio = 16;
     private const int MostFrames = (int)(Piece * MostRatio) + 2;
 
-    private readonly Func<IStreamingInstrument?> make;
+    private Func<IStreamingInstrument?> make;
+    private IStreamingInstrument? coming;   // the twin of other values, until the audio thread takes it
+    private bool given;   // its twin plays in another one now
+    private Func<IStreamingInstrument?>? tried;   // the maker whose notes it was tried with
+    private bool fits;
     private readonly byte[] down = new byte[17 * 128];   // 1 the key is down, 2 it is up and the pedal holds it
     private readonly bool[] pedal = new bool[17];
     private readonly int[] wheel = new int[17];
     private readonly int[] presses = new int[17];
     private readonly int[] buffer = new int[MostFrames * 2];
     private IStreamingInstrument twin;
-    private IStreamingInstrument? renewed;
+    private Renewed? renewed;
     private bool asked;
     private int held;
     private int channelNow = 1;
@@ -74,11 +78,82 @@ public sealed class LiveTwin : LivePreparedEngine
     /// <summary>Gets a value indicating whether the twin has one channel (the build gives this block a mono take).</summary>
     public override bool Mono => twin.Channels == 1;
 
+    // with the newest values: they come in before the note does
     /// <inheritdoc/>
-    protected override object? Prepare(int pitch, int velocity) => (twin as IPreparedNotes)?.PrepareLive(pitch, velocity);
+    protected override object? Prepare(int pitch, int velocity) => ((Volatile.Read(ref coming) ?? Volatile.Read(ref twin)) as IPreparedNotes)?.PrepareLive(pitch, velocity);
+
+    /// <summary>
+    /// Plays the same block with other values from the next buffer on; the notes that sound go on (not on the audio thread). Some instruments take a value in a note that
+    /// sounds (the gain of a synth, a piano), others play it from the next key on.
+    /// </summary>
+    /// <param name="next">The instrument made from the block now; it never played. Its twin plays here afterwards, so it is only disposed of.</param>
+    /// <returns>False when the notes cannot go on in it: this one plays on as it was.</returns>
+    public bool Become(LiveTwin next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        if (!CanBecome(next)) return false;
+        IStreamingInstrument fresh = next.twin;
+        next.given = true;
+        Volatile.Write(ref make, next.make);
+        (Interlocked.Exchange(ref coming, fresh) as IDisposable)?.Dispose();   // values that never played
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the notes of this one can go on in another (<see cref="Become"/>): tried on two twins that are thrown away, as the audio thread cannot say no any more.
+    /// That takes as long as making two; the answer is kept, so it is asked once before a lock is taken.
+    /// </summary>
+    /// <param name="next">The instrument made from the block now.</param>
+    /// <returns>True when they can.</returns>
+    public bool CanBecome(LiveTwin next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        IStreamingInstrument now = Volatile.Read(ref twin), fresh = next.twin;
+        if (now is not IRetunableInstrument || fresh is not IRetunableInstrument || now.BlockType != fresh.BlockType || now.Channels != fresh.Channels) return false;
+        Func<IStreamingInstrument?> maker = Volatile.Read(ref make);
+        if (ReferenceEquals(next.tried, maker)) return next.fits;
+        next.fits = CanGoOver(maker, next.make);
+        next.tried = maker;
+        return next.fits;
+    }
+
+    private static bool CanGoOver(Func<IStreamingInstrument?> from, Func<IStreamingInstrument?> to)
+    {
+        IStreamingInstrument? old = from(), fresh = to();
+        try
+        {
+            return old is not null && fresh is IRetunableInstrument able && able.TakeOver(old);
+        }
+        finally
+        {
+            (old as IDisposable)?.Dispose();
+            (fresh as IDisposable)?.Dispose();
+        }
+    }
+
+    // before the keys of the buffer. A twin that has no room for all the notes that sound now is tried again at the next buffer
+    /// <inheritdoc/>
+    protected override void Opening(int frames)
+    {
+        if (Volatile.Read(ref coming) is null || Interlocked.Exchange(ref coming, null) is not { } fresh) return;
+        if (!((IRetunableInstrument)fresh).TakeOver(twin))
+        {
+            if (Interlocked.CompareExchange(ref coming, fresh, null) is not null) Trash(fresh);   // newer values came
+            return;
+        }
+
+        Trash(twin);
+        Volatile.Write(ref twin, fresh);
+        asked = false;
+    }
 
     /// <inheritdoc/>
-    protected override void Serve(object item) => Volatile.Write(ref renewed, make());   // the audio thread asked for a new twin
+    protected override void Serve(object item)
+    {
+        // the audio thread asked for a new twin
+        Func<IStreamingInstrument?> maker = Volatile.Read(ref make);
+        if (maker() is { } made) Volatile.Write(ref renewed, new Renewed(made, maker));
+    }
 
     /// <inheritdoc/>
     protected override void Start(int channel, int pitch, int velocity)
@@ -202,8 +277,9 @@ public sealed class LiveTwin : LivePreparedEngine
     /// <inheritdoc/>
     protected override void LetGoOfAll()
     {
-        (twin as IDisposable)?.Dispose();
-        (Interlocked.Exchange(ref renewed, null) as IDisposable)?.Dispose();
+        if (!given) (twin as IDisposable)?.Dispose();
+        (Interlocked.Exchange(ref coming, null) as IDisposable)?.Dispose();
+        (Interlocked.Exchange(ref renewed, null)?.Twin as IDisposable)?.Dispose();
     }
 
     private void Next(int frame, int sides)
@@ -233,10 +309,19 @@ public sealed class LiveTwin : LivePreparedEngine
         }
 
         if (held != 0 || Volatile.Read(ref renewed) is null || Interlocked.Exchange(ref renewed, null) is not { } next) return;
-        Trash(twin);
-        twin = next;
         asked = false;
+        if (!ReferenceEquals(next.Make, Volatile.Read(ref make)))
+        {
+            Trash(next.Twin);   // of the values of before: another one is asked for
+            return;
+        }
+
+        Trash(twin);
+        Volatile.Write(ref twin, next.Twin);
     }
+
+    // a twin with what it was made by
+    private sealed record Renewed(IStreamingInstrument Twin, Func<IStreamingInstrument?> Make);
 
     private int Strongest()
     {

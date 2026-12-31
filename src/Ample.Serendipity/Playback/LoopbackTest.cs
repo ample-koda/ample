@@ -25,6 +25,9 @@ public enum LoopbackProblem
 
     /// <summary>Something else plays: its sound would be taken for clicks.</summary>
     SongPlays,
+
+    /// <summary>The output was opened again between the first and the last click: the times belong to two ways.</summary>
+    OutputChanged,
 }
 
 /// <summary>What the loopback test found.</summary>
@@ -40,20 +43,25 @@ public sealed record LoopbackResult(double? RoundTripMs, double SpreadMs, int He
 }
 
 /// <summary>The output as it was while the clicks sounded.</summary>
-/// <param name="DeviceId">The id of the device.</param>
-/// <param name="BufferMs">Its buffer.</param>
+/// <param name="Open">The output, the same one from the first to the last click; null when nothing is known of it.</param>
 /// <param name="LatencyMs">The output latency a take takes off.</param>
 /// <param name="InputMs">The delay of the input as its driver reports it, or null when it reports nothing that can be used.</param>
 /// <param name="InputName">The name of the input.</param>
-public sealed record LoopbackOutput(string DeviceId, double BufferMs, double LatencyMs, double? InputMs = null, string InputName = "")
+public sealed record LoopbackOutput(OpenOutput? Open, double LatencyMs, double? InputMs = null, string InputName = "")
 {
     /// <summary>Gets an output nothing is known of.</summary>
-    public static LoopbackOutput Unknown { get; } = new(string.Empty, 0, 0);
+    public static LoopbackOutput Unknown { get; } = new(null, 0);
 }
 
 /// <summary>The last round trip that was measured, kept with the settings. The device is its id of Windows, never its name: a name can hold the name of a person.</summary>
 public sealed class LoopbackNote
 {
+    /// <summary>The version of a note that says how the output was open.</summary>
+    public const int Newest = 2;
+
+    /// <summary>Gets or sets the version; a note of before has none (0) and is not compared.</summary>
+    public int Version { get; set; }
+
     /// <summary>Gets or sets the round trip.</summary>
     public double RoundTripMs { get; set; }
 
@@ -63,17 +71,30 @@ public sealed class LoopbackNote
     /// <summary>Gets or sets the id of the device (empty: the default device).</summary>
     public string DeviceId { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the mode it was measured in (<see cref="LiveLatencyChoices"/>).</summary>
+    /// <summary>Gets or sets the mode of the settings (<see cref="LiveLatencyChoices"/>), for a Studio of before; <see cref="Share"/> is how the output was open.</summary>
     public string Mode { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets how the output was open.</summary>
+    public OutputShare Share { get; set; }
+
+    /// <summary>Gets or sets the buffer that was asked for (0: the shortest).</summary>
+    public double AskedMs { get; set; }
 
     /// <summary>Gets or sets the buffer it was measured with.</summary>
     public double BufferMs { get; set; }
+
+    /// <summary>Gets or sets the sound that waited in the device.</summary>
+    public double QueueMs { get; set; }
+
+    /// <summary>Gets or sets the rate of the output.</summary>
+    public int Rate { get; set; }
 
     /// <summary>Gets or sets when.</summary>
     public DateTimeOffset At { get; set; }
 
     /// <summary>Gets a value indicating whether the values can be a measurement (a file may hold anything).</summary>
-    public bool IsValid => RoundTripMs is > 0 and < 1000 && SpreadMs is >= 0 and < 1000 && BufferMs is >= 0 and < 1000 && DeviceId is not null && Mode is not null;
+    public bool IsValid => RoundTripMs is > 0 and < 1000 && SpreadMs is >= 0 and < 1000 && BufferMs is >= 0 and < 1000
+        && AskedMs is >= 0 and < 1000 && QueueMs is >= 0 and < 10_000 && Rate >= 0 && Enum.IsDefined(Share) && DeviceId is not null && Mode is not null;
 }
 
 /// <summary>A recording of clicks.</summary>
@@ -305,6 +326,7 @@ public sealed class LoopbackMachine(StudioAudioOutput output) : ILoopbackMachine
             using WasapiCapture capture = new(input, true, 10);
             capture.DataAvailable += (_, e) => recording.Take(capture.WaveFormat, e.Buffer.AsSpan(0, e.BytesRecorded), Stopwatch.GetTimestamp());
             LoopbackOutput on = LoopbackOutput.Unknown;
+            OpenOutput? before = output.Now;
             ClickVoice voice = new(format.Rate, format.Channels, clicks, LoopbackTest.HeightOf(levelDb));
             capture.StartRecording();
             try
@@ -318,7 +340,9 @@ public sealed class LoopbackMachine(StudioAudioOutput output) : ILoopbackMachine
                     played?.Report(voice.Times.Count);
                 }
 
-                on = new LoopbackOutput(output.OpenDeviceId, output.Latency.PeriodMs, output.OutputLatency.TotalMilliseconds, inputMs, inputName);
+                OpenOutput? after = output.Now;
+                if (before is null || after?.Opening != before.Opening) return Failed(LoopbackProblem.OutputChanged);
+                on = new LoopbackOutput(after, output.OutputLatency.TotalMilliseconds, inputMs, inputName);
             }
             finally
             {

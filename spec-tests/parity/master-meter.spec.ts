@@ -26,6 +26,6 @@ test('the master panel measures the built song and shows a peak and loudness rea
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet', intent: 'bake' } });
   await node(page, 'master').locator('.nh .t').click();
   const text = page.locator('.master-meter-text');
-  await expect(text).toHaveText(/Peak -?\d+\.\d dBFS · RMS -?\d+\.\d dBFS · Loudness (-?\d+\.\d LUFS|n\/a)/);
+  await expect(text).toHaveText(/Peak -?\d+\.\d dBFS · True peak -?\d+\.\d dBTP · RMS -?\d+\.\d dBFS · Loudness (-?\d+\.\d LUFS|n\/a)/);
   await expect(page.locator('.master-meter-bars .studio-meter')).toHaveCount(2);
 });

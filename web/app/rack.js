@@ -1,6 +1,7 @@
 // The channel rack of the whole song (issues 9 and 23): every instrument under each other, drums and drum channels with their steps, the rest with a small picture of their notes, each with
 // its light, pan, level and mixer strip. It is another way to write the same song: every change is an edit of the text, one drag is one step of Undo. Only the rows in view are drawn.
 // mountRack draws it in any container; the window of F6 is one of them. @ample:rack
+import { hiddenBars } from '../lib/clip-window.mjs';
 import { api } from './api.js';
 import { blockColour, setBlockColour } from './block-colour.js';
 import { ask, el, showMenu, toast, wireThingMenu } from './ui.js';
@@ -105,8 +106,8 @@ const nextStep = (value) => { const order = ['.', 'x', 'X', 'o']; return order[(
 /** The notes a clip plays as compact text: its own, or what its chords, melody or pipeline make (asked once for each text). */
 function notesOf(clip) {
   const n = nodeOf(clip), own = String(n?.params.notes ?? '');
-  if (/^\s*"?\s*\d+:/.test(own)) return own;
-  const key = JSON.stringify([S.path, clip, n?.params.notes, n?.params.melody, n?.params.chords, n?.params.loop, n?.parts]);
+  if (/^\s*"?\s*\d+:/.test(own) && !hiddenBars(n?.params)) return own;
+  const key = JSON.stringify([S.path, clip, n?.params.notes, n?.params.melody, n?.params.chords, n?.params.loop, n?.params.offset, n?.parts]);
   if (!notes.has(key)) {
     if (notes.size > 300) notes.clear();
     notes.set(key, '');

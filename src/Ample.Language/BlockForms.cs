@@ -42,6 +42,9 @@ public static class BlockForms
         if (b is null) return EditResult.Refuse($"There is no block named \"{block}\".");
         string type = name == "notes" ? "midi-clip" : "drums";
         if (b.Type != type) return EditResult.Refuse($"Only a {type} block has the {name} forms.");
+        // a block on one line: its notes have no line of their own to rewrite. The change is made on the block over several lines, here and not at a caller,
+        // so that every caller does the same; a form that is there already still changes nothing
+        if (b.CloseLine == b.Line && Edits.OnLines(doc, block, several => To(several, block, name, form)) is { } spread) return spread;
         Parameter? p = b.Parameters.FirstOrDefault(x => x.Name == name);
         if (p is null) return EditResult.Refuse($"Block \"{block}\" has no {name}.");
         string head = doc.Lines[p.Line];

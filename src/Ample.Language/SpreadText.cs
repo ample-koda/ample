@@ -129,16 +129,16 @@ public sealed class SpreadText
         }
 
         // the braces a line opens or closes; text in quotes and a comment do not count
-        private static int Balance(ReadOnlySpan<char> line)
+        public static int Balance(ReadOnlySpan<char> line)
         {
             if (line.IndexOfAny('{', '}') < 0) return 0;
             int open = 0;
             bool quoted = false;
             for (int i = 0; i < line.Length; i++)
             {
+                if (Quotes.Escape(line, ref i, quoted)) continue;
                 char c = line[i];
-                if (c == '\\' && quoted) i++;
-                else if (c == '"') quoted = !quoted;
+                if (c == '"') quoted = !quoted;
                 else if (quoted) continue;
                 else if (c == '#' && (i == 0 || line[i - 1] is ' ' or '\t')) break;
                 else if (c == '{') open++;
@@ -148,6 +148,11 @@ public sealed class SpreadText
             return open;
         }
     }
+
+    /// <summary>The braces a line opens (positive) or closes (negative); those in a text or a comment do not count. The twin is braceBalance in web/lib/sections.mjs.</summary>
+    /// <param name="line">The line.</param>
+    /// <returns>The braces that stay open.</returns>
+    internal static int Balance(ReadOnlySpan<char> line) => Inside.Balance(line);
 
     /// <summary>Whether a line stands outside every block, so that what looks like a block on it is one and not a section.</summary>
     /// <param name="lines">The lines of the song.</param>
@@ -205,6 +210,11 @@ public sealed class SpreadText
         SongEditResult made = edit(spread.Text);
         return made.Text is { } next ? made with { Text = spread.Back(next) } : made;
     }
+
+    /// <summary>The line of the text that was spread, for a line of <see cref="Text"/> (both 0-based).</summary>
+    /// <param name="line">The line in the text with the blocks over several lines.</param>
+    /// <returns>The line where it was written; for a line of a spread block, its one line.</returns>
+    internal int WrittenLine(int line) => line - parts.Where(p => p.First < line).Sum(p => Math.Min(line - p.First, p.Lines.Count - 1));
 
     /// <summary>The text after an edit, with every block that is still as it was spread back on its one line.</summary>
     /// <param name="next">The edited text.</param>
@@ -306,7 +316,18 @@ public sealed class SpreadText
     /// <param name="line">The line, 0-based.</param>
     /// <param name="column">The column, 0-based.</param>
     /// <returns>The place.</returns>
-    public (int Line, int Column) Here(int line, int column = 0)
+    public (int Line, int Column) Here(int line, int column = 0) => Here(line, column, points: true);
+
+    /// <summary>
+    /// The same place counted in the characters of the string (UTF-16), as a change of the text needs it: <see cref="Here(int, int)"/> counts code points, as
+    /// messages and editors do, and the two differ behind a character outside the BMP (an emoji, U+1D11E).
+    /// </summary>
+    /// <param name="line">The line, 0-based.</param>
+    /// <param name="column">The column in the characters of the string, 0-based.</param>
+    /// <returns>The place, its column in the characters of the string.</returns>
+    public (int Line, int Column) HereInText(int line, int column = 0) => Here(line, column, points: false);
+
+    private (int Line, int Column) Here(int line, int column, bool points)
     {
         int added = 0;
         foreach (Part p in parts)
@@ -315,7 +336,7 @@ public sealed class SpreadText
             if (line < p.First + p.Lines.Count)
             {
                 (int at, int indent) = p.Places[line - p.First];
-                return (p.Line, Points(p.Written, at) + Math.Max(0, column - indent));
+                return (p.Line, (points ? Points(p.Written, at) : at) + Math.Max(0, column - indent));
             }
 
             added += p.Lines.Count - 1;

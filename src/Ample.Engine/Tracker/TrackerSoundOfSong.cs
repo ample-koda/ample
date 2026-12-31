@@ -141,7 +141,7 @@ public sealed class TrackerSoundOfSong(Func<string, AmpleDocument> parse, SpecDa
         if (frames > int.MaxValue / 8) throw Bad("That is too long for a sample.");
         TrackerSongSound sound = await SoundAsync(doc, node, token).ConfigureAwait(false);
         // a block that is not on the time of the song begins with its first part
-        int origin = BlockTiming.IsTimeline(node) || BlockTiming.IsArranged(node, doc, []) ? 1 : BlockTiming.Origin(node, doc, []);
+        int origin = BlockTiming.IsTimeline(node) || BlockTiming.IsArranged(node, doc, []) ? 1 : BlockTiming.Origin(node, doc);
         TrackerSongSound cut = sound.Part(
             clock.IsConstant ? (long)(first - Math.Max(1, origin)) * perBar : clock.BarStart(first) - clock.BarStart(Math.Max(1, origin)), (int)frames);
         return cut.Silent ? throw Bad($"{block} is silent in bars {first} to {first + bars - 1}.") : cut;
@@ -187,7 +187,7 @@ public sealed class TrackerSoundOfSong(Func<string, AmpleDocument> parse, SpecDa
         BlockNode node = doc.Blocks.FirstOrDefault(b => b.Name == block) ?? throw Bad($"There is no block '{block}' in the song.");
         if (NotesInput(node) is not { } input || Output(node) is null) throw Bad($"{block} is no instrument that plays notes.");
         // in a song with later tempos the notes are recorded at the tempo and in the meter that the instrument starts with
-        int at = Math.Max(1, BlockTiming.Origin(node, doc, []));
+        int at = Math.Max(1, BlockTiming.Origin(node, doc));
         double beats = SongPlaces.BeatsIn(doc.Project, at), tempo = SongPlaces.TempoAt(doc.Project, at), bar = beats * 60 / tempo;
         int slot = Math.Max(1, (int)Math.Ceiling((options.Hold + options.Tail) / bar - 1e-9)), total = checked(slot * options.Notes().Count);
         if (total > MostBars) throw Bad($"That takes {total} bars at the tempo of this song and at most {MostBars} fit: choose fewer or shorter notes.");

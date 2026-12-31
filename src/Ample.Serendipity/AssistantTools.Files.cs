@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using System.Text.Json.Nodes;
 using Ample.Audio.IO;
 using Ample.Audio.Midi;
@@ -90,7 +89,7 @@ public sealed partial class AssistantTools
             _ => throw new ArgumentException("Only .mid, .midi, .musicxml and .xml can be imported here."),
         };
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        File.WriteAllText(to, result.SequenceText, new UTF8Encoding(false));
+        Ample.Audio.IO.ProjectText.Write(to, result.SequenceText);
         return $"Wrote {destination}: {result.Parts} part(s), {result.Notes} notes, {result.Bars} bars at {result.Tempo:0.##} BPM."
             + (result.Warnings.Count > 0 ? " Warnings: " + string.Join("; ", result.Warnings.Take(10)) : string.Empty);
     }

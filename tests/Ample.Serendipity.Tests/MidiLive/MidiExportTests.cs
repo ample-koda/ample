@@ -74,6 +74,15 @@ public sealed class MidiExportTests
     }
 
     [Fact]
+    public void A_note_over_the_bar_line_is_one_note_of_the_file()
+    {
+        string song = Song.Replace("ample 3", "ample 4", StringComparison.Ordinal).Replace("1:2:1:64:90;tie=1 2:0:0.5:64:90;tie=1", "1:2:1.5:64:90", StringComparison.Ordinal);
+        AmpleDocument doc = Parser.Parse(song, SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData());
+        SmfFile file = Read(MidiExport.Write([MidiExport.OfClip(doc, "lead", null).Track!], doc.Project));
+        Assert.Equal([(0L, 960L, 60, 100), (1920L, 3360L, 64, 90)], Notes(file, 1));
+    }
+
+    [Fact]
     public async Task A_clip_far_away_comes_into_view_in_the_playlist_the_tracks_and_the_piano_roll()
     {
         string folder = Path.Combine(Path.GetTempPath(), "ample-far-clip-" + Guid.NewGuid().ToString("N")[..8]);

@@ -72,6 +72,11 @@ test('choke notes that the browser cannot read throw instead of becoming an empt
 test('the preview reads the choke input and the group peers through chokeNotesOrThrow (a null never becomes [])', async () => {
   const { readFileSync } = await import('node:fs');
   const text = readFileSync(new URL('../../app/clientside-preview.js', import.meta.url), 'utf8');
-  assert.equal((text.match(/chokeNotesOrThrow\(await resolveMidiNotes/g) || []).length, 2);
+  // the notes of a peer go through playedBy first, which leaves out those of a gap (86d6d6412); a null has to come through it as a null, or the throw never comes
+  assert.equal((text.match(/chokeNotesOrThrow\(await resolveMidiNotes/g) || []).length, 1, 'the choke input');
+  assert.equal((text.match(/chokeNotesOrThrow\(\s*playedBy\(nodes\.get\(peerId\), await resolveMidiNotes/g) || []).length, 1, 'the group peers');
+  const { playedNotes } = await import('../played-notes.mjs'), gap = { tpl: 'sampler', parts: [{ at: 1, length: 1 }, { at: 3, length: 1 }], params: {} };
+  assert.equal(playedNotes(gap, null, 4), null);
+  assert.deepEqual(playedNotes(gap, [{ bar: 1 }, { bar: 2 }], 4), [{ bar: 1 }], 'the gap is one');
   assert.ok(!/resolveMidiNotes\([^)]*ties: true \}\)\)\s*\?\?\s*\[\]/.test(text), 'no null-to-[] on a tied read');
 });

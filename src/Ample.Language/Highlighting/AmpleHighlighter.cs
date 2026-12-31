@@ -399,7 +399,7 @@ public sealed class AmpleHighlighter
 
         int name = SkipSpace(code, end);
         if (name == end || name >= code.Length) return false;
-        int after = code[name] == '"' ? code.LastIndexOf('"') + 1 : NameEnd(code, name);
+        int after = code[name] == '"' ? name + Statements.QuotedLength(code[name..]) : NameEnd(code, name);
         return after > name && code.IndexOf('{', after) >= 0;
     }
 

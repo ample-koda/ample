@@ -151,6 +151,16 @@ public sealed class PianoRollGestureTests
     }
 
     [Fact]
+    public void Grey_notes_stand_behind_the_bars_that_the_open_clip_hides_and_without_those_of_their_own_clip()
+    {
+        const string Song = "composition \"ghosts\" { ample 4 }\n\n"
+            + "midi-clip lead at 5 for 4 {\n  offset -2bars\n  notes 1:0:1:72:96\n}\n\n"
+            + "midi-clip bass at 5 for 4 {\n  offset -1bars\n  notes \"1:0:1:36:96 2:2:1:38:96\"\n}\n";
+        AmpleDocument doc = Parser.Parse(Song, Ample.Docs.SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData());
+        Assert.Equal([new GhostNote(10, 1, 38, "bass")], RollGhosts.Of(doc, "lead", b => ClipWindow.Seen(doc.Project, b)));   // bar 5 of the song is bar 3 of the roll of lead
+    }
+
+    [Fact]
     public void The_snap_is_kept_and_an_unknown_one_is_a_sixteenth()
     {
         StudioSettings settings = new();

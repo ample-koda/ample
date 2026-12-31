@@ -47,7 +47,8 @@ public sealed class CommandBus(Journal journal, CommandContext context, string a
             throw;
         }
 
-        await journal.AppendAsync(actor, command.Kind, "ok", correlation, command.PayloadJson, null, null, cancellationToken).ConfigureAwait(false);
+        // the work is done: a cancel that comes now does not undo it, and a start without an end would show it as interrupted
+        await journal.AppendAsync(actor, command.Kind, "ok", correlation, command.PayloadJson, null, null, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Runs an arbitrary change as a journaled command (used for database operations such as history).</summary>
@@ -70,7 +71,7 @@ public sealed class CommandBus(Journal journal, CommandContext context, string a
             throw;
         }
 
-        return await journal.AppendAsync(actor, kind, "ok", correlation, payloadJson, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return await journal.AppendAsync(actor, kind, "ok", correlation, payloadJson, cancellationToken: CancellationToken.None).ConfigureAwait(false);   // as above
     }
 
     /// <summary>Marks an interrupted command as dealt with (finished or abandoned by the user).</summary>
@@ -108,8 +109,9 @@ public sealed class WriteFileCommand(string relativePath, string text) : IComman
     public async ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
         string full = CommandPath.Resolve(context, relativePath);
+        using IDisposable held = await NewFiles.WriterAsync(full, cancellationToken).ConfigureAwait(false);
         context.Fs.CreateDirectory(Path.GetDirectoryName(full)!);
-        await AtomicFile.WriteTextAsync(context.Fs, full, text, cancellationToken).ConfigureAwait(false);
+        await ProjectText.WriteAsync(context.Fs, full, text, cancellationToken).ConfigureAwait(false);
     }
 }
 
@@ -136,6 +138,7 @@ public sealed class ImportFileCommand(string relativePath, byte[] contents) : IC
     {
         string full = CommandPath.Resolve(context, relativePath);
         string directory = Path.GetDirectoryName(full)!;
+        using IDisposable held = await NewFiles.WriterAsync(full, cancellationToken).ConfigureAwait(false);
         context.Fs.CreateDirectory(directory);
         string temporary = Path.Combine(directory, Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N")[..8] + AtomicFile.TempSuffix);
         try
@@ -203,8 +206,7 @@ public sealed class RestorePreImageCommand(JournalRecord source) : ICommand
 
         if (!r.GetProperty("existed").GetBoolean())
         {
-            context.Fs.DeleteFile(CommandPath.Resolve(context, r.GetProperty("path").GetString()!));
-            return ValueTask.CompletedTask;
+            return new DeleteFileCommand(r.GetProperty("path").GetString()!) { Restores = true }.ExecuteAsync(context, cancellationToken);
         }
 
         if (r.TryGetProperty("text", out JsonElement text)) return new WriteFileCommand(r.GetProperty("path").GetString()!, text.GetString()!).ExecuteAsync(context, cancellationToken);
@@ -255,6 +257,7 @@ public sealed class SetSettingsCommand(ProjectSettings settings, ProjectSettings
             Workflow = settings.Workflow == was.Workflow ? current.Workflow : settings.Workflow,
             ManyLines = settings.ManyLines == was.ManyLines ? current.ManyLines : settings.ManyLines,
             BlockWaves = settings.BlockWaves == was.BlockWaves ? current.BlockWaves : settings.BlockWaves,
+            LiveNotReady = settings.LiveNotReady == was.LiveNotReady ? current.LiveNotReady : settings.LiveNotReady,
             ManyLinesFrom = settings.ManyLinesFrom == was.ManyLinesFrom ? current.ManyLinesFrom : settings.ManyLinesFrom,
             SafePluginMode = settings.SafePluginMode == was.SafePluginMode ? current.SafePluginMode : settings.SafePluginMode,
             Observation = Equals(settings.Observation, was.Observation) ? current.Observation : settings.Observation,

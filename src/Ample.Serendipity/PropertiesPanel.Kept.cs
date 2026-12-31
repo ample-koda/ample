@@ -87,28 +87,16 @@ public sealed partial class PropertiesPanel
             object? seeds = found.Dynamic ? document.Controls : null;
             return new KeepKey(key.ToString(), [peaks, servers, seeds]);
         }
+    }
 
-        // the lines of the block in the song (its header to its closing brace); null when they cannot be found
-        private static string? BlockText(AmpleDocument song, BlockNode node)
-        {
-            IReadOnlyList<string> lines = song.Lines;
-            int header = HeaderIndex(lines, node);
-            if (header < 0) return null;
-            int close = node.CloseLine < 0 ? header : node.CloseLine - (node.Line - header);
-            if (close < header || close >= lines.Count) return null;
-            return string.Join('\n', lines.Skip(header).Take(close - header + 1)) + "\n";
-        }
-
-        // the parser counts lines from 0 or from 1: the header is the one of the two that names the block
-        private static int HeaderIndex(IReadOnlyList<string> lines, BlockNode node)
-        {
-            string name = node.RawName.Length > 0 ? node.RawName : node.Name;
-            foreach (int at in new[] { node.Line, node.Line - 1 })
-            {
-                if (at >= 0 && at < lines.Count && lines[at].Contains(name, StringComparison.Ordinal) && lines[at].Contains(node.Type, StringComparison.Ordinal)) return at;
-            }
-
-            return -1;
-        }
+    // the lines of the block in the song (its header to its closing brace), counted from 0 as the parser does; null when they do not hold the block
+    internal static string? BlockText(AmpleDocument song, BlockNode node)
+    {
+        IReadOnlyList<string> lines = song.Lines;
+        int close = node.CloseLine < 0 ? node.Line : node.CloseLine;
+        if (node.Line < 0 || close < node.Line || close >= lines.Count) return null;
+        // the type is not looked for: it can be written with its other name (meow for a miauw)
+        if (!lines[node.Line].Contains(node.RawName.Length > 0 ? node.RawName : node.Name, StringComparison.Ordinal)) return null;
+        return string.Join('\n', lines.Skip(node.Line).Take(close - node.Line + 1)) + "\n";
     }
 }

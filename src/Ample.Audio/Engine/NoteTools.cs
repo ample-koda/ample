@@ -37,6 +37,9 @@ public static class NoteTools
             && ppq != 1_000_000) return new NotePipeline.SourceInfo(null, null,
             $"'{name}' is written in ticks (ppq {ppq}): compare it by block instead of using it in a pipeline");
         PipeResult result = NotePipeline.Evaluate(text, new NotePipeline.Context { Tempo = tempo });
+        // what a pipeline reads of a clip is what is heard: not the bars that it hides
+        if (ClipWindow.Hidden(clip) is > 0 and int hidden && result.Notes is { } made)
+            result = NotePipeline.Evaluate(ClipWindow.Seen(made, hidden, ClipBars.Of(doc.Project, clip)), new NotePipeline.Context { Tempo = tempo });
         return result.Value is null ? new NotePipeline.SourceInfo(null, null,
             result.Errors.FirstOrDefault()?.Message ?? "the notes cannot be worked out") : new NotePipeline.SourceInfo(result.Value,
             "clip:" + name, null);

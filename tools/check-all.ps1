@@ -124,9 +124,15 @@ try {
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-all.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quick-checks.test.mjs')
+  node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\build.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quarantine-failed.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  # a public project builds only when every project it refers to is public too; the guard and the list are private, so it runs where they are
+  if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'tools\release-paths-references.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\release-paths-references.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\issue-sync\sync.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   if (Test-Path (Join-Path $repositoryRoot 'tools\code-stats')) { # internal, not in a public tree
@@ -188,6 +194,22 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # a path goes on the screen of the Studio through UserFolderText
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-user-folder.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-user-folder.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-user-folder.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # a reader that keeps "inside a text" by itself asks the one rule for an escaped quote (Quotes.Escape, web/lib/quotes.mjs)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-quotes.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-quotes.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-quotes.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   # two rules on the source of the Studio that only its Windows tests check, read without Windows
   if (Test-Path (Join-Path $repositoryRoot 'tools\check-studio-source.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-studio-source.test.mjs')
@@ -213,6 +235,13 @@ try {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-twin-vectors.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node (Join-Path $repositoryRoot 'tools\check-twin-vectors.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+  # a clip can hide bars at its start (offset -2bars): every place that reads the notes of a clip is in a table, so a new one cannot forget them
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-clip-note-readers.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-clip-note-readers.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-clip-note-readers.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -281,6 +310,14 @@ try {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-math-js.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node (Join-Path $repositoryRoot 'tools\check-sample-math-js.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # every security finding has one row and one section with the same score (the register is private: without it the check has nothing to read)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-security-findings.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-security-findings.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-security-findings.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 

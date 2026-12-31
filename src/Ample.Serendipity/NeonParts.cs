@@ -21,18 +21,34 @@ internal static class NeonParts
     /// <param name="size">The font size.</param>
     /// <param name="bold">Whether it is bold.</param>
     /// <returns>The text block.</returns>
-    public static TextBlock Label(string text, string brush = "Text", double size = 12, bool bold = false)
+    public static TextBlock Label(string text, string brush = "Text", double size = 12, bool bold = false) => Dress(new TextBlock(), text, brush, size, bold);
+
+    /// <summary>A label that may hold a path (a status, an error): see <see cref="Controls.PathTextBlock"/>.</summary>
+    public static Controls.PathTextBlock PathLabel(string text, string brush = "Text", double size = 12, bool bold = false) =>
+        Dress(new Controls.PathTextBlock(), text, brush, size, bold);
+
+    private static T Dress<T>(T label, string text, string brush, double size, bool bold)
+        where T : TextBlock
     {
-        TextBlock label = new()
-        {
-            Text = text,
-            FontSize = size,
-            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        label.Text = text;
+        label.FontSize = size;
+        label.FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
+        label.VerticalAlignment = VerticalAlignment.Center;
         label.SetResourceReference(TextBlock.ForegroundProperty, brush);
         return label;
+    }
+
+    /// <summary>
+    /// Lets a text take as many lines as it needs. A line is 1.4 times the letters, or what the font asks when that is more: a g and an É under it never touch,
+    /// whatever the font.
+    /// </summary>
+    /// <param name="label">The text; its size is set already.</param>
+    public static void OnLines(TextBlock label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        (label.TextWrapping, label.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
+        (label.LineHeight, label.LineStackingStrategy) = (label.FontSize * 1.4, LineStackingStrategy.MaxHeight);
     }
 
     /// <summary>A section heading as the web draws its h5: small capitals in the muted colour.</summary>

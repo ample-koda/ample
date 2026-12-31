@@ -157,6 +157,7 @@ internal static class AudiverisInstall
             if (Directory.Exists(final)) Directory.Delete(final, true);   // an earlier, damaged attempt of this very pack
             Directory.Move(stage, final);
             string relative = Path.GetRelativePath(stage, found);
+            // security-ok: the record of an installed program, not a file of a project
             await File.WriteAllTextAsync(Path.Combine(final, "installed.json"), JsonSerializer.Serialize(new { version = Version, exe = relative, installed = DateTimeOffset.UtcNow }), token);
             progress?.Invoke(100, "Audiveris is ready");
             output.WriteLine($"Audiveris {Version} is installed for you in {final}. A PDF or picture of sheet music can now be imported (ample_import_score).");

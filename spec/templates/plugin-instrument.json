@@ -123,6 +123,7 @@
       "name": "vst3-host",
       "type": "text",
       "default": "fixed",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "fixed",
@@ -134,6 +135,7 @@
       "name": "clap-render",
       "type": "text",
       "default": "offline",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "offline",
@@ -147,6 +149,18 @@
       "default": "0 dB",
       "kind": "text",
       "doc": "Output gain in decibels."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The notes of a bar between two clips of this block in which it has no clip. silent: none begins there, what sounded before rings out, and a note held over the gap begins again in the next bar with a clip (the default from ample 4). ample-legacy-v0.3.2: they play, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "example": "composition \"cat\" { ample 2  tempo 104  master-seed 1 }\n\nmidi-clip melody at 1 for 1 {\n  notes 1:0:1:72:100 1:1:1:69:100 1:2:2:72:100\n}\n\nplugin-instrument cat {\n  plugin \"eu.miauw.cat\"\n  version \"1\"\n  from melody.notes -> notes\n}\n",

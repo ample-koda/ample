@@ -88,10 +88,11 @@ public sealed class MeasuredWhilePlayingTests
     [Theory]
     [InlineData("shift", "7", false)]
     [InlineData("bands", "9", false)]
+    [InlineData("bands", "9", false, true)]   // the first measurement fails in a way nobody counted on: the next one is still made
     [InlineData("low", "auto(1:100, 3:900)", false)]
     [InlineData("gain", "-9", true)]   // the gain and the mix are put on what was measured: right at once
     [InlineData("mix", "auto(1:100, 3:20)", true)]
-    public void A_vocoder_with_another_value_plays_at_once_and_ends_on_the_scales_of_that_value(string name, string value, bool atOnce)
+    public void A_vocoder_with_another_value_plays_at_once_and_ends_on_the_scales_of_that_value(string name, string value, bool atOnce, bool fails = false)
     {
         const int Frames = 2 * Rate;
         StreamTiming timing = TwinTimings.Sixteen(1, Rate / 2, Rate, Rate);
@@ -100,13 +101,21 @@ public sealed class MeasuredWhilePlayingTests
         string Before(string n) => string.Empty;
         string After(string n) => n == name ? value : string.Empty;
         VocoderInput Measure(Func<string, string> text, VocoderAgain? again) => VocoderInput.Measure([voice], [carrier, carrier], Rate, text, 0, timing, again);
-        VocoderInput measured = Measure(Before, new VocoderAgain(text => Measure(text, null)));
+        int measurements = 0;
+        VocoderInput measured = Measure(Before, new VocoderAgain(
+            text => fails && Interlocked.Increment(ref measurements) == 1 ? throw new NotSupportedException("a measurement that fails") : Measure(text, null)));
         int[] Play(IStreamingEffect effect)
         {
             int[] sound = Stereo(carrier), key = Stereo(voice);
             effect.Reset();
             for (int at = 0; at < Frames; at += 441) ((IKeyedStreamingEffect)effect).Process(sound.AsSpan(2 * at, 882), key.AsSpan(2 * at, 882), 441, at);
             return sound;
+        }
+
+        if (fails)
+        {
+            _ = StreamingEffects.Vocoder(n => n == name ? "11" : string.Empty, measured, 2, timing);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref measurements) == 1, TimeSpan.FromSeconds(60)), "nothing was measured");   // test-pattern-ok: a hang limit
         }
 
         IStreamingEffect turned = StreamingEffects.Vocoder(After, measured, 2, timing)!;

@@ -150,8 +150,8 @@ public sealed class FreePhaseTests
     public void The_bar_a_block_starts_at_is_one_rule_for_the_build_and_the_migration()
     {
         AmpleDocument doc = Parser.Parse(Song(4), EngineRig.Spec);
-        foreach (BlockNode block in doc.Blocks) Assert.Equal(BlockOrigin.Of(block, doc.Blocks, []), BlockTiming.Origin(block, doc, []));
-        Assert.Equal(4, BlockOrigin.Of(doc.Blocks.Single(b => b.Name == "lead"), doc.Blocks, []));
+        foreach (BlockNode block in doc.Blocks) Assert.Equal(BlockOrigin.Of(block, doc.Blocks, 4), BlockTiming.Origin(block, doc));
+        Assert.Equal(4, BlockOrigin.Of(doc.Blocks.Single(b => b.Name == "lead"), doc.Blocks, 4));
         Assert.Equal(4, FreePhase.OriginIn(doc.Blocks.Single(b => b.Name == "lead"), doc.Blocks));
         AmpleDocument first = Parser.Parse(Song(1), EngineRig.Spec);
         Assert.Null(FreePhase.OriginIn(first.Blocks.Single(b => b.Name == "lead"), first.Blocks));

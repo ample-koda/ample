@@ -54,11 +54,16 @@ test('the sound files of the songs are in files/, each used by a song, and a son
   const have = readdirSync(join(CORPUS, 'files')).sort();
   const used = new Set();
   for (const song of songs()) {
-    for (const m of readFileSync(join(CORPUS, song), 'utf8').matchAll(/^\s*file\s+(\S+)/gm)) {
+    for (const m of readFileSync(join(CORPUS, song), 'utf8').matchAll(/^\s*(?:file\s+|channel\s.*\sfile=)(\S+)/gm)) {
       if (m[1].startsWith('pack:')) continue;   // a pack the machine has installed (gm: pack:musescore-general)
-      assert.match(m[1], /^files\/[\w.-]+\.wav$/, `${song}: a sound file of the corpus is files/<name>.wav`);
+      assert.match(m[1], /^files\/[\w.-]+\.(?:wav|sf2)$/, `${song}: a sound file of the corpus is files/<name>.wav or .sf2`);
       assert.ok(have.includes(m[1].slice(6)), `${song}: ${m[1]} is not in files/`);
       used.add(m[1].slice(6));
+    }
+    // a set is a folder with sound files
+    for (const m of readFileSync(join(CORPUS, song), 'utf8').matchAll(/^\s*set\s+files\/([\w-]+)$/gm)) {
+      assert.ok(have.includes(m[1]) && readdirSync(join(CORPUS, 'files', m[1])).some((n) => n.endsWith('.wav')), `${song}: files/${m[1]} is no folder with sounds`);
+      used.add(m[1]);
     }
   }
   assert.deepEqual([...used].sort(), have, 'a file that no song reads');

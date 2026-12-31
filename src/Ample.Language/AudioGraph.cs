@@ -154,7 +154,8 @@ public static partial class AudioGraphBuilder
         bool inString = false;
         for (int k = 0; k < line.Length; k++)
         {
-            if (line[k] == '"' && (k == 0 || line[k - 1] != '\\')) inString = !inString;
+            if (Quotes.EscapeFrom4(line, ref k, inString)) continue;
+            if (Quotes.Turns(line, k)) inString = !inString;
             else if (!inString && line[k] == '#') return line[..k];
         }
 
@@ -228,8 +229,12 @@ public static partial class AudioGraphBuilder
     /// <returns>The graph and the problems.</returns>
     /// <param name="visible">The components that can be called as a processor (nested components), or null.</param>
     public static AudioGraph Build(
-        ComponentDefinition d, SpecData spec, IReadOnlyDictionary<string, string> values, double tempo, IReadOnlyList<ComponentDefinition>? visible = null) =>
-        Build(d, spec, values, tempo, visible, 0, [], new(ReferenceEqualityComparer.Instance));
+        ComponentDefinition d, SpecData spec, IReadOnlyDictionary<string, string> values, double tempo, IReadOnlyList<ComponentDefinition>? visible = null)
+    {
+        ArgumentNullException.ThrowIfNull(d);
+        using Quotes.Scope reading = Quotes.For(d.AmpleVersion);   // a component of ample 1 to 3 is read as it was, also when the build asks later
+        return Build(d, spec, values, tempo, visible, 0, [], new(ReferenceEqualityComparer.Instance));
+    }
 
     // depth: how deep this graph is nested; chain: the names of the components that are being built around this one, outermost first (a component that calls one of them is a circle)
     private static AudioGraph Build(
@@ -561,8 +566,9 @@ public static partial class AudioGraphBuilder
         bool inString = false;
         for (int i = 0; i < text.Length; i++)
         {
+            if (Quotes.EscapeFrom4(text, ref i, inString)) continue;
             char c = text[i];
-            if (c == '"' && (i == 0 || text[i - 1] != '\\')) inString = !inString;
+            if (Quotes.Turns(text, i)) inString = !inString;
             if (inString) continue;
             if (c == '(') depth++;
             else if (c == ')') depth--;

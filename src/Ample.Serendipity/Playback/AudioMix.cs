@@ -1,3 +1,5 @@
+using Ample.Audio.Streaming;
+
 namespace Ample.Serendipity.Playback;
 
 /// <summary>
@@ -69,6 +71,29 @@ public sealed class AudioMix
         }
     }
 
+    /// <summary>
+    /// Gets whether a song threw and none plays, until a song comes in or it is taken out: nothing may say that it plays. Asked when it is read and not when it
+    /// throws: while a tree is made again two songs are in the mix, and the old one still plays for a moment when the new one throws in its first buffer.
+    /// </summary>
+    public bool SongFailed => SongFault is not null;
+
+    /// <summary>Gets what the song threw for which nothing plays, or null.</summary>
+    public Exception? SongFault
+    {
+        get
+        {
+            Exception? threw = null;
+            foreach (Entry e in Volatile.Read(ref entries))
+            {
+                if (e.Stage is null) continue;
+                if (!e.Ended) return null;
+                threw = e.Fault ?? threw;
+            }
+
+            return threw;
+        }
+    }
+
     /// <summary>Gets how many frames were mixed: the audio clock.</summary>
     public long FramesMixed => Interlocked.Read(ref frames);
 
@@ -90,7 +115,10 @@ public sealed class AudioMix
         {
             Entry[] now = Volatile.Read(ref entries);
             if (now.Any(e => ReferenceEquals(e.Voice, voice) && !e.Ended)) return;
-            Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, voice)), new Entry(voice, StageFor(voice))]);
+            MidiLive.SongStage? stage = StageFor(voice);
+            if (stage is not null) Volatile.Write(ref faults, new FaultsTold());
+            // a song that threw stays, silent, until another one comes: a click or a key that comes in does not make it a song that plays
+            Volatile.Write(ref entries, [.. now.Where(e => (!e.Ended || (stage is null && e.Fault is not null)) && !ReferenceEquals(e.Voice, voice)), new Entry(voice, stage)]);
         }
     }
 
@@ -106,7 +134,7 @@ public sealed class AudioMix
         {
             Entry[] now = Volatile.Read(ref entries);
             bool found = now.Any(e => ReferenceEquals(e.Voice, voice));
-            Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, voice))]);
+            Volatile.Write(ref entries, [.. now.Where(e => (!e.Ended || e.Fault is not null) && !ReferenceEquals(e.Voice, voice))]);
             return found;
         }
     }
@@ -161,10 +189,13 @@ public sealed class AudioMix
                 if (!entry.Voice.Render(buffer, count)) entry.Ended = true;
             }
 #pragma warning disable CA1031 // Z70: any failure of one voice (a null twin was one) silences that voice; the others and the output play on
-            catch (Exception)
+            catch (Exception ex)
 #pragma warning restore CA1031
             {
+                if (entry.Stage is not null) entry.Fault = ex;   // before it ends: who sees that it ended sees why
                 entry.Ended = true;   // a voice that fails is silenced; the others play on
+                string what = entry.Stage is null ? "A sound is silent until the next Play" : OtherSong(now, entry) ? PartLost : SongIsSilent;
+                Faults.Tell(what, ex, elsewhere: true);
             }
         }
 
@@ -207,12 +238,39 @@ public sealed class AudioMix
         return x < 0 ? -held : held;
     }
 
+    /// <summary>What is told when the song threw. The status line leaves it out where the playback is stopped for it, which has words of its own.</summary>
+    internal const string SongIsSilent = "The song is silent until the next Play";
+
+    /// <summary>What is told when a moment of the sound is gone and it goes on.</summary>
+    internal const string PartLost = "A short part of the sound was lost";
+
+    private FaultsTold faults = new();
+
+    /// <summary>Gets what was told of the faults of the song that plays: a new song begins again, so the same fault is told at the next Play too.</summary>
+    internal FaultsTold Faults => Volatile.Read(ref faults);
+
+    // the audio thread: no allocation
+    private static bool OtherSong(Entry[] entries, Entry than)
+    {
+        foreach (Entry e in entries)
+        {
+            if (!ReferenceEquals(e, than) && e.Stage is not null && !e.Ended) return true;
+        }
+
+        return false;
+    }
+
     private sealed class Entry(IAudioVoice voice, MidiLive.SongStage? stage)
     {
         public IAudioVoice Voice { get; } = voice;
 
         public MidiLive.SongStage? Stage { get; } = stage;
 
-        public bool Ended { get; set; }
+        public bool Ended { get => ended; set => ended = value; }
+
+        /// <summary>Gets or sets what the song threw.</summary>
+        public Exception? Fault { get; set; }
+
+        private volatile bool ended;
     }
 }

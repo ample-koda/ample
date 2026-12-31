@@ -15,15 +15,17 @@ public static class FloatMaster
     /// <param name="ceilingCentiDb">The ceiling in hundredths of a decibel (-100 is -1 dB), -2400 to 0.</param>
     /// <param name="seed">The seed of the dither (the master seed of the song).</param>
     /// <param name="firstFrame">The frame of the song where the mix starts.</param>
+    /// <param name="truePeak">Whether the ceiling holds the peaks between the samples too (<c>true-peak on</c>).</param>
     /// <returns>The 16-bit master take.</returns>
-    public static byte[] Render(byte[] mix, int ceilingCentiDb, ulong seed, long firstFrame)
+    public static byte[] Render(byte[] mix, int ceilingCentiDb, ulong seed, long firstFrame, bool truePeak = false)
     {
         // limited, dithered and written frame by frame: no float and 16-bit arrays of the song in between (MEM-3)
         FloatTake.FloatView view = new(mix);
         bool stereo = view.Stereo;
         byte[] take = stereo ? StereoWav.Header(view.Frames, view.SampleRate) : Wav.Header(view.Frames, view.SampleRate);
         uint key = FloatTake.DitherKey(seed);
-        Gains(ceilingCentiDb, view.SampleRate, view.Frames, i => Level(view, stereo, i), (k, gain) =>
+        Func<int, double> levelAt = LevelAt(mix, truePeak);
+        Gains(ceilingCentiDb, view.SampleRate, view.Frames, levelAt, (k, gain) =>
         {
             float left = (float)(view.Left(k) * gain);
             short l = FloatTake.DitherSample(left, key, 0, firstFrame + k);
@@ -37,7 +39,7 @@ public static class FloatMaster
             float right = (float)(view.Right(k) * gain);
             BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(44 + (k * 4)), l);
             BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(46 + (k * 4)), right == left ? l : FloatTake.DitherSample(right, key, 1, firstFrame + k));
-        });
+        }, past: truePeak);
         return take;
     }
 
@@ -47,18 +49,20 @@ public static class FloatMaster
     /// </summary>
     /// <param name="mix">The take of the mix.</param>
     /// <param name="ceilingCentiDb">The ceiling in hundredths of a decibel (-100 is -1 dB), -2400 to 0.</param>
+    /// <param name="truePeak">Whether the ceiling holds the peaks between the samples too (<c>true-peak on</c>).</param>
     /// <returns>The float master take.</returns>
-    public static byte[] RenderFloat(byte[] mix, int ceilingCentiDb)
+    public static byte[] RenderFloat(byte[] mix, int ceilingCentiDb, bool truePeak = false)
     {
         // the mix is read where it lies and the limited samples go straight into the take: no float arrays in between (plan D step 10)
         FloatTake.FloatView view = new(mix);
         bool stereo = view.Stereo;
         byte[] take = FloatTake.Header(view.Frames, stereo, view.SampleRate);
-        Gains(ceilingCentiDb, view.SampleRate, view.Frames, i => Level(view, stereo, i), (k, gain) =>
+        Func<int, double> levelAt = LevelAt(mix, truePeak);
+        Gains(ceilingCentiDb, view.SampleRate, view.Frames, levelAt, (k, gain) =>
         {
             FloatTake.Write(take, k, 0, stereo, (float)(view.Left(k) * gain));
             if (stereo) FloatTake.Write(take, k, 1, true, (float)(view.Right(k) * gain));
-        });
+        }, past: truePeak);
         return take;
     }
 
@@ -82,20 +86,64 @@ public static class FloatMaster
     /// <param name="rate">The sample rate.</param>
     /// <param name="channels">The channels (all of the same length).</param>
     /// <returns>The limited channels.</returns>
-    internal static float[][] Limit(int ceilingCentiDb, int rate, params float[][] channels)
+    internal static float[][] Limit(int ceilingCentiDb, int rate, params float[][] channels) => Limit(ceilingCentiDb, rate, false, channels);
+
+    /// <summary>The limiter of <see cref="Limit(int, int, float[][])"/>, whose ceiling can hold the peaks between the samples too.</summary>
+    /// <param name="ceilingCentiDb">The ceiling in hundredths of a decibel.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="truePeak">Whether those peaks count.</param>
+    /// <param name="channels">The channels (all of the same length).</param>
+    /// <returns>The limited channels.</returns>
+    internal static float[][] Limit(int ceilingCentiDb, int rate, bool truePeak, params float[][] channels)
     {
         int length = channels[0].Length;
         float[][] y = [.. channels.Select(_ => new float[length])];
+        Func<int, double>? peaks = truePeak ? TruePeaks(channels.Length, (c, i) => i < length ? channels[c][i] : 0) : null;
         Gains(ceilingCentiDb, rate, length, i =>
         {
+            if (peaks is not null) return peaks(i);
             double level = 0;
             foreach (float[] channel in channels) level = Math.Max(level, Math.Abs((double)channel[i]));
             return level;
         }, (k, gain) =>
         {
             for (int c = 0; c < channels.Length; c++) y[c][k] = (float)(channels[c][k] * gain);
-        });
+        }, past: truePeak);
         return y;
+    }
+
+    /// <summary>The true peak of every frame, asked in order from 0 on (also past the end, where the sound is silent): the detector of the limiter block at four times the rate.</summary>
+    /// <param name="channels">The channels.</param>
+    /// <param name="sampleAt">The sample of a channel at a frame.</param>
+    /// <returns>The level of a frame, the louder of the channels.</returns>
+    internal static Func<int, double> TruePeaks(int channels, Func<int, int, double> sampleAt)
+    {
+        TruePeak.Follower follower = new(channels, TruePeakFactor, TruePeak.LongTaps);
+        int next = 0;
+        return frame =>
+        {
+            double level = -1;
+            for (; next <= frame + follower.Late; next++)
+            {
+                for (int c = 0; c < channels; c++) follower.Take(c, sampleAt(c, next));
+                level = follower.Next();
+            }
+
+            return level;
+        };
+    }
+
+    /// <summary>How many times as fast the detector of the master's true peak runs.</summary>
+    internal const int TruePeakFactor = 4;
+
+    // the level of a frame of a take: its loudest sample, or its true peak
+    private static Func<int, double> LevelAt(byte[] mix, bool truePeak)
+    {
+        FloatTake.FloatView view = new(mix);
+        bool stereo = view.Stereo;
+        return truePeak
+            ? TruePeaks(stereo ? 2 : 1, (c, i) => i >= view.Frames ? 0 : c == 0 ? view.Left(i) : view.Right(i))
+            : i => Level(view, stereo, i);
     }
 
     private static double Level(in FloatTake.FloatView view, bool stereo, int frame) =>
@@ -110,7 +158,8 @@ public static class FloatMaster
     /// <param name="length">The frames.</param>
     /// <param name="levelAt">The loudest channel at a frame, as a magnitude.</param>
     /// <param name="write">Takes each frame with its gain.</param>
-    private static void Gains(int ceilingCentiDb, int rate, int length, Func<int, double> levelAt, Action<int, double> write)
+    /// <param name="past">Whether <paramref name="levelAt"/> knows the frames after the end too.</param>
+    private static void Gains(int ceilingCentiDb, int rate, int length, Func<int, double> levelAt, Action<int, double> write, bool past = false)
     {
         double ceiling = Ceiling(ceilingCentiDb);
         int look = LookFrames(rate);
@@ -119,7 +168,7 @@ public static class FloatMaster
         double previous = 1;
         for (int i = 0; i < length + look; i++)
         {
-            double level = i < length ? levelAt(i) : 0;
+            double level = i < length || past ? levelAt(i) : 0;
             double wanted = level > ceiling ? ceiling / level : 1;
             previous = wanted < previous ? wanted : Math.Min(wanted, previous + ((1 - previous) / release));
             double gain = gains.Next(previous);

@@ -25,7 +25,7 @@ public sealed class NectarTransportTests
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                 && File.ReadAllText(f).Contains("MetronomeVoice", StringComparison.Ordinal))
             .Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal)];
-        Assert.Equal(["MainWindow.Transport.cs", "MetronomeVoice.cs"], users);
+        Assert.Equal(["MainWindow.Transport.cs", "MetronomeVoice.cs", "StudioAudioOutput.cs"], users);
     }
 
     [Fact]

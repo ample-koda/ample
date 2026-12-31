@@ -164,12 +164,14 @@ public static class ComponentNesting
             if (comment) { masked[i] = ' '; continue; }
             if (quote)
             {
-                if (c == '\\' && i + 1 < masked.Length && masked[i + 1] != '\n') { masked[i] = ' '; masked[i + 1] = ' '; i++; }
+                int at = i;
+                if (Quotes.Escape(masked, ref i, quoted: true)) { masked[at] = ' '; masked[i] = ' '; }
                 else if (c == '"') quote = false;
                 else masked[i] = ' ';
                 continue;
             }
 
+            // quotes-ok: the rule is asked a few lines above, where the text is walked
             if (c == '"') quote = true;
             else if (c == '#') { comment = true; masked[i] = ' '; }
         }
@@ -379,6 +381,7 @@ public static class ComponentNesting
         for (int i = soFar.Length - 1; i >= 0 && boundary == 0; i--)
         {
             char c = soFar[i];
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (c == '"') quote = !quote;
             else if (quote) continue;
             else if (c is ')' or ']' or '}') depth++;
@@ -416,6 +419,7 @@ public static class ComponentNesting
         for (int i = open; i < text.Length; i++)
         {
             char c = text[i];
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (c == '"') quote = !quote;
             else if (!quote)
             {
@@ -435,6 +439,7 @@ public static class ComponentNesting
         for (int i = 0; i < inner.Length; i++)
         {
             char c = inner[i];
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (c == '"') quote = !quote;
             else if (!quote)
             {

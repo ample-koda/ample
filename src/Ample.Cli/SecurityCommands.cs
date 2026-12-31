@@ -241,6 +241,7 @@ internal static class SecurityCommands
         {
             _ = token;
             string path = Path.GetFullPath(parse.GetValue(kitProject) ?? Directory.GetCurrentDirectory());
+            // security-ok: the recovery kit, to the file the person names
             File.WriteAllText(parse.GetValue(kitOut)!, ProjectEncryption.RecoveryKit(path, Env(ProjectEncryption.PassphraseVariable, "the passphrase of the project")));
             output.WriteLine("Wrote the recovery kit. It contains the key itself: keep it offline and safe.");
             return Task.FromResult(0);

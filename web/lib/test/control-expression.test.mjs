@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expressionToInt, looksLikeExpression, parseExpression } from '../control-expression.mjs';
+import { bareExpression, expressionToInt, looksLikeExpression, parseExpression } from '../control-expression.mjs';
 
 const valueOfLevels = (...levels) => (i) => levels[i];
 
@@ -41,4 +41,20 @@ test('text that is not an expression is refused, and looksLikeExpression tells a
   assert.equal(looksLikeExpression('600'), false);
   assert.equal(looksLikeExpression('traffic.level'), true);
   assert.equal(looksLikeExpression('fadein(2)'), false);
+});
+
+test('the quotes around a value go, those of a name at its start stay (twin: ControlExpression.Bare)', () => {
+  for (const [value, read] of [['"my curve".level * 2', '"my curve".level * 2'], ['"600 + sweep.level"', '600 + sweep.level'], [' 2 * "my curve".level', '2 * "my curve".level'], [undefined, '']]) {
+    assert.equal(bareExpression(value), read);
+  }
+});
+
+test('a name in quotes is read as in a cable, at the start and further on (twin: ControlTests)', () => {
+  const read = (text) => parseExpression(text)?.references.map((r) => `${r.block}|${r.output}`);
+  assert.deepEqual(read('"my curve".level * 2'), ['my curve|level']);
+  assert.deepEqual(read('600 Hz + 3000 * "intro/sweep".level'), ['intro/sweep|level']);
+  assert.equal(looksLikeExpression('"my curve".level * 2'), true);
+  assert.equal(looksLikeExpression('my curve".level * 2'), true);   // the first quote is gone where a value is read without its quotes
+  assert.equal(looksLikeExpression('"my curve"'), false);
+  assert.equal(parseExpression('"my curve.level'), null);
 });

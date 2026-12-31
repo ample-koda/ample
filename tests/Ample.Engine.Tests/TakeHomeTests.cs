@@ -18,7 +18,7 @@ public sealed class TakeHomeTests
     private const string Line = "midi-clip line {\n  notes 1:0:1:50:90\n  bars 1\n}\n\n";
     private static readonly TakeFont Piano = new("Acoustic Grand Piano", "font.sf2", 0, 5, false);
     private static readonly TakeFont Drums = new("General MIDI kit", "rich.sf2", 0, 5, true);
-    private static readonly SongEditContext Context = new(EngineRig.Spec, EngineRig.Parse);
+    private static readonly SongEditContext Context = new(EngineRig.Spec, EngineRig.Parse, () => new ParseOptions());
 
     private static string Clip(string notes = "1:0:1:60:100", string place = "", int bars = 1) => $"midi-clip played-notes {place}{{\n  notes {notes}\n  bars {bars}\n}}\n";
 

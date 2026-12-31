@@ -110,7 +110,7 @@ public partial class MainWindow
                 folder = choice.Folder;
             }
 
-            string name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            string name = UserFolderText.NameOf(folder);
             StartStage? shown = stage is { IsOver: false } ? stage : null;
             ProjectLoad load = new(shown);
             shown?.LoadStarts(name);

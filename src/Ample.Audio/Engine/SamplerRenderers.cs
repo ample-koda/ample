@@ -873,7 +873,7 @@ internal static partial class SampledInstruments
                 int frames = over.LengthMs > 0 ? over.LengthMs * r.SampleRate / 1000 : r.SampleRate / 2;
                 if (r.SynthSound?.Invoke(bare, over.Pitch ?? 60, frames) is { } played)
                 {
-                    return (SampleSet.FromSounds("synth " + bare, new Dictionary<string, short[]> { [voice] = played }), voice);
+                    return (SampleSet.FromSounds("synth " + bare, new Dictionary<string, VoiceSound> { [voice] = new(played, 0) }), voice);
                 }
 
                 warnings.Add($"AMP1129: the kit '{value}' is not found; the lane '{voice}' plays silence.");
@@ -882,7 +882,11 @@ internal static partial class SampledInstruments
 
             string kitValue = value, sample = voice;
             int dot = value.LastIndexOf('.');
-            if (!KnownSource(value) && dot > 0 && KnownSource(value[..dot]))
+            if (DrumKitCatalog.VoiceOf(value) is { } one)
+            {
+                (kitValue, sample) = one;
+            }
+            else if (!KnownSource(value) && dot > 0 && KnownSource(value[..dot]))
             {
                 (kitValue, sample) = (value[..dot], value[(dot + 1)..].ToLowerInvariant());
             }
@@ -1920,6 +1924,21 @@ internal static partial class SampledInstruments
             RoundRobins robins = new(r.Seed);
             Humanizer human = new(r.Seed, Humanize(r), r.SampleRate);
             var expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate);
+            // before a gap between its clips, or between those of the clip that gives its chords, the last strum stops at the bar line, as it does at the end of the last clip (GapNotes);
+            // up to ample 3 it rang until the next one
+            IReadOnlySet<int> placed = r.Span?.Active ?? r.ActiveBars, stops = PlayedNotes.StopsOf(inBars.Inputs.GetValueOrDefault("notes"));
+            bool ownGap = GapNotes.Silences(r.Block);
+            int lastPlaced = ownGap || stops.Count > 0 ? placed.DefaultIfEmpty(0).Max() : 0;
+            int RingsUntil(int next, int bar)
+            {
+                while (++bar <= lastPlaced && grid.Start(bar) < next)
+                {
+                    if (stops.Contains(bar) || (ownGap && !placed.Contains(bar))) return grid.Start(bar);
+                }
+
+                return next;
+            }
+
             for (int e = 0; e < events.Count; e++)
             {
                 (int at, int[] chord, bool down, int velocity, bool mute) = events[e];
@@ -1928,7 +1947,8 @@ internal static partial class SampledInstruments
                     continue;
                 }
 
-                int until = e + 1 < events.Count ? events[e + 1].At : total;
+                int next = e + 1 < events.Count ? events[e + 1].At : total, until = RingsUntil(next, grid.BarOf(at));
+                int held = until < next ? r.SampleRate / 8 : 0;   // a note with an expression adds its release behind its length: at a gap that begins at the bar line
                 int[] order = down ? chord : [.. Enumerable.Reverse(chord)];   // not chord.Reverse(): newer compilers pick the in-place span Reverse, which returns nothing
                 for (int i = 0; i < order.Length; i++)
                 {
@@ -1947,7 +1967,8 @@ internal static partial class SampledInstruments
                         : expressionPlan.Paths.GetValueOrDefault(sourceIndex)?.Select(p => (p.Start, p.End, p.Pitch + midi - expression!.Pitch)).ToArray() ?? [];
                     if (!notes.NeedsPerFrameModulation && (expression is null || expression.Pan == 0 && expression.Fine == 0 && expression.Rel < 0 && expression.Cut == 100 && path.Length == 0))
                         PlayNote(sink, notes, shifted, midi, velocity, robins.Next("notes"), start, length, amp, r.SampleRate);
-                    else PlayExpressiveNote(sink, notes, midi, velocity, robins.Next("notes"), start, length, amp, r, expression ?? NeutralExpression(start, length, midi, velocity), path);
+                    else PlayExpressiveNote(sink, notes, midi, velocity, robins.Next("notes"), start, Math.Max(1, length - held), amp, r,
+                        expression ?? NeutralExpression(start, length, midi, velocity), path);
                 }
             }
         }

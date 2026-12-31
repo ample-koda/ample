@@ -64,6 +64,7 @@ import { songBarNow } from './play-fx.js';
 import { patternBeatAt } from '../lib/clip-spots.mjs';
 import { swungNote } from '../lib/sequencer-swing.mjs';
 import { clipTickAt } from '../lib/song-follow.mjs';
+import { hiddenBars, windowRows } from '../lib/clip-window.mjs';
 import { restarts } from '../lib/clip-places.mjs';
 
 // the names of the notes as the person wants them; a drum keeps its own name, and nothing here goes into the song text
@@ -223,8 +224,11 @@ export function openPianoRollLite(blockId, options = {}) {
   const explicitBars = () => {
     if (options.pseudo && options.bars > 0) return options.bars;
     const part = (flat().nodes.find((n) => n.id === node.id) ?? node).parts?.[0];
-    return part ? part.length : 0;
+    return part ? part.length + hidden() : 0;
   };
+  // the bars that the clip hides at its start: the roll shows them in the shade in front of the clip, and their notes can be edited. What a pipeline or a melody makes is without them
+  const hidden = () => (options.pseudo ? 0 : hiddenBars(placed().params));
+  const windowTick = () => time.start(hidden() + 1);
   const endBars = () => clipEndBars(explicitBars(), rows(), ppq, state.extraBars, time);
   const endTick = () => time.start(endBars() + 1);
   const rowsOf = (m) => mergeTies(absolute(m));
@@ -458,7 +462,19 @@ export function openPianoRollLite(blockId, options = {}) {
       state.glow = (state.glow ?? 0) * 0.85 + energy * 0.15;
       panel.style.setProperty('--glow-pulse', Math.min(1, 0.2 + 0.3 * swell * accent + 0.5 * state.glow).toFixed(3));
     } else { state.glow = 0; panel.style.removeProperty('--glow-pulse'); }
-    Object.assign(panel.dataset, { loop: state.bracket ? `${state.bracket.start}-${state.bracket.end}` : '', playhead: String(Math.round(state.playhead)), songhead: state.songHead == null ? '' : String(state.songHead), pxBeat: state.pxBeat.toFixed(2), ghosts: String(options.ghostRows?.length ?? ''), tool: state.tool, snapTicks: String(Math.round(beats() * ppq)), scrollX: String(Math.round(state.scrollX)), hidden: String(list.filter(hasHiddenData).length), mode: state.mode, gridRows: state.mode === 'grid' ? gridList().join(',') : '', gridRowH: String(state.gridRowH), muted: [...state.muted].sort((a, b) => a - b).join(','), gridScrollY: String(Math.round(state.gridScrollY)), stepTicks: String(stepLen()), scrollY: String(Math.round(state.scrollY)), rowH: state.rowH.toFixed(2), snap: state.snap, follow: state.followPaused ? 'paused' : state.follow ? 'on' : 'off', lit: [...state.litNotes].join(','), litKeys: [...litKeysNow()].sort((a, b) => a - b).join(','), selected: [...state.selected].sort((a, b) => a - b).join(',') });
+    Object.assign(panel.dataset, {
+      loop: state.bracket ? `${state.bracket.start}-${state.bracket.end}` : '', playhead: String(Math.round(state.playhead)),
+      songhead: state.songHead == null ? '' : String(state.songHead), pxBeat: state.pxBeat.toFixed(2),
+      ghosts: String(options.ghostRows?.length ?? ''), tool: state.tool, snapTicks: String(Math.round(beats() * ppq)),
+      scrollX: String(Math.round(state.scrollX)), hidden: String(list.filter(hasHiddenData).length),
+      hiddenBars: String(hidden()), mode: state.mode, gridRows: state.mode === 'grid' ? gridList().join(',') : '',
+      gridRowH: String(state.gridRowH), muted: [...state.muted].sort((a, b) => a - b).join(','),
+      gridScrollY: String(Math.round(state.gridScrollY)), stepTicks: String(stepLen()),
+      scrollY: String(Math.round(state.scrollY)), rowH: state.rowH.toFixed(2), snap: state.snap,
+      follow: state.followPaused ? 'paused' : state.follow ? 'on' : 'off', lit: [...state.litNotes].join(','),
+      litKeys: [...litKeysNow()].sort((a, b) => a - b).join(','),
+      selected: [...state.selected].sort((a, b) => a - b).join(','),
+    });
     hint.hidden = !(model.notes.length === 0 && !state.hintDismissed) || state.mode === 'grid';
     markView(false);
     const counts = `${model.notes.length} note${model.notes.length === 1 ? '' : 's'} · ${endBars()} bar${endBars() === 1 ? '' : 's'}`;
@@ -507,6 +523,7 @@ export function openPianoRollLite(blockId, options = {}) {
     c.globalAlpha = 1;
     const endX = xOf(end);
     if (endX < w) { c.fillStyle = t.panel; c.globalAlpha = 0.6; c.fillRect(Math.max(0, endX), 0, w, h); c.globalAlpha = 1; c.fillStyle = endTone(); c.fillRect(Math.round(endX) - 1, 0, 2, h); }
+    shadeHidden(c, t, h);
     if (state.bracket) { c.fillStyle = t.acc; c.globalAlpha = 0.08; c.fillRect(xOf(state.bracket.start), 0, xOf(state.bracket.end) - xOf(state.bracket.start), h); c.globalAlpha = 1; }
     const high = document.body.classList.contains('hc') || document.documentElement.dataset.theme === 'high-contrast';
     if (state.mode !== 'grid') for (const gh of ghostList()) {
@@ -517,7 +534,8 @@ export function openPianoRollLite(blockId, options = {}) {
     for (const note of list) {
       const x = xOf(note.at), width = Math.max(3, (note.length / ppq) * state.pxBeat), y = yOf(note.pitch);
       if (x + width < 0 || x > w || y + state.rowH < 0 || y > h) continue;
-      const fill = options.voiceColor ? shadeOf(options.voiceColor, note.velocity) : velocityColor(note.velocity), selected = state.selected.has(note.index), outside = note.at >= end;
+      const fill = options.voiceColor ? shadeOf(options.voiceColor, note.velocity) : velocityColor(note.velocity);
+      const selected = state.selected.has(note.index), outside = note.at >= end || note.at < windowTick();
       drawPianoRollNote(c, note, { x, y: y + 1, width, height: state.rowH - 2 }, { alpha: (outside ? 0.4 : 1) * (state.groupFilter && note.grp !== state.groupFilter ? 0.3 : 1), fill, shade: shadeHsl(fill, -18), selected, highContrast: high, drum: note.channel === 9 });
       if (note.grp) { c.fillStyle = GROUP_COLORS[(note.grp - 1) % GROUP_COLORS.length]; c.fillRect(x, y + 1, Math.min(3, width), state.rowH - 2); }
       if (state.litNotes.has(note.index)) { c.fillStyle = '#fff'; c.globalAlpha = 0.55; c.fillRect(x, y + 1, width, state.rowH - 2); c.globalAlpha = 1; }
@@ -605,6 +623,12 @@ export function openPianoRollLite(blockId, options = {}) {
       roundRect(c, keyW - 9, y + 4, 4, rh - 8, 2, 2); c.fillStyle = active ? '#9cf04f' : '#1b222b'; if (active) { c.save(); c.shadowColor = '#9cf04f'; c.shadowBlur = 6; c.fill(); c.restore(); } else c.fill();
     });
   }
+  /** The bars that the clip hides at its start, in the shade as what lies behind its end, with a line where the clip begins. */
+  function shadeHidden(c, t, h) {
+    const x = hidden() ? xOf(windowTick()) : 0;
+    if (x <= 0) return;
+    c.fillStyle = t.panel; c.globalAlpha = 0.6; c.fillRect(0, 0, x, h); c.globalAlpha = 1; c.fillStyle = t.ok; c.fillRect(Math.round(x) - 1, 0, 2, h);
+  }
   /** Grid view: one row per sound, one cell per step; a filled cell is shaded by its velocity (soft = light, loud = saturated). */
   function drawSteps(c, t, list, end, w, h) {
     const pitches = gridList(), step = stepLen(), first = Math.max(0, Math.floor(atOf(0) / step)), last = Math.min(Math.ceil(end / step) - 1, Math.ceil(atOf(w) / step)), gap = (step / ppq) * state.pxBeat > 14 ? 2 : (step / ppq) * state.pxBeat > 8 ? 1 : 0;
@@ -655,6 +679,7 @@ export function openPianoRollLite(blockId, options = {}) {
     for (const level of gridLevels(state.pxBeat)) { if (level.kind === 'step') continue; const gs = level.beats * state.pxBeat; c.strokeStyle = level.kind === 'bar' ? t.strong : t.line; c.globalAlpha = level.kind === 'bar' ? 1 : 0.5; c.beginPath(); for (let i = Math.floor(state.scrollX / gs); i * gs - state.scrollX < w; i++) { const x = Math.round(i * gs - state.scrollX) + 0.5; c.moveTo(x, 0); c.lineTo(x, h); } c.stroke(); c.globalAlpha = 1; }
     const endX = xOf(end);
     if (endX < w) { c.fillStyle = t.panel; c.globalAlpha = 0.6; c.fillRect(Math.max(0, endX), 0, w, h); c.globalAlpha = 1; c.fillStyle = endTone(); c.fillRect(Math.round(endX) - 1, 0, 2, h); }
+    shadeHidden(c, t, h);
     if (state.bracket) { c.fillStyle = t.acc; c.globalAlpha = 0.08; c.fillRect(xOf(state.bracket.start), 0, xOf(state.bracket.end) - xOf(state.bracket.start), h); c.globalAlpha = 1; }
     const px = xOf(state.playhead);
     if (px >= 0 && px <= w) { c.fillStyle = t.ok; c.fillRect(Math.round(px), 0, 1, h); }
@@ -924,7 +949,7 @@ export function openPianoRollLite(blockId, options = {}) {
     let longer = '';
     if (extend && bars > endBars()) {
       // only the placement that is open gets longer; every other place where the clip is used in the song stays as it is
-      const plan = extendedParts((flat().nodes.find((n) => n.id === node.id) ?? node).parts, bars);
+      const plan = extendedParts((flat().nodes.find((n) => n.id === node.id) ?? node).parts, bars - hidden());
       await edit([{ type: 'setParts', block: node.id, parts: plan.parts }]);
       longer = plan.clamped ? ', the clip is longer now (up to the next place where it is used)' : ', the clip is longer now';
     }
@@ -1041,7 +1066,7 @@ export function openPianoRollLite(blockId, options = {}) {
   };
   const liveRows = () => {
     if (liveFor !== model || liveRevision !== audition.preview.revision || liveMuted !== mutedSig()) {
-      liveCache = audition.preview.transform(rows().filter((n) => !state.muted.has(n.pitch)));
+      liveCache = audition.preview.transform(absolute(model).filter((n) => !state.muted.has(n.pitch)));   // the pieces of a tied note: the preview knows who strikes them again
       liveFor = model; liveRevision = audition.preview.revision; liveMuted = mutedSig();
     }
     return swungRows(liveCache);
@@ -1097,7 +1122,7 @@ export function openPianoRollLite(blockId, options = {}) {
     const bar = (options.pseudo && !options.derived) || state.player ? null : songBarNow();   // a sequencer row (pseudo clip) is not placed in the song; the read-only view of a pipeline clip is
     // notes whose clips have places inside a bar are placed by another midi-clip
     const spot = bar == null || loose ? undefined : patternBeatAt(S.doc?.blocks ?? [], placed().id, bar, barBeats());
-    const tick = bar == null ? null : spot === undefined ? clipTickAt(placed().parts, bar, time, restarts(placed().params)) : spot === null ? null : Math.round(spot * ppq);
+    const tick = bar == null ? null : spot === undefined ? clipTickAt(placed().parts, bar, time, restarts(placed().params), hidden()) : spot === null ? null : Math.round(spot * ppq);
     if (tick !== state.songHead) { state.songHead = tick; if (tick != null) follow(tick); requestDraw(); }
     songFrame = requestAnimationFrame(songRun);
   };
@@ -1170,9 +1195,12 @@ export function openPianoRollLite(blockId, options = {}) {
     return ghostSources().map((src, i) => {
       loadGhost(src);
       const srcPpq = Number.parseInt(src.params.ppq ?? '', 10) || 1_000_000;
-      let m; try { m = parse(isRollable(src) ? src.params.notes : builtGhosts.get(src.id) || '', srcPpq, ticksOfClip(src, srcPpq)); } catch { return null; }
-      const barOffset = clipOffsetBars(src) - myOffset, factor = ppq / srcPpq;
-      const notes = absolute(m).map((nn) => ({ pitch: nn.pitch, at: nn.at * factor + time.start(1 + barOffset), length: Math.max(1, nn.length * factor), velocity: nn.velocity }));
+      const own = isRollable(src), bars = ticksOfClip(src, srcPpq);
+      let m; try { m = parse(own ? src.params.notes : builtGhosts.get(src.id) || '', srcPpq, bars); } catch { return null; }
+      // the bars that this clip hides come in front of its place in the song; those of the other one are not heard, and what the server gives is without them
+      const barOffset = clipOffsetBars(src) - myOffset + hidden(), factor = ppq / srcPpq;
+      const heard = own ? windowRows(absolute(m), src.params, bars) : absolute(m), first = time.start(1 + barOffset);
+      const notes = heard.map((nn) => ({ pitch: nn.pitch, at: nn.at * factor + first, length: Math.max(1, nn.length * factor), velocity: nn.velocity }));
       return { clipId: src.id, title: src.title, chordSource: Boolean(src.params.chords || src.params.melody), color: GHOST_COLORS[i % GHOST_COLORS.length], notes };
     }).filter(Boolean);
   }
@@ -1546,7 +1574,7 @@ export function openPianoRollLite(blockId, options = {}) {
     stopPlayback(false);
     // the left edge of the view is a place in the clip: the song position is where the clip is placed plus that place (the first placement of the clip)
     const part = options.pseudo ? null : (flat().nodes.find((n) => n.id === node.id) ?? node).parts?.[0];
-    const local = state.scrollX / state.pxBeat, at = part?.at ?? 1;
+    const local = Math.max(0, state.scrollX / state.pxBeat - windowTick() / ppq), at = part?.at ?? 1;
     const seconds = songChanges() && part ? songPlaces().secondsAt(at) + clock().secondsAt(local)
       : songSeconds({ placedAtBar: at, localBeats: local, beatsPerBar: barBeats(), bpm: bpm() });
     try { await playSong(take, seconds); } catch (error) { toast(error.message); }

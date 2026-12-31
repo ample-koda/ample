@@ -38,6 +38,7 @@ public sealed partial class FuseChainHost
 
     // the song a Play is on its way for (its settings are read, or the engine opens it): nothing sounds yet, so the window's general stop does not see it
     private SongDocument? pendingSong;
+    private int stops;   // counted by Stop: a tree that is made again for one that was stopped does not come
     private int playCancels;   // counted by CancelPendingPlay, looked at by the live tree after it prepared its notes
 
     /// <summary>The person stops, or closes a song: a Play that has not sounded yet is given up. Not part of the stop the host asks for itself when it starts.</summary>

@@ -109,7 +109,8 @@ public static partial class Queries
     {
         if (doc.Helpers.Count == 0) return null;
         string raw = Line(doc, line);
-        int hash = NotePipeline.CommentStart(raw);
+        IReadOnlyList<bool> note = Comments.InNoteLanguage(string.Join('\n', doc.Lines));
+        int hash = NotePipeline.CommentStart(raw, line >= 1 && line <= note.Count && note[line - 1]);
         if (hash >= 0 && col - 1 > hash) return null;
         string? word = WordAt(raw, col);
         return word is null ? null : doc.Helpers.FirstOrDefault(h => string.Equals(h.Name, word, StringComparison.OrdinalIgnoreCase));
@@ -156,6 +157,7 @@ public static partial class Queries
         bool inString = false;
         for (int i = 0; i < chars.Length; i++)
         {
+            if (Quotes.EscapeFrom4(line, ref i, inString)) { chars[i - 1] = chars[i] = ' '; continue; }
             if (chars[i] == '"') { inString = !inString; chars[i] = ' '; }
             else if (inString) chars[i] = ' ';
             else if (chars[i] == '#' && !(i > 0 && char.IsLetterOrDigit(line[i - 1]))) { for (int k = i; k < chars.Length; k++) chars[k] = ' '; break; }
@@ -317,6 +319,7 @@ public static partial class Queries
         for (int i = 0; i < before.Length; i++)
         {
             char c = before[i];
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (c == '"') { inString = !inString; continue; }
             if (inString) continue;
             if (c == '#' && !(i > 0 && char.IsLetterOrDigit(before[i - 1]))) { int eol = before.IndexOf('\n', i); if (eol < 0) return null; i = eol; continue; }
@@ -864,9 +867,14 @@ public static partial class Queries
         List<string> words = [];
         System.Text.StringBuilder current = new();
         bool quoted = false, has = false;
-        foreach (char ch in inside)
+        for (int i = 0; i < inside.Length; i++)
         {
-            if (quoted)
+            char ch = inside[i];
+            if (Quotes.Escape(inside, ref i, quoted))
+            {
+                current.Append(inside[i]);
+            }
+            else if (quoted)
             {
                 if (ch == '"')
                 {

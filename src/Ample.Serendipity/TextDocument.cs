@@ -120,7 +120,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
             views.SelectedIndex = 0;
             Tracker.StatusChanged += line => StatusChanged?.Invoke(line);
             editor.TextChanged += (_, _) => Tracker.Controller.Refresh();
-            editor.Assist = new SongLanguage(session.Spec, session.Parse) { TrackerFile = relativePath.Replace('\\', '/') };
+            editor.Assist = new SongLanguage(session.Spec, session.Parse, session.NoteOptions) { TrackerFile = relativePath.Replace('\\', '/') };
             editor.AssistStatus += line => StatusChanged?.Invoke(line);
             editor.TextReplaced += (next, description) => RestoreText(next, description);
             Tracker.Controller.Changed += ShowTrackerIssues;
@@ -132,7 +132,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
             // plan A11: a component file gets the language help of the editor (IntelliSense, hover, go to definition, rename, quick actions) and its problems, as in the web
             componentFile = true;
             editor.Assist = new SongLanguage(
-                session.Spec, t => ComponentFileLanguage.Parse(session, t), null, ComponentFileLanguage.AttributeCompletions);
+                session.Spec, t => ComponentFileLanguage.Parse(session, t), session.NoteOptions, null, ComponentFileLanguage.AttributeCompletions);
             editor.AssistStatus += line => StatusChanged?.Invoke(line);
             editor.TextReplaced += (next, description) => RestoreText(next, description);
             checkTimer.Tick += (_, _) =>

@@ -147,7 +147,8 @@ test('a new project shows its own plan first, what changed since is shown again,
   const write = (note: string, manifest = '{}') => {
     const entry = (name: string, role: string, text: string) => `#entry ${JSON.stringify({ path: name, role, encoding: 'text', sha256: sha(text), size: text.length, mediaType: 'text/plain',
       originalName: name, originalPath: name, trailingNewline: true, bodyBytes: text.length + 1 })}\n|${text}#end\n`;
-    fs.writeFileSync(file, `#AMPLETX 1\n#kind full\n#manifest ${manifest}\n${entry('in.amplet', 'song', 'composition "x" { ample 4  tempo 100  master-seed 1 }\n')}${entry('notes/a.txt', 'source', note)}#endpackage\n`);
+    const song = entry('in.amplet', 'song', 'composition "x" { ample 4  tempo 100  master-seed 1 }\n');
+    fs.writeFileSync(file, `#AMPLETX 1\n#kind full\n#manifest ${manifest}\n${song}${entry('notes/a.txt', 'source', note)}#endpackage\n`);
   };
   const applied: string[] = [];
   page.on('request', (r) => { if (r.url().includes('/api/tx/import/apply')) applied.push(r.postData() ?? ''); });

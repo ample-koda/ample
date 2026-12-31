@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ample.Plugins.Glue;
 
@@ -83,20 +84,52 @@ public sealed class GlueResetTests
         Assert.Equal(0, FakeVst3Plugin.References);
     }
 
-    // Pins: CHOW Tape Model as VST3 lost the sound of its azimuth at every jump, because it was switched off and on; now only a plugin that sounds on after the first way is
+    // Pins: CHOW Tape Model as VST3 lost the sound of its azimuth at every jump, because it was switched off and on. A plugin that sounds on after the first way was still switched off
+    // and on, and went on without the sound of a value it shows; it is made again now
     [Theory]
-    [InlineData("", false, 1, 1)]
-    [InlineData("processing", true, 1, 1)]
-    [InlineData("activate", true, 2, 1)]
-    public void A_VST3_plugin_is_switched_off_only_when_it_still_sounds(string forgets, bool drones, int started, int made)
+    [InlineData("", false, 1)]
+    [InlineData("processing", true, 1)]
+    [InlineData("activate", true, 2)]
+    public void A_VST3_plugin_that_still_sounds_is_made_again_and_never_switched_off_and_on(string forgets, bool drones, int made)
     {
         using GlueOnPipes glue = Start("vst3");
         FakeVst3Plugin.Forgets = forgets;
         FakeVst3Plugin.Voice.Drones = drones;
         glue.Block([]);
         Jump(glue);
-        Assert.All(glue.Block([]), v => Assert.Equal(0, v));
-        Assert.Equal((started, made), (FakeVst3Plugin.Started, FakeVst3Plugin.Made));
+        glue.Block([]);
+        Assert.Equal((made, made), (FakeVst3Plugin.Started, FakeVst3Plugin.Made));
+    }
+
+    // Pins: a plugin that was slow, or whose echoes lie far apart, counted as silent when the last block before the limit of time was
+    [Theory]
+    [InlineData("clap")]
+    [InlineData("vst3")]
+    public void A_short_silence_between_two_echoes_is_not_the_end_of_the_sound(string format)
+    {
+        using GlueOnPipes glue = Start(format);
+        Voice(format).EchoEvery = Second / 2;
+        Voice(format).Works = TimeSpan.FromMilliseconds(30);
+        glue.Block([]);
+        Jump(glue);
+        glue.Block([]);
+        Assert.Equal(2, Made(format));
+    }
+
+    // Pins: what the plugin answered was not looked at: one that did not go on was silent, and so counted as cleared
+    [Theory]
+    [InlineData(true, 0, 2)]
+    [InlineData(false, 1, 1)]
+    public void A_VST3_plugin_whose_sound_does_not_go_on_is_made_again(bool refuses, int answers, int made)
+    {
+        nint factory = FakeVst3Plugin.Fresh();
+        FakeVst3Plugin.ProcessingAnswer = answers;   // from its start on: that is how this plugin answers, and no failure
+        using GlueOnPipes glue = new("vst3", () => Vst3Backend.OpenFactory(factory));
+        glue.Block([]);
+        FakeVst3Plugin.RefusesToGoOn = refuses;
+        Jump(glue);
+        glue.Block([]);
+        Assert.Equal(made, FakeVst3Plugin.Made);
     }
 
     // Pins: a jump that could not clear a plugin with a menu open made the next one switch it off and on, where CHOW Tape Model loses the sound of its azimuth
@@ -183,6 +216,7 @@ public sealed class GlueResetTests
         using GlueOnPipes glue = Start("vst3");
         Set(glue, 0.2);
         glue.Block([]);
+        FakeVst3Plugin.Carried = 0.9;
         glue.Send(new JsonObject { ["type"] = "state.set", ["data"] = "AAAA" });
         FakeVst3Plugin.Voice.Drones = true;
         FakeVst3Plugin.Blocks.Clear();
@@ -199,12 +233,89 @@ public sealed class GlueResetTests
         Assert.Equal([(7u, 0.6)], FakeVst3Plugin.Blocks.SelectMany(b => b));
     }
 
+    // Pins: a preset chosen in the window went away when the plugin was made again at a jump: the state of before came back, and the values of before over it.
+    // A value the plugin still says, and one that waits for its block, are as new as the preset
+    [Theory]
+    [InlineData(0.9, false, "")]
+    [InlineData(0.2, false, "0.2")]
+    [InlineData(0.9, true, "0.6")]
+    public void A_plugin_that_is_made_again_has_the_preset_that_was_chosen_in_it(double says, bool waits, string over)
+    {
+        using GlueOnPipes glue = Start("vst3", live: true);   // as every plugin with a window
+        glue.Send(new JsonObject { ["type"] = "state.set", ["data"] = "AAAA" });
+        Set(glue, 0.2);
+        glue.Block([]);
+        FakeVst3Plugin.Sound = [9, 9];
+        FakeVst3Plugin.Choose(says);
+        if (waits) Set(glue, 0.6);
+        Assert.True(HasData(glue));
+        FakeVst3Plugin.Voice.Drones = true;
+        if (!waits) glue.Block([]);
+        FakeVst3Plugin.Blocks.Clear();
+        Jump(glue);
+        glue.Block([]);
+        Assert.Equal(2, FakeVst3Plugin.Made);
+        Assert.Equal([9, 9], FakeVst3Plugin.Sound);
+        Assert.Equal(over, string.Join(' ', FakeVst3Plugin.Blocks.SelectMany(b => b).Select(b => b.Value.ToString(CultureInfo.InvariantCulture)).Distinct()));
+    }
+
+    // A build of a tracker clears its plugins at its start. One that is made again there gets the state and the values of the song, whatever it says of itself: only where it plays live can
+    // a preset have been chosen in it
+    [Theory]
+    [InlineData(false, false, "1, 2")]
+    [InlineData(false, true, "1, 2")]
+    [InlineData(true, false, "9, 9")]
+    [InlineData(true, true, "9, 9")]
+    public void Only_a_plugin_that_plays_live_is_made_again_with_its_own_state(bool live, bool asked, string state)
+    {
+        nint made = FakeVst3Plugin.Fresh();
+        using GlueOnPipes glue = new(
+            "vst3",
+            () => Vst3Backend.OpenFactory(made),
+            new JsonObject { ["live"] = live, ["state"] = Convert.ToBase64String([1, 2]), ["params"] = new JsonObject { ["7"] = 0.2 } });
+        FakeVst3Plugin.Sound = [9, 9];
+        FakeVst3Plugin.Choose(0.9);
+        FakeVst3Plugin.Restart(4);   // it says that its values changed
+        if (asked)
+        {
+            glue.Send(new JsonObject { ["type"] = "state.get" });
+            Assert.Equal([9, 9], Convert.FromBase64String((string)glue.Wait("state")["data"]!)[^2..]);   // the answer is what the plugin has now, in a build too
+        }
+
+        FakeVst3Plugin.Voice.Drones = true;
+        Jump(glue);
+        glue.Block([]);
+        Assert.Equal(2, FakeVst3Plugin.Made);
+        Assert.Equal(state, string.Join(", ", FakeVst3Plugin.Sound));
+        Assert.Equal(0.2, FakeVst3Plugin.Blocks.SelectMany(b => b).Last().Value);   // the song's value goes over it, no block had taken it
+    }
+
+    // Pins: a value of before a state that was given stays when the plugin still says it: its state does not carry it
+    [Theory]
+    [InlineData(0.2, "0.2")]
+    [InlineData(0.9, "")]
+    public void A_plugin_that_is_made_again_keeps_a_knob_its_state_does_not_carry(double says, string over)
+    {
+        using GlueOnPipes glue = Start("vst3");
+        Set(glue, 0.2);
+        glue.Block([]);
+        FakeVst3Plugin.Choose(says);
+        glue.Send(new JsonObject { ["type"] = "state.set", ["data"] = "AAAA" });
+        FakeVst3Plugin.Voice.Drones = true;
+        glue.Block([]);
+        FakeVst3Plugin.Blocks.Clear();
+        Jump(glue);
+        glue.Block([]);
+        Assert.Equal(2, FakeVst3Plugin.Made);
+        Assert.Equal(over, string.Join(' ', FakeVst3Plugin.Blocks.SelectMany(b => b).Select(b => b.Value.ToString(CultureInfo.InvariantCulture)).Distinct()));
+    }
+
     private static void Set(GlueOnPipes glue, double value) => glue.Send(new JsonObject { ["type"] = "param", ["id"] = "7", ["value"] = value });
 
-    private static GlueOnPipes Start(string format)
+    private static GlueOnPipes Start(string format, bool live = false)
     {
         nint made = format == "clap" ? FakeClapPlugin.Fresh() : FakeVst3Plugin.Fresh();
-        return new GlueOnPipes(format, () => format == "clap" ? ClapBackend.OpenEntry(made) : Vst3Backend.OpenFactory(made));
+        return new GlueOnPipes(format, () => format == "clap" ? ClapBackend.OpenEntry(made) : Vst3Backend.OpenFactory(made), live ? new JsonObject { ["live"] = true } : null);
     }
 
     private static FakeVoice Voice(string format) => format == "clap" ? FakeClapPlugin.Voice : FakeVst3Plugin.Voice;

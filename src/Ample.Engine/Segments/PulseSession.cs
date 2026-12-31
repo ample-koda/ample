@@ -377,6 +377,7 @@ public sealed partial class PulseSession : IDisposable
         // the host's own folder (never one a song names) when it gave one; the project's private folder otherwise
         CheckpointDisk disk = new(options.CheckpointFolder ?? Path.Combine(projectRoot, ".ample", "pulse-state"), options.CheckpointBytes ?? 8L << 30);
 
+        racks?.Blocks.OfSong(doc.Blocks.Where(b => SegmentPlanner.IsPluginBlock(b.Type)).Select(b => b.Name));
         PluginPlay.Start[] canPlay = [];
         // exact and dynamic: the bake in two, the notes and curves first (about a second on Transcendence), the takes after them (Plaits, STK: 6 s on one thread); the
         // follows with no take under them are measured while the takes are made (EarlyFollows). Not with a float block: a float take is read where the planner's own

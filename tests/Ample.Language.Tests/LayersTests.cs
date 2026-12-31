@@ -7,7 +7,7 @@ public sealed class LayersTests
         + "midi-clip n at 1 for 8 {\n  notes 1:0:1:60:90\n}\n\nsynth lead at 3 for 2, 7 for 2 {\n  from n.notes -> notes\n}\n\nsynth alone {\n}\n\n"
         + "mixer mix {\n  inputs 6\n  from lead.audio -> audio1\n  from alone.audio -> audio2\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
 
-    private static SongEditContext Context => new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec));
+    private static SongEditContext Context => new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec), () => new ParseOptions());
 
     [Theory]
     [InlineData("synth")]

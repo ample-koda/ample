@@ -158,6 +158,7 @@
       "name": "curves",
       "type": "text",
       "default": "follow",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "follow",

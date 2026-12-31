@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Ample.Audio.Streaming;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -23,6 +24,23 @@ public sealed partial class StudioAudioOutput
     private int missedBefore;   // under the gate: the buffers missed in this session by the outputs before the open one
     private LatencyStep openStep;   // under the gate: how the device was opened
     private int watching;
+    private int openings;   // under the gate: goes up each time a device is opened
+
+    /// <summary>
+    /// Gets or sets whether the thread of the normal output is raised (<see cref="AudioThreadRaise"/>) from the next time the device opens. Off: the normal
+    /// priority, to compare; a Studio started with AMPLE_AUDIO_THREAD=normal starts with it off. "Small buffers" and "Exclusive" have a thread of their own
+    /// (<see cref="LowLatencyOutput"/>), which is always raised: this does not switch that off.
+    /// </summary>
+    public static bool RaiseSongThread { get; set; } = Environment.GetEnvironmentVariable("AMPLE_AUDIO_THREAD") != "normal";
+
+    /// <summary>Gets what was done for the thread that fills the open device (<see cref="AudioThreadState.None"/>: closed, or not played yet).</summary>
+    public AudioThreadState AudioThread
+    {
+        get
+        {
+            lock (gate) return output is LowLatencyOutput low ? low.ThreadState : provider?.ThreadState ?? AudioThreadState.None;
+        }
+    }
 
     /// <summary>Raised (on any thread, outside the gate) when the device went away under the live sounds, or another device or rate is needed: they must be made again.</summary>
     public event Action? LiveLost;
@@ -80,7 +98,26 @@ public sealed partial class StudioAudioOutput
     {
         get
         {
-            lock (gate) return live && PlaysOther && openStep != governor.Current;
+            lock (gate) return BuffersWaitUnderGate;
+        }
+    }
+
+    private bool BuffersWaitUnderGate => live && PlaysOther && openStep != governor.Current;
+
+    /// <summary>
+    /// Gets the open output, or null while it is closed. It waits for a device that opens or closes: not for each frame of a window, and never on the thread of
+    /// the device.
+    /// </summary>
+    public OpenOutput? Now
+    {
+        get
+        {
+            lock (gate)
+            {
+                return mix is { } m
+                    ? new OpenOutput(openings, openId, m.SampleRate, live, DeviceWaits, BuffersWaitUnderGate, Report()) { Thread = AudioThread }
+                    : null;
+            }
         }
     }
 
@@ -144,6 +181,21 @@ public sealed partial class StudioAudioOutput
     /// <returns>True when it plays.</returns>
     public bool Has(IAudioVoice voice) => mix is { } m && m.Contains(voice);
 
+    /// <summary>Gets what stands for the device that is open, or null: another one after it is another object.</summary>
+    internal object? Current => mix;
+
+    /// <summary>
+    /// Whether nobody reads a voice any more: its device went away, or it ended. It does not come back. A buffer that was on its way is done when this says so, so the voice can
+    /// be disposed of. It can wait for a device that opens or closes: never on the thread of the device.
+    /// </summary>
+    /// <param name="voice">A voice that was added.</param>
+    /// <returns>True when it is not read.</returns>
+    public bool IsUnread(IAudioVoice voice)
+    {
+        if (Has(voice)) return false;
+        lock (gate) return !Has(voice);   // a close holds the gate until the last buffer is done
+    }
+
     /// <summary>Tells the output that the device of the settings changed: the live sounds move to it when nothing else plays.</summary>
     private void DeviceChosen()
     {
@@ -168,6 +220,7 @@ public sealed partial class StudioAudioOutput
             {
                 next.Init(TakeProvider(made));
                 output = next;
+                openings++;
                 if (next is LowLatencyOutput low)
                 {
                     low.PlaybackStopped += Stopped;
@@ -176,6 +229,7 @@ public sealed partial class StudioAudioOutput
                 else
                 {
                     Load.QueueMs = 0;
+                    if (RaiseSongThread) provider?.RaiseThread();   // LowLatencyOutput has its own thread, in the audio class already
                 }
 
                 Load.Reset(Math.Clamp(LatencyMs, 10, 500));
@@ -209,13 +263,17 @@ public sealed partial class StudioAudioOutput
             provider = null;
         }
 
+        // the next output may be the normal one, which asks for its whole buffer before it starts: the short rings fill up for it while the device opens
+        Load.QueueMs = 0;
         (IWavePlayer? oldOutput, MMDevice? oldDevice) = (output, device);
+        started = false;
         if (live) missedBefore += oldOutput is LowLatencyOutput gone ? gone.Missed : Load.Dropouts;   // the count of the person goes on through a fallback
         output = null;
         device = null;
         LetGo(oldOutput, oldDevice);   // first the old one: exclusive mode needs the device to itself
         try
         {
+            Opening?.Invoke();
             device = AudioDevices.Open(id);
             WaveFormat format;
             using (AudioClient probe = device.AudioClient) format = probe.MixFormat;
@@ -225,6 +283,7 @@ public sealed partial class StudioAudioOutput
                 openId = device.ID;
                 if (ReferenceEquals(id, deviceId)) openWanted = id;   // a step back opens the same device again
                 output!.Play();
+                started = true;
                 return true;
             }
         }
@@ -233,7 +292,9 @@ public sealed partial class StudioAudioOutput
             // no device, or it refuses every way: closed below
         }
 
+        bool song = !kept.OnlyLive;
         Close(wait: true);
+        if (song) Interlocked.Exchange(ref gaveUp, 1);   // it sits in a mix nobody reads: it ends on the next look, also when a device is open again by then
         return false;
     }
 
@@ -290,24 +351,22 @@ public sealed partial class StudioAudioOutput
     }
 
     // the device went away under the live output, on its thread: this only hands the work on
-    private void Stopped(object? sender, StoppedEventArgs e) => ThreadPool.QueueUserWorkItem(_ =>
+    private void Stopped(object? sender, StoppedEventArgs e) => ThreadPool.QueueUserWorkItem(_ => ReopenOrGiveUp(sender));
+
+    /// <summary>A player with a watch of its own stopped by itself: the device is opened again, and given up when that fails.</summary>
+    /// <param name="sender">The player that stopped.</param>
+    internal void ReopenOrGiveUp(object? sender)
     {
         lock (gate)
         {
             if (disposed || !ReferenceEquals(sender, output)) return;
-            if (!Reopen(DeviceId))
-            {
-                live = false;   // the next request of a live sound starts a new session
-                StopWatching();
-            }
-            else
-            {
-                return;
-            }
+            if (Reopen(DeviceId)) return;
+            live = false;   // the next request of a live sound starts a new session
+            StopWatching();
         }
 
         LiveLost?.Invoke();
-    });
+    }
 
     private OutputLatencyReport Report()
     {

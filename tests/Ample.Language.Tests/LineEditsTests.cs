@@ -16,7 +16,7 @@ public sealed class LineEditsTests
 
     private const string Head = "composition \"lines\" { ample 3  tempo 120  master-seed 1 }\n\n";
 
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     [Fact]
     public void No_shared_case_leaves_an_error_that_the_song_did_not_have()

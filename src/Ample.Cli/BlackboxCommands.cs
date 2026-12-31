@@ -58,6 +58,7 @@ internal static class BlackboxCommands
         export.SetAction(async (p, t) => await Run(output, p.GetValue(project), false, async (open, journal, bus) =>
         {
             IReadOnlyList<JournalRecord> all = await journal.ReadAllAsync(t);
+            // security-ok: an export to the file the person names
             await File.WriteAllLinesAsync(p.GetValue(file)!, all.Select(r => $"{r.Seq}\t{r.At:O}\t{r.Actor}\t{r.Phase}\t{r.Kind}\t{r.PayloadJson}\t{r.PreImageJson}\t{r.Error}"), t);
             output.WriteLine($"Exported {all.Count.ToString(CultureInfo.InvariantCulture)} record(s) to {p.GetValue(file)}");
             return 0;
@@ -70,6 +71,12 @@ internal static class BlackboxCommands
             if (r is null)
             {
                 output.WriteLine($"AMP5231: there is no start record {p.GetValue(seq).ToString(CultureInfo.InvariantCulture)}.");
+                return 1;
+            }
+
+            if (NewFiles.ChangedNothing(r, await journal.ReadAllAsync(t)))
+            {
+                output.WriteLine($"AMP5231: record {r.Seq.ToString(CultureInfo.InvariantCulture)} was refused and changed nothing; there is nothing to restore.");
                 return 1;
             }
 

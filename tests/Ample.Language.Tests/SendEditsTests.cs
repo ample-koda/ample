@@ -11,7 +11,7 @@ public sealed class SendEditsTests
         + "mixer mix {\n  inputs 2\n  gains \"0 -3\"\n  from beat.audio -> audio1\n  from bass.audio -> audio2\n}\n\n"
         + "master out {\n  from mix.audio -> audio\n}\n";
 
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     [Fact]
     public void A_send_is_read_from_its_lane_and_a_second_lane_shares_the_bus()

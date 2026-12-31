@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Ample.Audio.Streaming;
 using Ample.Language;
 
 namespace Ample.Serendipity.MidiLive;
@@ -95,9 +96,11 @@ public static class ClipOutNotes
         string? written = block.Parameters.LastOrDefault(p => p.Name == "notes")?.Value;
         int ppq = StructuredMidiNotes.MicrobeatsPerBeat;
         string text;
+        bool worked = false;
         if (made?.GetValueOrDefault(clip) is { } evaluated)
         {
             text = evaluated;
+            worked = true;
         }
         else if (written is not null && NotePipeline.IsExpression(written))
         {
@@ -105,26 +108,58 @@ public static class ClipOutNotes
         }
         else
         {
-            text = written ?? NoteFlow.ShorthandOf(block, AmpleVersions.Of(doc), bars)?.Text ?? string.Empty;
+            text = ClipWindow.Seen(doc.Project, block) ?? NoteFlow.ShorthandOf(block, AmpleVersions.Of(doc), bars)?.Text ?? string.Empty;
             string scale = block.Parameters.LastOrDefault(p => p.Name == "ppq")?.Value.Trim() ?? string.Empty;
             if (written is not null && int.TryParse(scale, NumberStyles.None, CultureInfo.InvariantCulture, out int ticks) && ticks > 0) ppq = ticks;
         }
 
         List<(double At, double Length, int Pitch, int Velocity)> own = Joined(text.Trim().Trim('"'), ppq, bars);
+        // a list as it is written begins again at every clip with `placements restart`; what was worked out (made, a melody, chords) has that in it
+        List<SungNote> notes = Placed(doc, block, own, written is not null && !worked && ClipPlaces.Restarts(block));
+        return (notes, notes.Count == 0 ? "The clip has no notes." : null);
+    }
+
+    /// <summary>Puts the notes of a clip where its clips are in the song: they go on in the next clip, as in the build, or begin again there.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The midi-clip.</param>
+    /// <param name="own">Its notes, in beats from its first clip.</param>
+    /// <param name="again">Whether every clip begins with the first note.</param>
+    /// <returns>The notes in beats of the song, in order; at most <see cref="Most"/>.</returns>
+    internal static List<SungNote> Placed(AmpleDocument doc, BlockNode block, List<(double At, double Length, int Pitch, int Velocity)> own, bool again)
+    {
         List<SungNote> notes = [];
-        IReadOnlyList<Part> parts = block.Parts.Count > 0 ? block.Parts : [new Part(1, 9999, string.Empty)];
-        foreach (Part part in parts)
+        foreach ((double origin, double start, double end) in Windows(doc, block, again))
         {
-            double start = SongPlaces.QuartersAt(doc.Project, part.At), end = SongPlaces.QuartersAt(doc.Project, part.At + part.Length);
             foreach ((double at, double length, int pitch, int velocity) in own)
             {
-                if (start + at >= end || notes.Count >= Most) continue;
-                notes.Add(new SungNote(start + at, Math.Min(end, start + at + length), pitch, velocity));
+                double from = origin + at;
+                if (from < start - 1e-9 || from >= end || notes.Count >= Most) continue;
+                notes.Add(new SungNote(from, Math.Min(end, from + length), pitch, velocity));
             }
         }
 
         notes.Sort((a, b) => a.From.CompareTo(b.From));
-        return (notes, notes.Count == 0 ? "The clip has no notes." : null);
+        return notes;
+    }
+
+    // where the notes of a clip count from and the time in which they are sent, in beats of the song: every clip of its own, or the clips with the bars between them when they sound (GapNotes)
+    private static List<(double Origin, double Start, double End)> Windows(AmpleDocument doc, BlockNode block, bool again)
+    {
+        double At(int bar) => SongPlaces.QuartersAt(doc.Project, bar);
+        if (block.Parts.Count == 0) return [(At(1), At(1), At(10_000))];
+        List<Part> parts = [.. block.Parts.OrderBy(p => p.At)];
+        if (again) return [.. parts.Select(p => (At(p.At), At(p.At), At(p.At + p.Length)))];
+        double origin = At(parts[0].At);
+        if (!GapNotes.SilencesIn(block, AmpleVersions.Of(doc))) return [(origin, origin, At(parts.Max(p => p.At + p.Length)))];
+        List<(double Origin, double Start, double End)> made = [];
+        foreach (Part part in parts)
+        {
+            // a clip right behind another: a note goes on over the edge
+            if (made.Count > 0 && At(part.At) <= made[^1].End) made[^1] = made[^1] with { End = Math.Max(made[^1].End, At(part.At + part.Length)) };
+            else made.Add((origin, At(part.At), At(part.At + part.Length)));
+        }
+
+        return made;
     }
 
     // the notes of a text in beats; the pieces of a note that was cut at the bar lines are one note again, so a synth does not strike it at every bar
@@ -215,17 +250,32 @@ public sealed class NotesOut(IReadOnlyList<SungNote> notes, int channel, ClockOu
                 sounding.RemoveAt(same);
             }
 
+            sounding.Add(note);   // before it goes out: when the sending fails halfway the synth may hold it, and a note-off too many does nothing
             send([(byte)(0x90 | (channel - 1)), (byte)note.Pitch, (byte)note.Velocity]);
-            sounding.Add(note);
         }
     }
 
-    /// <summary>Lets go of every note.</summary>
+    /// <summary>Lets go of every note. When one cannot be let go of the others still are, that one is kept for the next time, and then the fault is thrown.</summary>
     public void End()
     {
-        foreach (SungNote note in sounding) Off(note.Pitch);
-        sounding.Clear();
         running = false;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failed = null;
+        for (int i = sounding.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                Off(sounding[i].Pitch);
+                sounding.RemoveAt(i);
+            }
+#pragma warning disable CA1031 // thrown again below, after the other notes
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                failed ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+
+        failed?.Throw();
     }
 
     private void Off(int pitch) => send([(byte)(0x80 | (channel - 1)), (byte)pitch, 0]);
@@ -389,11 +439,17 @@ public sealed class MidiOutEngine : IDisposable
         private readonly ClockOut? clock;
         private readonly List<NotesOut> clips;
         private readonly long delay;
+        private readonly long again;
+        private (bool Playing, int Jump)? failed;   // where the song was when it failed: nothing is sent until it starts, stops or jumps
+        private bool holds;   // whether something could not be let go of
+        private long next;   // when that is tried again
+        private bool told;
 
         public Line(MidiOutLine wanted, IMidiPorts ports, double frequency)
         {
             Wanted = wanted;
             delay = (long)(wanted.DelayMs * frequency / 1000);
+            again = (long)frequency;
             void Send(ReadOnlySpan<byte> message) => ports.Send(wanted.Port, message);
             clock = wanted.Clock ? new ClockOut(Send) : null;
             clips = [.. wanted.Clips.Select(c => new NotesOut(c.Notes, c.Channel, Send))];
@@ -401,16 +457,55 @@ public sealed class MidiOutEngine : IDisposable
 
         public MidiOutLine Wanted { get; }
 
+        // one output that fails does not end the others, nor the thread; what it holds is let go of, or a synth outside goes on sounding
         public void Run(SongPlace place, long now)
         {
-            clock?.Run(place, now - delay);
-            foreach (NotesOut clip in clips) clip.Run(place, now - delay);
+            if (holds && now >= next)
+            {
+                End();
+                next = now + again;
+            }
+
+            if (failed == (place.Playing, place.Jump)) return;
+            failed = null;
+            if (Try(() => Send(place, now - delay)))
+            {
+                holds = false;   // the start or the jump let go of what was left: trying that again would cut the notes that play now
+                return;
+            }
+
+            failed = (place.Playing, place.Jump);
+            End();
+            next = now + again;
         }
 
         public void End()
         {
-            clock?.End();
-            foreach (NotesOut clip in clips) clip.End();
+            holds = clock is not null && !Try(clock.End);
+            foreach (NotesOut clip in clips) holds |= !Try(clip.End);
+        }
+
+        private void Send(SongPlace place, long now)
+        {
+            clock?.Run(place, now);
+            foreach (NotesOut clip in clips) clip.Run(place, now);
+        }
+
+        private bool Try(Action work)
+        {
+            try
+            {
+                work();
+                return true;
+            }
+#pragma warning disable CA1031 // the thread that sends has nobody above it: an exception that leaves it ends the program
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (!told) LiveFault.Tell($"MIDI to {Wanted.Port} is silent until the song starts, stops or jumps", ex);
+                told = true;
+                return false;
+            }
         }
     }
 }

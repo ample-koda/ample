@@ -18,14 +18,13 @@ public sealed class HasLinkTests : IDisposable
         Assert.True(AiService.HasLink(Path.Combine(root, "a"), file.Replace("b.txt", "../c.txt", StringComparison.Ordinal)));
     }
 
-    [Fact]
+    [FileLinkFact]
     public void A_symlink_on_the_way_is_a_link()
     {
         string real = Directory.CreateDirectory(Path.Combine(root, "real")).FullName;
         File.WriteAllText(Path.Combine(real, "f.txt"), "x");
         string link = Path.Combine(root, "link");
-        try { Directory.CreateSymbolicLink(link, real); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        Directory.CreateSymbolicLink(link, real);
         Assert.True(AiService.HasLink(root, Path.Combine(link, "f.txt")));
     }
 }

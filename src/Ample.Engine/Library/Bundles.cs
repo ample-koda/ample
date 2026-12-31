@@ -254,6 +254,7 @@ public static class Bundles
         if (conflicts.Count > 0 && !useExisting) throw new AmpleException("AMP5393", $"The project already has other versions of: {string.Join(", ", conflicts.Take(5))}{(conflicts.Count > 5 ? ", ..." : string.Empty)}. Place the bundle again and keep the project's files, or rename them first.");
 
         List<string> lines = [.. source.Lines];
+        Func<string, string, bool> reads = BlockMentions.Reads(source, spec);
         List<string> open = [];
         int version = AmpleVersions.Of(source.Project);
         foreach (BlockNode block in source.Blocks)
@@ -262,20 +263,35 @@ public static class Bundles
             lines[block.Line] = ReplaceFirst(lines[block.Line], block.RawName, Edits.Quote(renamed), block.Type);
             // a line can hold several cables and settings (a block on one line): each is changed inside its own statement, where the name or the value stands as it was read
             TemplateSpec? template = spec.Templates.GetValueOrDefault(block.Type);
+            // every place of every name is found in the line as it was read, and only then written, from right to left: a new name that is the old name of
+            // another block (two blocks that swap names) is not changed a second time
+            Dictionary<int, List<(int At, int Length, string To)>> places = [];
             foreach (IGrouping<int, FromLine> onLine in block.Froms.Where(f => map.ContainsKey(f.Block)).GroupBy(f => f.Line))
             {
-                // every place of every name is found in the line as it was read, and only then written, from right to left: a new name that is the old name of
-                // another block (two blocks that swap names) is not changed a second time
-                List<(int At, int Length, string To)> places = [];
+                List<(int At, int Length, string To)> here = places[onLine.Key] = [];
                 foreach (IGrouping<string, FromLine> named in onLine.GroupBy(f => f.RawBlock, StringComparer.Ordinal))
                 {
                     string to = Edits.Quote(map[named.First().Block]);
-                    places.AddRange(Places(lines[onLine.Key], onLine.Key, block, version, template, "from", named.Key, cable: true).Select(at => (at, named.Key.Length, to)));
+                    here.AddRange(Places(lines[onLine.Key], onLine.Key, block, version, template, "from", named.Key, cable: true).Select(at => (at, named.Key.Length, to)));
                 }
+            }
 
-                string line = lines[onLine.Key];
-                foreach ((int at, int length, string to) in places.OrderByDescending(x => x.At)) line = line[..at] + to + line[(at + length)..];
-                lines[onLine.Key] = line;
+            // a value that reads an output of a block of the bundle (notes riff.notes |> ...) and a voice of a kit name it too; the one reading of the language finds them.
+            // A block on one line is read in the line as it stands now (its header has its new name already); a longer block has no header on these lines
+            IEnumerable<(int Line, BlockMention Mention)> named2 = block.CloseLine == block.Line
+                ? BlockMentions.OnOneLine(lines[block.Line], reads, template).Select(m => (block.Line, m))
+                : BlockMentions.Of(source, block, spec, reads);
+            foreach ((int at, BlockMention m) in named2.Where(x => x.Mention.Kind != BlockMentionKind.Link && map.ContainsKey(x.Mention.Block)))
+            {
+                if (!places.TryGetValue(at, out List<(int At, int Length, string To)>? here)) places[at] = here = [];
+                here.Add((m.Column, m.Length, Edits.Quote(map[m.Block])));
+            }
+
+            foreach ((int at, List<(int At, int Length, string To)> here) in places)
+            {
+                string line = lines[at];
+                foreach ((int column, int length, string to) in here.OrderByDescending(x => x.At)) line = line[..column] + to + line[(column + length)..];
+                lines[at] = line;
             }
 
             foreach (Parameter p in block.Parameters)
@@ -365,8 +381,8 @@ public static class Bundles
         {
             // in the header of the block: only the header is searched, behind the word
             string head = oneLine ? line[..(form!.Open + 1)] : line;
-            int after = head.IndexOf(word, StringComparison.Ordinal);
-            int found = after < 0 ? -1 : head.IndexOf(from, after + word.Length, StringComparison.Ordinal);
+            int after = head.IndexOf(" " + word + " ", StringComparison.Ordinal);   // the word as a word: a name or a type can hold its letters
+            int found = after < 0 ? -1 : head.IndexOf(from, after + word.Length + 2, StringComparison.Ordinal);
             if (found >= 0) places.Add(found);
         }
 

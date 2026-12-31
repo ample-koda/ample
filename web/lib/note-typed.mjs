@@ -95,6 +95,7 @@ export function callContext(before) {
   let inString = false;
   for (let i = 0; i < before.length; i++) {
     const c = before[i];
+    // quotes-ok: the note language has no escape: a text ends at the next quote
     if (c === '"') { inString = !inString; continue; }
     if (inString) continue;
     if (c === '#' && !(i > 0 && /[A-Za-z0-9]/.test(before[i - 1]))) { const eol = before.indexOf('\n', i); if (eol < 0) return null; i = eol; continue; }

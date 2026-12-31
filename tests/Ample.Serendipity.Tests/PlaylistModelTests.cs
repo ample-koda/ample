@@ -171,18 +171,38 @@ public sealed class PlaylistModelTests
         AmpleDocument doc = Parse(Song);
         PlaylistLayout layout = PlaylistModel.Derive(doc, Spec);
         string padId = layout.Lines[1].Id, kickId = layout.Lines[0].Id;
-        (PlaylistPlay? play, string? error) = PlaylistPreview.Plan(doc, Song, layout, new HashSet<string> { padId }, new HashSet<string>());
+        (PlaylistPlay? play, string? error) = PlaylistPreview.Plan(doc, Spec, Song, layout, new HashSet<string> { padId }, new HashSet<string>());
         Assert.Null(error);
         Assert.Equal("master", play!.Block);
         Assert.Contains("from pad-hall.audio -> audio2 disabled", play.Text);
         Assert.DoesNotContain("from kick.audio -> audio1 disabled", play.Text);
         Assert.Single(PlaylistPreview.Heard(layout.Lines, new HashSet<string> { padId }, new HashSet<string>()));
 
-        (PlaylistPlay? solo, _) = PlaylistPreview.Plan(doc, Song, layout, new HashSet<string>(), new HashSet<string> { kickId });
+        (PlaylistPlay? solo, _) = PlaylistPreview.Plan(doc, Spec, Song, layout, new HashSet<string>(), new HashSet<string> { kickId });
         Assert.Equal(("kick", Song), (solo!.Block, solo.Text));   // one soloed line plays its own block from the song's own text
 
-        (PlaylistPlay? none, string? why) = PlaylistPreview.Plan(doc, Song, layout, new HashSet<string> { padId, kickId }, new HashSet<string>());
+        (PlaylistPlay? none, string? why) = PlaylistPreview.Plan(doc, Spec, Song, layout, new HashSet<string> { padId, kickId }, new HashSet<string>());
         Assert.Null(none);
         Assert.NotNull(why);
+    }
+
+    // a preview writes blocks on one line over several lines and builds that text. A line the parser does not guess at (AMP1100: one text, or a text and a rate) is
+    // refused in the song, so the preview may not play a guess of it: its text says the same as the song
+    [Fact]
+    public void A_preview_does_not_play_a_guess_of_a_line_that_the_song_refuses()
+    {
+        const string Doubt = "speech example { text hello rate 2 }";
+        string song = "composition \"d\" { ample 4  tempo 92  master-seed 1 }\n\nmidi-clip tune at 1 for 4 { notes 1:0:1:60:96 }\n\n" + Doubt
+            + "\n\nbass low {\n  from tune.notes -> notes\n}\n\npiano high {\n  from tune.notes -> notes\n}\n\nmixer mix {\n  inputs 2\n  from low.audio -> audio1\n"
+            + "  from high.audio -> audio2\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
+        AmpleDocument doc = Parse(song);
+        Assert.Contains(doc.Diagnostics, d => d.Code == "AMP1100");
+        PlaylistLayout layout = PlaylistModel.Derive(doc, Spec);
+        string high = layout.Lines.Single(l => l.Terminal is not null && l.Name.Contains("high", StringComparison.Ordinal)).Id;
+        (PlaylistPlay? play, string? error) = PlaylistPreview.Plan(doc, Spec, song, layout, new HashSet<string> { high }, new HashSet<string>());
+        Assert.Null(error);
+        Assert.Contains("from high.audio -> audio2 disabled", play!.Text);
+        Assert.Contains(Parse(play.Text).Diagnostics, d => d.Code == "AMP1100");
+        Assert.Contains(Doubt, play.Text);
     }
 }

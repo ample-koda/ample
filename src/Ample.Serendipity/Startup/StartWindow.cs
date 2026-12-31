@@ -275,8 +275,8 @@ internal sealed class StartWindow : StartFrameWindow
         picture = null;
         TextBlock head = Line(24), why = Line(18), where = Line(15), at = Line(15);
         (head.Text, head.FontWeight, head.ToolTip) = ("Could not open " + project, FontWeights.Bold, project);
-        (why.Text, why.TextTrimming, why.TextWrapping, why.Margin) = (failure.Reason, TextTrimming.None, TextWrapping.Wrap, new Thickness(0, 0, 0, 8));
-        (where.Text, where.TextTrimming, where.TextWrapping, where.Foreground) = (failure.Folder, TextTrimming.None, TextWrapping.Wrap, Ink.Muted);
+        (why.Text, why.TextTrimming, why.TextWrapping, why.Margin) = (UserFolderText.InText(failure.Reason), TextTrimming.None, TextWrapping.Wrap, new Thickness(0, 0, 0, 8));
+        (where.Text, where.TextTrimming, where.TextWrapping, where.Foreground) = (UserFolderText.Shown(failure.Folder), TextTrimming.None, TextWrapping.Wrap, Ink.Muted);
         (at.Text, at.Foreground, at.Margin) = ("Step: " + flow.Load.Text, Ink.Muted, new Thickness(0, 14, 0, 0));
         AutomationProperties.SetLiveSetting(why, AutomationLiveSetting.Assertive);
         StackPanel words = new();

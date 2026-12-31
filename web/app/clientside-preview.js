@@ -3,9 +3,10 @@ import { laneRole } from '../lib/clientside-lane.mjs';
 import { floatExport } from '../lib/float-export.mjs';
 import { api, getToken } from './api.js';
 import { soloInPlan } from '../lib/live-chain-model.mjs';
+import { placedBlocks } from './placed-blocks.js';
 import { flat, S, build, notify, stopBuild, logProject } from './store.js';
 import { nodeBarBeats, playsNotesIn } from '../lib/midi-meter.mjs';
-import { exactNoteSteps, saysOldReading } from '../lib/sound-words.mjs';
+import { exactNoteSteps, hasNewReading, readsFileExactly, saysOldReading, tiesByPitch } from '../lib/sound-words.mjs';
 import { evaluate as evaluateNotePipeline, isExpression as isNotePipeline } from '../lib/note-pipeline.mjs';
 import { playTransient } from './player.js';
 import { soundPeaks } from '../lib/block-activity.mjs';
@@ -22,7 +23,7 @@ import { ringmodAudio, ringmodNeedsServer } from '../lib/clientside-ringmod.mjs'
 import { roundingOf } from '../lib/rounding.mjs';
 import { clickAudio } from '../lib/clientside-click.mjs';
 import { controlledParams } from '../lib/clientside-controls.mjs';
-import { looksLikeExpression, parseExpression } from '../lib/control-expression.mjs';
+import { bareExpression, looksLikeExpression, parseExpression } from '../lib/control-expression.mjs';
 import { blendMix, connectedPoints, curveControl, expressionPoints, followControl, mapControl, mixPercent } from '../lib/clientside-control-curves.mjs';
 import { AUTOMATABLE } from '../lib/automation-model.mjs';
 import { peqAudio } from '../lib/clientside-peq.mjs';
@@ -84,7 +85,9 @@ import { chokeGroupPeers, chokeNotesOrThrow, chokeSectionGroups, voiceChokes, vo
 import { checkPreviewCost, guitarCost, llamaCost, PREVIEW_COST_LIMIT_S } from '../lib/preview-cost.mjs';
 import { renderSequenceChannels, sequencePlanFirst, sequencePreviewPlan, sequencerWorkingSetBytes } from '../lib/clientside-sequencer.mjs';
 import { pipelineLoop } from '../lib/clip-loop.mjs';
-import { clipPlaces, placementOf, placeNotes, restarts } from '../lib/clip-places.mjs';
+import { clipPlaces, notePlaces, placementOf, placeNotes, restarts } from '../lib/clip-places.mjs';
+import { silentBars } from '../lib/note-gaps.mjs';
+import { gapBars, gapsOf, playedNotes, silencesGaps } from '../lib/played-notes.mjs';
 import { sequencerBarBeats } from '../lib/sequencer-meter.mjs';
 import { pianoWorkingSetBytes, renderPianoChannels } from '../lib/clientside-piano.mjs';
 import { gainCurvePlan } from '../lib/gain-curve.mjs';
@@ -100,6 +103,7 @@ import { midiSourceEvents } from '../lib/clientside-midi-source.mjs';
 import { buildChannels } from '../lib/dsp-song-sources.mjs';
 import { ambienceWorkingSetBytes, processAmbienceChannels } from '../lib/clientside-ambience.mjs';
 import { keepsStereo } from '../lib/voice-sampler.mjs';
+import { openSoundFile, soundFileChannels } from '../lib/sound-file.mjs';
 import { builtinDrumSongSupported, drumWorkingSetBytes, renderBuiltinDrumChannels } from '../lib/clientside-drums.mjs';
 import { resolveDrums } from './drum-folders.js';
 import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
@@ -125,9 +129,11 @@ import { SongClock } from '../lib/song-clock.mjs';
 import { songChanges, songPlaces } from './song-time.js';
 import { clipLevelProblem, clipNoteEvents, hasTiedNotes, midiFileMeterProblem, noteSourceProblem } from '../lib/preview-note-sources.mjs';
 import { PREVIEW_RATE } from '../lib/preview-rate.mjs';
-import { blockOrigin, cutTakeToRange, rangeTakeReason } from '../lib/range-take.mjs';
+import { blockOrigin, cutTakeToRange, KNOWS_ITS_END, laysOnFirstFrames, ownWindow, placeOwn, rangeTakeReason, readsKeyElsewhere, readsOtherBars, takeLength } from '../lib/range-take.mjs';
 
 // the maths of a block as the build plays it (#2707): its math line, else the word its song's version gives it (the steps write it into an ample 2 block)
+/** The notes that a block plays: none begins in a gap between its clips (GapNotes). */
+const playedBy = (node, notes) => playedNotes(node, notes, songVersion(S.doc?.project));
 const playedMath = (node) => sampleMath(mathIsExact(playedParams(node, {}, songVersion(S.doc?.project))));
 
 let controller = null;
@@ -240,11 +246,13 @@ async function buildAudio(node, context, signal, cache, serverSources, role = ''
   let audio = { sampleRate: decoded.sampleRate, channels: Array.from({ length: decoded.numberOfChannels }, (_, channel) => decoded.getChannelData(channel).slice()) };
   // every take starts at its block's own start also for a range (an arranged block's at bar 1: the build makes it over the whole song), so the range is cut
   // here, as the server's mixer does (range-take.mjs)
-  const blocks = S.doc?.blocks || [];
+  const blocks = placedBlocks();
   // the master of a build of some bars is those bars already
   if (S.range && !(node.tpl === 'master' && songChanges())) {
     const barSeconds = barBeats() * 60 / (Number(S.doc?.project?.tempo) || 120), secondsAt = songChanges() ? (bar) => songPlaces().secondsAt(bar) : null;
-    audio = cutTakeToRange(audio, { firstBar: S.range.firstBar, bars: S.range.bars, origin: blockOrigin(blocks, node.id), barSeconds, secondsAt });
+    // a block that begins later gives its own bars, as its twin does (ownWindow); the mixer places them
+    const own = ownWindow(blocks, node.id, S.range.firstBar, S.range.bars), { start, bars } = own.bars ? own : { start: S.range.firstBar, bars: S.range.bars };
+    audio = cutTakeToRange(audio, { firstBar: start, bars, origin: blockOrigin(blocks, node.id), barSeconds, secondsAt });
   }
   (reused ?? serverSources).add(node.id);
   return cacheAudio(cacheKey, audio, cache);
@@ -275,9 +283,12 @@ async function fetchConvolutionImpulse(block, params, context, sampleRate, signa
 /** The ppq of a midi-clip as the engine reads it (Renderers.MidiClip): the written number, else 1000000. */
 const clipPpq = (value) => (/^\d+$/.test(String(value ?? '').trim()) ? Number(String(value).trim()) : 1_000_000);
 
-async function fetchClipNotes(node, signal, cache) {
+/** The notes a clip gives, as the build does: none in a gap between its clips (played-notes.mjs). */
+export const fetchClipNotes = async (node, signal, cache) => playedBy(node, await readClipNotes(node, signal, cache));
+
+async function readClipNotes(node, signal, cache) {
   if (cache.has(node.id)) return cache.get(node.id);
-  const source = String(node.params.notes || '').trim();
+  const source = String(node.params.notes || '').trim(), byNumber = !tiesByPitch(node.params, blockVersion(node, songVersion(S.doc?.project)));
   if (source && isNotePipeline(source)) {
     // a note pipeline: worked out here when it is plain (the same exact maths as the server); anything else is left to the server render
     const { pipelineSources, masterSeedOfSong, streamsOf, songAssertions } = await import('./roll-views.js');
@@ -287,8 +298,8 @@ async function fetchClipNotes(node, signal, cache) {
       version: blockVersion(node, songVersion(S.doc?.project)),   // strum and humanize read ties from ample 2 on
       exactSteps: exactNoteSteps(node.params, blockVersion(node, songVersion(S.doc?.project))),
     });
-    const places = clipPlaces(node.parts, node.params), events = made.notes === null ? null : clipNoteEvents(made.notes, { beatsPerBar: barBeats() });
-    const notes = events ? placeNotes(pipelineLoop(events, playedParams(node, {}, songVersion(S.doc?.project)), node.parts, places), places) : null;
+    const places = notePlaces(node.parts, node.params), events = made.notes === null ? null : clipNoteEvents(made.notes, { beatsPerBar: barBeats(), byNumber });
+    const notes = events ? placeNotes(pipelineLoop(events, playedParams(node, {}, songVersion(S.doc?.project)), node.parts, places), places, barBeats()) : null;
     cache.set(node.id, notes);
     return notes;
   }
@@ -296,10 +307,10 @@ async function fetchClipNotes(node, signal, cache) {
   // The server still says what the clip plays (its loop and bars); the text gives the tie marks, which its answer does not carry.
   let tied = null;
   if (source) {
-    const read = clipNoteEvents(source, { ppq: clipPpq(node.params.ppq), beatsPerBar: barBeats() });
+    const read = clipNoteEvents(source, { ppq: clipPpq(node.params.ppq), beatsPerBar: barBeats(), byNumber });
     if (!read || hasTiedNotes(read) && String(node.params.loop || '').trim()) { cache.set(node.id, null); return null; }
-    const places = clipPlaces(node.parts, node.params);
-    if (hasTiedNotes(read) && places) { const placed = placeNotes(read, places); cache.set(node.id, placed); return placed; }   // the server's answer has no tie marks
+    const places = notePlaces(node.parts, node.params);
+    if (hasTiedNotes(read) && places) { const placed = placeNotes(read, places, barBeats()); cache.set(node.id, placed); return placed; }   // the server's answer has no tie marks
     if (hasTiedNotes(read)) tied = new Set(read.filter((n) => n.tie).map((n) => `${n.bar}:${Math.round(n.beat * 1e6)}:${n.pitch}`));
   }
   const response = await fetch('/api/midi/clip-notes', { method: 'POST', headers: { 'X-Ample-Token': getToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path: S.path, block: node.id }), signal });
@@ -343,20 +354,46 @@ async function importAudio(node, context, signal, cache, range, totalBars, port 
 
 /**
  * The recording of a block (import-audio, ambience) as the build reads it, for a song with later tempos or meters (file-source-on-clock.mjs): the WAV is read by the twin of the
- * build's reader (buildChannels: a 16-bit stereo file at the rate keeps both channels, anything else is mixed and resampled in whole numbers), not by the browser's decoder, so the
- * samples are the build's. Null for a file that is not a WAV the twin reads.
+ * build's reader (sound-file.mjs; with the reading of ample 3 buildChannels), not by the browser's decoder, so the samples are the build's.
+ * Null for a file that is not a WAV the twin reads.
  */
 export async function projectFileOnClock(node, signal, rate) {
   const response = await fetch(`/api/project/audio?path=${encodeURIComponent(String(node.params.file || ''))}`, { headers: { 'X-Ample-Token': getToken() }, signal });
   if (!response.ok) return null;
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > decodedMemoryLimit) return null;
-  try { return { sampleRate: rate, deep: playsDeep(node, bytes, rate), channels: buildChannels(new Uint8Array(bytes), rate) }; } catch { return null; }
+  const wav = new Uint8Array(bytes), { exact, deep, moved, file } = fileReading(node, wav, rate);
+  await saysItReads(node, file, rate);
+  signal?.throwIfAborted();
+  try {
+    return { sampleRate: rate, deep, moved, file, channels: exact ? soundFileChannels(wav, rate, deep && !loopsFile(node), file ?? undefined) : buildChannels(wav, rate) };
+  } catch { return null; }
 }
 
-/** Whether the build plays the file of an import-audio block at its full depth (ImportAudioRenderer.FloatPlaced): a WAV of 24 bits or more at the rate, in a song or a block with float takes. */
-const playsDeep = (node, bytes, rate) => node.tpl === 'import-audio'
-  && makesFloat('import-audio', false, blockMode(floatModeOf(S.doc?.project), node.params.takes)) && isDeepWav(new Uint8Array(bytes), rate);
+// a long file at another rate is worked out on the page itself (about 0.8 seconds for each minute), and the page stands still so long: it says so first, and gets the time to draw it
+async function saysItReads(node, file, rate) {
+  if (!file || file.atRate || file.length < 30 * rate) return;
+  toast(`Reading the sound file of “${node.id}”. This can take a few seconds…`);
+  await new Promise((done) => { setTimeout(done, 60); });
+}
+
+// a loop and a crossfade go the 16-bit way in the build (ImportAudioRenderer.FloatPlaced)
+const loopsFile = (node) => node.params.loop === 'on' || Number.parseFloat(String(node.params.crossfade ?? '').replace(/^"/, '')) > 0;
+
+/**
+ * How the build reads the file of a block. `exact`: a block that keeps both channels of every file (file-read, ample 4). `deep`: it plays the file at full depth
+ * (ImportAudioRenderer.FloatPlaced): 24 bits or more at the rate, or from ample 4 on any WAV at another rate (`moved`), in a song or a block with float takes. @ample:file-read
+ */
+function fileReading(node, wav, rate) {
+  const exact = readsFileExactly(playedParams(node, {}, songVersion(S.doc?.project)));
+  if (node.tpl !== 'import-audio') return { exact, deep: false, moved: false };   // an ambience reads 16 bits
+  const floats = makesFloat('import-audio', false, blockMode(floatModeOf(S.doc?.project), node.params.takes));
+  if (!exact) return { exact: false, deep: floats && isDeepWav(wav, rate), moved: false };
+  let file = null;
+  try { file = openSoundFile(wav, rate); } catch { /* no WAV the build reads as one, or refused there: the caller says so */ }
+  const moved = Boolean(file) && !file.atRate;
+  return { exact: true, deep: floats && Boolean(file) && (moved || file.bits >= 24), moved, file };
+}
 
 /** The recording of a block (import-audio, ambience) decoded at the preview rate: stereo when the build keeps it so, else mono. `used`: the bytes of the sounds already held. */
 export async function projectFileAudio(node, context, signal, used = 0, rate = PREVIEW_RATE) {
@@ -365,8 +402,20 @@ export async function projectFileAudio(node, context, signal, used = 0, rate = P
   if (!response.ok) throw new Error(`Could not read project audio for “${node.id}” (${response.status}).`);
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > decodedMemoryLimit) throw new Error('This project audio is too large for a local preview.');
-  const stereo = keepsStereo(new Uint8Array(bytes), rate), deep = playsDeep(node, bytes, rate);   // read before decoding, which detaches the bytes
-  const decoded = await context.decodeAudioData(bytes);
+  const { exact, deep, moved, file } = fileReading(node, new Uint8Array(bytes), rate);
+  if (moved && node.params.loop === 'on') {
+    // the join of a loop at another rate is worked out as the build does it (clientside-import-audio.mjs): the browser's own change of the rate hears silence there, a faint tick
+    if (used + file.length * file.channels * Float32Array.BYTES_PER_ELEMENT > decodedMemoryLimit) throw new Error('This project audio is too large for a local preview.');
+    await saysItReads(node, file, rate);
+    signal?.throwIfAborted();
+    return { sampleRate: rate, deep, moved, file, channels: soundFileChannels(new Uint8Array(bytes), rate, false, file) };
+  }
+
+  const keeps = keepsStereo(new Uint8Array(bytes), rate);   // read before decoding, which detaches the bytes
+  const decoded = await context.decodeAudioData(bytes), stereo = exact ? decoded.numberOfChannels === 2 : keeps;
+  if (exact && decoded.numberOfChannels > 2) {
+    throw new Error(`The sound file of “${node.id}” has ${decoded.numberOfChannels} channels; only a file with one or two channels can be played.`);
+  }
   const sampleRate = rate, Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const projectedFrames = Math.ceil(decoded.duration * sampleRate), projectedBytes = projectedFrames * Float32Array.BYTES_PER_ELEMENT;
   if (used + projectedBytes > decodedMemoryLimit) throw new Error('This project audio is too large for a local preview.');
@@ -382,7 +431,7 @@ export async function projectFileAudio(node, context, signal, used = 0, rate = P
     const resampler = new Offline(mono.numberOfChannels, projectedFrames, sampleRate), player = resampler.createBufferSource();
     player.buffer = mono; player.connect(resampler.destination); player.start(); source = await resampler.startRendering();
   }
-  return { sampleRate, deep, channels: Array.from({ length: source.numberOfChannels }, (_, channel) => source.getChannelData(channel).slice()) };
+  return { sampleRate, deep, moved, channels: Array.from({ length: source.numberOfChannels }, (_, channel) => source.getChannelData(channel).slice()) };
 }
 
 export async function previewAmbience(node, context, signal, range, totalBars) {
@@ -395,9 +444,10 @@ export async function previewAmbience(node, context, signal, range, totalBars) {
   if (!response.ok) throw new Error(`Could not read ambience source for “${node.id}” (${response.status}).`);
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > decodedMemoryLimit) throw new Error('The ambience source is too large for local preview.');
-  const stereo = keepsStereo(new Uint8Array(bytes), PREVIEW_RATE);   // read before decoding, which detaches the bytes
+  const { exact } = fileReading(node, new Uint8Array(bytes), PREVIEW_RATE), keeps = keepsStereo(new Uint8Array(bytes), PREVIEW_RATE);   // before decoding, which detaches the bytes
   const decoded = await context.decodeAudioData(bytes), sampleRate = PREVIEW_RATE, Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (decoded.numberOfChannels > 2) throw new Error('Local ambience preview supports mono or stereo sources.');
+  const stereo = exact ? decoded.numberOfChannels === 2 : keeps;
   const channelsAtTarget = stereo ? 2 : 1, projectedFrames = Math.ceil(decoded.duration * sampleRate);
   let input = decoded;
   if (channelsAtTarget === 1 && decoded.numberOfChannels > 1) {
@@ -419,6 +469,21 @@ export async function previewAmbience(node, context, signal, range, totalBars) {
   for (const channel of channels) { channel.fill(0, 0, activeStart); channel.fill(0, Math.max(activeStart, activeEnd)); }
   return { sampleRate, channels };
 }
+
+/**
+ * What the clips say about the strums of a guitar, as the build has it (SampledInstruments.Guitar): it never strums in a gap between its clips; whether the last strum before the gap stops at the
+ * bar line is its word (stopsAtGaps); it stops as well where a clip that gives its chords has a gap (silent: PlayedNotes.StrumStops), and its take ends with its last clip (endBar).
+ * node: with the params that play.
+ */
+export function strumBars(node) {
+  const doc = S.moduleStack.length ? S.moduleDoc : S.doc, version = songVersion(S.doc?.project);
+  const rings = !hasNewReading('gap-notes', node.params, blockVersion(node, version)), known = node.parts.length > 0 && node.parts.every((p) => p.length > 0);
+  return { gaps: gapsOf(node.parts), stopsAtGaps: silencesGaps(node, version), silent: rings ? [] : silentBars(new Map((doc?.blocks || []).map((b) => [b.name, b])), version, node.id),
+    endBar: known ? Math.max(...node.parts.map((p) => p.at + p.length)) - Math.min(...node.parts.map((p) => p.at)) : 0 };
+}
+
+/** A block whose clips are counted from its own first bar, as its notes are: what an instrument of the preview is made from (ownWindow). */
+const inOwnBars = (node) => (node.parts.length ? { ...node, parts: node.parts.map((part) => ({ ...part, at: part.at - Math.min(...node.parts.map((p) => p.at)) + 1 })) } : node);
 
 export async function previewGuitar(node, context, signal, range, totalBars, resolveMidiNotes) {
   const tempo = Number(S.doc?.project?.tempo) || 120;   // the estimate (preview-cost.mjs) comes before any sample is fetched
@@ -448,9 +513,10 @@ export async function previewGuitar(node, context, signal, range, totalBars, res
   const samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
   // every active bar of the song: a strum before the range rings into it, and a strum in the range rings until the next one, also after the range (#1813, #2018)
   const songBars = Math.max(totalBars, firstBar + bars - 1);
-  const activeBars = node.parts.length ? node.parts.flatMap((part) => Array.from({ length: part.length }, (_, index) => part.at + index))
-    : Array.from({ length: songBars }, (_, index) => 1 + index);
-  const channels = await renderGuitarChannels(samples, notes, node.params, sampleRate, firstBar, bars, samplesPerBar, activeBars, signal, songBars);
+  // node.strums (strumBars): the live chain has no clips on the node, its bars count from the first clip; a key that is tried in the piano roll has none of it
+  const activeBars = (node.parts.length ? node.parts.flatMap((part) => Array.from({ length: part.length }, (_, index) => part.at + index))
+    : Array.from({ length: songBars }, (_, index) => 1 + index)).filter((bar) => !node.strums?.gaps?.includes(bar));
+  const channels = await renderGuitarChannels(samples, notes, node.params, sampleRate, firstBar, bars, samplesPerBar, activeBars, signal, songBars, node.strums);
   return { sampleRate, channels: node.params.channels === 'stereo' ? [channels[0], channels[0].slice()] : channels };
 }
 
@@ -613,6 +679,7 @@ async function runClientPreview(from = 0) {
         notes = marblesMidiEvents({ notes }, playedParams(node, {}, songVersion(S.doc?.project)), seed, barBeats()).notes;
         localMidiTransforms.add(node.id);
       } else if (node.tpl !== 'midi-clip') { midiResults.set(node.id, null); return null; }
+      notes = playedBy(node, notes);   // a gap of its own gives nothing
       midiResults.set(node.id, notes);
       return notes;
     };
@@ -631,7 +698,7 @@ async function runClientPreview(from = 0) {
       const key = `${id}:${output || ''}`;
       if (bent.get(key)?.from === result) return bent.get(key).audio;
       // PitchBend.Apply of the build (pitch-bend.mjs, the step the song twins check against the vectors): the take as 16 bits, each sample read at its own bend
-      const bends = { ...clip.params, parts: clip.parts }, per = barSamples(result.sampleRate), from = S.range?.firstBar || 1, maths = playedMath(nodes.get(id));
+      const bends = { ...clip.params, parts: clip.parts }, per = barSamples(result.sampleRate), from = win.firstBar, maths = playedMath(nodes.get(id));
       const beats = playsNotesIn(nodes.get(id), S.doc?.project);
       let audio = result;
       if (clip === first) audio = bendTake(result, bends, per, from, maths, beats);
@@ -654,21 +721,51 @@ async function runClientPreview(from = 0) {
       const link = audioInput(id);
       return link ? takeIsFloat(link.from, depth + 1) : false;
     };
+    // the bars the block that is made now works on (ownWindow). A block that begins later counts from its own first bar, as in the build, until a mixer, a bus or the master places it.
+    const placed = placedBlocks();
+    const windowOf = (id) => {
+      const own = ownWindow(placed, id, S.range?.firstBar || 1, S.range?.bars || totalBars), late = own.origin > 1;
+      return {
+        ...own, songBars: totalBars - own.origin + 1,
+        range: S.range ? { firstBar: own.firstBar, bars: own.bars } : null,
+        songRange: S.range || late ? { firstBar: own.start, bars: own.bars } : null,   // for a source that counts the bars of the song itself
+      };
+    };
+    let win = windowOf('');
+    /** Why a block that begins later plays its built take: what it reads counts in other bars than its own. */
+    const readsElsewhere = (node) => (placed.some((b) => b.name === node.id && b.window) ? 'it plays only its own bars of the sound behind a mixer'
+      : readsOtherBars(placed, node.id, graph.links) || readsKeyElsewhere(placed, node.id, graph.links) ? 'it begins at another bar than a sound that goes into it'
+      // the build lays those sounds on their first frames, which a range that begins later does not have
+      : S.range && laysOnFirstFrames(placed, node.id, graph.links) ? 'a sound that goes into it begins at another bar'
+      : win.origin > 1 && graph.links.some((l) => l.to === node.id && l.type === 'control' && !l.disabled) || win.origin > 1 && controlledParams(node, graph.nodes, graph.links).length
+        ? 'it begins later and follows a control, which counts from the start of the song' : '');
+    // the take of a block with clips ends with its last clip; a recording knows its own end (tail-bars)
+    const ended = new Map();
+    const endsWithClips = (id, output, result) => {
+      const node = nodes.get(id), length = takeLength(placed, id, totalBars);
+      if (!length || !result?.channels || serverSources.has(id) || KNOWS_ITS_END.has(node.tpl)) return result;
+      const key = `${id}:${output || ''}`, ends = Math.max(0, length - win.firstBar + 1) * barSamples(result.sampleRate);
+      if (ended.get(key)?.from !== result) ended.set(key, { from: result, audio: placeOwn(result, 0, 0, ends) });
+      return ended.get(key).audio;
+    };
     const resolve = async (id, output) => {
       const node = nodes.get(id);
+      if (!windowOf(id).bars) return null;   // it begins behind the range
       const fresh = !!node && !isDisabled(node) && !memo.has(`${id}:${output || ''}`) && !progress.done.has(id);
       if (fresh) { progress.active.push(id); touch(); }
       // a block sets its own float mode: the caller's is put back when this one is done (also on a memo hit), so its own DSP runs with its own mode
+      const caller = win;   // the bars of the block that asks for it are put back as well
       try {
         return await keepFloatMode(async () => {
-          const taken = withBend(id, output, await resolveNode(id, output));
+          win = windowOf(id);
+          const taken = endsWithClips(id, output, withBend(id, output, await resolveNode(id, output)));
           globalThis.__previewTap?.(id, output, taken);   // __previewTap: measuring hook (tools/live-capture/preview-blocks.mjs)
           return taken;
         });
       }
-      finally { if (fresh) { progress.active.splice(progress.active.lastIndexOf(id), 1); progress.done.add(id); touch(); } }
+      finally { win = caller; if (fresh) { progress.active.splice(progress.active.lastIndexOf(id), 1); progress.done.add(id); touch(); } }
     };
-    const rangeFirst = () => S.range?.firstBar || 1, rangeBars = () => S.range?.bars || totalBars;
+    const rangeFirst = () => win.firstBar, rangeBars = () => win.bars;
     const barSamples = (rate) => Math.floor(barBeats() * 60 * rate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 92) * 1000));
     const audioInput = (id) => graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
     /** The control that comes out of a curve, map or follow block, as the server makes it; null when this port cannot make it (the block then comes from the server). */
@@ -692,7 +789,7 @@ async function runClientPreview(from = 0) {
       return null;
     };
     // curves step 9: the song time a size or decay curve of the reverb is read on
-    const roomTiming = () => ({ tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: S.range?.firstBar || 1 });
+    const roomTiming = () => ({ tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: win.firstBar });
     /** The mix of the six blended effects with an automation or a control on it; undefined when it cannot be made here. */
     const automatedMix = async (node, id) => {
       const link = audioInput(id), source = link ? await resolve(link.from, link.outName) : null;
@@ -701,11 +798,11 @@ async function runClientPreview(from = 0) {
       const percent = mixPercent(node.params.mix, rangeFirst(), spb, rate, length);
       if (!percent) return undefined;
       const wetParams = { ...node.params, mix: '100' }, tempo = Number(S.doc?.project?.tempo) || 120;
-      const wet = node.tpl === 'delay' ? await delayAudio(source, wetParams, controller.signal, tempo, S.range?.firstBar || 1)
-        : node.tpl === 'chorus' ? await chorusAudio(source, wetParams, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1)
-          : node.tpl === 'flanger' ? await flangerAudio(source, wetParams, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1)
-            : node.tpl === 'phaser' ? await phaserAudio(source, wetParams, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1)
-              : node.tpl === 'bitcrusher' ? await bitcrusherAudio(source, wetParams, controller.signal, tempo, S.range?.firstBar || 1)
+      const wet = node.tpl === 'delay' ? await delayAudio(source, wetParams, controller.signal, tempo, win.firstBar)
+        : node.tpl === 'chorus' ? await chorusAudio(source, wetParams, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar)
+          : node.tpl === 'flanger' ? await flangerAudio(source, wetParams, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar)
+            : node.tpl === 'phaser' ? await phaserAudio(source, wetParams, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar)
+              : node.tpl === 'bitcrusher' ? await bitcrusherAudio(source, wetParams, controller.signal, tempo, win.firstBar)
                 : reverbWorkingSetBytes(length, source.channels.length) <= 128 * 1024 * 1024
                   ? { sampleRate: rate, channels: await processReverbChannels(source.channels, wetParams, rate, controller.signal, roomTiming()) } : null;
       if (!wet) return undefined;
@@ -714,7 +811,7 @@ async function runClientPreview(from = 0) {
     };
     /** The points of a parameter that is an expression over controls (cutoff 600 + 3000 * traffic.level); null when a control it reads cannot be made here. */
     const expressionOf = async (text) => {
-      const expression = parseExpression(String(text ?? '').trim().replace(/^"|"$/g, ''));
+      const expression = parseExpression(bareExpression(text));
       if (!expression) return null;
       const controls = [];
       for (const reference of expression.references) {
@@ -736,7 +833,7 @@ async function runClientPreview(from = 0) {
       const names = (FOLLOWS_POINTS[node.tpl] || []);
       if (saysOldReading('width-control', node.params)) return;   // ample 3: a width keeps the first number (WidthControl)
       const wires = graph.links.filter((l) => l.to === id && l.type === 'control' && !l.disabled && names.includes(l.inName));
-      const expressions = names.filter((name) => looksLikeExpression(String(node.params[name] ?? '').trim().replace(/^"|"$/g, '')));
+      const expressions = names.filter((name) => looksLikeExpression(bareExpression(node.params[name])));
       if (!wires.length && !expressions.length) return;
       const params = { ...node.params };
       for (const name of expressions) {
@@ -776,7 +873,7 @@ async function runClientPreview(from = 0) {
     };
     const resolveNode = async (id, output) => {
       controller.signal.throwIfAborted();
-      await prepareSteered(id);
+      if (!readsElsewhere(nodes.get(id) ?? { id, params: {} })) await prepareSteered(id);
       const node = nodes.get(id);
       setFloatForBlock(floatModeOf(S.doc?.project), node?.params?.takes);   // ample 3: the cores of this block leave their 16-bit steps out
       // ample 3: a 16-bit input gives a 16-bit take, as v0.3.0
@@ -787,6 +884,13 @@ async function runClientPreview(from = 0) {
       if (active.has(key)) throw new Error(`The client preview found a cycle at “${id}”.`);
       active.add(key);
       try {
+      const elsewhere = readsElsewhere(node);
+      if (elsewhere) {
+        localFallbackReasons.add(`${id}: ${elsewhere}, so it plays its built take`);
+        const audio = await buildAudio(serverNode(node), context, controller.signal, audioCache, serverSources, laneRole(output));
+        memo.set(key, audio);
+        return audio;
+      }
       // the effects 2.0 (delay, reverb, width) have their twins when the sections of their template are known, else the built take
       if (node.hasSections && ['delay', 'reverb', 'width', 'compressor', 'chorus', 'peq', 'eq', 'limiter', 'gate', 'distortion', 'bitcrusher'].includes(node.tpl) && !sectionOptions(node)) {
         const audio = await buildAudio(node, context, controller.signal, audioCache, serverSources);
@@ -834,7 +938,7 @@ async function runClientPreview(from = 0) {
       if (node.tpl === 'silence') {
         // blank audio over the whole range, as the server's silence block (ExtraSilence.cs) is blank wherever it is placed
         const tempoMilli = Math.round((Number(S.doc?.project?.tempo) || 92) * 1000), samplesPerBar = Math.floor(barBeats() * 60 * PREVIEW_RATE * 1000 / tempoMilli);
-        const audio = { sampleRate: PREVIEW_RATE, channels: [new Float32Array(samplesPerBar * (S.range?.bars || totalBars))] };
+        const audio = { sampleRate: PREVIEW_RATE, channels: [new Float32Array(samplesPerBar * (win.bars))] };
         memo.set(`${id}:audio`, audio); memo.set(`${id}:out`, audio);
         return audio;
       }
@@ -842,7 +946,7 @@ async function runClientPreview(from = 0) {
         const sources = {};
         for (const link of graph.links.filter((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}))) sources[link.inName] = await resolve(link.from, link.outName);
         const sourceRate = sources.a?.sampleRate || sources.b?.sampleRate || PREVIEW_RATE;
-        const result = await crossfadeAudio(sources.a, sources.b, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, totalBars, sourceRate, controller.signal);
+        const result = await crossfadeAudio(sources.a, sources.b, node.params, Number(S.doc?.project?.tempo) || 120, win.firstBar, S.range ? totalBars : win.bars, sourceRate, controller.signal);
         memo.set(key, result);
         return result;
       }
@@ -852,7 +956,7 @@ async function runClientPreview(from = 0) {
           const audio = await resolve(link.from, link.outName);
           if (audio) inputs.push({ audio, index: Number(/^in(\d+)$/.exec(link.inName)?.[1] || inputs.length + 1) });
         }
-        const result = await joinAudio(inputs, node.params, Number(S.doc?.project?.tempo) || 120, totalBars, inputs[0]?.audio.sampleRate || PREVIEW_RATE, controller.signal);
+        const result = await joinAudio(inputs, node.params, Number(S.doc?.project?.tempo) || 120, S.range ? totalBars : win.bars, inputs[0]?.audio.sampleRate || PREVIEW_RATE, controller.signal);
         memo.set(key, result);
         return result;
       }
@@ -869,9 +973,9 @@ async function runClientPreview(from = 0) {
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
         const result = node.tpl === 'pan'
-          ? await panAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1)
+          ? await panAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar)
           : await widthAudio(source, node.params, controller.signal,
-          Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, node.hasSections ? sectionOptions(node) ?? {} : {});
+          Number(S.doc?.project?.tempo) || 120, win.firstBar, node.hasSections ? sectionOptions(node) ?? {} : {});
         memo.set(key, result);
         return result;
       }
@@ -880,7 +984,7 @@ async function runClientPreview(from = 0) {
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
         // curves step 5: a curve of a frequency or a gain needs the song time
-        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: S.range?.firstBar || 1 };
+        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: win.firstBar };
         const result = await peqAudio(source, node.params, controller.signal, timing, node.hasSections ? { ...sectionOptions(node) } : {});
         memo.set(key, result);
         return result;
@@ -889,7 +993,7 @@ async function runClientPreview(from = 0) {
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
-        const result = await tremoloAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, controller.signal);
+        const result = await tremoloAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, win.firstBar, controller.signal);
         memo.set(key, result);
         return result;
       }
@@ -903,7 +1007,7 @@ async function runClientPreview(from = 0) {
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
-        const result = await ringmodAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, controller.signal);
+        const result = await ringmodAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, win.firstBar, controller.signal);
         memo.set(key, result);
         return result;
       }
@@ -920,7 +1024,7 @@ async function runClientPreview(from = 0) {
           memo.set(key, audio);
           return audio;
         }
-        const result = volumeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, modeOfBlock(node) !== 'none');
+        const result = volumeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, win.firstBar, modeOfBlock(node) !== 'none');
         memo.set(key, result);
         return result;
       }
@@ -947,7 +1051,7 @@ async function runClientPreview(from = 0) {
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
         // curves step 9: the time and the feedback may be curves, read on the song time
-        const result = await delayAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1,
+        const result = await delayAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar,
           node.hasSections ? { ...sectionOptions(node), beatsPerBar: barBeats() } : {});
         memo.set(key, result);
         return result;
@@ -975,7 +1079,7 @@ async function runClientPreview(from = 0) {
         const voice = voiceLink ? await resolve(voiceLink.from, voiceLink.outName) : null, sound = carrierLink ? await resolve(carrierLink.from, carrierLink.outName) : null;
         if (!voice || !sound || voice.sampleRate !== sound.sampleRate) { memo.set(key, null); return null; }
         // curves step 7: a curve of the vocoder needs the song time
-        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: S.range?.firstBar || 1 };
+        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: win.firstBar };
         const result = await vocodeAudio(voice, sound, node.params, controller.signal, timing);
         memo.set(key, result);
         return result;
@@ -1058,7 +1162,7 @@ async function runClientPreview(from = 0) {
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
         // curves step 5: a curve of the frequency needs the song time
-        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: S.range?.firstBar || 1 };
+        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: win.firstBar };
         const result = await deesserAudio(source, node.params, controller.signal, timing);
         memo.set(key, result);
         return result;
@@ -1071,7 +1175,7 @@ async function runClientPreview(from = 0) {
         const saturation = node.hasSections ? sectionOptions(node) : null;
         const result = saturation && saturationPatch(node.params, saturation).knobs
           ? await saturationAudio(source, node.params, controller.signal, saturation)
-          : await distortionAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, blockVersion(node, version));
+          : await distortionAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar, blockVersion(node, version));
         memo.set(key, result);
         return result;
       }
@@ -1094,7 +1198,7 @@ async function runClientPreview(from = 0) {
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
         // curves step 5: a curve of a band or a corner needs the song time
-        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: S.range?.firstBar || 1 };
+        const timing = { tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, firstBar: win.firstBar };
         const result = await eqAudio(source, node.params, controller.signal, timing, node.hasSections ? { ...sectionOptions(node) } : {});
         memo.set(key, result);
         return result;
@@ -1109,7 +1213,7 @@ async function runClientPreview(from = 0) {
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
-        const result = await filterAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, controller.signal);
+        const result = await filterAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, win.firstBar, controller.signal);
         memo.set(key, result);
         return result;
       }
@@ -1121,7 +1225,7 @@ async function runClientPreview(from = 0) {
         const lofi = node.hasSections ? sectionOptions(node) : null;
         const result = lofi && lofiPatch(node.params, lofi).knobs
           ? await lofiAudio(source, node.params, controller.signal, lofi)
-          : await bitcrusherAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1);
+          : await bitcrusherAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar);
         memo.set(key, result);
         return result;
       }
@@ -1129,7 +1233,7 @@ async function runClientPreview(from = 0) {
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
-        const result = await chorusAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1,
+        const result = await chorusAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar,
           node.hasSections ? { ...sectionOptions(node), beatsPerBar: barBeats() } : {});
         memo.set(key, result);
         return result;
@@ -1138,7 +1242,7 @@ async function runClientPreview(from = 0) {
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
-        const result = await flangerAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1);
+        const result = await flangerAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar);
         memo.set(key, result);
         return result;
       }
@@ -1146,7 +1250,7 @@ async function runClientPreview(from = 0) {
         const link = graph.links.find((item) => item.to === id && item.type === 'audio' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         const source = link ? await resolve(link.from, link.outName) : null;
         if (!source) { memo.set(key, null); return null; }
-        const result = await phaserAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1);
+        const result = await phaserAudio(source, node.params, controller.signal, Number(S.doc?.project?.tempo) || 120, win.firstBar);
         memo.set(key, result);
         return result;
       }
@@ -1266,7 +1370,7 @@ async function runClientPreview(from = 0) {
         try {
           const impulse = await fetchConvolutionImpulse(node.id, node.params, context, source.sampleRate, controller.signal);
           if (convolutionWorkingSetBytes(source.channels[0].length, source.channels.length, impulse.length) > 128 * 1024 * 1024) throw new Error('local convolution exceeds the worker memory budget');
-          const timing = { tempo: Number(S.doc?.project?.tempo) || 120, firstBar: S.range?.firstBar || 1 };   // a curve on mix or level is read from there
+          const timing = { tempo: Number(S.doc?.project?.tempo) || 120, firstBar: win.firstBar };   // a curve on mix or level is read from there
           const channels = await processConvolutionChannels(source.channels, impulse, node.params, source.sampleRate, playedMath(node), controller.signal, timing);
           const result = { sampleRate: source.sampleRate, channels };
           memo.set(key, result);
@@ -1290,7 +1394,7 @@ async function runClientPreview(from = 0) {
         }
         const tempoMilli = Math.round((Number(S.doc?.project?.tempo) || 92) * 1000), samplesPerBar = Math.floor(barBeats() * 60 * source.sampleRate * 1000 / tempoMilli);
         try {
-          const channels = await processScratchChannels(source.channels, node.params, source.sampleRate, samplesPerBar, S.range?.firstBar || 1, controller.signal);
+          const channels = await processScratchChannels(source.channels, node.params, source.sampleRate, samplesPerBar, win.firstBar, controller.signal);
           const result = { sampleRate: source.sampleRate, channels };
           memo.set(key, result);
           return result;
@@ -1335,10 +1439,10 @@ async function runClientPreview(from = 0) {
             const notes = await resolveMidiNotes(nodes.get(targetLink.from));
             if (!notes) throw new Error('The melody of this Autotune cannot be read in the browser: the server render is used.');
             const samplesPerBar = Math.floor(beatsPerBar * 60 * source.sampleRate * 1000 / Math.round(tempo * 1000));
-            melody = melodyOf(notes, { firstBar: S.range?.firstBar || 1, samplesPerBar, beatsPerBar });
+            melody = melodyOf(notes, { firstBar: win.firstBar, samplesPerBar, beatsPerBar });
           }
 
-          const result = autotuneAudio(source, { ...node.params, math: playedParams(node, {}, songVersion(S.doc?.project)).math }, { tempo, beatsPerBar, melody, firstBar: S.range?.firstBar || 1 });
+          const result = autotuneAudio(source, { ...node.params, math: playedParams(node, {}, songVersion(S.doc?.project)).math }, { tempo, beatsPerBar, melody, firstBar: win.firstBar });
           for (const port of ['out', 'audio']) memo.set(`${id}:${port}`, result);
           return result;
         } catch (error) {
@@ -1358,7 +1462,7 @@ async function runClientPreview(from = 0) {
           if (pitchWorkingSetBytes(source.channels[0].length, source.channels.length, method) > 128 * 1024 * 1024) throw new Error('local pitch preview exceeds the worker memory budget');
           // the maths of the block as the build plays it (#2707): an ample 2 block reads the legacy word
           const pitchParams = { ...node.params, math: playedParams(node, {}, songVersion(S.doc?.project)).math };
-          const timing = { tempo: Number(S.doc?.project?.tempo) || 92, firstBar: S.range?.firstBar || 1 };
+          const timing = { tempo: Number(S.doc?.project?.tempo) || 92, firstBar: win.firstBar };
           const channels = await processPitchChannels(source.channels, source.sampleRate, pitchParams, controller.signal, timing);
           const result = { sampleRate: source.sampleRate, channels };
           memo.set(key, result);
@@ -1377,7 +1481,7 @@ async function runClientPreview(from = 0) {
         if (node.params.enabled === 'off') { memo.set(key, source); return source; }
         try {
           if (stretchWorkingSetBytes(source.channels[0].length, source.channels.length) > 128 * 1024 * 1024) throw new Error('local stretch preview exceeds the worker memory budget');
-          const timing = { tempo: Number(S.doc?.project?.tempo) || 92, firstBar: S.range?.firstBar || 1 };
+          const timing = { tempo: Number(S.doc?.project?.tempo) || 92, firstBar: win.firstBar };
           const channels = await processStretchChannels(source.channels, source.sampleRate, node.params, controller.signal, timing);
           const result = { sampleRate: source.sampleRate, channels };
           memo.set(key, result);
@@ -1396,19 +1500,19 @@ async function runClientPreview(from = 0) {
         if (!source) { memo.set(key, null); return null; }
         const result = node.tpl === 'reverse' ? node.params.enabled === 'off' ? source : await reverseAudio(source, controller.signal)
           : node.tpl === 'cut' ? await cutAudio(source, node.params, controller.signal)
-            : node.tpl === 'fade' ? await fadeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, S.range?.firstBar || 1, controller.signal)
+            : node.tpl === 'fade' ? await fadeAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, win.firstBar, controller.signal)
               : await shiftAudio(source, node.params, Number(S.doc?.project?.tempo) || 120, localBarsOf(source), controller.signal);   // the build cuts the moved sound at the length of the block (its own bars, the bars of the sound that feeds it), not at the end of the song
         memo.set(key, result);
         return result;
       }
       if (node.tpl === 'sequencer') {
-        const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars;
+        const firstBar = win.firstBar, bars = win.bars;
         const sampleRate = 44100, samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
         // the notes before the range that still sound in it are planned too (the longest note of the patterns says how far back); renderSynthNotes starts early enough (#1813)
         const quarters = sequencerBarBeats(node, S.doc?.project), sequence = String(node.params.sequence || '');
         const planFirst = sequencePlanFirst(sequence, firstBar, samplesPerBar, sampleRate, quarters, node.params.swing);
         const plan = sequence.trim() ? sequencePreviewPlan(sequence, node.params.lanes, planFirst, bars + firstBar - planFirst, quarters, clipPlaces(node.parts, node.params),
-          node.params.swing) : null;
+          node.params.swing, gapBars(node, songVersion(S.doc?.project))) : null;
         if (plan && plan.channels.every(({ channel }) => ['square', 'saw', 'triangle'].includes(channel.settings.wave || (channel.type === 'bass' ? 'saw' : channel.type === 'piano' ? 'triangle' : 'square'))) && sequencerWorkingSetBytes(bars * samplesPerBar, plan.lanes.length) <= 128 * 1024 * 1024) {
           try {
             const result = await renderSequenceChannels(plan, playedParams(node, {}, songVersion(S.doc?.project)), sampleRate, firstBar, bars, samplesPerBar, controller.signal, playedMath(node));
@@ -1424,7 +1528,7 @@ async function runClientPreview(from = 0) {
       }
       if (node.tpl === 'tracker') {
         // every output that the song hears comes from one render in the browser; a module with plugins, or one that costs too much, plays its built take
-        const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100;
+        const firstBar = win.start, bars = win.bars, rate = 44100;   // it reads its place itself (trackerRange)
         const link = graph.links.find((item) => item.to === id && item.type === 'midi' && item.inName === 'notes' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         try {
           const notes = link ? await resolveMidiNotes(nodes.get(link.from), { ties: true }) : null;
@@ -1461,9 +1565,9 @@ async function runClientPreview(from = 0) {
         const source = link ? nodes.get(link.from) : null;
         if (source && node.params.enabled !== 'off') {
           try {
-            const notes = await resolveMidiNotes(source);
+            const notes = playedBy(node, await resolveMidiNotes(source));
             if (notes) {
-              const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, sampleRate = 44100;
+              const firstBar = win.firstBar, bars = win.bars, sampleRate = 44100;
               const samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
               checkPreviewCost(llamaCost(node.params, sampleRate, firstBar, bars, samplesPerBar));
               const sung = renderLlamaRange(notes, node.params, sampleRate, firstBar, bars, samplesPerBar, 1, LLAMA_PRE_ROLL_BARS,
@@ -1486,9 +1590,9 @@ async function runClientPreview(from = 0) {
         if (synthNotesProblem) localInstrumentFallbackReasons.add(`${node.id}: ${synthNotesProblem}`);
         if (link && node.hasSections && S.tpl?.synth?.sections && !synthNotesProblem) {
           try {
-            const notes = await resolveMidiNotes(nodes.get(link.from), { ties: true }), header = S.doc?.blocks.find((b) => b.name === node.title)?.line;
+            const notes = playedBy(node, await resolveMidiNotes(nodes.get(link.from), { ties: true })), header = S.doc?.blocks.find((b) => b.name === node.title)?.line;
             if (notes && notes.length <= 20000 && header !== undefined) {
-              const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
+              const firstBar = win.firstBar, bars = win.bars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
               const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
               const gainDb = Number.parseFloat(node.params.gain ?? '-6');
               const lines = String(S.doc.text).split(/\r?\n/);
@@ -1515,9 +1619,9 @@ async function runClientPreview(from = 0) {
         }
         if (source) {
           try {
-            const notes = await resolveMidiNotes(source);
+            const notes = playedBy(node, await resolveMidiNotes(source));
             if (notes && notes.length <= 20000) {
-              const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars;
+              const firstBar = win.firstBar, bars = win.bars;
               const sampleRate = 44100, samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
               if (synthWorkingSetBytes(bars * samplesPerBar, 2) <= 128 * 1024 * 1024) {
                 const channels = await renderSynthChannels(notes, node.params, sampleRate, firstBar, bars, samplesPerBar, controller.signal, barBeats());
@@ -1535,7 +1639,7 @@ async function runClientPreview(from = 0) {
       }
       if (node.tpl === 'guitar') {
         try {
-          const audio = await previewGuitar(node, context, controller.signal, S.range || null, totalBars, resolveMidiNotes);
+          const audio = await previewGuitar({ ...inOwnBars(node), strums: { ...strumBars(node), gaps: [] } }, context, controller.signal, win.range, win.songBars, resolveMidiNotes);
           localApproximationSources.add(node.id);
           memo.set(key, audio);
           return audio;
@@ -1550,8 +1654,8 @@ async function runClientPreview(from = 0) {
         const set = String(node.params.set || 'analog-808'), supported = source && set === 'analog-808' && Number(node.params.humanize || 0) === 0 && String(node.params.pattern || 'bass-A') === 'bass-A';
         if (supported) {
           try {
-            const notes = await resolveMidiNotes(source);
-            const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars;
+            const notes = playedBy(node, await resolveMidiNotes(source));
+            const firstBar = win.firstBar, bars = win.bars;
             const sampleRate = 44100, samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
             if (notes && notes.length <= 20000 && bassWorkingSetBytes(bars * samplesPerBar) <= 128 * 1024 * 1024) {
               const channel = await renderBassChannels(notes, sampleRate, firstBar, bars, samplesPerBar, controller.signal, node.params);
@@ -1563,7 +1667,11 @@ async function runClientPreview(from = 0) {
           } catch (error) { controller.signal.throwIfAborted(); localInstrumentFallbackReasons.add(`${node.id}: ${/working-set limit/.test(error.message) ? "too long for the browser preview, so the built take is used" : error.message}`); }
         }
         if (source && set !== 'analog-808' && Number(node.params.humanize || 0) === 0 && String(node.params.pattern || 'bass-A') === 'bass-A') {
-          try { const audio = await previewPitchedSampleSet(node, context, controller.signal, S.range || null, totalBars, resolveMidiNotes); localApproximationSources.add(node.id); memo.set(key, audio); return audio; }
+          try {
+            const audio = await previewPitchedSampleSet(inOwnBars(node), context, controller.signal, win.range, win.songBars, resolveMidiNotes);
+            localApproximationSources.add(node.id); memo.set(key, audio);
+            return audio;
+          }
           catch (error) { controller.signal.throwIfAborted(); localInstrumentFallbackReasons.add(`${node.id}: ${/working-set limit/.test(error.message) ? "too long for the browser preview, so the built take is used" : error.message}`); }
         }
         const audio = await buildAudio(node, context, controller.signal, audioCache, serverSources);
@@ -1576,7 +1684,7 @@ async function runClientPreview(from = 0) {
         const samplerNotesProblem = noteSourceProblem(id, graph.links, liveNode, barBeats());
         if (samplerNotesProblem) localInstrumentFallbackReasons.add(`${node.id}: ${samplerNotesProblem}`);
         if (!samplerNotesProblem) try {
-          const notes = link ? await resolveMidiNotes(nodes.get(link.from), { ties: true }) : null, header = S.doc?.blocks.find((b) => b.name === node.title)?.line;
+          const notes = link ? playedBy(node, await resolveMidiNotes(nodes.get(link.from), { ties: true })) : null, header = S.doc?.blocks.find((b) => b.name === node.title)?.line;
           if (notes && notes.length <= 20000 && header !== undefined) {
             const chokeNotes = chokeLink ? chokeNotesOrThrow(await resolveMidiNotes(nodes.get(chokeLink.from), { ties: true }), 'the choke input') : [];
             // the notes of every sampler 2.0 whose cuts names the group of this one (twin of ChokeGroup.Links of the build)
@@ -1596,9 +1704,10 @@ async function runClientPreview(from = 0) {
             for (const peer of chokeGroupPeers(node.title, samplers)) {
               const peerId = samplers.find((s) => s.name === peer).id;
               const peerLinks = graph.links.filter((l) => l.to === peerId && l.type === 'midi' && l.inName === 'notes' && !l.disabled && !isDisabled(nodes.get(l.from) || {}));
-              for (const l of peerLinks) chokeNotes.push(...chokeNotesOrThrow(await resolveMidiNotes(nodes.get(l.from), { ties: true }), `the choke group peer ${peer}`));
+              for (const l of peerLinks) chokeNotes.push(...chokeNotesOrThrow(
+                playedBy(nodes.get(peerId), await resolveMidiNotes(nodes.get(l.from), { ties: true })), `the choke group peer ${peer}`));
             }
-            const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
+            const firstBar = win.firstBar, bars = win.bars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
             const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
             const load = async (name) => {
               const response = await fetch(`/api/project/audio?path=${encodeURIComponent(name)}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
@@ -1622,7 +1731,7 @@ async function runClientPreview(from = 0) {
         return audio;
       }
       if (node.tpl === 'sampler' && !node.hasSections) {   // a sampler 2.0 is the built take: no browser twin yet
-        const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, sampleRate = 44100;
+        const firstBar = win.firstBar, bars = win.bars, sampleRate = 44100;
         if (node.params.enabled === 'off') {
           const audio = { sampleRate, channels: [new Float32Array(bars * Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000)))] };
           memo.set(key, audio);
@@ -1632,7 +1741,7 @@ async function runClientPreview(from = 0) {
         const source = link ? nodes.get(link.from) : null;
         if (source) {
           try {
-            const notes = await resolveMidiNotes(source), file = String(node.params.file || '').trim();
+            const notes = playedBy(node, await resolveMidiNotes(source)), file = String(node.params.file || '').trim();
             if (notes && notes.length <= 20000 && file) {
               const response = await fetch(`/api/project/audio?path=${encodeURIComponent(file)}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
               if (response.ok && Number(response.headers.get('content-length')) <= 32 * 1024 * 1024) {
@@ -1667,11 +1776,11 @@ async function runClientPreview(from = 0) {
         if (problem) localInstrumentFallbackReasons.add(`${node.id}: ${problem}`);
         else if (link) {
           try {
-            const notes = await resolveMidiNotes(nodes.get(link.from), { ties: true });
+            const notes = playedBy(node, await resolveMidiNotes(nodes.get(link.from), { ties: true }));
             if (notes && notes.length <= 20000) {
-              const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
+              const firstBar = win.firstBar, bars = win.bars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
               const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
-              const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: totalBars, tieFrames: tieFramesOf(node.params) };
+              const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: win.songBars, tieFrames: tieFramesOf(node.params) };
               checkPreviewCost(dx10Cost(job));
               const audio = await dx10Audio({ ...job, float: floatAll() }, controller.signal);
               localExactSources.add(node.id);
@@ -1694,13 +1803,13 @@ async function runClientPreview(from = 0) {
         if (problem) localInstrumentFallbackReasons.add(`${node.id}: ${problem}`);
         else if (link) {
           try {
-            const notes = await resolveMidiNotes(nodes.get(link.from), { ties: true });
+            const notes = playedBy(node, await resolveMidiNotes(nodes.get(link.from), { ties: true }));
             if (notes && notes.length <= 20000) {
-              const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
+              const firstBar = win.firstBar, bars = win.bars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
               const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
               const sound = await readOplBlock(node, node.params, controller.signal);
               const job = {
-                params: node.params, sound, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: totalBars, tieFrames: tieFramesOf(node.params),
+                params: node.params, sound, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: win.songBars, tieFrames: tieFramesOf(node.params),
               };
               checkPreviewCost(oplCost(job));
               const audio = await oplAudio(job, controller.signal);
@@ -1723,11 +1832,11 @@ async function runClientPreview(from = 0) {
         if (problem) localInstrumentFallbackReasons.add(`${node.id}: ${problem}`);
         else if (link) {
           try {
-            const notes = await resolveMidiNotes(nodes.get(link.from), { ties: true });
+            const notes = playedBy(node, await resolveMidiNotes(nodes.get(link.from), { ties: true }));
             if (notes && notes.length <= 20000) {
-              const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
+              const firstBar = win.firstBar, bars = win.bars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
               const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
-              const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: totalBars, tieFrames: tieFramesOf(node.params) };
+              const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: win.songBars, tieFrames: tieFramesOf(node.params) };
               checkPreviewCost(ePianoCost(job));
               const waves = await loadEPianoWaves(getToken(), fetch, controller.signal);
               const audio = await ePianoAudio({ ...job, float: floatAll() }, waves, controller.signal);
@@ -1754,11 +1863,11 @@ async function runClientPreview(from = 0) {
         if (problem) localInstrumentFallbackReasons.add(`${node.id}: ${problem}`);
         else if (link) {
           try {
-            const notes = await resolveMidiNotes(nodes.get(link.from), { ties: true });
+            const notes = playedBy(node, await resolveMidiNotes(nodes.get(link.from), { ties: true }));
             if (notes && notes.length <= 20000) {
-              const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
+              const firstBar = win.firstBar, bars = win.bars, rate = 44100, bpm = Number(S.doc?.project?.tempo) || 120;
               const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
-              const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: totalBars, tieFrames: tieFramesOf(node.params) };
+              const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: win.songBars, tieFrames: tieFramesOf(node.params) };
               checkPreviewCost(modal ? modalCost(job) : macroCost(job));
               const data = await (modal ? loadModalSamples : loadMacroTables)(getToken(), fetch, controller.signal);
               const seed = await effectiveSeed(node.id, controller.signal);
@@ -1779,7 +1888,7 @@ async function runClientPreview(from = 0) {
         const supported = source && String(node.params.set || 'felt-piano') === 'felt-piano' && Number(node.params.humanize || 0) === 0;
         if (supported) {
           try {
-            const given = await resolveMidiNotes(source), firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars;
+            const given = playedBy(node, await resolveMidiNotes(source)), firstBar = win.firstBar, bars = win.bars;
             const sampleRate = 44100, samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000));
             const notes = given && !restrikesTies(node, songVersion(S.doc?.project)) ? joinTiedNotes(given, samplesPerBar, barBeats()) : given;   // ample 2 joins tied pieces
             if (notes && notes.length <= 20000 && pianoWorkingSetBytes(bars * samplesPerBar) <= 128 * 1024 * 1024) {
@@ -1792,7 +1901,11 @@ async function runClientPreview(from = 0) {
           } catch (error) { controller.signal.throwIfAborted(); localInstrumentFallbackReasons.add(`${node.id}: ${/working-set limit/.test(error.message) ? "too long for the browser preview, so the built take is used" : error.message}`); }
         }
         if (source && String(node.params.set || 'felt-piano') !== 'felt-piano' && Number(node.params.humanize || 0) === 0) {
-          try { const audio = await previewPitchedSampleSet(node, context, controller.signal, S.range || null, totalBars, resolveMidiNotes); localApproximationSources.add(node.id); memo.set(key, audio); return audio; }
+          try {
+            const audio = await previewPitchedSampleSet(inOwnBars(node), context, controller.signal, win.range, win.songBars, resolveMidiNotes);
+            localApproximationSources.add(node.id); memo.set(key, audio);
+            return audio;
+          }
           catch (error) { controller.signal.throwIfAborted(); localInstrumentFallbackReasons.add(`${node.id}: ${/working-set limit/.test(error.message) ? "too long for the browser preview, so the built take is used" : error.message}`); }
         }
         const audio = await buildAudio(node, context, controller.signal, audioCache, serverSources);
@@ -1801,7 +1914,7 @@ async function runClientPreview(from = 0) {
       }
       if (node.tpl === 'drums') {
         const version = blockVersion(node, songVersion(S.doc?.project));
-        const params = { ...playParams(node.params, version), tempo: S.doc?.project?.tempo || 120 }, firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars;
+        const params = { ...playParams(node.params, version), tempo: S.doc?.project?.tempo || 120 }, firstBar = win.start, bars = win.bars;
         const onlyVoices = onlyVoiceSections(node.title);
         const supported = onlyVoices && builtinDrumSongSupported(params);   // other sections are built by the server
         const activeBars = (node.parts?.length ? node.parts.flatMap((part) => Array.from({ length: part.length }, (_, index) => part.at + index)) : Array.from({ length: bars }, (_, index) => firstBar + index)).filter((bar) => bar >= firstBar && bar < firstBar + bars);
@@ -1838,7 +1951,7 @@ async function runClientPreview(from = 0) {
       const local = ['mixer', 'bus', 'send', 'master'].includes(node.tpl);
       if (node.tpl === 'import-audio') {
         try {
-          const audio = await importAudio(node, context, controller.signal, audioCache, S.range || null, totalBars, output === 'body' ? 'body' : output === 'loop-region' ? 'region' : 'audio');
+          const audio = await importAudio(node, context, controller.signal, audioCache, win.songRange, totalBars, output === 'body' ? 'body' : output === 'loop-region' ? 'region' : 'audio');
           memo.set(key, audio);
           return audio;
         } catch (error) {
@@ -1848,13 +1961,13 @@ async function runClientPreview(from = 0) {
       if (node.tpl === 'click') {
         // a source with no input and no file: the same integer bursts as the server (ExtraClick.cs), computed here
         const tempoMilli = Math.round((Number(S.doc?.project?.tempo) || 92) * 1000), samplesPerBar = Math.floor(barBeats() * 60 * PREVIEW_RATE * 1000 / tempoMilli);
-        const audio = clickAudio(node.params, node.parts, samplesPerBar, PREVIEW_RATE, S.range?.firstBar || 1, S.range?.bars || totalBars);
+        const audio = clickAudio(node.params, node.parts, samplesPerBar, PREVIEW_RATE, win.start, win.bars);
         memo.set(`${id}:audio`, audio); memo.set(`${id}:out`, audio);
         return audio;
       }
       if (node.tpl === 'ambience') {
         try {
-          const audio = await previewAmbience(node, context, controller.signal, S.range || null, totalBars);
+          const audio = await previewAmbience(node, context, controller.signal, win.songRange, totalBars);
           localEffectApproximations.add(node.id);
           memo.set(`${id}:audio`, audio); memo.set(`${id}:out`, audio);
           return audio;
@@ -1868,7 +1981,12 @@ async function runClientPreview(from = 0) {
       const links = graph.links.filter((link) => link.to === id && link.type === 'audio' && !link.disabled && !isDisabled(nodes.get(link.from) || {})).sort((a, b) => a.inp - b.inp);
       const inputs = [];
       for (const link of links) {
-        const audio = await resolve(link.from, link.outName);
+        // a mixer, a bus and the master hear a block that is not on the time of the song from the bar where it begins; one behind the range is silent. So does a send without
+        // clips (placesSounds), counted from the bar where the send itself begins
+        const own = node.tpl === 'send' && !placed.find((b) => b.name === id)?.placesSounds ? null : windowOf(link.from), source = nodes.get(link.from);
+        const made = own?.bars === 0 && source && !isDisabled(source) ? { sampleRate: PREVIEW_RATE, channels: [new Float32Array(win.bars * barSamples(PREVIEW_RATE))] }
+          : await resolve(link.from, link.outName);
+        const audio = own ? placeOwn(made, own.bars ? own.start - win.start : 0, barSamples(made?.sampleRate || PREVIEW_RATE)) : made;
         if (audio) inputs.push({ audio, index: Number(/^in(\d+)$/.exec(link.inName)?.[1] || inputs.length + 1) - 1 });
       }
       if (!inputs.length && node.tpl !== 'master') { memo.set(key, null); return null; }
@@ -1878,12 +1996,12 @@ async function runClientPreview(from = 0) {
         const pair = await sendAudioBuffers(inputs,
           { ...node.params, timing: {
           samplesPerBar: Math.floor(barBeats() * 60 * (inputs[0]?.audio.sampleRate || PREVIEW_RATE) * 1000 / Math.round((Number(S.doc?.project?.tempo)
-          || 120) * 1000)), firstBar: S.range?.firstBar || 1 }, floatTakes: makesFloat('send', false, modeOfBlock(node)) }, controller.signal);
+          || 120) * 1000)), firstBar: win.firstBar }, floatTakes: makesFloat('send', false, modeOfBlock(node)) }, controller.signal);
         result = { through: pair.through, send: pair.send };
       } else if (node.tpl === 'mixer' || node.tpl === 'bus') {
         const muted = node.tpl === 'bus' && (node.params.mute === 'on' || soloBus && node.params.solo !== 'on');
         const mixRate = inputs[0]?.audio.sampleRate || PREVIEW_RATE, tempoMilli = Math.round((Number(S.doc?.project?.tempo) || 120) * 1000);
-        const timing = { samplesPerBar: Math.floor(barBeats() * 60 * mixRate * 1000 / tempoMilli), firstBar: S.range?.firstBar || 1 };   // a curve on the bus gain
+        const timing = { samplesPerBar: Math.floor(barBeats() * 60 * mixRate * 1000 / tempoMilli), firstBar: win.firstBar };   // a curve on the bus gain
         const frames = tailMaster ? (totalBars + tailBars(mixRate, timing.samplesPerBar)) * timing.samplesPerBar : 0;   // the song and the tail bars
         result = { mix: await mixAudioBuffers(inputs, { ...node.params, mute: muted, busGain: node.tpl === 'bus' ? node.params.gain : '0', timing, frames,
           floatTakes: modeOfBlock(node) !== 'none' }, controller.signal) };   // takes float: the float mix of the build
@@ -1894,7 +2012,7 @@ async function runClientPreview(from = 0) {
         // floats in (a mixer of an ample 2 song with takes float): the float limiter and one dithered rounding, keyed by the frame of the song (the first bar of the range);
         // from ample 3 on the master keeps the floats; a 16-bit take goes through the limiter of 16 bits, as in the build
         const params = { ...(S.range ? { ...node.params, slice_from: '', slice_to: '' } : node.params), floatTakes: modeOfBlock(node) === 'all' || takeIsFloat(audioInput(id)?.from ?? ''),
-          firstBar: S.range?.firstBar || 1, tailEnd: tailMaster?.id === id ? totalBars * barFrames(source.sampleRate, tempo) : undefined };
+          firstBar: win.firstBar, tailEnd: tailMaster?.id === id ? totalBars * barFrames(source.sampleRate, tempo) : undefined };
         result = { master: await masterAudioBuffer(source, params, tempo, controller.signal) };
       }
       for (const [port, audio] of Object.entries(result)) memo.set(`${id}:${port}`, audio);

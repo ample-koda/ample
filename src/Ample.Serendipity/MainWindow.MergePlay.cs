@@ -9,36 +9,27 @@ public partial class MainWindow
     // the player of one merge window; the caller disposes it when the window closes
     private MergePlayer PlayerOfMerge(StudioSession mine)
     {
-        Dictionary<string, (string Take, ProjectInfo? Project)> made = new(StringComparer.Ordinal);   // a version that was built is not built again
         MergePlayer? player = null;
+        // the session is the one the window was opened on: a sound of a project that is closed never stops the song of the next one
+        MergeTakes takes = new(mine.OpenMaster, () => !windowClosed && ReferenceEquals(session, mine) && !player!.Closed, song => TakeOver(player!, mine, song));
         player = new MergePlayer(async (version, song, files, stop) =>
         {
-            if (made.TryGetValue(version, out (string Take, ProjectInfo? Project) known) && await Task.Run(() => mine.OpenMaster(known.Take), stop) is { } again)
-            {
-                TakeOver(player!, song);
-                return new MergeSound(again, known.Project, string.Empty);
-            }
-
+            if (await takes.AgainAsync(version, song, stop) is { } again) return again;
             if (builds.Start(BuildKind.Manual, player!) is not { } ticket) return new MergeSound(null, null, "A Debug build is running; stop it first.");
             using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(ticket.Token, stop);
             string name = Path.GetFileName(song);
             BuildRun run = buildLog.Begin(name, "Merge", DateTimeOffset.Now);
             buildLogSong = SongAt(mine, song);
-            buildLogTimer.Start();
-            PullBuildLog();
+            buildLogClock.Start();
             ShowBuildBusy();
             try
             {
                 (BuildOutcome outcome, ProjectInfo? project) = await Task.Run(() => mine.BuildBesideAsync(song, files, exactly: true, either.Token, run), either.Token);
                 // fire-and-forget-ok: KeepTakesUnderLimitAsync catches and shows its own failure in the status line
                 _ = KeepTakesUnderLimitAsync(mine);
-                if (outcome.Audio is not null)
-                {
-                    if (outcome.MasterTakeId is { } take) made[version] = (take, project);
-                    if (!either.IsCancellationRequested) TakeOver(player!, song);
-                }
-
-                return new MergeSound(outcome.Audio, project, outcome.Message);
+                if (outcome.Audio is null) return new MergeSound(null, project, outcome.Message);
+                if (outcome.MasterTakeId is { } take) takes.Keep(version, take, project);
+                return takes.Give(outcome.Audio, project, outcome.Message, song, either.Token);
             }
             catch (OperationCanceledException)
             {
@@ -66,9 +57,9 @@ public partial class MainWindow
         OpenDocuments().OfType<SongDocument>().FirstOrDefault(d => mine.InProject(d.Path) is not null && mine.RelativePath(d.Path) == song);
 
     // the first version goes on at the bar where the song of the window was, which stops
-    private void TakeOver(MergePlayer player, string song)
+    private void TakeOver(MergePlayer player, StudioSession mine, string song)
     {
-        if (player.Heard is not null || session is not { } mine) return;
+        if (player.Heard is not null) return;
         if (TransportLoaded && playingSong is { } playing && ReferenceEquals(playing, SongAt(mine, song))) player.StartBar = Math.Max(1, PlaceHeard());
         StopAudio(keepPosition: true);
     }

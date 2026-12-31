@@ -97,7 +97,7 @@ public static class EngineChoice
         };
         models.ItemsSource = Families.Concat(servers?.Models?.Select(m => m.File) ?? []).Distinct(StringComparer.Ordinal).ToArray();
         AutomationProperties.SetName(models, "Engine model");
-        TextBlock note = new() { Foreground = EffectPlot.Paint(0xF4, 0x87, 0x71), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        Controls.PathTextBlock note = new() { Foreground = EffectPlot.Paint(0xF4, 0x87, 0x71), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         string Route() => Routes[Math.Max(0, place.SelectedIndex)].Route;
         void Paint()
         {

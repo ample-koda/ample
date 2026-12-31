@@ -56,6 +56,25 @@ public sealed class DenoiseInput
         return [.. take.Select(c => c.Select(v => FloatTake.Round(v)).ToArray())];
     }
 
+    /// <summary>
+    /// Learns the noise floor a denoise with these values will ask for, now and on this thread: it goes over the whole take (seconds for a long song), so whoever measures
+    /// calls it before a twin is made on the window.
+    /// </summary>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="mode">How the song keeps its takes: it says whether the twin reads the floats.</param>
+    public void Learn(Func<string, string> text, FloatMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        _ = Profiles(DenoiseRenderer.SettingsOf(text, Rate), IsFloat && FloatTake.Makes("denoise", false, mode));
+    }
+
+    /// <summary>Whether the floor of the whole take is learnt for these (a test).</summary>
+    /// <param name="floats">The floor of the floats.</param>
+    /// <param name="exact">The exact one; false for math ample-legacy-v0.2.2.</param>
+    /// <returns>True when a twin finds it made.</returns>
+    internal bool IsLearnt(bool floats, bool exact) =>
+        floats && floatTake is not null ? (exact ? wholeFloat! : wholeFloatLegacy!).IsValueCreated : exact || wholeLegacy.IsValueCreated;
+
     // the profile of each channel for these settings: the whole-input floor (with the build's choice of float or double levels), or the marked stretch
     internal DenoiseProfile?[] Profiles(DenoiseSettings s, bool fromFloats = false)
     {

@@ -101,7 +101,8 @@ public static partial class TiedBends
         if (block.Type == "sequencer")
         {
             if (Text("sequence") is not { } rows || string.IsNullOrWhiteSpace(rows)) return null;
-            return Both(rows) ? true : rows.Contains("bend", StringComparison.Ordinal) && rows.Contains("|>", StringComparison.Ordinal) ? null : false;   // a formula row makes its notes
+            // a row that begins with = makes its notes, and cuts and ties them at a bar line, also without a step
+            return Both(rows) ? true : rows.Contains("bend", StringComparison.Ordinal) && TiedNotes.HasFormula(rows) ? null : false;
         }
 
         if (block.Type != "midi-clip") return false;
@@ -139,7 +140,7 @@ public static partial class TiedBends
             return ("It has a bent note in a song that is not in 4/4: ample 3 bent before the note and for a shorter time, ample 4 bends the note from its start to its end.", true);
         }
 
-        if (MayHave(block) == true || (block.Type == "sequencer" && song.SequenceBends?.Invoke(block, song) == true))
+        if (MayHave(block) == true || (block.Type == "sequencer" && song.SequenceBends?.Bends(block, song) == true))
         {
             return ("It has a bent note over a bar line: ample 3 began the bend again there, ample 4 goes on with it.", true);
         }
@@ -192,7 +193,7 @@ public static partial class TiedBends
         if (block.Type == "sequencer" && MayHave(block) != false)
         {
             // the host reads the rows as the build does; what it cannot read keeps the old sound
-            if (song.SequenceBends?.Invoke(block, song) == false) return block;
+            if (song.SequenceBends?.Bends(block, song) == false) return block;
             if (song.SequenceBends is null && song.QuietFolders) return block;
         }
 

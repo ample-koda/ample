@@ -1,5 +1,13 @@
 [
   {
+    "code": "AMP1150",
+    "severity": "info",
+    "line": 1,
+    "col": 22,
+    "endCol": 27,
+    "message": "Written for ample 2; some of its blocks read differently in ample 4. It plays as written."
+  },
+  {
     "code": "L001",
     "severity": "info",
     "line": 2,

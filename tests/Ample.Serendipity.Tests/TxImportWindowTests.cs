@@ -137,6 +137,295 @@ public sealed class TxImportWindowTests
         }
     }
 
+    // the place typed back is the first place again: the change before it is gone (found in a review under Wine, 2026-12-30)
+    [Fact]
+    public Task A_place_that_is_typed_back_is_not_kept_as_changed() => InWindowAsync((w, _) =>
+    {
+        string first = w.Place.Text;
+        w.Leave("takes/elsewhere.wav");
+        Assert.Equal(["takes/elsewhere.wav"], w.Changed.Values);
+        Assert.False(w.Import.IsEnabled);
+        w.Leave(first);
+        Assert.Empty(w.Changed);
+        Assert.False(w.Import.IsEnabled);   // what is on the screen was checked with the other place
+        w.Check();
+        Assert.Equal(first, w.Place.Text);
+        // an empty box is the first place too, and shows it
+        w.Leave("takes/elsewhere.wav");
+        w.Leave("  ");
+        Assert.Empty(w.Changed);
+        Assert.Equal(first, w.Place.Text);
+        // leaving the box without a change asks for no new check
+        w.Check();
+        w.Leave(first);
+        Assert.True(w.Import.IsEnabled);
+    });
+
+    // The plan gives back the place with the change in it. The box held that for the first place, so a visit without a change took the change away (review of #3659)
+    [Fact]
+    public Task A_changed_place_stays_over_checks_and_over_a_visit_without_a_change() => InWindowAsync((w, _) =>
+    {
+        w.Leave("takes/elsewhere.wav");
+        for (int round = 1; round <= 3; round++)
+        {
+            w.Check();
+            Assert.Equal("takes/elsewhere.wav", w.Place.Text);
+            w.Leave(w.Place.Text);
+            Assert.Equal(["takes/elsewhere.wav"], w.Changed.Values);
+            Assert.True(w.Import.IsEnabled, $"a visit without a change asked for a new check, round {round}");
+        }
+    });
+
+    [Fact]
+    public Task The_first_place_typed_back_after_a_check_takes_the_change_away() => InWindowAsync((w, _) =>
+    {
+        string first = w.Place.Text;
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        w.Leave(first);
+        Assert.Empty(w.Changed);
+        Assert.False(w.Import.IsEnabled);
+        w.Check();
+        Assert.Equal(first, w.Place.Text);
+        Assert.Empty(w.Changed);
+    });
+
+    [Fact]
+    public Task An_empty_box_after_a_check_gives_the_first_place() => InWindowAsync((w, _) =>
+    {
+        string first = w.Place.Text;
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        w.Leave("  ");
+        Assert.Equal(first, w.Place.Text);
+        Assert.Empty(w.Changed);
+        w.Check();
+        Assert.Equal(first, w.Place.Text);
+    });
+
+    // another file is at the place that was asked for: the plan puts the file beside it, the box shows where, and that is where it is written
+    [Fact]
+    public async Task A_place_that_the_plan_moved_is_shown_and_a_visit_changes_nothing()
+    {
+        string moved = string.Empty, root = string.Empty;
+        await InWindowAsync(
+            (w, session) =>
+            {
+                root = session.ProjectRoot;
+                w.Leave("busy.wav");
+                w.Check();
+                moved = w.Place.Text;
+                Assert.NotEqual("busy.wav", moved);
+                w.Leave(moved);
+                Assert.Equal(["busy.wav"], w.Changed.Values);
+                Assert.True(w.Import.IsEnabled);
+                w.Check();
+                Assert.Equal(moved, w.Place.Text);
+                w.ImportIt();
+                Assert.Equal(Bytes(9), File.ReadAllBytes(Path.Combine(root, "busy.wav")));
+                Assert.Equal(Bytes(1), File.ReadAllBytes(Path.Combine(root, moved)));
+            },
+            project => File.WriteAllBytes(Path.Combine(project, "busy.wav"), Bytes(9)));
+    }
+
+    [Fact]
+    public Task The_file_goes_where_the_last_checked_plan_says() => InWindowAsync((w, session) =>
+    {
+        string first = w.Place.Text;
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        w.Leave(w.Place.Text);
+        w.ImportIt();
+        Assert.Equal(Bytes(1), File.ReadAllBytes(Path.Combine(session.ProjectRoot, "takes", "elsewhere.wav")));
+        Assert.False(File.Exists(Path.Combine(session.ProjectRoot, first)));
+    });
+
+    // review of #3659: the places are forgotten, and the plan on the screen was made with them
+    [Fact]
+    public Task A_plan_is_not_kept_for_an_import_when_its_places_are_forgotten() => InWindowAsync((w, _) =>
+    {
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        Of<TextBox>(w.Window, "samplesFolder").Text = string.Empty;
+        w.Check(ready: false);
+        Assert.False(w.Import.IsEnabled);
+        Press(Of<RadioButton>(w.Window, "asPackage"));
+        w.Wait();
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        Press(Of<RadioButton>(w.Window, "inFolder"));   // no folder is given: nothing is read, and the places are gone
+        Assert.Empty(w.Changed);
+        Assert.False(w.Import.IsEnabled);
+    });
+
+    // another way of importing or another project folder can give a file another standard place: the one of before is not used for a file with a change
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task The_standard_place_is_asked_again_after_another_way_of_importing(bool folder) => InWindowAsync((w, _) =>
+    {
+        string first = w.Place.Text;
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        if (folder) Of<TextBox>(w.Window, "newFolder").Text = "elsewhere";
+        else Press(Of<RadioButton>(w.Window, Of<RadioButton>(w.Window, "anyway").IsChecked == true ? "convert" : "anyway"));
+        Assert.Empty(Of<Dictionary<string, string>>(w.Window, "standard"));
+        Assert.Equal(["takes/elsewhere.wav"], w.Changed.Values);
+        w.Leave(first);   // not known to be the standard place now: asked for as typed
+        Assert.Equal([first], w.Changed.Values);
+        w.Leave("  ");   // an empty box asks the plan for its own place
+        Assert.Empty(w.Changed);
+        w.Check();
+        Assert.Equal(first, w.Place.Text);
+        Assert.Empty(w.Changed);
+    });
+
+    // Enter, an access key or automation presses Import while the box still has the focus: what was typed is not dropped without a word
+    [Fact]
+    public Task A_place_that_was_typed_and_not_left_is_not_dropped_by_an_import() => InWindowAsync((w, session) =>
+    {
+        string first = w.Place.Text;
+        w.Place.Text = "takes/elsewhere.wav";
+        Press(w.Import);
+        Assert.Equal(["takes/elsewhere.wav"], w.Changed.Values);
+        Assert.False(w.Import.IsEnabled);
+        Assert.Contains("Check again", Of<TextBlock>(w.Window, "status").Text, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(session.ProjectRoot, first)));
+        // and Check reads it too
+        w.Place.Text = "takes/third.wav";
+        w.Check();
+        Assert.Equal("takes/third.wav", w.Place.Text);
+        w.ImportIt();
+        Assert.Equal(Bytes(1), File.ReadAllBytes(Path.Combine(session.ProjectRoot, "takes", "third.wav")));
+    });
+
+    // A row of a plan that is not shown any more can still get an event (its box had the focus, a late event, automation that kept the element):
+    // it changes nothing, and the plan that is shown stays the one an import does (independent review of #3659)
+    [Fact]
+    public Task A_row_of_an_older_plan_changes_nothing() => InWindowAsync((w, session) =>
+    {
+        string first = w.Place.Text;
+        TextBox plain = w.Place;   // of the first plan
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        TextBox moved = w.Place;   // of the plan with the change
+        // the row of the first plan, with another text
+        plain.Text = "takes/stale.wav";
+        plain.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+        Assert.Equal(["takes/elsewhere.wav"], w.Changed.Values);
+        Assert.True(w.Import.IsEnabled);
+        w.Leave(first);
+        w.Check();
+        Assert.Empty(w.Changed);
+        // the row of the plan with the change, as it was: it would put the change back
+        moved.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+        Assert.Empty(w.Changed);
+        Assert.True(w.Import.IsEnabled);
+        // and Check does not read them either
+        w.Check();
+        Assert.Equal(first, w.Place.Text);
+        w.ImportIt();
+        Assert.Equal(Bytes(1), File.ReadAllBytes(Path.Combine(session.ProjectRoot, first)));
+        Assert.False(File.Exists(Path.Combine(session.ProjectRoot, "takes", "elsewhere.wav")));
+        Assert.False(File.Exists(Path.Combine(session.ProjectRoot, "takes", "stale.wav")));
+    });
+
+    // the box has the keyboard focus for real when the plan is replaced: taking it out of the window is a loss of focus
+    [Fact]
+    public Task A_box_that_has_the_focus_when_its_plan_is_replaced_changes_nothing() => InWindowAsync((w, _) =>
+    {
+        w.Leave("takes/elsewhere.wav");
+        w.Check();
+        TextBox box = w.Place;
+        box.Focus();
+        System.Windows.Input.Keyboard.Focus(box);
+        Of<TextBox>(w.Window, "songName").Text = "other.amplet";   // a choice elsewhere, with the keys: the focus is asked back below
+        box.Focus();
+        w.Check();
+        Assert.Equal(["takes/elsewhere.wav"], w.Changed.Values);
+        Assert.True(w.Import.IsEnabled);
+        Assert.Equal("takes/elsewhere.wav", w.Place.Text);
+    });
+
+    [Fact]
+    public Task A_row_changes_nothing_after_the_window_is_closed() => InWindowAsync((w, _) =>
+    {
+        TextBox box = w.Place;
+        w.Window.Close();
+        box.Text = "takes/stale.wav";
+        box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+        Assert.Empty(w.Changed);
+    });
+
+    private sealed class Places(TxImportWindow window)
+    {
+        public TxImportWindow Window => window;
+
+        public Button Import { get; } = Of<Button>(window, "import");
+
+        public Dictionary<string, string> Changed { get; } = Of<Dictionary<string, string>>(window, "overrides");
+
+        // the box of the first file, of the plan that is shown now
+        public TextBox Place => Find<TextBox>(window).First(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("Where to extract ", StringComparison.Ordinal));
+
+        public void Leave(string text)
+        {
+            TextBox box = Place;
+            box.Text = text;
+            box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+        }
+
+        public void Check(bool ready = true)
+        {
+            Press(Of<Button>(window, "check"));
+            Wait(ready);
+        }
+
+        public void Wait(bool ready = true)
+        {
+            Button check = Of<Button>(window, "check");
+            TxImportWindowTests.Wait(() => check.IsEnabled && (Import.IsEnabled || !ready));
+        }
+
+        public void ImportIt()
+        {
+            TextBlock status = Of<TextBlock>(window, "status");
+            Press(Import);
+            TxImportWindowTests.Wait(() => status.Text.StartsWith("Imported into", StringComparison.Ordinal));
+        }
+    }
+
+    private static async Task InWindowAsync(Action<Places, StudioSession> body, Action<string>? before = null)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ample-tximport-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), global::Ample.Testing.RepoRoot.Folder);
+            before?.Invoke(session.ProjectRoot);
+            string package = Package(folder);
+            WpfThread.Run(() =>
+            {
+                SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+                TxImportWindow window = new(session, package, _ => { }) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+                window.Show();
+                try
+                {
+                    Places places = new(window);
+                    Wait(() => Of<Button>(window, "check").IsEnabled && places.Import.IsEnabled);
+                    body(places, session);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
     private static T Of<T>(TxImportWindow window, string field) => (T)typeof(TxImportWindow).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
 
     private static IEnumerable<T> Find<T>(DependencyObject root)

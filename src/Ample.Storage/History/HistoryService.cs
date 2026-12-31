@@ -32,6 +32,13 @@ public sealed record NodeInfo(string NodeId, string? ParentId, string Kind, stri
     /// The other branch can be merged again, and is not "merged into" this one.
     /// </summary>
     public bool Undone { get; init; }
+
+    /// <summary>
+    /// Gets the open branches whose files are made from this merge or promote (it is behind them, by the walk that stops at a restore), in the order of
+    /// <c>Lines()</c>; null for a checkpoint that brought in nothing of another branch. A merge is asked per branch: one branch can
+    /// have taken it back with a restore while a branch that was made after it still holds it.
+    /// </summary>
+    public IReadOnlyList<string>? HeldBy { get; init; }
 }
 
 /// <summary>A line of work. <c>studio</c> is the real version, <c>garage</c> is where work happens.</summary>
@@ -51,7 +58,7 @@ public sealed record FileChange(string Path, string Change);
 /// <param name="Blobs">File contents used only by those nodes.</param>
 /// <param name="Bytes">Bytes that would be freed.</param>
 /// <param name="ArchivedLines">Dropped lines whose content is copied to <c>.ample/history-archive</c> first.</param>
-/// <param name="ArchivedBlobs">The contents that are archived (a subset of <paramref name="Blobs"/>).</param>
+/// <param name="ArchivedBlobs">The contents of dropped branches that are archived: those of <paramref name="Blobs"/>, and those that stay in the store because a take uses them too.</param>
 /// <param name="ArchiveBytes">Size of the archive this clean-up would write.</param>
 public sealed record CleanupPlan(IReadOnlyList<string> Nodes, IReadOnlyList<string> Blobs, long Bytes, IReadOnlyList<string>? ArchivedLines = null, IReadOnlyList<string>? ArchivedBlobs = null, long ArchiveBytes = 0);
 
@@ -141,6 +148,8 @@ public sealed partial class HistoryService
 
         if (h.Lines().Count == 0)
         {
+            using IDisposable first = HistoryLock.Take(root, HistoryLock.DefaultWaitMs);
+            if (h.Lines().Count > 0) return h;   // looked again under the lock: another one that opened the project made the first checkpoint meanwhile
             using IDisposable held = bank.HoldPuts();   // the files of the first snapshot are put before the row that names them
             NodeInfo start = await h.SnapshotAsync("start", firstMessage, null, cancellationToken).ConfigureAwait(false);
             HistorySamples.Known samples = await h.SamplesOfAsync(start.Files, null, cancellationToken).ConfigureAwait(false);
@@ -206,6 +215,28 @@ public sealed partial class HistoryService
         }
     }
 
+    /// <summary>
+    /// Says what stands in the way when <see cref="OpenForReading"/> gives null and <see cref="HasNone"/> is false: that the history is of an older AMPLE or not
+    /// complete (opening it to write completes it), or what the database itself said when it could not be opened or read. Writes nothing.
+    /// </summary>
+    /// <param name="fs">The file system.</param>
+    /// <param name="root">The project folder.</param>
+    /// <returns>Whether opening it to write is what helps, and the reason in words.</returns>
+    public static (bool Completes, string Reason) WhyNotRead(IFileSystem fs, string root)
+    {
+        ArgumentNullException.ThrowIfNull(fs);
+        try
+        {
+            using SqliteConnection c = TakeDatabase.OpenReadOnly(Path.Combine(root, ProjectLayout.AmpleFolder, "history.db"));
+            Scalar(c, "SELECT COUNT(*) FROM sqlite_master");
+            return (true, "it is not complete, or from an older AMPLE");
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return (false, ex.Message);   // also a file that cannot be opened at all: the reason is said, status does not end in a crash
+        }
+    }
+
     /// <summary>Gets the name of the line the working files belong to.</summary>
     public string CurrentLine => Run(c => (string)Scalar(c, "SELECT value FROM h_state WHERE key = 'current'")!);
 
@@ -225,16 +256,22 @@ public sealed partial class HistoryService
             + "FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id ORDER BY n.rowid", ReadNode));
         Dictionary<string, string> others = Others(all), restores = Restores(all);
         if (others.Count == 0 && restores.Count == 0) return all;
-        // a merge that a restore took back: on the way to the newest checkpoint of an open branch, and behind none of them any more. (Without a restore the two walks
-        // are the same, so nothing is; a merge that only a dropped branch has behind it is not "taken back" in any history.)
-        HashSet<string> inForce = [], onTheWay = [];
-        if (restores.Count > 0)
+        // Per merge the open branches that have it behind them. A merge that a restore took back is on the way to the newest checkpoint of an open branch and behind
+        // none of them any more. (A merge that only a dropped branch has behind it is not "taken back" in any history, and no open branch holds it.)
+        Dictionary<string, List<string>> holders = new(StringComparer.Ordinal);
+        HashSet<string> onTheWay = [];
+        if (others.Count > 0)
         {
             Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
             foreach (LineInfo line in Lines().Where(l => !l.Archived))
             {
-                inForce.UnionWith(Behind(byId, others, restores, line.Head));
-                onTheWay.UnionWith(Behind(byId, others, NoRestores, line.Head));
+                foreach (string id in Behind(byId, others, restores, line.Head).Where(others.ContainsKey))
+                {
+                    if (!holders.TryGetValue(id, out List<string>? names)) holders[id] = names = [];
+                    names.Add(line.Name);
+                }
+
+                if (restores.Count > 0) onTheWay.UnionWith(Behind(byId, others, NoRestores, line.Head));
             }
         }
 
@@ -242,7 +279,8 @@ public sealed partial class HistoryService
         {
             OtherId = others.GetValueOrDefault(n.NodeId),
             RestoredId = restores.GetValueOrDefault(n.NodeId),
-            Undone = others.ContainsKey(n.NodeId) && onTheWay.Contains(n.NodeId) && !inForce.Contains(n.NodeId),
+            Undone = others.ContainsKey(n.NodeId) && onTheWay.Contains(n.NodeId) && !holders.ContainsKey(n.NodeId),
+            HeldBy = others.ContainsKey(n.NodeId) ? holders.GetValueOrDefault(n.NodeId) ?? [] : null,
         })];
     }
 
@@ -356,7 +394,7 @@ public sealed partial class HistoryService
         }
 
         NodeInfo? made = null;
-        await Bus.RunWithStartRecordAsync(
+        await LockedWithStartAsync(
             "history.checkpoint",
             Json(new { message, line = CurrentLine }),
             async start => made = await AdvanceAsync(CurrentLine, "checkpoint", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
@@ -380,7 +418,7 @@ public sealed partial class HistoryService
         if (chosen.Count == 0) return null;
         NodeInfo? made = null;
         using IDisposable held = bank.HoldPuts();   // until the checkpoint names what is put here
-        await Bus.RunWithStartRecordAsync(
+        await LockedWithStartAsync(
             "history.checkpoint",
             Json(new { message, line = CurrentLine, files = chosen.Select(c => c.Path) }),
             async start =>
@@ -412,36 +450,34 @@ public sealed partial class HistoryService
     /// <param name="reference">The line, tag or node.</param>
     /// <param name="cancellationToken">Stops it.</param>
     /// <returns>The new snapshot, or null.</returns>
-    public async ValueTask<NodeInfo?> RestoreRevisionAsync(string reference, CancellationToken cancellationToken = default)
+    public ValueTask<NodeInfo?> RestoreRevisionAsync(string reference, CancellationToken cancellationToken = default) =>
+        WholeAsync(() => RestoreRevisionLockedAsync(reference, cancellationToken), cancellationToken);
+
+    private async ValueTask<NodeInfo?> RestoreRevisionLockedAsync(string reference, CancellationToken cancellationToken)
     {
         NodeInfo wanted = Resolve(reference);
         Places(wanted.Files);   // refused before anything is saved or written
         string shown = wanted.Message.Length > 0 ? wanted.Message : wanted.NodeId.Replace("node:", string.Empty, StringComparison.Ordinal)[..8];
-        if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
-        {
-            string kept = "Automatic checkpoint before restoring " + shown;
-            await Bus.RunWithStartRecordAsync(
-                "history.checkpoint",
-                Json(new { message = kept, line = CurrentLine, auto = true }),
-                async start => await AdvanceAsync(CurrentLine, "auto", kept, null, start.Seq, cancellationToken).ConfigureAwait(false),
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        IReadOnlyDictionary<string, string> now = Node(LineOf(CurrentLine).Head).Files;
-        if (Differences(now, wanted.Files).All(c => c.Change == "removed" && c.Path.EndsWith(".module", StringComparison.OrdinalIgnoreCase))) return null;
         NodeInfo? made = null;
-        await Bus.RunWithStartRecordAsync(
-            "history.restore",
-            Json(new { node = wanted.NodeId, line = CurrentLine }),
-            async start =>
-            {
-                async ValueTask Advance() =>
-                    made = await AdvanceAsync(CurrentLine, "checkpoint", RestoredWord + shown, null, start.Seq, cancellationToken, wanted.NodeId, restores: true)
-                        .ConfigureAwait(false);
-                await RestoreAndAsync(wanted.Files, null, Advance, cancellationToken).ConfigureAwait(false);
-            },
-            cancellationToken).ConfigureAwait(false);
-        return made;
+        bool same = false;
+        await KeptFirstAsync("Automatic checkpoint before restoring " + shown, async () =>
+        {
+            IReadOnlyDictionary<string, string> now = Node(LineOf(CurrentLine).Head).Files;
+            same = Differences(now, wanted.Files).All(c => c.Change == "removed" && c.Path.EndsWith(".module", StringComparison.OrdinalIgnoreCase));
+            if (same) return;
+            await LockedWithStartAsync(
+                "history.restore",
+                Json(new { node = wanted.NodeId, line = CurrentLine }),
+                async start =>
+                {
+                    async ValueTask Advance() =>
+                        made = await AdvanceAsync(CurrentLine, "checkpoint", RestoredWord + shown, null, start.Seq, cancellationToken, wanted.NodeId, restores: true)
+                            .ConfigureAwait(false);
+                    await RestoreAndAsync(wanted.Files, null, Advance, cancellationToken).ConfigureAwait(false);
+                },
+                cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+        return same ? null : made;
     }
 
     /// <summary>Gives a line another name. Its snapshots, and the tags on them, stay as they are. <c>studio</c> and <c>garage</c> keep their names: promote works by them.</summary>
@@ -449,13 +485,16 @@ public sealed partial class HistoryService
     /// <param name="to">The new name.</param>
     /// <param name="cancellationToken">Stops it.</param>
     /// <returns>The line with its new name.</returns>
-    public async ValueTask<LineInfo> RenameLineAsync(string name, string to, CancellationToken cancellationToken = default)
+    public ValueTask<LineInfo> RenameLineAsync(string name, string to, CancellationToken cancellationToken = default) =>
+        WholeAsync(() => RenameLineLockedAsync(name, to, cancellationToken), cancellationToken);
+
+    private async ValueTask<LineInfo> RenameLineLockedAsync(string name, string to, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(to);
         if (name is "studio" or "garage") throw new AmpleException("AMP5241", $"The branch {name} keeps its name.");
         ActiveLine(name);
         if (Lines().Any(l => l.Name == to)) throw new AmpleException("AMP5241", $"There is already a branch called '{to}'.");
-        await Bus.RunAsync("history.line.rename", Json(new { name, to }), () =>
+        await LockedAsync("history.line.rename", Json(new { name, to }), () =>
         {
             // one transaction: the line that is open is never one that does not exist
             string sql = "BEGIN IMMEDIATE; UPDATE h_lines SET name = $to WHERE name = $name;"
@@ -467,7 +506,10 @@ public sealed partial class HistoryService
     }
 
     /// <summary>Creates a new line at a node (default: the head of the current line). The working files stay as they are.</summary>
-    public async ValueTask<LineInfo> ForkAsync(string name, string? from = null, CancellationToken cancellationToken = default)
+    public ValueTask<LineInfo> ForkAsync(string name, string? from = null, CancellationToken cancellationToken = default) =>
+        WholeAsync(() => ForkLockedAsync(name, from, cancellationToken), cancellationToken);
+
+    private async ValueTask<LineInfo> ForkLockedAsync(string name, string? from, CancellationToken cancellationToken)
     {
         if (Lines().Any(l => l.Name == name))
         {
@@ -475,7 +517,7 @@ public sealed partial class HistoryService
         }
 
         NodeInfo at = Resolve(from ?? CurrentLine);
-        await Bus.RunAsync("history.fork", Json(new { name, from = at.NodeId }), () =>
+        await LockedAsync("history.fork", Json(new { name, from = at.NodeId }), () =>
         {
             Run(c => Exec(c, "INSERT INTO h_lines (name, kind, head, created_at) VALUES ($n, 'work', $h, $at)", ("$n", name), ("$h", at.NodeId), ("$at", Now())));
             return ValueTask.CompletedTask;
@@ -487,35 +529,31 @@ public sealed partial class HistoryService
     /// <param name="line">The line.</param>
     /// <param name="cancellationToken">Stops it.</param>
     /// <returns>The automatic checkpoint on the line that was left, or null when none was needed.</returns>
-    public async ValueTask<NodeInfo?> GoAsync(string line, CancellationToken cancellationToken = default)
+    public ValueTask<NodeInfo?> GoAsync(string line, CancellationToken cancellationToken = default) =>
+        WholeAsync(() => GoLockedAsync(line, cancellationToken), cancellationToken);
+
+    private async ValueTask<NodeInfo?> GoLockedAsync(string line, CancellationToken cancellationToken)
     {
         LineInfo target = ActiveLine(line);
         Places(Node(target.Head).Files);   // refused before anything is saved or written
-        NodeInfo? kept = null;
-        if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
+        return await KeptFirstAsync("Automatic checkpoint before going to " + line, async () =>
         {
-            string message = "Automatic checkpoint before going to " + line;
-            await Bus.RunWithStartRecordAsync(
-                "history.checkpoint",
-                Json(new { message, line = CurrentLine, auto = true }),
-                async start => kept = await AdvanceAsync(CurrentLine, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        string head = LineOf(line).Head;
-        await Bus.RunAsync("history.go", Json(new { line, head }), async () =>
-        {
-            await RestoreAndAsync(
-                Node(head).Files,
-                RemovedModules(head),
-                () =>
-                {
-                    Run(c => Exec(c, "INSERT OR REPLACE INTO h_state (key, value) VALUES ('current', $l)", ("$l", line)));
-                    return ValueTask.CompletedTask;
-                },
-                cancellationToken).ConfigureAwait(false);
+            // read under the lock and after the automatic checkpoint, which moves the head of the open branch: where we go, and what we leave
+            string head = LineOf(line).Head, left = LineOf(CurrentLine).Head;
+            await LockedAsync("history.go", Json(new { line, head }), async () =>
+            {
+                await RestoreAndAsync(
+                    Node(head).Files,
+                    RemovedModules(head, left),
+                    () =>
+                    {
+                        Run(c => Exec(c, "INSERT OR REPLACE INTO h_state (key, value) VALUES ('current', $l)", ("$l", line)));
+                        return ValueTask.CompletedTask;
+                    },
+                    cancellationToken,
+                    CurrentLine).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
-        return kept;
     }
 
     /// <summary>Reads the files of a line, tag or node without changing anything (a read-only peek).</summary>
@@ -557,7 +595,14 @@ public sealed partial class HistoryService
     ];
 
     /// <summary>Creates a locked tag. Moving or removing a tag is a dangerous act (see <see cref="RetagAct"/>).</summary>
-    public async ValueTask TagAsync(string name, string reference, string reason, CancellationToken cancellationToken = default)
+    public async ValueTask TagAsync(string name, string reference, string reason, CancellationToken cancellationToken = default) =>
+        await WholeAsync(async () =>
+        {
+            await TagLockedAsync(name, reference, reason, cancellationToken).ConfigureAwait(false);
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask TagLockedAsync(string name, string reference, string reason, CancellationToken cancellationToken)
     {
         if (Tags().Any(t => t.Name == name))
         {
@@ -566,7 +611,7 @@ public sealed partial class HistoryService
 
         Quality.QualityService.Enforce(root, bank, clock, "tag");
         NodeInfo n = Resolve(reference);
-        await Bus.RunAsync("history.tag", Json(new { name, node = n.NodeId, reason }), () =>
+        await LockedAsync("history.tag", Json(new { name, node = n.NodeId, reason }), () =>
         {
             Run(c => Exec(c, "INSERT INTO h_tags (name, node_id, reason, created_at) VALUES ($n, $id, $r, $at)", ("$n", name), ("$id", n.NodeId), ("$r", reason), ("$at", Now())));
             return ValueTask.CompletedTask;
@@ -579,6 +624,14 @@ public sealed partial class HistoryService
         LineInfo source = ActiveLine(from), target = ActiveLine(to);
         return Differences(Node(target.Head).Files, Node(source.Head).Files);
     }
+
+    /// <summary>
+    /// Tells whether a checkpoint was made by the command that began with a record of AMPLE Redux: its change ended, whatever the black box says. If AMPLE Redux of a
+    /// project was ever started again from 1 while the history was kept (its folder deleted by hand), an old checkpoint answers for a new record with the same number.
+    /// </summary>
+    /// <param name="sequence">The number of the start record.</param>
+    /// <returns>True when the checkpoint is there.</returns>
+    public bool HasCheckpointOf(long sequence) => Run(c => (long)Scalar(c, "SELECT COUNT(*) FROM h_node_redux WHERE sequence = $s", ("$s", sequence))! > 0);
 
     /// <summary>
     /// Lists the revisions of <paramref name="to"/> whose work is not in <paramref name="from"/>, newest first: promoting takes it out of the working version. The list
@@ -618,7 +671,10 @@ public sealed partial class HistoryService
     /// Makes the head of <paramref name="from"/> the new head of <paramref name="to"/> (default garage into studio). The old head stays in the history. Promote is
     /// replace-with-preview, not a merge. When both hold the same files nothing is made and the head of <paramref name="to"/> comes back.
     /// </summary>
-    public async ValueTask<NodeInfo> PromoteAsync(string from = "garage", string to = "studio", string? expectedHead = null, CancellationToken cancellationToken = default)
+    public ValueTask<NodeInfo> PromoteAsync(string from = "garage", string to = "studio", string? expectedHead = null, CancellationToken cancellationToken = default) =>
+        WholeAsync(() => PromoteLockedAsync(from, to, expectedHead, cancellationToken), cancellationToken);
+
+    private async ValueTask<NodeInfo> PromoteLockedAsync(string from, string to, string? expectedHead, CancellationToken cancellationToken)
     {
         LineInfo source = ActiveLine(from), target = ActiveLine(to);
         // what was shown in the preview is what is promoted: a revision that arrived on the branch meanwhile makes the person look again (issue 152)
@@ -630,34 +686,28 @@ public sealed partial class HistoryService
         if (PreviewPromote(from, to).Count == 0) return Node(target.Head);
         Quality.QualityService.Enforce(root, bank, clock, "promote");
         if (CurrentLine == to) Places(Node(source.Head).Files);   // refused before the head of the line moves
-        if (CurrentLine == to && await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
-        {
-            // the line that is replaced is the one that is open: its files are overwritten below,
-            // so what is not saved yet goes into its history first
-            string message = target.Kind == "studio" ? $"Automatic checkpoint before making {from} the main branch" : $"Automatic checkpoint before {to} got the files of {from}";
-            await Bus.RunWithStartRecordAsync(
-                "history.checkpoint",
-                Json(new { message, line = CurrentLine, auto = true }),
-                async start => await AdvanceAsync(CurrentLine, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
-                cancellationToken).ConfigureAwait(false);
-        }
-
+        // the line that is replaced is the one that is open: its files are overwritten below, so what is not saved yet goes into its history first
+        string before = target.Kind == "studio" ? $"Automatic checkpoint before making {from} the main branch" : $"Automatic checkpoint before {to} got the files of {from}";
         NodeInfo? made = null;
-        await Bus.RunWithStartRecordAsync("history.promote", Json(new { from, to, changes = PreviewPromote(from, to).Count }), async start =>
-        {
-            string message = target.Kind == "studio" ? $"Made {from} the main branch" : $"{to} got the files of {from}";
-            IReadOnlyDictionary<string, string> files = Node(source.Head).Files;
-            async ValueTask Advance() =>
-                made = await AdvanceAsync(to, "promote", message, files, start.Seq, cancellationToken, source.Head, source.Head).ConfigureAwait(false);
-            if (CurrentLine == to) await RestoreAndAsync(files, RemovedModules(source.Head), Advance, cancellationToken).ConfigureAwait(false);
-            else await Advance().ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        async ValueTask Replace() =>
+            await LockedWithStartAsync("history.promote", Json(new { from, to, changes = PreviewPromote(from, to).Count }), async start =>
+            {
+                string message = target.Kind == "studio" ? $"Made {from} the main branch" : $"{to} got the files of {from}";
+                IReadOnlyDictionary<string, string> files = Node(source.Head).Files;
+                async ValueTask Advance() =>
+                    made = await AdvanceAsync(to, "promote", message, files, start.Seq, cancellationToken, source.Head, source.Head).ConfigureAwait(false);
+                if (CurrentLine == to) await RestoreAndAsync(files, RemovedModules(source.Head), Advance, cancellationToken).ConfigureAwait(false);
+                else await Advance().ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
+        if (CurrentLine == to) await KeptFirstAsync(before, Replace, cancellationToken).ConfigureAwait(false);
+        else await Replace().ConfigureAwait(false);
         return made!;
     }
 
     /// <summary>Archives a line (recoverable). Used by <see cref="DropLineAct"/>.</summary>
     internal void Archive(string name, bool archived, string reason) => Run(c =>
     {
+        using IDisposable held = HistoryLock.Take(root, WaitMs);   // a dropped branch stops keeping its checkpoints reachable, a restored one starts again
         Exec(c, "UPDATE h_lines SET archived = $a WHERE name = $n", ("$a", archived ? 1 : 0), ("$n", name));
         Exec(c, "INSERT INTO h_tombstones (kind, name, reason, at, detail) VALUES ($k, $n, $r, $at, $d)", ("$k", archived ? "line-dropped" : "line-restored"), ("$n", name), ("$r", reason), ("$at", Now()), ("$d", LineOf(name).Head));
     });
@@ -670,10 +720,17 @@ public sealed partial class HistoryService
     /// <param name="reason">Why, for the tombstone.</param>
     /// <param name="cancellationToken">Stops it before it starts.</param>
     /// <returns>When it is dropped.</returns>
-    public async ValueTask DropLineAsync(string name, string reason, CancellationToken cancellationToken = default)
+    public async ValueTask DropLineAsync(string name, string reason, CancellationToken cancellationToken = default) =>
+        await WholeAsync(async () =>
+        {
+            await DropLineLockedAsync(name, reason, cancellationToken).ConfigureAwait(false);
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask DropLineLockedAsync(string name, string reason, CancellationToken cancellationToken)
     {
         CheckDrop(name);
-        await Bus.RunAsync("history.line.drop", Json(new { name, reason }), () =>
+        await LockedAsync("history.line.drop", Json(new { name, reason }), () =>
         {
             Archive(name, true, reason);
             return ValueTask.CompletedTask;
@@ -691,10 +748,17 @@ public sealed partial class HistoryService
     }
 
     /// <summary>Restores a dropped line.</summary>
-    public async ValueTask RestoreLineAsync(string name, string reason, CancellationToken cancellationToken = default)
+    public async ValueTask RestoreLineAsync(string name, string reason, CancellationToken cancellationToken = default) =>
+        await WholeAsync(async () =>
+        {
+            await RestoreLineLockedAsync(name, reason, cancellationToken).ConfigureAwait(false);
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask RestoreLineLockedAsync(string name, string reason, CancellationToken cancellationToken)
     {
         LineInfo line = LineOf(name);
-        await Bus.RunAsync("history.line.restore", Json(new { name, reason }), async () =>
+        await LockedAsync("history.line.restore", Json(new { name, reason }), async () =>
         {
             await BringBackContentAsync(line, cancellationToken).ConfigureAwait(false);
             Archive(name, false, reason);
@@ -730,7 +794,7 @@ public sealed partial class HistoryService
 
             if (complete && node.Reclaimed)
             {
-                Run(c => Exec(c, "UPDATE h_nodes SET reclaimed = 0 WHERE node_id = $id", ("$id", id)));
+                OwnersChangeWith(c => Exec(c, "UPDATE h_nodes SET reclaimed = 0 WHERE node_id = $id", ("$id", id)));
             }
         }
     }
@@ -738,6 +802,7 @@ public sealed partial class HistoryService
     /// <summary>Moves or removes a tag (dangerous act body).</summary>
     internal void MoveTag(string name, string? newNode, string reason) => Run(c =>
     {
+        using IDisposable held = HistoryLock.Take(root, WaitMs);   // a tag keeps a checkpoint reachable
         string old = (string?)Scalar(c, "SELECT node_id FROM h_tags WHERE name = $n", ("$n", name)) ?? throw new AmpleException("AMP5243", $"There is no tag '{name}'.");
         if (newNode is null)
         {
@@ -757,7 +822,8 @@ public sealed partial class HistoryService
         HashSet<string> reachable = ReachableNodes();
         List<NodeInfo> unreachable = [.. Run(c => Query(c, "SELECT n.node_id, n.parent_id, n.kind, n.message, n.at, n.files_json, n.reclaimed, r.sequence FROM h_nodes n LEFT JOIN h_node_redux r ON r.node_id = n.node_id WHERE n.reclaimed = 0", ReadNode)).Where(n => !reachable.Contains(n.NodeId))];
         HashSet<string> keep = [.. reachable.SelectMany(id => Node(id).Files.Values)];
-        List<string> blobs = [.. unreachable.SelectMany(n => n.Files.Values).Distinct().Where(b => !keep.Contains(b) && bank.DataExists(b) && !bank.IsUsedByTake(b)).Order(StringComparer.Ordinal)];
+        List<string> free = [.. unreachable.SelectMany(n => n.Files.Values).Distinct().Where(b => !keep.Contains(b) && bank.DataExists(b)).Order(StringComparer.Ordinal)];
+        List<string> blobs = [.. free.Where(b => !bank.IsUsedByTake(b))];
         List<string> droppedLines = [];
         HashSet<string> droppedBlobs = [];
         foreach (LineInfo line in Lines().Where(l => l.Archived))
@@ -770,7 +836,9 @@ public sealed partial class HistoryService
             }
         }
 
-        List<string> archived = [.. blobs.Where(droppedBlobs.Contains)];
+        // also content that a take uses too and that stays in the store for now: its checkpoint is reclaimed all the same, the take can be removed later, and
+        // Bring back then has only the archive
+        List<string> archived = [.. free.Where(droppedBlobs.Contains)];
         return new CleanupPlan([.. unreachable.Select(n => n.NodeId)], blobs, blobs.Sum(bank.SizeOfData), droppedLines, archived, archived.Sum(bank.SizeOfData));
     }
 
@@ -789,6 +857,8 @@ public sealed partial class HistoryService
 
     internal void ExecuteCleanup(CleanupPlan plan, string reason)
     {
+        // for the whole run: no checkpoint lands and none becomes reachable (a tag, a branch, Bring back) between what is read here and the last file that goes
+        using IDisposable held = HistoryLock.Take(root, WaitMs);
         HashSet<string> reachable = ReachableNodes();
         foreach (string id in plan.Nodes.Where(reachable.Contains))
         {
@@ -796,6 +866,7 @@ public sealed partial class HistoryService
         }
 
         HashSet<string> keep = [.. reachable.SelectMany(id => Node(id).Files.Values)];
+        HashSet<string> cleaned = new(plan.Nodes, StringComparer.Ordinal);
 
         // dropped lines are copied to .ample/history-archive and read back BEFORE the first original is removed; a failure here removes nothing
         List<string> toArchive = [.. (plan.ArchivedBlobs ?? []).Where(b => !keep.Contains(b) && bank.DataExists(b) && HistoryArchive.Find(root, b) is null)];
@@ -820,10 +891,11 @@ public sealed partial class HistoryService
                 continue;   // a take started using it since the dry run: it stays
             }
 
-            bank.RemoveData(blob);
+            // asked again for every file: a checkpoint that is not of this clean-up and is not reclaimed keeps what it names, also one the plan did not know
+            bank.RemoveData(blob, cleaned);
         }
 
-        Run(c =>
+        OwnersChangeWith(c =>
         {
             foreach (string id in plan.Nodes)
             {
@@ -998,28 +1070,65 @@ public sealed partial class HistoryService
         CommandContext context = new(fs, root, clock);
         Dictionary<string, string> places = files.Where(f => !Ample.Audio.IO.SteeringFiles.IsGit(f.Key)).ToDictionary(StringComparer.Ordinal);
         foreach (string path in places.Keys) CommandPath.Resolve(context, path, ownFiles: false);
+
+        // two names of the revision that are one file on this disk (made where they are two): the second would be written into the first, and the next checkpoint
+        // would record the first as removed. Refused before a file changes and before the automatic checkpoint; on a disk that tells them apart nothing is refused.
+        foreach (IGrouping<string, string> names in places.Keys.GroupBy(DiskNames.Fold, StringComparer.Ordinal).Where(g => g.Count() > 1))
+        {
+            string[] same = [.. names.Order(StringComparer.Ordinal)];
+            if (same.Skip(1).Any(other => (OneFileOnThisDisk?.Invoke(same[0], other) ?? DiskNames.OneFile(root, same[0], other))))
+            {
+                throw new AmpleException(
+                    "AMP5249",
+                    $"This version holds {string.Join(" and ", same)}. On this disk those names are one file, so it cannot hold them all. Nothing in the project was changed. "
+                    + "Give one of them another name on a computer that tells them apart (Linux), keep that as a checkpoint, then try again here.");
+            }
+        }
+
         return places;
     }
 
     // The files first, then the history that says that they are there: a branch whose head went on without its files would lose the work at its next checkpoint. When the
     // history cannot be written, the files go back.
     private async ValueTask RestoreAndAsync(
-        IReadOnlyDictionary<string, string> target, IReadOnlySet<string>? removed, Func<ValueTask> record, CancellationToken cancellationToken)
+        IReadOnlyDictionary<string, string> target, IReadOnlySet<string>? removed, Func<ValueTask> record, CancellationToken cancellationToken,
+        string? stillOn = null)
     {
-        List<(string Path, string? Before)> changed = await RestoreAsync(target, cancellationToken, removed).ConfigureAwait(false);
+        string before = Where();
+        List<(string Path, string? Before, string? Written)> changed = await RestoreAsync(target, cancellationToken, removed, stillOn).ConfigureAwait(false);
         try
         {
             await record().ConfigureAwait(false);
+            AfterRecord?.Invoke();
         }
-        catch
+        catch (Exception first)
         {
-            await PutBackAsync(changed).ConfigureAwait(false);
+            // An error can come after the history moved (the answer to a commit that landed, anything after it). The files belong to where the history is now:
+            // putting them back then would leave a branch that holds files the folder does not. The caller has the lock, so nobody else moved it.
+            if (!Moved(before)) await PutBackAsync(changed, first, stillOn).ConfigureAwait(false);
             throw;
         }
     }
 
+    // the open branch and where every branch is: what a record of RestoreAndAsync changes
+    private string Where() => CurrentLine + "\n" + string.Join("\n", Lines().Select(l => l.Name + "=" + l.Head));
+
+    private bool Moved(string before)
+    {
+        try
+        {
+            return Where() != before;
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or AmpleException)
+        {
+            return false;   // the history cannot be read: as before, the files go back to what the person had
+        }
+    }
+
     // the modules that a branch held once and holds no more: it removed them. One that none of its checkpoints held says nothing: they may be from before modules were kept
-    private HashSet<string> RemovedModules(string head)
+    // left: the head of the branch that is left. A branch whose checkpoints hold modules says what it has, so a module of the other one does not go along; it is in
+    // that branch's head and comes back there. A branch that never held a module says nothing
+    private HashSet<string> RemovedModules(string head, string? left = null)
     {
         IReadOnlyList<NodeInfo> all = AllNodes();
         Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
@@ -1027,16 +1136,24 @@ public sealed partial class HistoryService
         // by parents and merges, through every restore: "held once" asks for the past of the branch. What its files were made from (the walk of a merge) would forget a
         // module that was made and removed between a restore and the checkpoint it put back
         HashSet<string> held = [.. Behind(byId, others, NoRestores, head).SelectMany(id => byId[id].Files.Keys).Where(p => p.EndsWith(".module", StringComparison.OrdinalIgnoreCase))];
+        if (left is not null && held.Count > 0) held.UnionWith(byId[left].Files.Keys.Where(p => p.EndsWith(".module", StringComparison.OrdinalIgnoreCase)));
         held.ExceptWith(byId[head].Files.Keys);
         return held;
     }
 
     // removed: the files that were taken out on purpose. Any other module that the target does not hold stays, see below
-    private async ValueTask<List<(string Path, string? Before)>> RestoreAsync(
-        IReadOnlyDictionary<string, string> target, CancellationToken cancellationToken, IReadOnlySet<string>? removed = null)
+    private async ValueTask<List<(string Path, string? Before, string? Written)>> RestoreAsync(
+        IReadOnlyDictionary<string, string> target, CancellationToken cancellationToken, IReadOnlySet<string>? removed = null, string? stillOn = null)
     {
         Dictionary<string, (string Id, string Text)> working = await WorkingFilesAsync(cancellationToken).ConfigureAwait(false);
         target = Places(target);
+
+        // every caller made sure that the open branch holds what is on the disk. A save takes no lock: one that landed since is in no checkpoint, so nothing is
+        // replaced. (What lands between this read and a single write below is not seen: only a lock on the files themselves could, see the risk register.)
+        IReadOnlyDictionary<string, string> held = Node(LineOf(CurrentLine).Head).Files;
+        if (working.Count != held.Count || working.Any(w => !held.TryGetValue(w.Key, out string? id) || id != w.Value.Id)) throw new FilesChangedException();
+
+        bool OneFile(string a, string b) => OneFileOnThisDisk?.Invoke(a, b) ?? DiskNames.OneFile(root, a, b);
 
         // check that everything needed is still there before touching a single working file (a clean-up may have reclaimed the content of a dropped line)
         foreach ((string path, string id) in target)
@@ -1049,67 +1166,311 @@ public sealed partial class HistoryService
 
         // the files are written and deleted one by one: when one fails, the ones that were already changed are put back,
         // so a failed switch leaves the project as it was and not a mixture of two versions
-        List<(string Path, string? Before)> changed = [];
+        List<(string Path, string? Before, string? Written)> changed = [];
         try
         {
+            // a module is never deleted by going back: a revision made before modules were part of the history
+            // cannot tell "no module" from "not recorded"
+            List<string> gone = [.. working.Keys.Where(
+                p => !target.ContainsKey(p) && (!p.EndsWith(".module", StringComparison.OrdinalIgnoreCase) || removed?.Contains(p) == true))];
+
+            // a name that differs from one that is written only in its case is the same file on a disk that does not tell them apart (Windows, macOS): it goes first.
+            // Deleted after the write it would take the file that was just written
+            // The names are compared without case and with one way to write an accent (macOS). A module that stays is not in `gone`; where the disk takes its name
+            // for one that is written, it is that file under its old name: it gets the new name (a rename, not a removal; on a disk that tells them apart it stays).
+            Dictionary<string, string> written = target.Keys.GroupBy(DiskNames.Fold, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            HashSet<string> leaving = new(gone, StringComparer.Ordinal);
+            List<string> first = [.. working.Keys.Where(p => !target.ContainsKey(p) && written.TryGetValue(DiskNames.Fold(p), out string? to)
+                && (leaving.Contains(p) || OneFile(p, to)))];
+            foreach (string path in first)
+            {
+                changed.Add((path, working[path].Text, null));
+                await Bus.ExecuteAsync(new DeleteFileCommand(path), cancellationToken).ConfigureAwait(false);
+            }
+
+            // a folder that held only such files goes with them: left there, the disk that takes the names for one would write the files back into it under its old name
+            foreach (string path in first.OrderByDescending(p => p.Length)) DropEmptyFolders(path);
+            HashSet<string> wentFirst = new(first, StringComparer.Ordinal);
+
             foreach ((string path, string id) in target)
             {
                 if (!working.TryGetValue(path, out (string Id, string Text) w) || w.Id != id)
                 {
                     await using Stream s = bank.OpenData(id);
                     using StreamReader reader = new(s, Encoding.UTF8);
-                    changed.Add((path, working.TryGetValue(path, out (string Id, string Text) before) ? before.Text : null));
                     string text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+                    changed.Add((path, working.TryGetValue(path, out (string Id, string Text) before) ? before.Text : null, text));
                     await Bus.ExecuteAsync(new WriteFileCommand(path, text), cancellationToken).ConfigureAwait(false);
                 }
             }
 
-            // a module is never deleted by going back: a revision made before modules were part of the history
-            // cannot tell "no module" from "not recorded"
-            IEnumerable<string> gone = working.Keys.Where(
-                p => !target.ContainsKey(p) && (!p.EndsWith(".module", StringComparison.OrdinalIgnoreCase) || removed?.Contains(p) == true));
-            foreach (string path in gone)
+            foreach (string path in gone.Where(p => !wentFirst.Contains(p)))
             {
-                changed.Add((path, working[path].Text));
+                changed.Add((path, working[path].Text, null));
                 await Bus.ExecuteAsync(new DeleteFileCommand(path), cancellationToken).ConfigureAwait(false);
             }
 
             return changed;
         }
-        catch
+        catch (Exception first)
         {
-            await PutBackAsync(changed).ConfigureAwait(false);
+            await PutBackAsync(changed, first, stillOn).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    // The folders that held only this file, from the inside out. A folder with anything in it, also a file that the history does not keep, stays.
+    private void DropEmptyFolders(string path)
+    {
+        for (int cut = path.LastIndexOf('/'); cut > 0; cut = path.LastIndexOf('/', cut - 1))
+        {
+            try
+            {
+                string folder = CommandPath.Resolve(new CommandContext(fs, root, clock), path[..cut], ownFiles: false);
+                if (!fs.DirectoryExists(folder) || fs.GetFiles(folder).Count > 0 || fs.GetDirectories(folder).Count > 0) return;
+                fs.DeleteDirectory(folder, false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or AmpleException)
+            {
+                return;   // the folder stays: the files are right, only a name can keep its old case
+            }
         }
     }
 
     /// <summary>
     /// Puts back the files that a failed restore had already changed: the earlier text, or removed when the file was new.
     /// </summary>
-    private async ValueTask PutBackAsync(List<(string Path, string? Before)> changed)
+    /// <param name="changed">What was changed, with the text of before.</param>
+    /// <param name="first">What stopped the command.</param>
+    /// <param name="stillOn">For a switch of branches, the branch that is still open; null for a command that was to change a branch.</param>
+    /// <exception cref="AmpleException">AMP5248 when a file is not as it was: it names them, with <paramref name="first"/> inside.</exception>
+    private async ValueTask PutBackAsync(List<(string Path, string? Before, string? Written)> changed, Exception first, string? stillOn)
     {
+        List<string> stuck = [];
+        int others = 0;
         for (int i = changed.Count - 1; i >= 0; i--)
         {
-            (string path, string? before) = changed[i];
+            (string path, string? before, string? written) = changed[i];
+            // only what still holds what the command wrote is put back: a save made meanwhile (an editor) is newer than both, and stays
+            if (await IsAsBeforeAsync(path, before).ConfigureAwait(false)) continue;
+            if (!await IsAsBeforeAsync(path, written).ConfigureAwait(false))
+            {
+                stuck.Add(path);
+                others++;
+                continue;
+            }
+
             try
             {
                 if (before is null)
                 {
                     await Bus.ExecuteAsync(new DeleteFileCommand(path), CancellationToken.None).ConfigureAwait(false);
+                    DropEmptyFolders(path);   // the folder that the write made: the file that comes back may have it under a name in another case
                 }
                 else
                 {
                     await Bus.ExecuteAsync(new WriteFileCommand(path, before), CancellationToken.None).ConfigureAwait(false);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
+            catch (Exception)
             {
-                // best effort: the original error is the one that is reported
+                // of every kind: this clean-up must finish, and the first error is the one that goes on. A file whose write failed before it changed
+                // anything is as it was
+                if (!await IsAsBeforeAsync(path, before).ConfigureAwait(false)) stuck.Add(path);
             }
+        }
+
+        if (stuck.Count == 0) return;
+        stuck.Sort(StringComparer.Ordinal);
+        const int Shown = 10;
+        string names = string.Join(", ", stuck.Take(Shown)) + (stuck.Count > Shown ? $" and {stuck.Count - Shown} more" : string.Empty);
+        string where = stillOn is null ? "The branch did not move" : $"You are still on {stillOn}";
+        AmpleException mixed = new(
+            "AMP5248",
+            $"{first.Message} The project could not be put back as it was; not as before: {names}. "
+            + $"{where}: its last checkpoint holds these files as they were (a file that was not there before can be deleted)."
+            + (others > 0 ? " What was saved or could not be read meanwhile is left as it is." : string.Empty),
+            first);
+        mixed.Data["files"] = stuck.ToArray();   // all of them, also when the message names only some
+        throw mixed;
+    }
+
+    private async ValueTask<bool> IsAsBeforeAsync(string path, string? before)
+    {
+        try
+        {
+            string full = Path.Combine(root, path);   // a path that was just written through the command bus, which checked it
+            if (!fs.FileExists(full)) return before is null;
+            return before is not null && await fs.ReadAllTextAsync(full, CancellationToken.None).ConfigureAwait(false) == before;
+        }
+        catch (Exception)
+        {
+            return false;   // what cannot be read is not known to be as it was
         }
     }
 
     private CommandBus Bus => journaled ?? throw new InvalidOperationException("This history was opened to read.");
+
+    /// <summary>How long <see cref="TryHoldStill"/> waits: longer than a checkpoint, an autosave or another short write of this program has the lock.</summary>
+    public const int StillWaitMs = 2000;
+
+    /// <summary>
+    /// Takes the lock of the history: while it is held no merge, promote or other write of the history is under way anywhere. It waits a short time, because
+    /// this program itself has the lock for a moment now and then (a first checkpoint, an autosave); a merge of another AMPLE has it for longer.
+    /// </summary>
+    /// <param name="waitMs">How long to wait.</param>
+    /// <returns>The lock, to dispose; null when another flow or another AMPLE still has it after the wait.</returns>
+    public IDisposable? TryHoldStill(int waitMs = StillWaitMs) => HistoryLock.TryTake(root, waitMs);
+
+    /// <summary>Gets or sets how long a write of this history waits for another write or a clean-up, before it fails with nothing changed (AMP5204).</summary>
+    internal int LockWaitMs { get; set; } = HistoryLock.DefaultWaitMs;
+
+    // a shorter wait for one call and what it calls (TryCheckpointAsync)
+    private static readonly AsyncLocal<int?> ShortWait = new();
+
+    private int WaitMs => Math.Min(LockWaitMs, ShortWait.Value ?? int.MaxValue);
+
+    /// <summary>
+    /// Gets what there is to say beside "saved" while no checkpoint can be made in this project: the lock file of the history cannot be made. Null when it can
+    /// (also while the history is busy). Asked again at every save, so it is said for as long as it holds and not after.
+    /// </summary>
+    /// <returns>The line for the person, or null.</returns>
+    public string? WhyNoCheckpoint() =>
+        HistoryLock.CannotLockIn(root) is { } folder ? $"No checkpoint: AMPLE cannot make its lock file in {folder}. Check the rights of that folder." : null;
+
+    /// <summary>
+    /// A checkpoint that nobody asked for (an autosave, the one before a save): made when the history is free, and left for later when it is being changed or
+    /// cleaned up right now. Nothing is half then: the working files are as they were, and the next checkpoint holds what this one would have.
+    /// </summary>
+    /// <param name="message">Its name.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>False when the history was busy and no checkpoint was made; true otherwise (also when nothing had changed).</returns>
+    /// <exception cref="AmpleException">AMP5614 when the lock file of the history cannot be made: that is not "busy", and the next time will not be better.</exception>
+    public async ValueTask<bool> TryCheckpointAsync(string message, CancellationToken cancellationToken = default)
+    {
+        ShortWait.Value = 2000;
+        try
+        {
+            await CheckpointAsync(message, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (AmpleException busy) when (busy.DiagnosticCode == "AMP5204")
+        {
+            return false;
+        }
+        finally
+        {
+            ShortWait.Value = null;
+        }
+    }
+
+    // A command that looks first and writes later (go, restore, promote, merge, and every one that checks a name or a checkpoint first) has the lock
+    // for all of it: what it read of the branches and of the folder is still so
+    // when it writes. Nothing under it waits for a person or for a network. What it calls takes nothing again (HeldHere).
+    private async ValueTask<T> WholeAsync<T>(Func<ValueTask<T>> work, CancellationToken cancellationToken)
+    {
+        if (HistoryLock.HeldHere(root)) return await work().ConfigureAwait(false);
+        using HistoryLock.Holder held = await HistoryLock.TakeAsync(root, WaitMs, cancellationToken).ConfigureAwait(false);
+        using IDisposable mine = held.Mark();
+        return await work().ConfigureAwait(false);
+    }
+
+    /// <summary>How often a command makes its automatic checkpoint again because a save landed right before it replaced the files.</summary>
+    internal const int KeepTries = 3;
+
+    // What is in no checkpoint gets one, then the files are replaced. A save takes no lock of the history: one that lands between the two is seen by RestoreAsync
+    // (FilesChanged, before it changed a file), and gets its checkpoint in the next round. A person who types while they switch can get up to KeepTries checkpoints.
+    private async ValueTask<NodeInfo?> KeptFirstAsync(string message, Func<ValueTask> replace, CancellationToken cancellationToken)
+    {
+        NodeInfo? kept = null;
+        for (int round = 1; ; round++)
+        {
+            if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await LockedWithStartAsync(
+                    "history.checkpoint",
+                    Json(new { message, line = CurrentLine, auto = true }),
+                    async start => kept = await AdvanceAsync(CurrentLine, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            try
+            {
+                await replace().ConfigureAwait(false);
+                return kept;
+            }
+            catch (FilesChangedException) when (round < KeepTries)
+            {
+                // again: the save that landed is on the disk, and the next round keeps it
+            }
+            catch (FilesChangedException)
+            {
+                throw new AmpleException(
+                    "AMP5244",
+                    "The files of this project keep changing while AMPLE wants to replace them. Nothing was changed. Wait until nothing saves them, then try again.");
+            }
+        }
+    }
+
+    // the files on the disk are not what the open branch holds, right before they are replaced: a save landed after the look. Nothing was changed yet.
+    // Its text is what the failed record of that round says in the journal
+    private sealed class FilesChangedException()
+        : Exception("A file of the project was saved at the moment AMPLE wanted to replace the files. Nothing was changed; the save is kept first.");
+
+    // Every write of the history goes through one of these two (or takes the lock itself: Archive, MoveTag, ExecuteCleanup, the first snapshot): it has the
+    // lock of the history from before its record in the journal until its rows are in. Inside a flow that has the lock, nothing is taken again.
+    private async ValueTask LockedAsync(string kind, string payloadJson, Func<ValueTask> action, CancellationToken cancellationToken = default)
+    {
+        if (HistoryLock.HeldHere(root))
+        {
+            await Bus.RunAsync(kind, payloadJson, action, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using HistoryLock.Holder held = await HistoryLock.TakeAsync(root, WaitMs, cancellationToken).ConfigureAwait(false);
+        using IDisposable mine = held.Mark();
+        await Bus.RunAsync(kind, payloadJson, action, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<JournalRecord> LockedWithStartAsync(string kind, string payloadJson, Func<JournalRecord, ValueTask> action, CancellationToken cancellationToken = default)
+    {
+        if (HistoryLock.HeldHere(root)) return await Bus.RunWithStartRecordAsync(kind, payloadJson, action, cancellationToken).ConfigureAwait(false);
+        using HistoryLock.Holder held = await HistoryLock.TakeAsync(root, WaitMs, cancellationToken).ConfigureAwait(false);
+        using IDisposable mine = held.Mark();
+        return await Bus.RunWithStartRecordAsync(kind, payloadJson, action, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A seam for tests (null in production): answers for the disk whether two paths of the project are one file there.</summary>
+    internal Func<string, string, bool>? OneFileOnThisDisk { get; set; }
+
+    /// <summary>A seam for tests (null in production): runs right after the history recorded a change of the files, as an error that comes after the commit.</summary>
+    internal Action? AfterRecord { get; set; }
+
+    /// <summary>A seam for tests (null in production): runs between the counter of ownership and the rows it is raised for, inside their transaction.</summary>
+    internal Action? WhileOwnersChange { get; set; }
+
+    // The counter and the rows it is raised for change together or not at all: a reader that keeps a picture under the counter (Takebank.HistoryOwners, which reads
+    // both in one read transaction) never sees the new counter with the old rows.
+    private void OwnersChangeWith(Action<SqliteConnection> rows) => Run(c =>
+    {
+        Exec(c, "BEGIN IMMEDIATE");
+        try
+        {
+            OwnersChange(c);
+            WhileOwnersChange?.Invoke();
+            rows(c);
+            Exec(c, "COMMIT");
+        }
+        catch
+        {
+            Exec(c, "ROLLBACK");
+            throw;
+        }
+    });
+
+    // said under the lock, with the rows in one transaction (OwnersChangeWith): who keeps a picture of what the checkpoints own reads it again
+    private static void OwnersChange(SqliteConnection c) =>
+        Exec(c, "INSERT INTO h_state (key, value) VALUES ('owners', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)");
 
     private SqliteConnection Connect() => journaled is null ? TakeDatabase.OpenReadOnly(dbPath) : TakeDatabase.Open(dbPath);
 

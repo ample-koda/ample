@@ -88,6 +88,7 @@
       "name": "of",
       "type": "text",
       "default": "sound",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "sound",

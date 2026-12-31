@@ -167,6 +167,7 @@ const mustRun = [
   'tools/publish/verify-tree.test.mjs', 'tools/test-skips.test.mjs',
   'tools/check.mjs',   // mobile/tools/check.mjs: the mobile app (R7 of plan/android/review-2026-12-27)
   'web/lib/test/lite-allowlist.test.mjs', 'web/lib/test/twin-vectors.test.mjs', 'tools/check-twin-vectors.mjs', 'tools/check-twin-vectors.test.mjs',
+  'tools/check-clip-note-readers.mjs', 'tools/check-clip-note-readers.test.mjs',
 ];
 
 /** The node files a script runs: every `tools/`, `web/`, `faer/` or `editors/` path ending in .mjs, plus the names in its generator list (tools/<name>.mjs). */

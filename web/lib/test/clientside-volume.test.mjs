@@ -94,3 +94,11 @@ test('float takes: a fixed fader is folded into the gain (VolumeRenderer), a mov
   const moving = volumeAudio(audio, { fader: 'auto(1:100, 2:0)' }, 120, 1, true);
   assert.ok(moving.channels[0][0] > 1, 'a moving fader keeps the float');
 });
+
+test('a curve of a loop that begins before the block holds its first value until the block begins', () => {
+  const at = volumeCurve('auto(1:-24, 3:0)', 100, 100, -3), own = volumeCurve('auto(1:-24, 3:0)', 100, 100, 1);
+  assert.equal(at(0), own(0));
+  assert.equal(at(400), own(0));   // the fifth bar of the loop is the first of the block
+  assert.equal(at(500), own(100));
+  assert.equal(at(600), 1);
+});

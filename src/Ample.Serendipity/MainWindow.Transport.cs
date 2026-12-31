@@ -437,9 +437,26 @@ public partial class MainWindow
             $"stalled at {at.TotalSeconds:0.000} of {audio.Length.TotalSeconds:0.000} s, swapping {audio.Swapping}, "
             + $"swaps {audio.Swaps}, underruns {audio.Underruns}, last {(lines.Count > 0 ? lines[^1] : "none")}"));
         bool swapping = audio.Swapping;
-        StopAudio();
-        string again = KeyMap.Now("play-pause") is { } keys ? "; press " + keys + " to start again." : ".";
-        Say((swapping ? "The change could not come in" : "The sound stopped") + again, ToastKind.Info);
+        StopWithWord(swapping ? "The change could not come in" : "The sound stopped");
         return true;
+    }
+
+    // one check for Build, Fuse and Pulse: the device asks for nothing, so no clock of theirs would go on
+    private bool StoppedByDeadDevice()
+    {
+        bool played = audio.Playing || FuseChainHost.Shared is { Playing: true };
+        if (!StudioAudioOutput.Shared.LetGoOfDeadDevice(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency) || !played) return false;
+        StopWithWord("The sound stopped");
+        return true;
+    }
+
+    // playback that ended without the person: stopped for real, so that the button and the place do not say that it plays
+    private void StopWithWord(string what)
+    {
+        string why = StudioAudioOutput.Shared.SongFault is { } fault ? " (" + fault.Message + ")" : string.Empty;
+        StopAudio();
+        CurveTurns.Release();
+        string again = KeyMap.Now("play-pause") is { } keys ? "; press " + keys + " to start again" : string.Empty;
+        Say(what + again + why + ".", ToastKind.Info);
     }
 }

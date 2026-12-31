@@ -60,6 +60,12 @@ public sealed record TemplateParameterSpec(string Name, string Label, string Typ
     /// <summary>Gets whether the value is free text that takes the rest of its line in an ample 1 song (<c>"prose": true</c> in the template).</summary>
     public bool Prose { get; init; }
 
+    /// <summary>
+    /// Gets whether a new block leaves the parameter out though it has a default (<c>"unwritten": true</c> in the template): a block without the line plays the reading of its song's version,
+    /// or does what it did before the option came. See <see cref="TemplateSpec.NewLines"/>.
+    /// </summary>
+    public bool Unwritten { get; init; }
+
     /// <summary>Gets the words older songs write for a choice (<c>"legacyWords"</c> in the template, for example <c>{"0": "off"}</c>): read as that choice, with a warning and a fix.</summary>
     public IReadOnlyDictionary<string, string> LegacyWords { get; init; } = new Dictionary<string, string>();
 }
@@ -90,6 +96,13 @@ public sealed record TemplateSpec(string Id, string Title, string Class, string 
     /// <param name="inputs">The inputs the block needs.</param>
     /// <returns>The template.</returns>
     public TemplateSpec Wide(int inputs) => WideTemplates.Of(this, inputs);
+
+    /// <summary>
+    /// Gets the parameters a new block of this type writes, each with its default: one rule for the board, the edits of a song, the completion of the Studio and the language server.
+    /// Not those with an empty default, nor those the template marks as <see cref="TemplateParameterSpec.Unwritten"/>. The snippets of VS Code follow it in <c>tools/gen-editor-assets.mjs</c>.
+    /// </summary>
+    public IEnumerable<KeyValuePair<string, string>> NewLines =>
+        Parameters.Where(p => p.Value.Length > 0 && !(ParameterSpecs.TryGetValue(p.Key, out TemplateParameterSpec? spec) && spec.Unwritten));
 
     /// <summary>The ports a cable can go into: the inputs and the control inputs that are not among them. Made once per template: a mixer of 512 inputs has more than 1500, and the check asks for them per cable.</summary>
     /// <returns>The ports.</returns>
@@ -308,6 +321,7 @@ public sealed class SpecData
                     Group = p.TryGetProperty("group", out JsonElement group) ? group.GetString() : null,
                     Units = p.TryGetProperty("units", out JsonElement unitList) ? [.. unitList.EnumerateArray().Select(u => u.GetString()!)] : null,
                     Prose = p.TryGetProperty("prose", out JsonElement prose) && prose.ValueKind == JsonValueKind.True,
+                    Unwritten = p.TryGetProperty("unwritten", out JsonElement unwritten) && unwritten.ValueKind == JsonValueKind.True,
                     LegacyWords = p.TryGetProperty("legacyWords", out JsonElement legacy)
                         ? legacy.EnumerateObject().ToDictionary(o => o.Name, o => o.Value.GetString()!)
                         : new Dictionary<string, string>(),

@@ -106,8 +106,9 @@ public sealed class DoctorWindow : Window
         head.Inlines.Add(new System.Windows.Documents.Run(glyph + "  ") { Foreground = new SolidColorBrush(color) });
         head.Inlines.Add(new System.Windows.Documents.Run(c.Name));
         row.Children.Add(head);
-        row.Children.Add(new TextBlock { Text = c.Detail, Margin = new Thickness(22, 1, 0, 0), TextWrapping = TextWrapping.Wrap, Opacity = 0.85 });
-        if (c.Hint.Length > 0) row.Children.Add(new TextBlock { Text = c.Hint, Margin = new Thickness(22, 1, 0, 0), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(color) });
+        row.Children.Add(new TextBlock { Text = UserFolderText.InText(c.Detail), Margin = new Thickness(22, 1, 0, 0), TextWrapping = TextWrapping.Wrap, Opacity = 0.85 });
+        string hint = UserFolderText.InText(c.Hint);
+        if (hint.Length > 0) row.Children.Add(new TextBlock { Text = hint, Margin = new Thickness(22, 1, 0, 0), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(color) });
         System.Windows.Automation.AutomationProperties.SetName(row, c.Name + ": " + c.Detail);
         return row;
     }

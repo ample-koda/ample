@@ -332,7 +332,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             if (!spec.Templates.TryGetValue(block.Type, out TemplateSpec? template)) return null;
 
             // the bars are counted from where the block starts: a song with later tempos or meters has other bars there
-            SongClock from = song.IsConstant ? song : song.From(BlockTiming.Origin(block, doc, []));
+            SongClock from = song.IsConstant ? song : song.From(BlockTiming.Origin(block, doc));
             if (from.BarFrames(1) <= 0) return null;
             BlockClock clock = new(FullRate, from.BarFrames(1), from.BeatsInBar(1), tempoMilli, version) { Song = song.IsConstant ? null : from };
             long? frames;
@@ -541,7 +541,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
     {
         int bars = SongBars(doc, files, spec);
         if (doc.Blocks.LastOrDefault(b => b.Type == "master" && !b.Skipped) is not { } master || !MasterTail.IsOn(master)) return bars;
-        return EchoEnds(doc).Select(b => BlockTiming.Origin(b, doc, []) - 1 + EffectiveBars(b, doc, files, spec)).Append(bars).Max();
+        return EchoEnds(doc).Select(b => BlockTiming.Origin(b, doc) - 1 + EffectiveBars(b, doc, files, spec)).Append(bars).Max();
     }
 
     /// <summary>The echoes that ring on after their input (<see cref="EchoRing"/>), the instruments whose last notes may (<see cref="LastNotes"/>),
@@ -595,7 +595,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
     {
         ArgumentNullException.ThrowIfNull(block);
         SongClock song = SongClockOf(doc, intent);
-        return song.IsConstant || BlockTiming.IsArranged(block, doc, []) ? song : song.From(BlockTiming.Origin(block, doc, []));
+        return song.IsConstant || BlockTiming.IsArranged(block, doc, []) ? song : song.From(BlockTiming.Origin(block, doc));
     }
 
     /// <summary>The bar of the song where the take of a block starts: 1 for a block that plays on the time of the song (a mixer, the master).</summary>
@@ -606,7 +606,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(block);
-        return BlockTiming.IsArranged(block, doc, []) ? 1 : Math.Max(1, BlockTiming.Origin(block, doc, []));
+        return BlockTiming.IsArranged(block, doc, []) ? 1 : Math.Max(1, BlockTiming.Origin(block, doc));
     }
 
     /// <summary>
@@ -626,15 +626,35 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(from);
         BlockNode? upstream = doc.Blocks.FirstOrDefault(b => b.Name == from.Block);
-        bool placed = BlockTiming.IsTimeline(owner) && upstream is not null && !BlockTiming.IsArranged(upstream, doc, [])
-            && spec.Templates.TryGetValue(upstream.Type, out TemplateSpec? template) && template.Outputs.Any(p => p.Name == from.Output && p.Type == "audio");
-        return placed ? BlockTiming.Origin(upstream!, doc, []) : 0;
+        bool placed = BlockTiming.IsTimeline(owner) && upstream is not null && !BlockTiming.IsArranged(upstream, doc, []) && IsSound(spec, upstream, from);
+        return placed ? BlockTiming.Origin(upstream!, doc) : 0;
     }
+
+    /// <summary>
+    /// The bar of the song a sound begins at inside a send without a placement: its own (<see cref="InputPlaces"/>), or the first bar of the send, where ample 1 to 3 laid all of them.
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="send">The send.</param>
+    /// <param name="from">Its input.</param>
+    /// <returns>The bar, or 0 for a sound on the time of the song.</returns>
+    public static int BeginsInSend(AmpleDocument doc, BlockNode send, FromLine from)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(send);
+        ArgumentNullException.ThrowIfNull(from);
+        if (doc.Blocks.FirstOrDefault(b => b.Name == from.Block) is not { } sound || BlockTiming.IsArranged(sound, doc, [])) return 0;
+        return BlockTiming.Origin(InputPlaces.Places(send, AmpleVersions.Of(doc)) ? sound : send, doc);
+    }
+
+    // whether a wire carries sound: a control and notes are no take that can be cut to bars
+    private static bool IsSound(SpecData spec, BlockNode? upstream, FromLine from) => upstream is not null
+        && spec.Templates.TryGetValue(upstream.Type, out TemplateSpec? template) && template.Outputs.Any(p => p.Name == from.Output && p.Type == "audio");
 
     /// <summary>
     /// How many bars an audio input of a placed block that is not on the song's time (an effect <c>at 17 for 8</c>) is moved,
     /// so that the block reads the bars of its own placement: its first part minus the origin of the block that feeds it.
-    /// 0 when the block has no placement of its own, is arranged, or starts where its input starts (the input then plays as it is).
+    /// The same for a block without a placement that puts its sounds on their own bars (<see cref="InputPlaces"/>).
+    /// 0 when any other block has no placement of its own, is arranged, or starts where its input starts (the input then plays as it is).
     /// </summary>
     /// <param name="doc">The song.</param>
     /// <param name="spec">The templates.</param>
@@ -647,16 +667,17 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(from);
-        if (owner.Parts.Count == 0 || BlockTiming.IsTimeline(owner)) return 0;
+        bool places = InputPlaces.PlacesInput(owner, from, doc.Blocks, AmpleVersions.Of(doc));
+        if ((owner.Parts.Count == 0 && !places) || BlockTiming.IsTimeline(owner)) return 0;
         BlockNode? upstream = doc.Blocks.FirstOrDefault(b => b.Name == from.Block);
         if (upstream is null) return 0;
-        bool audio = spec.Templates.TryGetValue(upstream.Type, out TemplateSpec? template)
-            && template.Outputs.Any(p => p.Name == from.Output && p.Type == "audio");
-        if (!audio) return 0;
+        if (!IsSound(spec, upstream, from)) return 0;
+        // a sound that lies on its own bars of the song: from the first bar of the block that reads it
+        if (places) return TakeStartBar(doc, owner) - TakeStartBar(doc, upstream);
         // an effect with a window of its own after an arranged sound (ample 3): it reads the bars of its placement from the song's time, also from bar 1
-        if (EffectWindow.Of(owner, doc.Blocks, AmpleVersions.Of(doc.Project)) is not null) return owner.Parts.Min(p => p.At) - BlockTiming.Origin(upstream, doc, []);
+        if (EffectWindow.Of(owner, doc.Blocks, AmpleVersions.Of(doc.Project)) is not null) return owner.Parts.Min(p => p.At) - BlockTiming.Origin(upstream, doc);
         if (BlockTiming.IsArranged(owner, doc, []) || BlockTiming.IsArranged(upstream, doc, [])) return 0;
-        return owner.Parts.Min(p => p.At) - BlockTiming.Origin(upstream, doc, []);
+        return owner.Parts.Min(p => p.At) - BlockTiming.Origin(upstream, doc);
     }
 
     /// <summary>
@@ -674,9 +695,65 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         ArgumentNullException.ThrowIfNull(from);
         int shift = InputShift(doc, spec, owner, from);   // checks the other arguments
         if (shift == 0 && EffectWindow.Of(owner, doc.Blocks, AmpleVersions.Of(doc.Project)) is null) return null;
+        if (KeyPlacedAt(doc, owner, from) > 0) return null;   // nothing is cut: it lies on the time of the song
         if (doc.Blocks.FirstOrDefault(b => b.Name == from.Block) is not { } upstream) return null;
-        return (TakeStartBar(doc, upstream), BlockTiming.Origin(upstream, doc, []) + shift, BlockTiming.Bars(owner, doc, []));
+        return (TakeStartBar(doc, upstream), FirstRead(doc, owner, from, upstream, shift), BlockTiming.Bars(owner, doc, []));
     }
+
+    /// <summary>
+    /// The bar a key lies at when the block that listens to it is on the time of the song (behind a mixer or a bus): it is placed there as an input of a mixer is
+    /// (<see cref="InputPlaces"/>).
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="owner">The block the key goes into.</param>
+    /// <param name="from">The key.</param>
+    /// <returns>The bar, or 0 for any other block and for a key that is on the time of the song itself.</returns>
+    public static int KeyPlacedAt(AmpleDocument doc, BlockNode owner, FromLine from)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(from);
+        return InputPlaces.IsKey(owner, from) && InputPlaces.PlacesInput(owner, from, doc.Blocks, AmpleVersions.Of(doc)) && BlockTiming.IsArranged(owner, doc, [])
+            && doc.Blocks.FirstOrDefault(b => b.Name == from.Block) is { } key && !BlockTiming.IsArranged(key, doc, []) ? BlockTiming.Origin(key, doc) : 0;
+    }
+
+    /// <summary>
+    /// The bars of a key that live play reads when the key is laid on the first frame of the block and lasts longer or shorter than it: as many as the block has, so that both begin again
+    /// together. A build reads no more of the key than the block lasts, and silence after its end.
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="owner">The block the key goes into.</param>
+    /// <param name="key">The block that gives the key.</param>
+    /// <returns>The bar where the sound of the key starts, the first bar that is read and how many; null when both last as long, and for a block on the time of the song.</returns>
+    public static (int InputStart, int First, int Bars)? KeyLap(AmpleDocument doc, BlockNode owner, BlockNode key)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        int lasts = BlockTiming.Bars(owner, doc, []), begins = TakeStartBar(doc, key);
+        return BlockTiming.IsArranged(owner, doc, []) || BlockTiming.Bars(key, doc, []) == lasts ? null : (begins, begins, lasts);
+    }
+
+    /// <summary>
+    /// The bars of a sound that live play reads for a crossfade or a vocoder that begins with it and lasts longer or shorter
+    /// than it does (<see cref="InputPlaces"/>): the sound is silent after its end
+    /// there, and does not begin again on its own.
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="owner">The block the sound goes into.</param>
+    /// <param name="from">The sound.</param>
+    /// <returns>The bar where the sound starts, the first bar that is read and how many; null when it plays as it is.</returns>
+    public static (int InputStart, int First, int Bars)? SoundLap(AmpleDocument doc, BlockNode owner, FromLine from)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(from);
+        bool ruled = owner.Type is "crossfade" or "vocoder" && InputPlaces.PlacesInput(owner, from, doc.Blocks, AmpleVersions.Of(doc))
+            && owner.Froms.Any(f => !f.Disabled && doc.Blocks.FirstOrDefault(b => b.Name == f.Block) is { } sound && TakeStartBar(doc, sound) > 1);
+        return ruled && doc.Blocks.FirstOrDefault(b => b.Name == from.Block) is { } read ? KeyLap(doc, owner, read) : null;
+    }
+
+    // the first bar of the song that is read of a sound that is moved: InputShift counts from the start of its take by the rule of InputPlaces, else from its first part
+    private static int FirstRead(AmpleDocument doc, BlockNode owner, FromLine from, BlockNode upstream, int shift) =>
+        shift + (InputPlaces.PlacesInput(owner, from, doc.Blocks, AmpleVersions.Of(doc)) ? TakeStartBar(doc, upstream) : BlockTiming.Origin(upstream, doc));
 
     /// <summary>
     /// The bar of the song where the first frame of a block's take sits (a full build): 1 for a block on the song's time (a mixer, bus or master, or a
@@ -690,7 +767,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(block);
-        return BlockTiming.IsArranged(block, doc, []) ? 1 : BlockTiming.Origin(block, doc, []);
+        return BlockTiming.IsArranged(block, doc, []) ? 1 : BlockTiming.Origin(block, doc);
     }
 
     /// <summary>Builds the document.</summary>
@@ -881,7 +958,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         {
             // the take starts where the block renders from: an arranged block (a mixer, a master, an effect after one) over the bars made, any other block
             // from its own origin (BlockTiming.Origin: its placement, or the block that feeds it), whatever the range or the draft
-            int from = BlockTiming.IsArranged(master!, doc, []) ? made.FirstBar : BlockTiming.Origin(master!, doc, []);
+            int from = BlockTiming.IsArranged(master!, doc, []) ? made.FirstBar : BlockTiming.Origin(master!, doc);
             masterTake = await RangeCutAsync(master!, masterTake, from, range, clock, options.Intent, CancellationToken.None).ConfigureAwait(false);
         }
         if (masterTake is not null && tailMaster is not null && master == tailMaster && !options.PlanOnly)
@@ -1057,7 +1134,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         BlockOverride? ov = options.Override is { } requested && requested.Block == owner.Name ? requested : null;
         if (ov?.Parameters is { Count: > 0 } parameterOverrides)
         {
-            BlockNode With(BlockNode b) => SoundWords.Keep(WithParameters(b, parameterOverrides), doc.Project?.Ample ?? AmpleVersions.Unstated);
+            BlockNode With(BlockNode b) => SoundWords.With(b, AmpleVersions.Of(doc.Project), x => WithParameters(x, parameterOverrides))!;
             if (recipe is null) block = With(block);
             else
             {
@@ -1165,12 +1242,20 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             BlockNode? upstream = doc.Blocks.FirstOrDefault(b => b.Name == f.Block);
             string slot = f.Input == "region_in" ? "in" : f.Input;   // a region goes through an effect as the sound it is
             inputs[slot] = [];
+            // the notes of another sampler that lie in a gap of that one are not heard and cut nothing: which bars that are is part of this plan
+            if (PlayedNotes.CutterWithGap(slot, doc.Blocks) is { } cutter) shifts.Add(new PlanInput("setting", "choke-gap:" + string.Join(',', GapNotes.GapBars(cutter)), slot));
+            // where a strum stops for a gap in the clip of the chords: the notes alone do not say it
+            if (slot == "notes" && PlayedNotes.StrumStops(block, doc) is { Count: > 0 } stops) shifts.Add(new PlanInput("setting", "strum-stops:" + string.Join(',', stops), slot));
             // an echo that rings on gets silence after its input, as live play gives it
             bool rings = ringBars > 0 && slot == "in";
             if (rings) shifts.Add(new PlanInput("setting", "ring-out:" + ringBars.ToString(CultureInfo.InvariantCulture), slot));
             // a placed effect reads the bars of its own placement from its input, not the first bars of the input's take
             int shift = f.Input == "region_in" ? 0 : InputShift(doc, spec, owner, f);
             if (shift != 0) shifts.Add(new PlanInput("setting", "input-shift:" + shift.ToString(CultureInfo.InvariantCulture), slot));
+            // a fast draft makes what is on the time of the song from its first bar, and what has a placement whole: both begin at bar 1, and their first frames do not lie together
+            bool drafted = shift == 0 && range.FirstBar != 1 && upstream is not null && IsSound(spec, upstream, f) && InputPlaces.PlacesInput(owner, f, doc.Blocks, AmpleVersions.Of(doc))
+                && BlockTiming.IsArranged(owner, doc, []) != BlockTiming.IsArranged(upstream, doc, []);
+            if (drafted) shifts.Add(new PlanInput("setting", "input-from:" + range.FirstBar.ToString(CultureInfo.InvariantCulture), slot));
             if (!options.PlanOnly)
             {
                 string dataId = data.DataId;
@@ -1195,18 +1280,21 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
                     if (placed && mixed)
                     {
                         // the mixer adds only the frames that overlap its range: no padded copy of the clip, no encode and decode of the silence around it
-                        placements[slot] = new InputPlacement(BlockTiming.Offset(BlockTiming.Origin(upstream!, doc, []), range, song) + first);
+                        placements[slot] = new InputPlacement(BlockTiming.Offset(BlockTiming.Origin(upstream!, doc), range, song) + first);
                     }
                     else if (placed)
                     {
-                        input = BlockTiming.Place(input, BlockTiming.Origin(upstream!, doc, []), range, song);
+                        input = BlockTiming.Place(input, BlockTiming.Origin(upstream!, doc), range, song);
                     }
-                    else if (rings || shift != 0 || (window is not null && from.Input != "region_in"))
+                    else if (rings || shift != 0 || drafted || (window is not null && from.Input != "region_in" && IsSound(spec, upstream, from)))
                     {
                         // the input's take starts at its origin (an arranged one at the first bar it was made for); the block's own take starts at its first part and lasts its bars
-                        int origin = BlockTiming.Origin(upstream!, doc, []);
+                        int origin = BlockTiming.Origin(upstream!, doc);
                         int takeStart = BlockTiming.IsArranged(upstream!, doc, []) ? range.FirstBar : origin;
-                        input = BlockTiming.Place(input, takeStart, new BarRange(origin + shift, localBars), song);
+                        // a block on the time of the song is made from the first bar of the range, any other from its own
+                        BarRange read = InputPlaces.PlacesInput(owner, from, doc.Blocks, AmpleVersions.Of(doc)) && BlockTiming.IsArranged(owner, doc, []) ? range
+                            : new BarRange(FirstRead(doc, owner, from, upstream!, shift), localBars);
+                        input = BlockTiming.Place(input, takeStart, read, song);
                     }
                     else if (first != 0)
                     {
@@ -1271,7 +1359,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         List<PlanInput> pinned = [.. shifts];
         if (BlockTiming.IsTimeline(owner))
         {
-            string placement = string.Join('\n', owner.Froms.Where(f => !f.Disabled).Select(f => $"{f.Input}:{BlockTiming.Origin(doc.Blocks.First(b => b.Name == f.Block), doc, [])}"));
+            string placement = string.Join('\n', owner.Froms.Where(f => !f.Disabled).Select(f => $"{f.Input}:{BlockTiming.Origin(doc.Blocks.First(b => b.Name == f.Block), doc)}"));
             pinned.Add(new PlanInput("placement", "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(placement))), null));
         }
         ModuleMidiSource? moduleMidi = FindMidiModule(block, midiModules);
@@ -1366,7 +1454,8 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         // a drums block with a synth: kit and a drum-voice block with a kit start from the voices of other blocks, files and built-in kits: all of them are part of the plan
         if ((block.Type == "drums" && DrumKitSources.IsSynth(DrumKitSources.KitOf(block))) || (block.Type == "drum-voice" && DrumKitSources.KitOf(block).Length > 0))
         {
-            foreach ((string label, string hash) in DrumKitSources.PlanOf(DrumKitSources.KitOf(block), projectRoot, DrumKitSources.VoiceBlocks(doc.Blocks)))
+            IReadOnlyDictionary<string, BlockNode> voiceBlocks = DrumKitSources.VoiceBlocks(doc.Blocks);
+            foreach ((string label, string hash) in DrumKitSources.PlanOf(DrumKitSources.KitOf(block), projectRoot, voiceBlocks, DrumKitSources.WrittenKitOf(block)))
             {
                 pinned.Add(new PlanInput("setting", hash, "drum-kit:" + label));
             }
@@ -1502,7 +1591,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         int first = arranged ? range.FirstBar : 1;
         int count = arranged ? range.Bars : localBars;
         // the clock of the block: its bar 1 is the bar it starts at (an arranged block starts with the song)
-        SongClock local = song.From(arranged ? range.FirstBar : BlockTiming.Origin(owner, doc, []));
+        SongClock local = song.From(arranged ? range.FirstBar : BlockTiming.Origin(owner, doc));
         if (song.IsConstant) RenderLimits.Check(spb, count);
         else first = 1;
         HashSet<int> active = [.. block.Parts.Count == 0 ? Enumerable.Range(1, count) : block.Parts.SelectMany(p => Enumerable.Range(p.At, p.Length))];
@@ -1524,6 +1613,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
                     && !TiedBends.IsLine(block.Type, p.Key) && !FileStart.IsLine(block.Type, p.Key) && !EchoRing.IsLine(block.Type, p.Key) && !TailBars.IsLine(block.Type, p.Key)
                     && !SoundWords.IsLine(block.Type, p.Key)
                     && !(p.Key == ClipPlaces.Parameter && block.Type is "midi-clip" or "sequencer" or "midi" or "drums" or "import-audio")   // the word came later: a song without it keeps its takes
+                    && !(p.Key == ClipWindow.Parameter && block.Type == "midi-clip")
                     && !(p.Key == PlacedClips.Mark && block.Type == "shift")
                     && !(p.Key == SequencerSwing.Word && block.Type == "sequencer")
                     && !HelperBars.IsLine(block.Type, p.Key)
@@ -1538,7 +1628,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             ["pluginSettings"] = songSettings,
             ["source"] = new { block.Type, block.Name, block.Class, block.Version, block.Parts, Froms = block.Froms.Select(f => new { f.Block, f.Output, f.Input, f.Disabled }) },
         };
-        if (block.Sections.Count > 0) settings["sections"] = UnitValues.SectionValues(block.Sections, template.Sections);   // the voices of a drum-voice and the like are the sound too
+        if (block.Sections.Count > 0) settings["sections"] = UnitValues.SectionValues(block.Sections, template.Sections, ofTake: true);   // the voices of a drum-voice and the like are the sound too
         FloatMode songMode = TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true);
         FloatMode takeMode = TakePrecision.BlockMode(songMode, block.Parameters.FirstOrDefault(p => p.Name == "takes")?.Value);
         if (FloatTake.Makes(block.Type, block.Sections.Count > 0, takeMode)) settings["take"] = takeMode == FloatMode.All ? "float-all" : "float";   // old plans keep "float"
@@ -1547,6 +1637,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         // the new place of a sound file, only where it can be heard: the takes of an older song keep their identity
         if (FileStart.Types.Contains(block.Type) && FileStart.Matters(block) && !FileStart.IsLegacy(block) && FloatTake.Makes(block.Type, false, takeMode)) settings["fileStart"] = FileStart.Exact;
         foreach ((string word, string reading) in SoundWords.InTake(block)) settings[word] = reading;   // the same for every rule of that shape
+        if (KitDefaults.InFallbackOrMap(block)) settings["kitNames"] = "ample-4";   // kit and source have the fingerprint of their voices; these two only their name
         // a control above input 16 did nothing in a build before 0.4: the take of such a block, and of no other, gets a name of its own
         if (MixChannels.SteeredAboveListed(block)) settings["wideControls"] = "followed";
         // a free LFO or oscillator counts from the song: the bar the block starts at is in its identity then, and only then (a moved clip is another take; an older song keeps its takes)
@@ -1555,6 +1646,15 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         // only for a block in which the new reading of the bends is heard: every other plan keeps its identity
         // song-clock-ok: read only for a song with one tempo and one meter; another one gives its own bars
         if (JoinsABend(block, doc, song.IsConstant ? ClipBars.Of(doc.Project?.BeatsPerBar ?? 4.0) : local.ClipBars(), projectRoot)) settings["bends"] = TiedBends.Joined;
+        // the same for the ties: only a clip that has the new reading and in which the two mark other pieces
+        if (TiedNotes.Word.Types.Contains(block.Type) && TiedNotes.Word.IsNew(block, AmpleVersions.Of(doc.Project))
+            && (block.Type == "sequencer"
+                ? SequencerTiesDiffer(block, doc, projectRoot)
+                : TiedNotes.Differs(block, song.IsConstant ? ClipBars.Of(doc.Project?.BeatsPerBar ?? 4.0) : local.ClipBars())))   // song-clock-ok: as above
+        {
+            settings[TiedNotes.Parameter] = TiedNotes.SamePitch;
+        }
+
         if (ov?.Parameters is { Count: > 0 } effectiveParameters)
             settings["variantChanges"] = effectiveParameters.Select(parameter => new { name = parameter.Key, from = ov.ParameterOriginals?.GetValueOrDefault(parameter.Key) ?? string.Empty, to = parameter.Value }).ToArray();
         if (ov?.VariantIndex is int variantIndex) settings["variantIndex"] = variantIndex;
@@ -1653,11 +1753,14 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             BlockNode curveBlock = renderBlock;
             if (gainCurve) renderBlock = GainCurve.Without(renderBlock);
             IReadOnlyDictionary<string, BlockNode>? voiceBlocks = block.Type is "drums" or "drum-voice" ? DrumKitSources.VoiceBlocks(doc.Blocks) : null;
+            // no note begins in a bar without a clip, whatever plays it
+            if (inputs.TryGetValue("notes", out byte[]? given)) inputs["notes"] = PlayedNotes.WithStops(block, PlayedNotes.Of(block, given, active), doc)!;
+            foreach (string cut in inputs.Keys.Where(k => PlayedNotes.CutterWithGap(k, doc.Blocks) is not null).ToArray()) inputs[cut] = PlayedNotes.Cutting(cut, inputs[cut], doc.Blocks);
             RenderRequest request = new(renderBlock, template, rate, spb, first, count, active, inputs, seed, projectRoot,
                 options.Detail is null ? null : tracker.Report, songSettings)
             {
                 Span = span,
-                SongOrigin = arranged ? 0 : song.BarStart(BlockTiming.Origin(owner, doc, [])),   // where the take lies on the clock of the song (a free phase counts from it)
+                SongOrigin = arranged ? 0 : song.BarStart(BlockTiming.Origin(owner, doc)),   // where the take lies on the clock of the song (a free phase counts from it)
                 BeatsPerBar = span is null ? doc.Project?.BeatsPerBar ?? 4.0 : 0,
                 AmpleVersion = AmpleVersions.Of(doc.Project),
                 FloatTakes = doc.Project?.FloatTakes == true,
@@ -1675,7 +1778,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             };
             if (moduleMidi is not null)
             {
-                int origin = BlockTiming.Origin(owner, doc, []);
+                int origin = BlockTiming.Origin(owner, doc);
                 // a song with later tempos plays a module by its own map: the notes stand at their beats, and so do the events
                 request = span is null
                     ? request with { MidiPpq = moduleMidi.Ppq, MidiTempoMap = moduleMidi.Tempos, PerformanceEvents = PerformanceEvents(block, moduleMidi, rate, spb, first + origin - 1, count) }
@@ -1690,6 +1793,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             IReadOnlyList<RenderOutput> made = await renderer.RenderAsync(renderer is RenderChainRenderer ? request : whole, cancellationToken).ConfigureAwait(false);
             IReadOnlyList<RenderOutput> outputs = ChannelMode.Apply(PitchBend.Apply(ClipControls.Apply(made, whole, cancellationToken), whole, cancellationToken), channelMode);
             if (gainCurve) outputs = GainCurve.Apply(outputs, whole, curveBlock);
+            outputs = PlayedNotes.Given(block, outputs, active);   // no clip, no notes: also for what gives them
             string metadata = JsonSerializer.Serialize(outputs.Where(o => o.MetadataJson is not null).ToDictionary(o => o.Role, o => JsonSerializer.Deserialize<JsonElement>(o.MetadataJson!)));
             // a stream that exposes its buffer (publiclyVisible) lets the takebank see which roles share one buffer
             List<(string Role, Stream Data)> storedOutputs =
@@ -1867,11 +1971,11 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             if (timing.DeviceRate != timing.SongRate) return null;   // its take plays
             // the clock of the timing starts at the block's first bar
             long frames = clock.Frames(1, Math.Max(1, barCount));
-            return new ModuleMidiTwin(module.Ppq, module.Tempos, PerformanceEvents(block, module, SongClockOf(doc), BlockTiming.Origin(block, doc, []), (int)Math.Min(int.MaxValue, frames)));
+            return new ModuleMidiTwin(module.Ppq, module.Tempos, PerformanceEvents(block, module, SongClockOf(doc), BlockTiming.Origin(block, doc), (int)Math.Min(int.MaxValue, frames)));
         }
 
         int samplesPerBar = timing.DeviceRate == timing.SongRate ? timing.SamplesPerBar : (int)((long)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate);
-        IReadOnlyList<MidiPerformanceEvent> events = PerformanceEvents(block, module, timing.DeviceRate, samplesPerBar, timing.FirstBar + BlockTiming.Origin(block, doc, []) - 1, Math.Max(1, barCount));
+        IReadOnlyList<MidiPerformanceEvent> events = PerformanceEvents(block, module, timing.DeviceRate, samplesPerBar, timing.FirstBar + BlockTiming.Origin(block, doc) - 1, Math.Max(1, barCount));
         return new ModuleMidiTwin(module.Ppq, module.Tempos, events);
     }
 
@@ -2035,11 +2139,22 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             && ((bars.Same && bars.FirstBeats != 4 && read.Any(n => n.Bend != 0)) || TiedBends.Parts(read, bars.Start).Count > 0);
     }
 
+    // the same for the ties of a gm channel; the rows are counted in the bars of the composition line. A song with other bars later, and a playlist that is too long, are not worked
+    // out: the take is named after the word then
+    private static bool SequencerTiesDiffer(BlockNode block, AmpleDocument doc, string? projectRoot)
+    {
+        if (!SongClock.Of(doc.Project, FullRate).IsConstant) return true;
+        int version = AmpleVersions.Of(doc);
+        string tempo = (doc.Project?.Tempo ?? 120).ToString("0.###", CultureInfo.InvariantCulture);   // song-clock-ok: a song with one tempo
+        // song-clock-ok: a song with one meter
+        return SequencerTies.Differ(projectRoot, block, tempo, SequencerMeter.BarOf(block, version, doc.Project?.BeatsPerBar ?? 4.0), AmpleVersions.OfBlock(block, version)) != false;
+    }
+
     // the value a parameter has in the identity of a take: "-3 dB" and "-3" sound the same, so they name the same take
     private static string IdentityValue(string type, Parameter parameter)
     {
         string? unit = BlockUnits.UnitOf(type, parameter.Name);
-        string value = UnitValues.Bare(UnitValues.Normalize(parameter.Value, unit), unit);
+        string value = UnitValues.Bare(UnitValues.Normalize(parameter.Identity, unit), unit);
         return type != "speech" && HasFractionalLevel(type, parameter with { Value = UnitValues.Normalize(parameter.Value, unit) }) ? value + " (decimals)" : value;
     }
 

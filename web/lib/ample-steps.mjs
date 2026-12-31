@@ -2,7 +2,7 @@
 // The drum grid and the default kit are applied where a drums block is played (playParams in drum-grid.mjs), because the grid step must run once.
 import { oldRangeParams } from './old-ranges.mjs';
 import { OLD_CHOICES, oldChoiceReadAs } from './old-choices.mjs';
-import { blockVersion, CURRENT_VERSION, LEGACY_KITS } from './drum-grid.mjs';
+import { blockVersion, CURRENT_VERSION, LEGACY_KITS, songVersion } from './drum-grid.mjs';
 import { LEGACY_OVERSAMPLE } from './distortion-core.mjs';
 import { tiesRestrike } from './note-frames.mjs';
 import { hasRoomCurve, ROOM_LEGACY, takesRoomLine } from './room-curves.mjs';
@@ -64,6 +64,13 @@ export const playedParams = (node, override = {}, version = CURRENT_VERSION) =>
   stepParams(node?.tpl, { ...(node?.params || {}), ...override }, { sections: Boolean(node?.hasSections), version: blockVersion(node, version), model: node?.saturationModel ?? null });
 
 /**
+ * A block as a preview plays it: the node with the values it has in the build (playedParams for the version its song says). Everything in the browser that makes sound
+ * from one block outside the board's own chain takes its values from here; the values as written are for what shows or edits them.
+ * project is the composition line of the document model.
+ */
+export const playedNode = (node, project) => ({ ...node, params: playedParams(node, {}, songVersion(project)) });
+
+/**
  * True when a piano or sampler node of a song of `version` strikes every piece of a tied note again (twin of TieJoin.Restrikes): its played parameters say
  * ties restrike, which an ample 1 block without a word gets from the steps. Every browser player of a piano asks this, never the raw parameters.
  */
@@ -112,10 +119,16 @@ function threeToFour(type, params, sections) {
   out = keepHelperBarsLegacy(type, out);
   // the offset of a WAV of 24 bits or more was counted the other way in ample 3: file-start ample-legacy-v0.3.2 (FileStart.KeepLegacy)
   out = keepFileStartLegacy(type, out);
+  // a stereo file at another rate, or deeper than 16 bits in a loop, was mono in ample 3: file-read ample-legacy-v0.3.2 (FileRead.Word)
+  if ((type === 'import-audio' || type === 'ambience') && out['file-read'] === undefined) out = { ...out, 'file-read': SOUND_LEGACY };
   // a long time of a delay with sections did not fit in ample 3: long-time ample-legacy-v0.3.2 (DelayTime.Word)
   out = keepDelayTimeLegacy(type, out, sections, (time) => Math.min(200000, Math.max(100, Math.round(serverDb(time, 250) * 100))));
   // a gate and a limiter without sections did not listen to their key in ample 3: key-input ample-legacy-v0.3.2 (KeyInput.Word; the build writes it only where a key is connected)
   if ((type === 'gate' || type === 'limiter') && !sections && out['key-input'] === undefined) out = { ...out, 'key-input': SOUND_LEGACY };
+  // a send laid every sound on bar 1 in ample 3 (InputPlaces.Word; the build writes it only where a sound begins later)
+  if (type === 'send' && out['input-place'] === undefined) out = { ...out, 'input-place': SOUND_LEGACY };
+  // a limiter with sections found the peaks between the samples with a short filter in ample 3 (TruePeakFilter.Word; the build writes it only where true-peak is on)
+  if (type === 'limiter' && sections && out['true-peak-filter'] === undefined) out = { ...out, 'true-peak-filter': SOUND_LEGACY };
   // the steps of a chop were all as long as the first in ample 3 (StepGrid.Word), and a width kept the first number of an expression over a control (WidthControl.Word)
   if (type === 'chop' && out['step-grid'] === undefined) out = { ...out, 'step-grid': SOUND_LEGACY };
   if (type === 'width' && !sections && out['width-control'] === undefined) out = { ...out, 'width-control': SOUND_LEGACY };

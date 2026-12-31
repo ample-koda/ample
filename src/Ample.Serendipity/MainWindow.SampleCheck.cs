@@ -159,11 +159,12 @@ public partial class MainWindow
         KodaHelper.ProjectRoot = null;
         EditorButtons.ApplyApp(Ample.Storage.Projects.ProjectLooks.Default);
         closing.RecordProject("Closed the project");
+        MidiLive.LiveInstruments.Shared.EndBuilds(closing);
         closing.Dispose();
         MemoryMayBeFreed();
         session = null;
         Explorer.Show(string.Empty);
-        ProjectChipText.Text = "No project";
+        (ProjectChipText.Text, ProjectChip.ToolTip) = ("No project", null);
         ShowActive();
         Status.Text = "The project is closed. Open a project from the File menu.";
     }

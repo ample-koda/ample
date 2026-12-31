@@ -107,20 +107,30 @@ public static partial class AmpleMigration
     /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
     /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     public static SongMigrationPlan Plan(string text, SpecData spec, IReadOnlyList<UpgradeStep>? steps = null, IReadOnlyList<ComponentDefinition>? components = null, int? to = null,
-        Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null, Func<BlockNode, SongFacts, bool?>? sequenceBends = null,
+        Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null, SequenceAnswers? sequenceBends = null,
         Func<BlockNode, bool?>? sfzOffsets = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
         int target = to ?? AmpleVersions.Current;
         if (!AmpleVersions.IsKnown(target)) throw new ArgumentOutOfRangeException(nameof(to), target, "not a version this AMPLE knows");
+        if (ModuleDefinition.Is(text)) throw new InvalidOperationException(ModuleRefusal);
         using Inner inside = Inner.Enter();
         ParseOptions context = Context(components, setShift, sequenceBends, sfzOffsets);
         string normal = text.Replace("\r\n", "\n", StringComparison.Ordinal);
         // the steps write the lines of a block: a block on one line goes in over several lines, and stays on its line when no step changes it
         if (SpreadText.Of(normal, spec) is { } spread)
         {
-            SongMigrationPlan several = Plan(spread.Text, spec, steps, components, to, setShift, newSound, sequenceBends, sfzOffsets);
+            SongMigrationPlan several;
+            try
+            {
+                several = Plan(spread.Text, spec, steps, components, to, setShift, newSound, sequenceBends, sfzOffsets);
+            }
+            catch (CommentInValue at)
+            {
+                throw at.On(spread.WrittenLine(at.Line));
+            }
+
             string back = spread.Back(several.Text);
             return several with { Text = back, Changes = Diff(normal, back) };
         }
@@ -135,7 +145,7 @@ public static partial class AmpleMigration
     }
 
     // what the options of a parse say about the meaning of the song, for the parses of a migration (ParseOptions.ForMigration)
-    private static ParseOptions Context(IReadOnlyList<ComponentDefinition>? components, Func<string, int, int>? setShift, Func<BlockNode, SongFacts, bool?>? sequenceBends,
+    private static ParseOptions Context(IReadOnlyList<ComponentDefinition>? components, Func<string, int, int>? setShift, SequenceAnswers? sequenceBends,
         Func<BlockNode, bool?>? sfzOffsets) =>
         new ParseOptions { Components = components, SetShift = setShift, SequenceBends = sequenceBends, SfzOffsets = sfzOffsets }.ForMigration();
 
@@ -173,6 +183,8 @@ public static partial class AmpleMigration
         }
 
         bool reads = Audible(converted.Split('\n'), text.Split('\n'), -1);
+        // from ample 4 a backslash in a text takes the next character in every reader: what the old reading left out is written out, so the song reads the same
+        if (from < AmpleVersions.QuoteRuleFrom && target >= AmpleVersions.QuoteRuleFrom) text = QuoteMigration.Rewrite(text);
         text = Stamp(text, Math.Max(from, target));
         if (from < AmpleVersions.FloatAllFrom && target >= AmpleVersions.FloatAllFrom) text = KeepThreeReading(text, NeedsPluginsOff(doc.Features, doc.Blocks));
         return new Migrated(text, converted, read, choices, words) { Reads = reads };
@@ -225,7 +237,7 @@ public static partial class AmpleMigration
     /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     /// <returns>One entry per block and sound choice; none when no block meets a sound choice.</returns>
     public static IReadOnlyList<ChoiceDiff> ChoiceDiffs(string text, SpecData spec, IReadOnlyList<ComponentDefinition>? components = null, Func<string, int, int>? setShift = null,
-        Func<BlockNode, SongFacts, bool?>? sequenceBends = null, Func<BlockNode, bool?>? sfzOffsets = null)
+        SequenceAnswers? sequenceBends = null, Func<BlockNode, bool?>? sfzOffsets = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
@@ -269,6 +281,21 @@ public static partial class AmpleMigration
     private static List<LineChange> StepLines(BlockNode block, List<string> lines, BlockNode without, BlockNode with, TemplateSpec? template)
     {
         List<LineChange> changes = [];
+        Dictionary<int, string> now = [];   // a line can hold several changes: it is shown once, with all of them
+        void Show(int row, string written)
+        {
+            now[row] = written;
+            changes.RemoveAll(c => c.Kind == LineChangeKind.Changed && c.Line == row + 1);
+            if (written != lines[row]) changes.Add(new LineChange(row + 1, lines[row], written) { Kind = LineChangeKind.Changed });
+        }
+
+        // the sections first, from the back: their options are found by their column, the block's own by their name
+        HashSet<(Parameter, string)> others = [.. SectionChanges(block, without)];   // of the other steps: they are shown at those
+        foreach ((Parameter old, string value) in SectionChanges(block, with).Where(c => !others.Contains(c) && c.Old.Line >= 0 && c.Old.Line < lines.Count))
+        {
+            if (WithOption(now.GetValueOrDefault(old.Line, lines[old.Line]), old, value) is { } written) Show(old.Line, written);
+        }
+
         foreach (Parameter p in with.Parameters)
         {
             if (without.Parameters.FirstOrDefault(o => o.Name == p.Name) is { } same && string.Equals(same.Value, p.Value, StringComparison.Ordinal)) continue;
@@ -280,15 +307,38 @@ public static partial class AmpleMigration
             }
 
             if (old.Line < 0 || old.Line >= lines.Count || old.EndLine != old.Line) continue;
-            string line = lines[old.Line];
+            string line = now.GetValueOrDefault(old.Line, lines[old.Line]);
             (int Start, int End)? name = NameAt(line, p.Name, template);
             int at = name is null ? -1 : line.IndexOf(old.Value, name.Value.End, StringComparison.Ordinal);
             if (name is null || at < 0) continue;
-            string written = line[..name.Value.Start] + p.Name + line[name.Value.End..at] + p.Value + line[(at + old.Value.Length)..];
-            changes.Add(new LineChange(old.Line + 1, line, written) { Kind = LineChangeKind.Changed });
+            Show(old.Line, line[..name.Value.Start] + p.Name + line[name.Value.End..at] + p.Value + line[(at + old.Value.Length)..]);
         }
 
         return changes;
+    }
+
+    // the options in the sections of a block that a step changed, from the end of the song back, so the column of each still holds when it is written
+    internal static IEnumerable<(Parameter Old, string Value)> SectionChanges(BlockNode was, BlockNode now)
+    {
+        if (ReferenceEquals(was.Sections, now.Sections)) return [];
+        List<Parameter> before = Options(was), after = Options(now);
+        // the options are paired by their place: a step may give one another value, never add, remove or move one
+        if (!before.Select(p => (p.Name, p.Line)).SequenceEqual(after.Select(p => (p.Name, p.Line))))
+        {
+            throw new InvalidOperationException($"An upgrade step may not add, remove or move an option in a section of \"{was.Name}\".");
+        }
+
+        static List<Parameter> Options(BlockNode b) => [.. b.Sections.SelectMany(s => s.All().Prepend(s)).SelectMany(s => s.Parameters)];
+        return before.Zip(after).Where(p => p.First.Value != p.Second.Value).Select(p => (p.First, p.Second.Value))
+            .OrderByDescending(p => p.First.Line).ThenByDescending(p => p.First.ValueColumn);
+    }
+
+    // a line with another value for an option of a section on it, or null when the option is not found there
+    private static string? WithOption(string line, Parameter old, string value)
+    {
+        int at = old.ValueColumn;
+        if (at + old.Source.Length > line.Length || string.CompareOrdinal(line, at, old.Source, 0, old.Source.Length) != 0) return null;
+        return line[..at] + value + line[(at + old.Source.Length)..];
     }
 
     /// <summary>The first version without the variants block: the migration to it deletes the block (<see cref="VariantsBlockRemoval"/>).</summary>
@@ -390,7 +440,8 @@ public static partial class AmpleMigration
         HashSet<string> names = [.. choices.Where(c => c.NewSound).Select(c => c.Block)];
         Func<BlockNode, bool>? takesNew = names.Count == 0 ? null : b => names.Contains(b.Name);
         List<(string Where, string Line)> want = Reading(AmpleVersions.ForBuild(before, null, context.SetShift, takesNew, context.SequenceBends, context.SfzOffsets, asWritten: true), spec),
-            got = Reading(AmpleVersions.ForBuild(after, null, context.SetShift, sequenceBends: context.SequenceBends, sfzOffsets: context.SfzOffsets));
+            // as written too: a song that goes to an older version than the current one gets the later words only where they are heard, on both sides
+            got = Reading(AmpleVersions.ForBuild(after, null, context.SetShift, sequenceBends: context.SequenceBends, sfzOffsets: context.SfzOffsets, asWritten: true));
         for (int i = 0; i < Math.Max(want.Count, got.Count); i++)
         {
             if (i < want.Count && i < got.Count && want[i] == got[i]) continue;
@@ -469,7 +520,9 @@ public static partial class AmpleMigration
     private static IEnumerable<Parameter> Named(IEnumerable<Parameter> ps) => ps.OrderBy(p => p.Name, StringComparer.Ordinal);
 
     // a value as the build reads it: an ample 1 block keeps the quotes that only group words, and the build takes them off (Statements.Unquoted)
-    private static string Value(Parameter x) => Statements.Unquoted(x with { Value = x.Value.Trim() }).Value;
+    // the notes of a clip with a note over its bar line are compared as they are written: an older version refuses that text (AMP2012), so there is no old sound, and the tied pieces are
+    // only how ample 4 reads it. Tied pieces that an older song wrote itself are another text, since not every reader joins them
+    private static string Value(Parameter x) => Statements.Unquoted(x with { Value = (x.Untied ?? x.Value).Trim() }).Value;
 
     private static string From(FromLine f) => $"from {f.Block}.{f.Output} -> {f.Input}{(f.Disabled ? " off" : string.Empty)}";
 
@@ -512,6 +565,14 @@ public static partial class AmpleMigration
 
             BlockNode next = run.Count > 0 ? AmpleVersions.UpgradeBlock(block, from, run, facts) : block;
             if (block.Parameters.Any(o => next.Parameters.All(p => p.Name != o.Name))) throw new InvalidOperationException("An upgrade step may not remove a parameter.");
+            // the sections before the block's own lines: an option of a section is found by its column, which a new value before it on the same line would move
+            foreach ((Parameter old, string value) in SectionChanges(block, next))
+            {
+                lines[old.Line] = WithOption(lines[old.Line], old, value)
+                    ?? throw new InvalidOperationException($"The value of {old.Name} in a section of \"{block.Name}\" was not found on its line.");
+                changed = true;
+            }
+
             foreach (Parameter p in next.Parameters)
             {
                 Parameter? old = block.Parameters.FirstOrDefault(o => o.Name == p.Name);
@@ -536,7 +597,15 @@ public static partial class AmpleMigration
                 if (!stepped && quoted is null) continue;
                 if (old.Line < 0 || old.Line >= lines.Count || old.EndLine != old.Line)
                 {
-                    if (stepped) throw new InvalidOperationException($"The value of {p.Name} in \"{block.Name}\" spans lines; an upgrade step cannot rewrite it.");
+                    if (!stepped) continue;
+                    if (quoted is not null || !WriteOverLines(lines, old, value))
+                    {
+                        string what = $"The value of {p.Name} in \"{block.Name}\" spans lines";
+                        if (CommentIn(lines, old) is { } comment) throw new CommentInValue(what, comment.Text, comment.Line);
+                        throw new InvalidOperationException(what + "; an upgrade step cannot rewrite it.");
+                    }
+
+                    changed = true;
                     continue;
                 }
 
@@ -556,6 +625,7 @@ public static partial class AmpleMigration
                 lines[old.Line] = line[..name.Value.Start] + written + line[name.Value.End..at] + (quoted ?? value) + line[(at + old.Value.Length)..];
                 changed = true;
             }
+
         }
 
         foreach ((int after, string line) in added.OrderByDescending(a => a.After))
@@ -566,6 +636,45 @@ public static partial class AmpleMigration
 
         return changed ? string.Join('\n', lines) : text;
     }
+
+    // a value over several lines (a pipeline) is the text of the song as it stands there, from its first column to the end of its last line, with the comments in it. So each line of
+    // the new value takes the place of its own line; false when the value is not that text, or when the new one has another number of lines
+    private static bool WriteOverLines(List<string> lines, Parameter old, string value)
+    {
+        string[] now = value.Split('\n');
+        if (old.ValueColumn < 0 || old.Line < 0 || old.EndLine >= lines.Count || now.Length != old.EndLine - old.Line + 1 || old.ValueColumn > lines[old.Line].Length) return false;
+        string head = lines[old.Line][..old.ValueColumn];
+        if (head + old.Value != string.Join('\n', lines.Skip(old.Line).Take(now.Length))) return false;
+        for (int i = 0; i < now.Length; i++) lines[old.Line + i] = i == 0 ? head + now[0] : now[i];
+        return true;
+    }
+
+    // the first comment the parser takes out of a value over several lines before it reads it: a block comment, or a comment behind a line that ends in a brace
+    private static (string Text, int Line)? CommentIn(List<string> lines, Parameter value)
+    {
+        List<(int Line, int Start, int Length)> pieces = [];
+        string[] code = Comments.BlankBlocks(string.Join('\n', lines), out _, pieces).Split('\n'), read = Comments.BlankTrailingOnBraceLines(code);
+        for (int i = value.Line; i <= value.EndLine && i < lines.Count; i++)
+        {
+            foreach ((int line, int start, int length) in pieces.Where(p => p.Line == i)) return (lines[line].Substring(start, length).Trim(), line);
+            if (read[i] != code[i]) return (lines[i][read[i].TrimEnd().Length..].Trim(), i);
+        }
+
+        return null;
+    }
+
+    // a value that cannot be written because of a comment in it: the line is one of the text the steps work on, which On sets back to the text of the person
+    private sealed class CommentInValue(string what, string comment, int line)
+        : InvalidOperationException($"{what} and has the comment \"{comment}\" on line {line + 1}; an upgrade step cannot rewrite it. Take that comment out, then migrate.")
+    {
+        public int Line => line;
+
+        public CommentInValue On(int written) => new(what, comment, written);
+    }
+
+    /// <summary>Why a module file is not migrated: the words of a step hang on the meter and the tempo of the song that uses it, which the file does not say.</summary>
+    public const string ModuleRefusal = "This is a module file and it is not migrated: it keeps its sound by its own \"ample N\" line, "
+        + "and a song that uses it can go to a newer ample without it.";
 
     // where a parameter's name stands on its line: the first whole word that is the name, or another name for it that keeps the value as written
     private static (int Start, int End)? NameAt(string line, string name, TemplateSpec? template)
@@ -601,7 +710,7 @@ public static partial class AmpleMigration
     /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
     /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     public static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec = null, AmpleDocument? read = null,
-        Func<string, int, int>? setShift = null, bool quietFolders = false, Func<BlockNode, SongFacts, bool?>? sequenceBends = null,
+        Func<string, int, int>? setShift = null, bool quietFolders = false, SequenceAnswers? sequenceBends = null,
         Func<BlockNode, bool?>? sfzOffsets = null) =>
         MigrateFix(lines, project, blocks, spec, read, Context(read?.ImportedComponents, setShift, sequenceBends, sfzOffsets), quietFolders, verify: true, out _, out _);
 
@@ -620,7 +729,7 @@ public static partial class AmpleMigration
         ParseOptions context = (options ?? new ParseOptions()).ForMigration();   // a copy: the options stay the host's own
         AmpleDocument read;
         using (Inner.Enter()) read = Parser.Parse(text, spec, context);
-        if (read.Project is not { } song) return (null, "No composition line: nothing to migrate.");
+        if (read.Project is not { } song) return (null, ModuleDefinition.Is(text) ? ModuleRefusal : "No composition line: nothing to migrate.");
         if (AmpleVersions.Of(song) >= AmpleVersions.Current) return (null, $"Already ample {AmpleVersions.Current}: nothing to migrate.");
         ParseWork.MigrationCheck();
         Fix? fix = MigrateFix(read.Lines, song, read.Blocks, spec, read, context, quietFolders: false, verify: true, out string? reason, out _);
@@ -664,7 +773,16 @@ public static partial class AmpleMigration
                 SpreadText? spread = SpreadText.Of(text, spec);   // as Plan does
                 AmpleDocument doc = spread is null ? read ?? Parser.Parse(text, spec, context) : Parser.Parse(spread.Text, spec, context);
                 RefuseUnknownVersion(doc);
-                Migrated song = Migrate(doc, spread?.Text ?? text, from, AmpleVersions.Current, applied, spec, context, null, quietFolders);
+                Migrated song;
+                try
+                {
+                    song = Migrate(doc, spread?.Text ?? text, from, AmpleVersions.Current, applied, spec, context, null, quietFolders);
+                }
+                catch (CommentInValue at) when (spread is not null)
+                {
+                    throw at.On(spread.WrittenLine(at.Line));
+                }
+
                 // the check of `ample migrate`: the quick fix is offered only when the migrated song reads as the build reads the old one
                 if (verify && !quietFolders) Verify(doc, song, spec, context, from);
                 migrated = spread?.Back(song.Text) ?? song.Text;
@@ -777,6 +895,9 @@ public static partial class AmpleMigration
 
     /// <summary>Writes the current version into the composition line (adds it, or replaces an older number); text without such a line is returned as it is.</summary>
     public static string Stamp(string text) => Stamp(text, AmpleVersions.Current);
+
+    /// <summary>Whether a text has a composition line.</summary>
+    internal static bool HasSongLine(string text) => text.Split('\n').Any(l => SongLine().IsMatch(l));
 
     /// <summary>Writes <paramref name="version"/> into the composition line (adds it, or replaces the number); text without such a line is returned as it is.</summary>
     public static string Stamp(string text, int version)

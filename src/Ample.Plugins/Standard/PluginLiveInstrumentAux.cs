@@ -9,7 +9,7 @@ namespace Ample.Plugins.Standard;
 /// take frame (the same index as the main ring, so it is aligned with the main sound) and tells the driver how far it has played, so a driver that no main twin renders still
 /// gets its lead.
 /// </summary>
-internal sealed class PluginLiveInstrumentAux : IFloatInstrument, IDisposable
+internal sealed class PluginLiveInstrumentAux : IFloatInstrument, IPlacedInstrument, IDisposable
 {
     private const int Piece = 256;
 
@@ -107,6 +107,15 @@ internal sealed class PluginLiveInstrumentAux : IFloatInstrument, IDisposable
         // the main twin of the same voice restarts in the same seek: a second restart after it has rendered would drop its audio
         // (a driver with a main twin is seeked by the chain of that twin, never by a reader)
         if (!entry.Driver.HasOwner && entry.Driver.Position != 0) entry.Driver.Restart();
+    }
+
+    /// <inheritdoc/>
+    public bool BeginAt(long frame)
+    {
+        long to = Math.Clamp(frame, 0, LengthFrames);
+        Volatile.Write(ref position, to);
+        if (!entry.Driver.HasOwner && entry.Driver.Position != to) entry.Driver.BeginAt(to);   // as in Restart: once for each jump
+        return true;
     }
 
     /// <inheritdoc/>

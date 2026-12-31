@@ -105,11 +105,8 @@ public sealed class PulseLatersTests
         Assert.True(first.Retired);
         Assert.False(second.Retired);
         Assert.False(standIn.Retired);   // still heard until the line
-        int[] got = new int[1200 * 2];
-        Assert.Equal(1000, swap.Pull(got, 1000));
-        Assert.Equal(200, swap.Pull(got.AsSpan(1000 * 2), 200));
-        Assert.Equal(1, got[999 * 2]);
-        Assert.Equal(3, got[1000 * 2]);
+        int[] got = PastTheFade(swap, 3);
+        Assert.Equal(2, got[(Line + (Fade / 2)) * 2]);   // halfway: the middle of 1 and 3
     }
 
     [Fact]
@@ -217,20 +214,60 @@ public sealed class PulseLatersTests
         FuseChainVoice made = new(fresh, []) { Heard = () => heard.TrySetResult() };
         pulse.HandOver("b", swap, made);
 
-        await longPause.Task.WaitAsync(Limit);
-        Assert.False(old.Retired);   // paused: still the branch that plays on resume
-        Assert.False(heard.Task.IsCompleted);
+        try
+        {
+            await longPause.Task.WaitAsync(Limit);
+            Assert.False(old.Retired);   // paused: still the branch that plays on resume
+            Assert.False(heard.Task.IsCompleted);
 
-        int[] got = new int[1200 * 2];
-        Assert.Equal(1000, swap.Pull(got, 1000));   // resumed: the line goes by
-        Assert.Equal(200, swap.Pull(got.AsSpan(1000 * 2), 200));
-        Assert.Same(made, swap.Current);
-        resume.SetResult();
-        await heard.Task.WaitAsync(Limit);
-        await old.RetiredOnce.Task.WaitAsync(Limit);
-        Assert.False(fresh.Retired);
-        Assert.Equal(1, got[999 * 2]);
-        Assert.Equal(2, got[1000 * 2]);
+            PastTheFade(swap, 2);   // resumed: the line goes by
+            Assert.Same(made, swap.Current);
+            resume.SetResult();
+            await heard.Task.WaitAsync(Limit);
+            await old.RetiredOnce.Task.WaitAsync(Limit);
+            Assert.False(fresh.Retired);
+        }
+        finally
+        {
+            // a step of the wait takes no time here: without an end it would keep a core busy for the rest of the run
+            swap.RetireAll();
+            resume.TrySetResult();
+        }
+    }
+
+    // paused in the middle of the fade: both are heard on resume, so neither is retired
+    [Fact]
+    public async Task A_branch_that_still_fades_is_not_retired()
+    {
+        PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10, nextLine: () => Line);
+        using SemaphoreSlim steps = new(0), asked = new(0);
+        pulse.HandOverTick = () =>
+        {
+            asked.Release();
+            return steps.WaitAsync();
+        };
+        Level old = new(1), fresh = new(2);
+        SwapInput swap = new(new FuseChainVoice(old, []));
+        pulse.HandOver("b", swap, new FuseChainVoice(fresh, []));
+        try
+        {
+            Assert.True(await asked.WaitAsync(Limit));
+            int[] got = new int[Line * 2];
+            Assert.Equal(Line, swap.Pull(got, Line));
+            Assert.Equal(200, swap.Pull(got, 200));   // the line went by, the fade did not end
+            steps.Release();
+            Assert.True(await asked.WaitAsync(Limit), "the wait ended within the fade");
+            Assert.False(old.Retired);
+            Assert.Equal(Fade, swap.Pull(got, Fade));
+            steps.Release();
+            await old.RetiredOnce.Task.WaitAsync(Limit);
+            Assert.False(fresh.Retired);
+        }
+        finally
+        {
+            swap.RetireAll();
+            steps.Release();
+        }
     }
 
     [Fact]
@@ -277,17 +314,22 @@ public sealed class PulseLatersTests
         Level old = new(1), fresh = new(2);
         SwapInput swap = new(new FuseChainVoice(old, []));
         pulse.HandOver("b", swap, new FuseChainVoice(fresh, []));
-        await ticking.Task.WaitAsync(Limit);
-        pulse.Cancel();
-        Assert.False(old.Retired);
+        try
+        {
+            await ticking.Task.WaitAsync(Limit);
+            pulse.Cancel();
+            Assert.False(old.Retired);
 
-        int[] got = new int[1200 * 2];
-        Assert.Equal(1000, swap.Pull(got, 1000));   // the line goes by (a pull stops at the line)
-        Assert.Equal(200, swap.Pull(got.AsSpan(1000 * 2), 200));
-        step.SetResult();
-        await old.RetiredOnce.Task.WaitAsync(Limit);
-        Assert.False(fresh.Retired);
-        Assert.Equal(2, got[1000 * 2]);
+            PastTheFade(swap, 2);
+            step.SetResult();
+            await old.RetiredOnce.Task.WaitAsync(Limit);
+            Assert.False(fresh.Retired);
+        }
+        finally
+        {
+            swap.RetireAll();   // or the wait takes a core
+            step.TrySetResult();
+        }
     }
 
     [Fact]
@@ -307,10 +349,7 @@ public sealed class PulseLatersTests
         TaskCompletionSource heard = new(TaskCreationOptions.RunContinuationsAsynchronously);
         pulse.HandOver("b", swap, new FuseChainVoice(fresh, []) { Heard = () => heard.TrySetResult() });
         await ticking.Task.WaitAsync(Limit);
-        int[] got = new int[1200 * 2];
-        Assert.Equal(1000, swap.Pull(got, 1000));
-        Assert.Equal(200, swap.Pull(got.AsSpan(1000 * 2), 200));
-        Assert.Equal(2, got[1000 * 2]);   // the new branch played after the line
+        PastTheFade(swap, 2);   // the new branch played after the line
         swap.RetireAll();   // Stop: the tree goes
         step.SetResult();
 
@@ -375,6 +414,21 @@ public sealed class PulseLatersTests
             Closed.TrySetResult();
             base.Dispose(disposing);
         }
+    }
+
+    private const int Line = 1000, Fade = 441;   // the line of these tests, and the 10 ms two branches go over in
+
+    // reads over the line and past the fade, from a branch of 1: the first frame is still the old one, every next one is nearer to the new one, and then it is the new one
+    private static int[] PastTheFade(SwapInput swap, int level)
+    {
+        int[] got = new int[2 * Line * 2];
+        Assert.Equal(Line, swap.Pull(got, Line));   // a pull stops at the line
+        Assert.Equal(Line, swap.Pull(got.AsSpan(Line * 2), Line));
+        Assert.Equal(1, got[(Line - 1) * 2]);
+        Assert.Equal(1, got[Line * 2]);
+        for (int f = Line; f < 2 * Line; f++) Assert.InRange(got[f * 2], got[(f - 1) * 2], level);
+        Assert.All(Enumerable.Range(Line + Fade, Line - Fade), f => Assert.Equal(level, got[f * 2]));
+        return got;
     }
 
     private static FuseChainVoice Constant(int value) => new(new Level(value), []);

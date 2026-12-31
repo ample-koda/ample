@@ -413,6 +413,32 @@ test('playlist accessibility: a drum section and a clip answer the keyboard, and
   await expect(page.locator('#menu .menu-item-with-icon', { hasText: /^New section/ })).toBeVisible();
 });
 
+// the text changes at once and the Playlist is drawn after it: a second key must not work from what the first one already changed
+test('playlist: two arrow keys right after each other both count, for a section, a clip and a clip of a lane', async ({ page }) => {
+  const sequencer = [
+    'sequencer perf pinned@1.0 at 1 for 32 {', '  lanes lane1=kick', '  sequence {', '    sequencer 1', '    channel kick drum sample=a.wav',
+    '    pattern pulse bars=4', '      kick x...x...', '    playlist', '      clip pulse track=1 at=1 for=8', '  }', '}',
+    'bus perf-bus {', '  from perf.audio -> audio1', '}',
+  ].join('\n');
+  const demo = process.env.AMPLE_DEMO_SONG!
+    .replace('drums drums at 1 for 16 as "beat A" {\n}', 'drums drums at 1 for 16 as "beat A" {\n  patterns verse=x...x...x...x... / fill=xxxxxxxxxxxxxxxx\n  song verse*3 fill\n}')
+    .replace('  from piano.audio -> audio3\n}', '  from piano.audio -> audio3\n  from perf-bus.audio -> audio4\n}') + '\n' + sequencer + '\n';
+  await songWith(page, demo);
+  await page.locator('#b-playlist .pl-line', { hasText: 'drums' }).locator('.pl-fold').click();
+  await page.locator('#b-playlist .pl-line', { hasText: 'perf' }).locator('.pl-fold').click();
+  const twice = async (selector: string, first: string, second: string) => {
+    await page.locator(selector).first().focus();
+    await page.keyboard.press(first);
+    await page.keyboard.press(second);
+  };
+  await twice('#b-playlist .pl-patterns .pl-pattern.editable', 'Shift+ArrowRight', 'ArrowRight');
+  await expect.soft.poll(() => text(page), { timeout: 3000 }).toMatch(/song fill verse\*4\n/);
+  await twice('#b-playlist .pl-clip[data-key="drums:0"]', 'ArrowRight', 'ArrowRight');
+  await expect.soft.poll(() => text(page), { timeout: 3000 }).toMatch(/drums drums at 3 for 16 as "beat A"/);
+  await twice('#b-playlist .pl-row.pl-lane .pl-pattern', 'ArrowRight', 'ArrowRight');
+  await expect.soft.poll(() => text(page), { timeout: 3000 }).toMatch(/clip pulse track=1 at=3 for=8/);
+});
+
 test('playlist: the dock lists what the last edit changed, a rubber band picks several clips, and Home and End go to the edges of a section', async ({ page }) => {
   await openPlaylist(page);
   // sections: Intro 1 to 4, Verse 5 to 12

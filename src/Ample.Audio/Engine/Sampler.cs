@@ -11,7 +11,11 @@ namespace Ample.Audio.Engine;
 /// <param name="Name">File name without extension, lower case (<c>kick</c>, <c>a2</c>, <c>eb3</c>).</param>
 /// <param name="Hash">sha256 of the file, <c>sha256:</c>-prefixed.</param>
 /// <param name="Samples">The audio as 16-bit mono at the build's sample rate.</param>
-public sealed record SampleFile(string Name, string Hash, short[] Samples);
+public sealed record SampleFile(string Name, string Hash, short[] Samples)
+{
+    /// <summary>Gets how many times the samples were halved to fit in 16 bits (a drum voice louder than full scale); the gain of its region gives it back.</summary>
+    public int Headroom { get; init; }
+}
 
 /// <summary>Splits a sample file name (without extension) into base name, layer and round robin: <c>name</c> is layer 1, round robin 1; <c>name_v2_r3</c>, <c>name_v2</c> and <c>name_r3</c> are explicit.</summary>
 public static class SampleName
@@ -140,9 +144,9 @@ public sealed class SampleSet
     /// <param name="sounds">The sound of each voice.</param>
     /// <param name="gainDb">The gain of the whole set in dB.</param>
     /// <returns>The set.</returns>
-    internal static SampleSet FromSounds(string name, IReadOnlyDictionary<string, short[]> sounds, double gainDb = 0) => new(
+    internal static SampleSet FromSounds(string name, IReadOnlyDictionary<string, VoiceSound> sounds, double gainDb = 0) => new(
         name,
-        sounds.ToDictionary(s => s.Key, s => new SampleFile(s.Key, "memory:" + name + "/" + s.Key, s.Value), StringComparer.Ordinal),
+        sounds.ToDictionary(s => s.Key, s => new SampleFile(s.Key, "memory:" + name + "/" + s.Key, s.Value.Samples) { Headroom = s.Value.Headroom }, StringComparer.Ordinal),
         sounds.Keys.ToDictionary(k => k, _ => (IReadOnlyList<(int Layer, int RoundRobin)>)[(1, 1)], StringComparer.Ordinal),
         gainDb == 0 ? 32768 : FixedAudio.GainFromCentiDb((int)Math.Round(gainDb * 100, MidpointRounding.AwayFromZero)),
         0,
@@ -462,6 +466,75 @@ public sealed class SampleSet
         return files.Count == 0 ? throw new AmpleException("AMP5350", $"The sample folder '{folder}' holds no WAV files.") : new SampleSet(folder, files, variants.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<(int Layer, int RoundRobin)>)[.. kv.Value.Order()], StringComparer.Ordinal), gainQ15, tune, anyStereo, loops, envelope);
     }
 
+    // the path in the pack folders of a pack: value, or null when it may lead out of them
+    private static string? PackPath(string folder)
+    {
+        string relative = folder["pack:".Length..];
+        return relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/', '\\').Any(part => part == "..") ? null : relative;
+    }
+
+    /// <summary>Which samples a block names that are not here (the set of a piano, bass or guitar, the kit of a drums block, the files of a sampler), in words, or null.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="projectRoot">The project folder, or null.</param>
+    /// <param name="ampleRoot">The AMPLE folder, or null.</param>
+    /// <returns>The first one that is missing, without a full path; null too for a path that is refused, which has a message of its own.</returns>
+    public static string? MissingOf(BlockNode block, string? projectRoot, string? ampleRoot = null)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        try
+        {
+            return FirstMissing(block, projectRoot, ampleRoot);
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
+        {
+            return null;   // a path that is refused or a folder that cannot be read: what makes the sound says so
+        }
+    }
+
+    private static string? FirstMissing(BlockNode block, string? projectRoot, string? ampleRoot)
+    {
+        if (block.Type == "sampler")
+        {
+            string[] files = [.. block.Sections.SelectMany(s => s.All().Prepend(s)).SelectMany(s => s.Parameters).Where(p => p.Name == "file").Select(p => p.Value.Trim().Trim('"'))];
+            if (files.Length == 0 && ImportAudioRenderer.FileOf(projectRoot, block, ampleRoot) is null)
+            {
+                files = [.. block.Parameters.Where(p => p.Name == "file").Select(p => p.Value.Trim().Trim('"'))];
+            }
+
+            return files.Where(f => f.Length > 0).Select(f => WhyMissing(projectRoot, ampleRoot, f)).FirstOrDefault(why => why is not null);
+        }
+
+        if (block.Type is not ("piano" or "bass" or "guitar" or "drums")) return null;
+        return block.Parameters.Where(p => Parameters.Contains(p.Name)).Select(p => p.Value.Trim().Trim('"'))
+            .Where(v => v.Contains('/', StringComparison.Ordinal) || v == DrumKits.Rusty || DrumVoiceFile.IsPath(v))   // any other word is a built-in sound
+            .Select(v => WhyMissing(projectRoot, ampleRoot, v)).FirstOrDefault(why => why is not null);
+    }
+
+    // why a folder or a file is not found, by the lookup of the build; null when it is there, or when its path is refused
+    private static string? WhyMissing(string? projectRoot, string? ampleRoot, string name)
+    {
+        if (DrumKitSources.IsSynth(name) || IsFound(projectRoot, ampleRoot, name)) return null;
+        if (name == DrumKits.Rusty) name = DrumKits.RustyFolder;
+        if (name.StartsWith("pack:", StringComparison.Ordinal)) return PackPath(name) is { } inPack ? WhyNotInPack(projectRoot, ampleRoot, inPack) : null;
+        if (projectRoot is null) return null;
+        if (File.Exists(ResolveFolder(projectRoot, ampleRoot, name))) return null;
+        return Path.HasExtension(name) ? $"the file {Path.GetFileName(name)} is not in the project" : $"the folder {name} is not there or has no WAV files";
+    }
+
+    private static string? WhyNotInPack(string? projectRoot, string? ampleRoot, string inPack)
+    {
+        string[] parts = inPack.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        IReadOnlyList<string> folders = AmpleHome.PackFolders(AmpleHome.DefaultPath(), ampleRoot, projectRoot);
+        if (folders.Any(f => File.Exists(Path.Combine([f, .. parts])))) return null;
+        bool tier = parts.Length > 1 && parts[0] is "free" or "licensed";
+        string[] pack = parts[..(tier ? 2 : 1)];
+        bool here = folders.Any(f => Directory.Exists(Path.Combine([f, .. pack]))
+            || (!tier && (Directory.Exists(Path.Combine(f, "free", pack[0])) || Directory.Exists(Path.Combine(f, "licensed", pack[0])))));
+        string id = string.Join('/', pack), rest = string.Join('/', parts[pack.Length..]);
+        if (!here) return $"the pack {id} is not installed";
+        return rest.Length == 0 || folders.Any(f => Directory.Exists(Path.Combine([f, .. parts]))) ? $"the pack {id} has no WAV files there" : $"the pack {id} has no {rest}";
+    }
+
     internal static string ResolveFolder(string? projectRoot, string? ampleRoot, string folder)
     {
         if (!folder.StartsWith("pack:", StringComparison.Ordinal))
@@ -470,8 +543,7 @@ public sealed class SampleSet
             return EngineFiles.Resolve(project, folder);
         }
 
-        string relative = folder["pack:".Length..];
-        if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/', '\\').Any(part => part == "..")) throw new AmpleException("AMP5311", "The installed-pack sample path must be relative to a pack folder.");
+        string relative = PackPath(folder) ?? throw new AmpleException("AMP5311", "The installed-pack sample path must be relative to a pack folder.");
         IReadOnlyList<string> searched = [.. AmpleHome.PackFolders(AmpleHome.DefaultPath(), ampleRoot, projectRoot).Select(root => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)))];
         string? found = searched.FirstOrDefault(p => Directory.Exists(p) || File.Exists(p));
         if (projectRoot is not null) AmpleHome.NotePackUse(projectRoot, found);

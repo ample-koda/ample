@@ -223,7 +223,7 @@ public static class CurveParameters
                 "metal.attack", "metal.bandpass", "metal.bandpass-resonance", "metal.base", "metal.decay",
                 "metal.highpass", "metal.highpass-resonance", "metal.level", "metal.punch", "metal.punch-decay",
                 "mode.decay", "mode.level", "mode.ratio", "voice.attack", "voice.bursts", "voice.click",
-                "voice.click-length", "voice.cutoff", "voice.cutoff-decay", "voice.decay", "voice.drive",
+                "voice.click-length", "voice.cutoff", "voice.cutoff-decay", "voice.decay", "voice.drive", "voice.gain",
                 "voice.level", "voice.noise", "voice.noise-decay", "voice.pitch-decay", "voice.resonance",
                 "voice.spread", "voice.tone", "voice.tone-decay",
             },

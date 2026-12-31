@@ -7,7 +7,7 @@ public sealed class AudioCopiesTests
         + "midi-clip n at 1 for 8 {\n  notes 1:0:1:60:90\n}\n\nsynth lead at 3 for 2, 7 for 2 {\n  tint red\n  from n.notes -> notes\n}\n\n"
         + "reverb space {\n  from lead.audio -> audio\n}\n\nmixer mix {\n  from lead.audio -> audio1\n  from space.audio -> audio2\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
 
-    private static SongEditContext Context => new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec));
+    private static SongEditContext Context => new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec), () => new ParseOptions());
 
     private static string Cables(string text) => string.Join(
         ", ", Parser.Parse(text, Corpus.Spec).Blocks.SelectMany(b => b.Froms.Select(f => $"{f.Block}.{f.RawOutput}>{b.Name}.{f.RawInput}")).Order(StringComparer.Ordinal));

@@ -120,7 +120,19 @@ public static class NoteFlow
                 ? new NotePipeline.SourceInfo(value, entry.Result.Recipe, null) { Sensitive = entry.Result.Sensitive }
                 : null;
 
+        // the clips that give nothing in a gap of theirs (GapNotes), by name. One with a clip "for auto" is as long as its notes, which are not known yet, and has none behind them.
+        Dictionary<string, IReadOnlyList<int>> gaps = new(StringComparer.Ordinal);
+        foreach (BlockNode b in blocks.Where(b => !b.Skipped && b.Type == "midi-clip" && !b.Parts.Any(p => p.Auto) && GapNotes.SilencesIn(b, version))) gaps.TryAdd(b.Name, GapNotes.GapBars(b));
+
         NotePipeline.SourceInfo Source(string name)
+        {
+            NotePipeline.SourceInfo all = Whole(name);
+            if (all.Value is not { } value || !gaps.TryGetValue(name, out IReadOnlyList<int>? silent)) return all;
+            using IDisposable own = NotePipeline.UseMeter(bars(clips.GetValueOrDefault(name) ?? blocks.First(b => b.Name == name && b.Type == "midi-clip")));
+            return all with { Value = GapNotes.Without(value, silent), Recipe = "sha256:" + Hex(all.Recipe + "\ngap=" + string.Join(',', silent)) };
+        }
+
+        NotePipeline.SourceInfo Whole(string name)
         {
             BlockNode? block = Clip(name);
             BlockNode? midi = block is null ? blocks.FirstOrDefault(b => !b.Skipped && b.Type == "midi" && b.Name == name) : null;
@@ -168,6 +180,8 @@ public static class NoteFlow
                 : new NotePipeline.SourceInfo(entry.Result.Value, entry.Result.Recipe, null) { Sensitive = entry.Result.Sensitive };
         }
 
+        static bool Repeats(BlockNode block) => ClipPlaces.Restarts(block) || block.Parameters.Any(p => p.Name == "loop");
+
         FlowEntry Resolve(BlockNode block)
         {
             if (done.TryGetValue(block.Name, out FlowEntry? known)) return known;
@@ -188,6 +202,18 @@ public static class NoteFlow
                 {
                     List<PipeIssue> bad = [];
                     List<PipeNote> events = NotePipeline.ReadNotes(value.Trim().Trim('"'), bad);
+                    // a note over a bar line is one note for a chain that reads the clip. Only a clip that begins again in bars of another length keeps its pieces,
+                    // because the build cuts each of them at the end of its bar.
+                    if (notes.Untied is { } whole && bad.Count == 0 && (clipBars.Same || !Repeats(block)))
+                    {
+                        events = NotePipeline.ReadNotes(whole.Trim().Trim('"'), bad);
+                    }
+                    else if (notes.Untied is { } untied)
+                    {
+                        IReadOnlyList<(int Index, string Entry, int Bar)> pieces = OverBarNotes.Pieces(untied, StructuredMidiNotes.MicrobeatsPerBeat, clipBars);
+                        if (pieces.Count == events.Count) events = [.. events.Select((e, i) => e with { Origin = new NoteOrigin(block.Name, pieces[i].Index) })];
+                    }
+
                     PipeValue v = new() { Events = events, Span = SpanOf(events) };
                     entry = new FlowEntry(block, notes, false, bad.Count > 0 ? new PipeResult { Errors = bad } : new PipeResult { Notes = NotePipeline.WriteNotes(events), Span = v.Span, Value = v, Recipe = "sha256:" + Hex("lit:" + NotePipeline.WriteNotes(events)) }, []);
                 }
@@ -312,10 +338,15 @@ public static class NoteFlow
             string? text = block.Parameters.FirstOrDefault(p => p.Name == "loop")?.Value;
             if (!ClipLoop.TryParse(text, out ClipLoop? loop) || entry.Result.Value is not { } value) return entry;
             // placements restart: the notes (with their loop) once for every placement; a placement "for auto" is as long as the notes
-            IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(block, (int)BarsOf(SpanOf(value.Events)));
+            int hidden = ClipWindow.Hidden(block);
+            IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(block, Math.Max(1, BarsOf(SpanOf(value.Events)) - hidden));
             if (loop is null && places is null) return entry;
             ClipLoop rule = loop ?? new ClipLoop(1, int.MaxValue);
-            int length = places is null ? LoopTakeBars(block) : ClipPlaces.Longest(places);
+            bool goesOn = places is not null && !(ClipPlaces.Restarts(block) && block.Parts.Count > 1);
+            int all = BarsOf(SpanOf(value.Events));
+            int length = places is null ? LoopTakeBars(block) : !goesOn ? ClipPlaces.Longest(places) : loop is null ? all : LoopTakeBars(block) + hidden;
+            // a clip that goes on gives what it holds behind its last bar too, with hidden bars as without
+            if (goesOn) places = [new ClipPlace(0, Math.Max(places![0].Bars, all), hidden)];
             List<string> steps = [];
 
             // a copy lies the same number of bars later; in a shorter bar a note past its end is left out and one over its end is cut there
@@ -328,16 +359,23 @@ public static class NoteFlow
                 return inBar >= there ? null : e with { At = start + inBar, Len = Math.Min(e.Len, there - inBar) };
             }
 
-            List<PipeNote> events =
-                [.. rule.Apply(value.Events, e => NotePipeline.PlaceOf(e.At).Bar - 1, length, (e, _, offset) => Copy(e, offset), NotePipeline.MaxEvents + 1).OfType<PipeNote>()];
+            // with the round of the loop that a note is of: the pieces of a held note have the same tie in every round
+            List<(PipeNote Note, int Round)> rounds =
+            [
+                .. rule.Apply(value.Events, e => NotePipeline.PlaceOf(e.At).Bar - 1, length, (e, copy, offset) => (Note: Copy(e, offset), Round: copy), NotePipeline.MaxEvents + 1)
+                    .Where(e => e.Note is not null).Select(e => (e.Note!, e.Round)),
+            ];
+            List<PipeNote> events = [.. rounds.Select(e => e.Note)];
             if (places is not null)
             {
                 // a note that hangs over the end of its placement stops there: the next placement begins with the first note
-                List<PipeNote> once = events;
+                IReadOnlyList<PipeNote> once = hidden == 0 ? events
+                    : [.. ClipWindow.WithoutHeld(rounds, NotePipeline.BarStart(hidden + 1),
+                        e => (e.Note.At, e.Note.At + e.Note.Len, GapNotes.TieOf(e.Note) is { } tie ? (tie, e.Note.Pitch, e.Round) : null)).Select(e => e.Note)];
                 events =
                 [
                     .. ClipPlaces.Apply(places, once, e => NotePipeline.PlaceOf(e.At).Bar - 1).Select(n => Copy(n.Note, n.Offset) is { } note
-                        ? note with { Len = Math.Min(note.Len, NotePipeline.BarStart(n.Offset + places[n.Place].Bars + 1) - note.At) }
+                        ? note with { Len = Math.Min(note.Len, NotePipeline.BarStart(places[n.Place].Offset + places[n.Place].Bars + 1) - note.At) }
                         : (PipeNote?)null).OfType<PipeNote>().Take(NotePipeline.MaxEvents + 1),
                 ];
             }
@@ -354,7 +392,8 @@ public static class NoteFlow
                 return entry with { Result = capped, Unlooped = entry.Result };
             }
 
-            PipeValue looped = new() { Events = events, Span = Math.Max(value.Span, SpanOf(events)) };
+            long seen = hidden == 0 ? value.Span : NotePipeline.BarStart(Math.Max(1, BarsOf(value.Span) - hidden) + 1);
+            PipeValue looped = new() { Events = events, Span = Math.Max(seen, SpanOf(events)) };
             PipeResult result = new()
             {
                 Notes = NotePipeline.WriteNotes(events, steps),
@@ -454,8 +493,12 @@ public static class NoteFlow
         // a loop repeats the part to the end of the build's take (LoopTakeBars), never towards int.MaxValue bars; without a loop (or `loop off`), as before
         bool loops = loop is { } l && l != new ClipLoop(1, int.MaxValue);
         int? bars = loops ? LoopTakeBars(clip) : said ? b : clip.Parts.Count > 0 ? clip.Parts[0].Length : null;
-        IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(clip, bars);
         bool legacyBarLine = ClipShorthand.IsLegacyBarLine(written, version);
+        // a clip that hides its first bars and says no length is as long as what is left of them
+        int hidden = ClipWindow.Hidden(clip);
+        int? left = hidden == 0 || bars is not null ? bars : Math.Max(1, (int)((Value("melody") ?? string.Empty).Trim().Trim('"') is { Length: > 0 } sung
+            ? ClipShorthand.BarsOf(ClipShorthand.MelodyBeats(sung, legacyLengths, legacyBarLine), meter) : ClipShorthand.ChordList(Value("chords")).Count) - hidden);
+        IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(clip, left);
         string? text = ClipShorthand.ClipNotes(Value("melody"), Value("chords"), bars, meter, loop, legacyLengths, longNotes: LongNotes.Word.IsNew(clip, version),
             legacyChords: ClipChords.IsLegacy(Value(ClipChords.Parameter)), places, legacyBarLine);
         if (places is not null) bars = places[^1].Offset + places[^1].Bars;

@@ -86,8 +86,9 @@ export function followPatches(song, headerLine, numbers) {
     return followPatches(block, 0, numbers).map((p) => {
       const before = block.slice(0, p.start), line = before.split('\n').length - 1, from = before.lastIndexOf('\n') + 1;
       const start = lines[headerLine].at + at.here(line, p.start - from).column;
-      // a setting that goes away takes its line there, and only its own text here
-      return p.start === from ? { start, length: at.lines[line].length - 2, replacement: '' } : { ...p, start };
+      // a setting that goes away takes its line there; here it takes its own text and what stands between it and the next setting, or the closing brace. Both
+      // ends are places in the line as it is written, so the indent of the block does not count
+      return p.start === from ? { start, length: lines[headerLine].at + at.here(line + 1, 0).column - start, replacement: '' } : { ...p, start };
     });
   }
   const outer = indentOf(lines[headerLine].text);
@@ -205,6 +206,7 @@ function split(text, at) {
   const pieces = [];
   let piece = '', quoted = false;
   for (const c of text) {
+    // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
     if (c === '"') quoted = !quoted;
     if (quoted || (c !== at && !(at === ' ' && c === '\t'))) { piece += c; continue; }
     if (piece !== '') pieces.push(piece.trim());

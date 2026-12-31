@@ -32,7 +32,7 @@ public sealed class StudioQuickPerfTests(ITestOutputHelper output)
     {
         // the Studio's UI thread has the dispatcher's context, so the code after an await comes back to it; the test thread gets the same
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec)) };
+        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions()) };
         Window win = new() { Width = 700, Height = 500, Content = editor };
         win.Show();
         editor.Text = text;
@@ -86,7 +86,7 @@ public sealed class StudioQuickPerfTests(ITestOutputHelper output)
             try
             {
                 TextLocationOf(editor, out int line, out int col);
-                SongLanguage cold = new(Spec, t => Parser.Parse(t, Spec));
+                SongLanguage cold = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
                 Stopwatch before = Stopwatch.StartNew();
                 _ = cold.Signature(text, line, col);   // what the UI thread did before: the whole parse
                 before.Stop();

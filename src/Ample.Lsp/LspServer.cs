@@ -15,12 +15,14 @@ namespace Ample.Lsp;
 /// <param name="spec">The language data.</param>
 /// <param name="helpBase">Where the codes link to.</param>
 /// <param name="settingHints">The settings the completion knows, or null.</param>
+/// <param name="noteOptions">Gives the options of the host that work out the notes of a pipeline, for a song edit a code action makes
+/// (<see cref="Ample.Language.SongEditContext.NoteOptions"/>).</param>
 /// <param name="parseOptions">Gives the options of a parse of a text, from the factory of the host (its project's limits, capabilities, files, components ...);
 /// asked for every parse, so a change of the project settings counts at the next one. Null: a text without a project.</param>
 /// <param name="projectFiles">Lists the files of the project for the completion of a path, or null.</param>
 /// <param name="trackers">What the server may ask about the tracker files of the project, or null without one.</param>
 /// <param name="hostLimits">What a host that serves strangers allows, or null.</param>
-public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
+public sealed partial class LspServer(SpecData spec, Func<ParseOptions> noteOptions, string helpBase = "/help",
     IReadOnlyList<Ample.Language.SettingHint>? settingHints = null, Func<string, ParseOptions>? parseOptions = null,
     Func<IReadOnlyList<string>>? projectFiles = null, TrackerHost? trackers = null, LspHostLimits? hostLimits = null)
 {
@@ -614,7 +616,7 @@ public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
             StringBuilder sb = new();
             sb.Append(c.Label).Append(" ${1:").Append(c.Label).Append("} {\n");
             int n = 2;
-            foreach (KeyValuePair<string, string> prm in t.Parameters.Where(p => p.Value.Length > 0))
+            foreach (KeyValuePair<string, string> prm in t.NewLines)
             {
                 sb.Append("  ").Append(prm.Key).Append(" ${").Append(n++).Append(':').Append(prm.Value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("$", "\\$", StringComparison.Ordinal).Replace("}", "\\}", StringComparison.Ordinal)).Append("}\n");
             }
@@ -741,7 +743,7 @@ public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
             throw new InvalidOperationException("There is no block name at this position.");
         }
 
-        EditResult r = Edits.RenameBlock(d.Parse(spec), at.Value.Name, (string?)p!["newName"] ?? string.Empty);
+        EditResult r = Edits.RenameBlock(d.Parse(spec), at.Value.Name, (string?)p!["newName"] ?? string.Empty, spec);
         return r.Ok ? new { changes = new Dictionary<string, object[]> { [Uri(p)] = [.. r.Edits.Select(Positions.Edit)] } } : throw new InvalidOperationException(r.Error);
     }
 
@@ -823,7 +825,7 @@ public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
         }
 
         // the synth on this line can become one with sections; the editor asks first. Lite has the button of the window only here
-        if (block is not null && SynthSectionEdits.Action(d.Text, new SongEditContext(spec, t => new Doc(t, 0, parseOptions).Parse(spec)), parsed, block) is { } sections)
+        if (block is not null && SynthSectionEdits.Action(d.Text, new SongEditContext(spec, t => new Doc(t, 0, parseOptions).Parse(spec), noteOptions), parsed, block) is { } sections)
         {
             var replace = new
             {

@@ -304,7 +304,7 @@ internal static partial class TrackerCommands
             }
 
             string path = Path.Combine(stage.FullName, "render.amplet");
-            await File.WriteAllTextAsync(path, song, token);
+            Ample.Audio.IO.ProjectText.Write(path, song);
             return await BuildCommands.RenderAsync(output, path, stage.FullName, wav, token);
         }
         finally

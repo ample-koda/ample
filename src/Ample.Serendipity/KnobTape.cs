@@ -76,6 +76,7 @@ public static partial class KnobTape
         List<KnobTurn> all = [.. Turns.Select(t => t.Turn)];
         Turns.Clear();
         Held.Clear();
+        CurveTurns.EndTake();
         Changed?.Invoke();
         return all;
     }
@@ -121,6 +122,26 @@ public static partial class KnobTape
         int last = Turns.FindLastIndex(t => t.Turn.Block == block && t.Turn.Parameter == parameter);
         if (last < 0) Held.Remove(key);
         else Held[key] = (Turns[last].Movement, Turns[last].Turn.Text, false);
+    }
+
+    /// <summary>A movement ended where it began: nothing is written for it, and the sound is that of the song again (a curve is followed).</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="parameter">The parameter.</param>
+    public static void Back(string block, string parameter)
+    {
+        Cancel(block, parameter);
+        // no value of its own (an item of a list, a preset): nothing is sent, "default" would take the place of what the list or the preset gives
+        if (SoundingValue(block, parameter) is { } value) FuseChainHost.Shared?.PreviewValue(block, parameter, value);
+    }
+
+    /// <summary>What a knob that came back is heard at: the value it is held at, else the written one.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="parameter">The parameter.</param>
+    /// <returns>The value, or null when there is none.</returns>
+    internal static string? SoundingValue(string block, string parameter)
+    {
+        BlockNode? node = Shown?.Invoke()?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block);
+        return CurveTurns.ValueOf(block, parameter) ?? CurveTargets.Written(node, parameter);
     }
 
     /// <summary>A value is about to be written into a song: while a take listens it is held back.</summary>

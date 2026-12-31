@@ -72,7 +72,8 @@ public static class ExpandedMidiNotes
         }
         if (!closed || fields is not null) return false;
         compact = string.Join(' ', entries);
-        return StructuredMidiNotes.TryParse(compact, ppq, out _, meter);
+        // a note over its bar: the parser asks the version of the song
+        return StructuredMidiNotes.TryParse(compact, ppq, out _, meter) || OverBarNotes.Tied(compact, ppq, meter) is not null;
     }
 
     /// <summary>Expands a valid compact value to named fields without changing note timing.</summary>

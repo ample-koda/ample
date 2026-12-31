@@ -11,7 +11,7 @@ public sealed class AnalysisWindow : Window
     private readonly TextBlock about = new() { Margin = new Thickness(12, 6, 12, 0), TextWrapping = TextWrapping.Wrap, Opacity = 0.8 };
     private readonly TextBox result = new() { IsReadOnly = true, FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(12) };
     private readonly Func<string, Task<(string Json, bool FromCache)>> run;
-    private readonly TextBlock status = new() { Margin = new Thickness(12, 0, 12, 8) };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(12, 0, 12, 8) };
 
     internal AnalysisWindow(Func<string, Task<(string Json, bool FromCache)>> run)
     {

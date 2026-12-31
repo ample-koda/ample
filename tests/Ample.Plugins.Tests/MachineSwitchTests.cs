@@ -36,6 +36,8 @@ public sealed class MachineSwitchTests : IDisposable
     {
         ForeignPlugins.SetMachineEnabled(false);
         ForeignPlugins.SetFolders([folder]);
+        Assert.Throws<ArgumentException>(() => ForeignPlugins.SetFolders([folder, "Home\\Plugins"]));
+        Assert.Equal([folder], ForeignPlugins.Folders());   // nothing was saved, so nothing was lost
         Assert.False(ForeignPlugins.FileEnabled());
         ForeignPlugins.SetMachineEnabled(true);
         Assert.Equal([folder], ForeignPlugins.Folders());

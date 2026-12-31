@@ -20,7 +20,8 @@ public sealed class DrumVoiceNotesTests
     private static async Task<short[]> RenderAsync(string body, string? notes)
     {
         using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);
-        BlockNode block = Parser.Parse("composition \"x\" { ample 1  tempo 120  master-seed 7 }\n\ndrum-voice kit {\n" + body + "}\n", EngineRig.Spec).Blocks.Single(b => b.Name == "kit");
+        string song = "composition \"x\" { ample 1  tempo 120  master-seed 7 }\n\ndrum-voice kit {\n" + body + "}\n";
+        BlockNode block = AmpleVersions.ForBuild(Parser.Parse(song, EngineRig.Spec)).Blocks.Single(b => b.Name == "kit");
         Dictionary<string, byte[]> inputs = [];
         if (notes is not null) inputs["notes"] = Encoding.UTF8.GetBytes(notes);
         RenderRequest request = new(block, EngineRig.Spec.Templates["drum-voice"], Rate, 2 * Rate, 1, 1, new HashSet<int> { 1 }, inputs, 1, Path.GetTempPath());
@@ -97,8 +98,8 @@ public sealed class DrumVoiceNotesTests
     public void The_notes_land_where_and_as_loud_as_the_browser_twin_puts_them()
     {
         System.Text.Json.JsonElement corpus = ReadPlace();
-        Dictionary<string, short[]> sounds = corpus.GetProperty("sounds").EnumerateObject()
-            .ToDictionary(p => p.Name, p => p.Value.EnumerateArray().Select(x => (short)x.GetInt32()).ToArray());
+        Dictionary<string, VoiceSound> sounds = corpus.GetProperty("sounds").EnumerateObject()
+            .ToDictionary(p => p.Name, p => new VoiceSound([.. p.Value.EnumerateArray().Select(x => (short)x.GetInt32())], 0));
         string song = "composition \"x\" { ample 1  tempo 120  master-seed 7 }\n\ndrum-voice kit {\n}\n";
         BlockNode block = Parser.Parse(song, EngineRig.Spec).Blocks.Single(b => b.Name == "kit");
         foreach (System.Text.Json.JsonElement c in corpus.GetProperty("cases").EnumerateArray())
@@ -119,7 +120,7 @@ public sealed class DrumVoiceNotesTests
     public void The_level_of_overlapping_hits_does_not_depend_on_their_order()
     {
         // each hit of a voice of +-32000 at velocity 127 adds 25391; kick is note 36, snare note 38
-        Dictionary<string, short[]> sounds = new() { ["kick"] = [32000], ["snare"] = [-32000] };
+        Dictionary<string, VoiceSound> sounds = new() { ["kick"] = new([32000], 0), ["snare"] = new([-32000], 0) };
         BlockNode block = Parser.Parse("composition \"x\" { ample 1  tempo 120  master-seed 7 }\n\ndrum-voice kit {\n}\n", EngineRig.Spec).Blocks.Single(b => b.Name == "kit");
         RenderRequest request = new(block, EngineRig.Spec.Templates["drum-voice"], Rate, 4, 1, 1, new HashSet<int> { 1 }, new Dictionary<string, byte[]>(), 1, Path.GetTempPath()) { BeatsPerBar = 4 };
         short Play(params int[] pitches)

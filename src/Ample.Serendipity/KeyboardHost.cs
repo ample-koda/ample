@@ -9,6 +9,11 @@ using Ample.Serendipity.MidiLive;
 
 namespace Ample.Serendipity;
 
+/// <summary>The drum block the keys play.</summary>
+/// <param name="Block">Its name.</param>
+/// <param name="Keys">The voice of each key of a drum-voice block, or null.</param>
+public sealed record KeysDrums(string Block, Ample.Audio.Live.DrumKeys? Keys);
+
 /// <summary>What the Keyboard panel needs from the Studio. What is not given is not shown, or the panel does it itself.</summary>
 /// <param name="Song">Gives the song that is shown (the block chosen on its board is what the keys play), or null.</param>
 public sealed record KeyboardHost(Func<SongDocument?> Song)
@@ -31,6 +36,9 @@ public sealed record KeyboardHost(Func<SongDocument?> Song)
     /// <summary>Gets or sets what gives a line about a sound that plays, but not as it should (<see cref="LiveInstruments.SaysOf"/>), or an empty text.</summary>
     public Func<string>? Says { get; set; }
 
+    /// <summary>Gets or sets what gives the drum block the keys play, or null for another sound: the voices stand on the keys, and the view goes to the drums when it is chosen.</summary>
+    public Func<KeysDrums?>? Drums { get; set; }
+
     /// <summary>Gets or sets what switches MIDI in and tells whether it is on.</summary>
     public Func<bool, bool>? MidiIn { get; set; }
 
@@ -52,7 +60,7 @@ public sealed record KeyboardHost(Func<SongDocument?> Song)
     /// <summary>Gets or sets what asks where a MIDI file is saved, with the name it proposes; null when nothing can be saved.</summary>
     public Func<string, string?>? AskMidiFile { get; set; }
 
-    /// <summary>Gets or sets what opens another panel ("midi-devices", "midi-mappings", "audio-setup").</summary>
+    /// <summary>Gets or sets what opens another panel ("midi-devices", "midi-mappings", "audio-setup", "sound-packs").</summary>
     public Action<string>? Open { get; set; }
 
     /// <summary>Gets or sets what gives the choice of effects while playing (<see cref="LiveEffectChoices"/>).</summary>

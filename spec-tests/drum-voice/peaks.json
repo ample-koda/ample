@@ -1,0 +1,126 @@
+{
+  "rate": 44100,
+  "seed": 2515,
+  "cases": [
+    {
+      "options": "preset 909-kick",
+      "keep": true,
+      "headroom": 0,
+      "sha256": "4FE58A99551AE1B2A3962CC0C757DCE63C66E58A6D14D579A437E3C09939EFEF"
+    },
+    {
+      "options": "preset 909-kick",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "4FE58A99551AE1B2A3962CC0C757DCE63C66E58A6D14D579A437E3C09939EFEF"
+    },
+    {
+      "options": "preset 909-kick  level 6 dB",
+      "keep": true,
+      "headroom": 1,
+      "sha256": "177DEA1101F5AA65529E2C178A86D3BF854B812A5FB65C3B75AAD14C92E6F2B7"
+    },
+    {
+      "options": "preset 909-kick  level 6 dB",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "0D4A66D90D3C2855776F90DB8D72156A05860ED0CC04C22ADD6B70B6C6D19336"
+    },
+    {
+      "options": "preset 909-kick  gain 18 dB",
+      "keep": true,
+      "headroom": 3,
+      "sha256": "F803349AABED284C802E1EED682D829C3742E33EFF657DE2106569BF1A0BEBB4"
+    },
+    {
+      "options": "preset 909-kick  gain 18 dB",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "3C71FE0D8DEDB3F4AEE8E4EA932721DE922723020A288FE70F991209A62599D2"
+    },
+    {
+      "options": "preset 909-clap",
+      "keep": true,
+      "headroom": 0,
+      "sha256": "8D1779D042A8190C1FDABC59486AF75BAF5730EA5A150CE8D8F0C60ADCA92E30"
+    },
+    {
+      "options": "preset 909-clap",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "8D1779D042A8190C1FDABC59486AF75BAF5730EA5A150CE8D8F0C60ADCA92E30"
+    },
+    {
+      "options": "preset 909-clap  gain 6 dB",
+      "keep": true,
+      "headroom": 1,
+      "sha256": "2794688D09D5CE6E62B2DC8485FE8CADE9002A49E96FECAAC15023A970691581"
+    },
+    {
+      "options": "preset 909-clap  gain 6 dB",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "55AB2112B78CEE05B13F4DC31DCE85DD95559D1B8CDD9866ABBD8B4E533BA421"
+    },
+    {
+      "options": "preset 909-snare",
+      "keep": true,
+      "headroom": 1,
+      "sha256": "2675993E4B700B2CA834C39DCC28858D35A59E04E1D735E25B2977A555082B3F"
+    },
+    {
+      "options": "preset 909-snare",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "AB922A9009A1D0A5BB563DC19907DAC465FF1C658C75DC0B07E606E4A96055E1"
+    },
+    {
+      "options": "preset 808-rim",
+      "keep": true,
+      "headroom": 1,
+      "sha256": "562317836F75D434AE78543A71B02CF64E76C2DBDBEA3B6FF4C035577BFF961C"
+    },
+    {
+      "options": "preset 808-rim",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "3B927964E3DD39293EE69C9CB70DE8A8A10D99C3309282CEDE4A3ADE0B53BC80"
+    },
+    {
+      "options": "preset crash  level 10.3dB",
+      "keep": true,
+      "headroom": 1,
+      "sha256": "EBEBFB782D2FC5F2ECF612C24CC9293ECEFEE5C3BB60958C15A5DD6DB1B789B0"
+    },
+    {
+      "options": "preset crash  level 10.3dB",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "7F408924B8762B318EF9B89A6066DB85F2C3B7FFB4A238E57794F819258AA229"
+    },
+    {
+      "options": "preset ride-bow  gain 12 dB",
+      "keep": true,
+      "headroom": 2,
+      "sha256": "75405ABC30F2E999F70AC697FFC1DF8FF68787207B13460C342D80E3F99D3B7B"
+    },
+    {
+      "options": "preset ride-bow  gain 12 dB",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "149A993A8F85575B0A3326C1CDDBE6B6509507089AFB19AA526A95333D42C812"
+    },
+    {
+      "options": "preset chip-kick  gain -3 dB",
+      "keep": true,
+      "headroom": 0,
+      "sha256": "F26215B898ECF25F64A333189A40510F1A01ADB0BACCAD3CAA1C0C979AC5E8E9"
+    },
+    {
+      "options": "preset chip-kick  gain -3 dB",
+      "keep": false,
+      "headroom": 0,
+      "sha256": "F26215B898ECF25F64A333189A40510F1A01ADB0BACCAD3CAA1C0C979AC5E8E9"
+    }
+  ]
+}

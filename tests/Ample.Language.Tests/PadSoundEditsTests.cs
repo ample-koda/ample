@@ -5,7 +5,7 @@ public sealed class PadSoundEditsTests
 {
     private const string Head = "composition \"t\" { ample 3  tempo 100  master-seed 1 }\n\n";
     private const string Beat = Head + "drums beat at 1 for 4 {\n  pattern kick:x...x...x...x...\n}\n";
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     [Fact]
     public void The_voice_of_a_note_reads_back_and_another_voice_is_no_own_sound()

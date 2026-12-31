@@ -1,9 +1,11 @@
 // Builds web/vendor/codemirror-ample.js (the editor of the studio and of Remix) from web/codemirror/ample-language.js.
 //   node tools/build-codemirror.mjs           writes the bundle
-//   node tools/build-codemirror.mjs --check   fails when the committed bundle is not what a fresh build gives (#2799)
+//   node tools/build-codemirror.mjs --check   fails when the committed bundle is not what a fresh build gives (#2799), and says which of the two it is:
+//                                             the packages of this machine, or a source that changed after the bundle was built
 // The build is pinned so that it gives the same bytes on every machine: the esbuild of package-lock.json, the options below, and every bundled package
 // at its package-lock.json version, from node_modules of this repository (`npm ci`). A bundle made from other packages (a shared or older node_modules)
 // could not be rebuilt from its source, and #2796 had to patch a function into it by hand.
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -63,6 +65,38 @@ export function firstDifference(a, b) {
   return i === length && a.length === b.length ? -1 : i;
 }
 
+/**
+ * The files of the repository in the bundle (its inputs without the packages) that changed after the bundle was last written, with what is not
+ * committed yet; null when git cannot say it (no git, a copy without history). `git` runs git with arguments and gives its output.
+ */
+export function sourcesAfterBundle(inputs, git) {
+  const own = inputs.map((input) => input.replaceAll('\\', '/')).filter((path) => !path.startsWith('../') && !/^(?:[a-zA-Z]:)?\//.test(path) && !packageOf(path));
+  try {
+    const built = git(['log', '-1', '--format=%H', '--', OUTPUT]).trim();
+    return built ? git(['diff', '--name-only', built, '--', ...own]).split('\n').map((line) => line.trim()).filter(Boolean) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The message for packages that are not the pinned ones. It never says that the bundle is right: a source that changed after it is named too. */
+export function packagesMessage(problems, changed) {
+  const sources = changed === null ? 'Whether a source changed after the bundle was built is not known here (no git history).'
+    : changed.length ? `Not only the packages: these sources changed after the bundle was built, so it is probably old on every machine:\n  ${changed.join('\n  ')}`
+      : 'No source changed after the bundle was built.';
+  return `build-codemirror: THE PACKAGES of this machine are not the pinned ones, so the bundle was not compared:\n  ${problems.join('\n  ')}\n${sources}\n`
+    + 'Run npm ci in this repository (no link to another node_modules) and run this again.';
+}
+
+/** The message for a bundle that is not the build of its source while the packages are the pinned ones. */
+export function bundleMessage(changed, at, committed, fresh) {
+  const sources = changed?.length ? `Changed after the bundle was built:\n  ${changed.join('\n  ')}`
+    : 'No source changed after it by the history of git: look at package-lock.json, or at a bundle that was patched by hand.';
+  return `build-codemirror: THE BUNDLE IS OLD: ${OUTPUT} is not the build of its sources. The packages here are the pinned ones, so it is not this machine.\n`
+    + `${sources}\n(first difference at byte ${at}, ${committed} vs ${fresh} bytes)\n`
+    + 'Run node tools/build-codemirror.mjs and commit the bundle; never patch it by hand.';
+}
+
 async function main(argv) {
   const check = argv.includes('--check');
   const { build, version } = await import('esbuild');
@@ -70,8 +104,10 @@ async function main(argv) {
   const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
   const installedVersion = (name) => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
   const problems = pinProblems({ lock, esbuildVersion: version, inputs: Object.keys(result.metafile.inputs), installedVersion });
+  const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const changed = () => sourcesAfterBundle(Object.keys(result.metafile.inputs), git);
   if (problems.length) {
-    console.error(`build-codemirror: not the pinned build (run npm ci in the repository):\n  ${problems.join('\n  ')}`);
+    console.error(packagesMessage(problems, changed()));
     process.exit(1);
   }
   const fresh = Buffer.from(result.outputFiles[0].contents);
@@ -79,8 +115,7 @@ async function main(argv) {
     const committed = readFileSync(join(root, OUTPUT));
     const at = firstDifference(committed, fresh);
     if (at >= 0) {
-      console.error(`build-codemirror: ${OUTPUT} is not the build of ${ENTRY} (first difference at byte ${at}, ${committed.length} vs ${fresh.length} bytes).`
-        + ' Run node tools/build-codemirror.mjs and commit the bundle; never patch it by hand.');
+      console.error(bundleMessage(changed(), at, committed.length, fresh.length));
       process.exit(1);
     }
     console.log(`build-codemirror: ${OUTPUT} is the build of its source (${fresh.length} bytes).`);

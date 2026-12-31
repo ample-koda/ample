@@ -1,5 +1,10 @@
 # AMPLE Redux: the durable recovery journal
 
+![AMPLE REDUX — Every edit, kept by itself.](brand/redux/redux-lockup-dark.svg)
+
+AMPLE Redux and [AMPLE Flux](history-management.md) are two things with two names. Redux records every edit by itself, for undo and recovery; Flux is the
+source control, for what you keep on purpose (checkpoints, branches, tags). Their marks are one family (`docs/brand/redux`, `docs/brand/flux`).
+
 > **Status (2026-10-18):** AR record references, durable sequence allocation, bounded read-only search (including the Codex MCP tool), redacted assistant-task archives, opt-in session conversation capture, independent browser recovery drafts, project history preview and explicit retention controls are implemented. The History tab also exposes the open song or nested module's browser undo/redo states: preview is read-only, double-click confirms restore, Ctrl-double-click restores directly, and AR badges appear only for an exact text hash found in a durable pre-image record. Checkpoint preflights all source drafts and saves every matching dirty song/module work buffer before creating one snapshot. Existing projects continue using `.ample/blackbox/` on disk for compatibility.
 
 ## The journal and the Always rule

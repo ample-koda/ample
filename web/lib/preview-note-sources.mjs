@@ -62,18 +62,38 @@ function microbeats(text) {
   return whole > 4 || (whole === 4 && fraction !== 0) ? null : whole * MICROBEATS + fraction;
 }
 
+/** How far an end and a start may lie apart, in microbeats: as wide as the widest gap an instrument joins (twin of TiedNotes.Tolerance, which says why). */
+const TIE_TOLERANCE = 500;
+
+/** Marks each piece that goes on with one of its voice that starts before it and ends where it starts (twin of TiedNotes.GoOn). */
+function markTies(pieces) {
+  const steps = new Map(), step = (at) => Math.floor(at / TIE_TOLERANCE), sorted = [...pieces].sort((a, b) => a.start - b.start);
+  for (let from = 0, to; from < sorted.length; from = to) {
+    const { start } = sorted[from], at = step(start);
+    for (to = from; to < sorted.length && sorted[to].start === start; to++) {
+      const { key, note } = sorted[to];
+      if (steps.has(`${key}:${at}`) || steps.get(`${key}:${at - 1}`)?.last >= start - TIE_TOLERANCE || steps.get(`${key}:${at + 1}`)?.first <= start + TIE_TOLERANCE) note.tie = true;
+    }
+    for (const { key, beats } of sorted.slice(from, to)) {
+      const end = start + beats, known = steps.get(`${key}:${step(end)}`) ?? { first: end, last: end };
+      steps.set(`${key}:${step(end)}`, { first: Math.min(known.first, end), last: Math.max(known.last, end) });
+    }
+  }
+}
+
 /**
  * The notes of a midi-clip `notes` text as the engine reads them (StructuredMidiNotes.TryParse and the midi-clip renderer): the quotes around the value are not
- * part of it, and a note cut at a bar line (`;tie=N`) is one note: every piece after the first with the same tie id has `tie: true` (it is not struck again).
+ * part of it, and a note cut at a bar line (`;tie=N`) is one note: a piece that goes on with one of the same number and pitch that ends where it starts has
+ * `tie: true` (it is not struck again). byNumber: the reading of ample 1 to 3 (tiesByPitch): every piece after the first with the number. Twin: TiedNotes.GoOn.
  * ppq: the `ppq` of the clip (integer ticks when it is not 1000000). [{ bar, beat, beats, pitch, velocity, pan }], or null for a text the browser does not read
  * (channel, bank and program, other note marks) or that the engine refuses. Twin: web/app/clientside-preview.js fetchClipNotes.
  */
-export function clipNoteEvents(text, { ppq = MICROBEATS, beatsPerBar = 4 } = {}) {
+export function clipNoteEvents(text, { ppq = MICROBEATS, beatsPerBar = 4, byNumber = false } = {}) {
   const value = String(text ?? '').trim().replace(/^"+|"+$/g, '');
   if (value.length > 4_000_000 || !Number.isInteger(ppq) || ppq < 1 || ppq > MICROBEATS) return null;
   const entries = value.split(/\s+/).filter(Boolean);
   if (entries.length > 100_000) return null;
-  const barMicro = Math.round(beatsPerBar * MICROBEATS), barTicks = Math.round(beatsPerBar * ppq), seen = new Set(), notes = [];
+  const barMicro = Math.round(beatsPerBar * MICROBEATS), barTicks = Math.round(beatsPerBar * ppq), seen = new Set(), notes = [], pieces = [];
   for (const entry of entries) {
     const semicolon = entry.indexOf(';'), fields = (semicolon < 0 ? entry : entry.slice(0, semicolon)).split(':');
     if (fields.length !== 5 || ![0, 3, 4].every((i) => /^\d+$/.test(fields[i]))) return null;
@@ -96,10 +116,15 @@ export function clipNoteEvents(text, { ppq = MICROBEATS, beatsPerBar = 4 } = {})
       beat = Math.trunc(at * MICROBEATS / ppq); beats = Math.trunc(length * MICROBEATS / ppq);
     }
     const note = { bar, beat: beat / MICROBEATS, beats: beats / MICROBEATS, pitch, velocity, pan: 0 };
-    if (tie >= 0 && seen.has(tie)) note.tie = true;
-    if (tie >= 0) seen.add(tie);
+    if (tie >= 0 && byNumber && seen.has(tie)) note.tie = true;
+    if (tie >= 0) {
+      const start = (bar - 1) * barMicro + beat;
+      seen.add(tie);
+      pieces.push({ note, key: `${tie}:${pitch}`, start, beats });
+    }
     notes.push(note);
   }
+  if (!byNumber) markTies(pieces);
   return notes;
 }
 

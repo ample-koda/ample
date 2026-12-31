@@ -12,14 +12,18 @@ public static class AtomicFile
     private static readonly UTF8Encoding Utf8 = new(false);
 
     /// <summary>Atomically replaces a file with UTF-8 text (no byte order mark).</summary>
-    public static async ValueTask WriteTextAsync(IFileSystem fs, string path, string text, CancellationToken cancellationToken = default)
+    public static ValueTask WriteTextAsync(IFileSystem fs, string path, string text, CancellationToken cancellationToken = default) =>
+        WriteBytesAsync(fs, path, new UTF8Encoding(false).GetBytes(text), cancellationToken);
+
+    /// <summary>The same for bytes.</summary>
+    public static async ValueTask WriteBytesAsync(IFileSystem fs, string path, byte[] bytes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(fs);
         string directory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? throw new ArgumentException("The path has no directory.", nameof(path));
         string temp = Path.Combine(directory, Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N")[..8] + TempSuffix);
         try
         {
-            await fs.WriteAllBytesDurableAsync(temp, new UTF8Encoding(false).GetBytes(text), cancellationToken).ConfigureAwait(false);
+            await fs.WriteAllBytesDurableAsync(temp, bytes, cancellationToken).ConfigureAwait(false);
             fs.Move(temp, path, overwrite: true);
         }
         catch

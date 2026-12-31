@@ -47,23 +47,32 @@ public sealed class ClipPlacementTests
     }
 
     // the notes as the renderer writes them, in the clip's own time
-    private static async Task<List<(int Bar, string Text, bool Tie)>> Rendered(string song)
+    internal static Task<List<(int Bar, string Text, bool Tie)>> Rendered(string song, string name = "clip") =>
+        Rendered(Parser.Parse(song, EngineRig.Spec, new ParseOptions { ApplyNoteFlow = true }), name);
+
+    internal static async Task<List<(int Bar, string Text, bool Tie)>> Rendered(AmpleDocument parsed, string name = "clip", BlockNode? instead = null)
     {
-        BlockNode block = AmpleVersions.ForBuild(Parser.Parse(song, EngineRig.Spec, new ParseOptions { ApplyNoteFlow = true })).Blocks.First(b => b.Name == "clip");
+        AmpleDocument doc = AmpleVersions.ForBuild(parsed);
+        BlockNode block = instead ?? doc.Blocks.First(b => b.Name == name);
+        if (block.Parts.Count == 0) block.Parts.Add(new Part(1, ClipEdits.OwnBars(block) ?? block.AutoBars ?? 8, string.Empty));
         int origin = block.Parts.Min(p => p.At), bars = block.Parts.Max(p => p.At + p.Length) - origin;
         BlockNode local = new() { Type = block.Type, Name = block.Name };
         local.Parameters.AddRange(block.Parameters);
         local.Parts.AddRange(block.Parts.Select(p => p with { At = p.At - origin + 1 }));
         HashSet<int> active = [.. local.Parts.SelectMany(p => Enumerable.Range(p.At, p.Length))];
         IBlockRenderer renderer = BuiltInRenderers.All.First(r => r.BlockType == "midi-clip");
-        RenderRequest request = new(local, EngineRig.Spec.Templates["midi-clip"], 44100, 88200, 1, bars, active, new Dictionary<string, byte[]>(), 7, Path.GetTempPath());
+        RenderRequest request = new(local, EngineRig.Spec.Templates["midi-clip"], 44100, 88200, 1, bars, active, new Dictionary<string, byte[]>(), 7, Path.GetTempPath())
+        {
+            BeatsPerBar = doc.Project!.BeatsPerBar,
+            Span = SongPlaces.Changes(doc.Project) ? new SongSpan(Ample.Engine.Engine.BuildEngine.SongClockOf(doc, block), bars, active, new Dictionary<string, byte[]>()) : null,
+        };
         using JsonDocument made = JsonDocument.Parse((await renderer.RenderAsync(request, CancellationToken.None)).First(o => o.Role == "notes").Data);
         return
         [
             .. made.RootElement.GetProperty("notes").EnumerateArray().Select(n => (
                 Bar: n.GetProperty("bar").GetInt32(),
-                Text: $"{n.GetProperty("bar").GetInt32()}:{(n.TryGetProperty("beat", out JsonElement b) ? b.GetDecimal() : 0m):0.######}:"
-                    + $"{n.GetProperty("beats").GetDecimal():0.######}:{n.GetProperty("pitch").GetInt32()}",
+                Text: FormattableString.Invariant($"{n.GetProperty("bar").GetInt32()}:{(n.TryGetProperty("beat", out JsonElement b) ? b.GetDecimal() : 0m):0.######}:")
+                    + FormattableString.Invariant($"{n.GetProperty("beats").GetDecimal():0.######}:{n.GetProperty("pitch").GetInt32()}"),
                 Tie: n.TryGetProperty("tie", out JsonElement t) && t.GetBoolean())),
         ];
     }
@@ -87,6 +96,25 @@ public sealed class ClipPlacementTests
             }
         }
     }
+
+    // the parser fills in the bars of `for auto`; the bars of the whole take are not those of that placement
+    [Theory]
+    [InlineData("notes 1:0:1:60:96 2:0:1:62:96", "loop on")]
+    [InlineData("melody \"c4:4 d4:4 e4:4 f4:4\"", "loop off")]
+    public async Task A_placement_for_auto_plays_no_more_than_its_own_bars(string notes, string loop)
+    {
+        AmpleDocument doc = Parser.Parse(Song("at 1 for auto, 9 for 2", ["placements restart", loop, notes]), EngineRig.Spec, new ParseOptions { ApplyNoteFlow = true });
+        Part auto = doc.Blocks[0].Parts[0];
+        Assert.True(auto.Auto);
+        int own = auto.Length;
+        List<(int Bar, string Text, bool Tie)> played = await Rendered(doc);
+        string said = await SaidLength(own, notes, loop);
+        Assert.Equal(said, string.Join(' ', played.Select(n => n.Text)));
+        Assert.DoesNotContain(played, n => n.Bar > own && n.Bar < 9);
+    }
+
+    private static async Task<string> SaidLength(int bars, string notes, string loop) =>
+        string.Join(' ', (await Rendered(Song($"at 1 for {bars}, 9 for 2", ["placements restart", loop, notes]))).Select(n => n.Text));
 
     [Fact]
     public async Task A_pipeline_is_worked_out_once_so_chance_is_the_same_in_every_clip_also_when_the_later_clip_is_longer()

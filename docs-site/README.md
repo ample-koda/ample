@@ -24,9 +24,10 @@ The Remix links of the site point at shares named by a hash of each song's code 
 | `lib/amplet.js` | turns the description of a sound into an AMPLE song (used by the build, the browser and the sound renderer) |
 | `build.mjs` | the generator |
 | `tools/render-samples.mjs` | writes every sound of the site as an AMPLE song, checks it and renders it to an mp3 |
-| `vendor/codemirror-ample.js` | the highlighter for AMPLE code shown on the pages |
 | `samples.json` | what each sound is: its id, its AMPLE code, its length and what rendered it |
 | `test/` | small browser checks (Playwright) |
+
+The highlighter for the AMPLE code on the pages is the one of the studio, `web/vendor/codemirror-ample.js`; the build copies it and stops when it is not there.
 
 The block pages come from the language data in `spec/templates/`: ports, parameters, ranges, the example song and what each block needs. When the spec changes, the pages change with the next build.
 

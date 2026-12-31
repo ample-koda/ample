@@ -59,7 +59,7 @@ internal static class DataHolds
         try
         {
             Directory.CreateDirectory(folder);
-            return new FileStream(FileOf(folder, dataId), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1);
+            return LockFile.Open(FileOf(folder, dataId), FileAccess.ReadWrite, FileShare.None);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -68,7 +68,8 @@ internal static class DataHolds
     }
 
     // The lock file, shared with other commits. Waits while a removal has it alone; an account that may not make the file opens the one that is there.
-    private static FileStream Share(string file, int waitMs)
+    // open: how the lock file is opened (a test gives an open that fails)
+    internal static FileStream Share(string file, int waitMs, Func<string, FileStream>? open = null)
     {
         // a wait that ran out is not waited again by the next commit: a build of many takes says so once, early, and not after the sum of their waits
         int asked = waitMs;
@@ -86,7 +87,7 @@ internal static class DataHolds
                 try
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                    shared = new FileStream(file, FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read, 1);
+                    shared = open is null ? LockFile.Open(file, FileAccess.Read, FileShare.Read) : open(file);
                 }
                 catch (UnauthorizedAccessException) when (File.Exists(file))
                 {
@@ -96,15 +97,17 @@ internal static class DataHolds
                 lock (Held) Stuck.Remove(file);
                 return shared;
             }
-            catch (IOException e) when (e is not (FileNotFoundException or DirectoryNotFoundException or PathTooLongException or DriveNotFoundException) && File.Exists(file))
+            catch (IOException e) when (LockFile.HeldByAnother(e, file))
             {
-                // the file is there and cannot be opened to share: a removal has it
+                // a removal has it
                 if (Environment.TickCount64 - from >= waitMs)
                 {
                     lock (Held)
                     {
                         // a wait that was cut short by the mark of a longer one leaves that mark as it is
-                        if (waitMs == asked) Stuck[file] = (Environment.TickCount64, asked);
+                        // nor does a shorter one (a wait of 0 is not cut, and is shorter than any) write over a longer mark that still counts
+                        bool longer = Stuck.TryGetValue(file, out (long Since, int Waited) was) && Environment.TickCount64 - was.Since < StuckMs && was.Waited > asked;
+                        if (waitMs == asked && !longer) Stuck[file] = (Environment.TickCount64, asked);
                     }
 
                     throw new AmpleException(
@@ -142,14 +145,15 @@ internal static class DataHolds
         }
 
         /// <summary>Holds the data, before its file is looked for. Waits for a removal that is at a file now.</summary>
+        /// <returns>False when this hold has ended (the flow that made it is done): nothing is held, and the caller holds for itself.</returns>
         /// <exception cref="AmpleException">AMP5601: the lock file could not be had; nothing is held and nothing may be stored.</exception>
-        internal void Hold(string dataId)
+        internal bool Hold(string dataId)
         {
             // one hold at a time: the puts of a flow that shares this (Takebank.HoldPuts) may not all come one after the other
             lock (files)
             {
-                ObjectDisposedException.ThrowIf(ended, this);
-                if (mine.Contains(dataId)) return;
+                if (ended) return false;
+                if (mine.Contains(dataId)) return true;
                 if (folder is not null)
                 {
                     // outside the gate: a removal of this process has the file alone under it, and is waited for like one of another process
@@ -166,6 +170,8 @@ internal static class DataHolds
                         mine.Add(dataId);
                     }
                 }
+
+                return true;
             }
         }
 
@@ -175,19 +181,19 @@ internal static class DataHolds
             lock (files)
             {
                 ended = true;
-                lock (GateOf(bank))
-                {
-                    lock (Held)
-                    {
-                        foreach (string dataId in mine)
-                        {
-                            string key = bank + "|" + dataId;
-                            if (Held[key] <= 1) Held.Remove(key);
-                            else Held[key]--;
-                        }
 
-                        mine.Clear();
+                // without the gate: letting go needs no removal to be out of the way, and a removal that is at a file (a move to an archive on a slow
+                // disk) must not hold up a commit that is done
+                lock (Held)
+                {
+                    foreach (string dataId in mine)
+                    {
+                        string key = bank + "|" + dataId;
+                        if (Held[key] <= 1) Held.Remove(key);
+                        else Held[key]--;
                     }
+
+                    mine.Clear();
                 }
 
                 foreach (FileStream file in files.Values) file.Dispose();

@@ -97,6 +97,18 @@
         "join"
       ],
       "doc": "A note tied over a bar line. restrike: one held note, the run goes on over the bar line and every step is struck. join: the steps of the tied piece carry the tie and sound as one note (AMPLE 1)."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "A bar between two clips of this block in which it has no clip. silent: it gives no notes there, so nothing that reads them plays (the default from ample 4). ample-legacy-v0.3.2: the notes of that bar are given, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

@@ -34,7 +34,7 @@ export function loopNotes(notes, loop, bars, most = 20000) {
     for (const n of notes) {
       if (n.bar + copy * period > limit) continue;
       if (made.length >= most) return made;
-      made.push(copy ? { ...n, bar: n.bar + copy * period } : n);
+      made.push(copy ? { ...n, bar: n.bar + copy * period, copy } : n);
     }
   }
   return made;
@@ -52,10 +52,10 @@ export const keepLoopCountLegacy = (type, params) => (params['loop-count'] === u
 
 /**
  * The notes a pipeline made, with the loop of the clip. params went through the steps of the version of the song (playedParams), so an older clip carries the old word.
- * places: the placements of a clip that begins again at each (clipPlaces), or null.
+ * places: the placements of a clip that begins again at each or hides bars at its start (notePlaces), or null.
  */
 export function pipelineLoop(notes, params, parts, places) {
-  const loop = readLoop(params.loop), bars = places ? Math.max(...places.map((p) => p.bars)) : takeBars(parts, params);
+  const loop = readLoop(params.loop), bars = places ? Math.max(...places.map((p) => (p.from ?? 0) + (Number.isFinite(p.bars) ? p.bars : takeBars(parts, params)))) : takeBars(parts, params);
   const once = loopNotes(notes, loop, bars);
   return loopTimes('midi-clip', params) && word(params['loop-count']) === LOOP_COUNT_LEGACY ? loopNotes(once, loop, bars) : once;
 }

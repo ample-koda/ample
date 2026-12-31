@@ -87,6 +87,22 @@ filter echo {
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
+// the first quote is of the name, not of the value: without it the preview could not read the value and asked the server for the block
+test('an expression that begins with a curve whose name has a space sounds as the build', async ({ page }) => {
+  const song = head + `curve "my sweep" at 1 for 2 {
+  value auto(1:0, 3:1000)
+}
+stretch echo {
+  from source.audio -> audio
+  speed "my sweep".level * 50 + 75
+}
+` + tail;
+  const { local, rate, server } = await previewThenBuild(page, song, 'echo');
+  const { worst, windows } = levelDifference(local, rate, server);
+  expect(windows).toBeGreaterThan(8);
+  expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
+});
+
 test('a delay whose mix is an expression over follow and map sounds as the build', async ({ page }) => {
   const song = head + `follow loud {
   attack 20 ms

@@ -523,6 +523,7 @@ public sealed class LiteShares
             string? reason = share.Expires is { } end && end <= stamp ? "expired" : over.Contains(share.Id) ? "capacity" : null;
             if (reason is null || secret.Logged == reason) continue;
             long bytes = share.Files.Where(f => !f.Demo).DistinctBy(f => f.Sha256).Where(f => !shares.Values.Any(o => o.Id != share.Id && StateOf(o) == "available" && o.Files.Any(x => x.Sha256 == f.Sha256))).Sum(f => f.Size);
+            // security-ok: a log
             File.AppendAllText(logFile, string.Join('\t', stamp.ToString("O", CultureInfo.InvariantCulture), share.Id, "would remove", reason, bytes.ToString(CultureInfo.InvariantCulture), ((int)(stamp - share.Created).TotalDays).ToString(CultureInfo.InvariantCulture) + " days old") + Environment.NewLine);
             secret.Logged = reason;
             Save(share, secret);

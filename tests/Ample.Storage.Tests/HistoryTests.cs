@@ -592,6 +592,45 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public async Task A_module_made_on_one_branch_does_not_go_along_to_another_that_keeps_modules()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"), ("part.module", "module"));
+        await r.History.ForkAsync("sketch");
+        r.Write("extra.module", "of garage");   // not in a checkpoint yet: the go makes one first
+        int sketch = r.History.Log("sketch").Count;
+
+        await r.History.GoAsync("sketch");
+
+        Assert.Null(r.Read("extra.module"));
+        Assert.Equal("module", r.Read("part.module"));
+        Assert.False(await r.History.IsDirtyAsync());
+        Assert.Equal(sketch, r.History.Log("sketch").Count);
+        await r.History.GoAsync("garage");
+        Assert.Equal("of garage", r.Read("extra.module"));
+    }
+
+    // a restore does not make a branch forget a module it held: a branch from the state with the module takes it back, and it does not go along to the first one
+    [Fact]
+    public async Task A_module_made_and_removed_before_a_restore_does_not_go_back_along()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"), ("part.module", "module"));
+        string before = (await r.History.CheckpointAsync("w"))?.NodeId ?? r.History.Log("garage")[0].NodeId;
+        r.Write("extra.module", "made");
+        string with = (await r.History.CheckpointAsync("made"))!.NodeId;
+        File.Delete(Path.Combine(r.Root, "extra.module"));
+        await r.History.CheckpointAsync("removed");
+        await r.History.RestoreRevisionAsync(before);
+        await r.History.ForkAsync("sketch", with);
+
+        await r.History.GoAsync("sketch");
+        Assert.Equal("made", r.Read("extra.module"));
+        await r.History.GoAsync("garage");
+
+        Assert.Null(r.Read("extra.module"));
+        Assert.Equal("module", r.Read("part.module"));
+    }
+
+    [Fact]
     public async Task A_module_that_a_branch_never_knew_stays_when_you_switch_to_it()
     {
         using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"));
@@ -654,5 +693,31 @@ public sealed class HistoryTests
 
         Assert.Equal("AMP5243", (await Assert.ThrowsAsync<AmpleException>(async () => await r.History.RenameLineAsync("nope", "x"))).DiagnosticCode);
         Assert.Equal(["bridge", "garage", "studio", "third"], r.History.Lines().Select(l => l.Name));
+    }
+
+    // Pins: on a disk that takes Song.amplet and song.amplet for one file (Windows, macOS), going to a branch that holds the file under the other name wrote the file and
+    // then deleted "the other name", which was the file it had just written: the song was gone from the folder
+    [Fact]
+    public async Task Going_to_a_branch_that_holds_a_file_under_a_name_in_another_case_leaves_the_file()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "of garage"));
+        await r.History.CheckpointAsync("start");
+        await r.History.ForkAsync("idea");
+        await r.History.GoAsync("idea");
+        File.Delete(Path.Combine(r.Root, "song.amplet"));
+        r.Write("Song.amplet", "of idea");
+        await r.History.CheckpointAsync("other case");
+        string[] Songs() => [.. Directory.GetFiles(r.Root, "*.amplet").Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal)];
+        Assert.Equal(["Song.amplet"], Songs());
+
+        await r.History.GoAsync("garage");
+        Assert.Equal(["song.amplet"], Songs());
+        Assert.Equal("of garage", r.Read("song.amplet"));
+        Assert.False(await r.History.IsDirtyAsync());
+
+        await r.History.GoAsync("idea");
+        Assert.Equal(["Song.amplet"], Songs());
+        Assert.Equal("of idea", r.Read("Song.amplet"));
+        Assert.False(await r.History.IsDirtyAsync());
     }
 }

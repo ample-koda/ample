@@ -56,6 +56,7 @@ import { originOf, songChanges, songPlaces } from './song-time.js';
 import { instrumentOf, valueDetails } from '../lib/value-hover.mjs';
 import { songVersion } from '../lib/drum-grid.mjs';
 import { checkOutput, ignoreHereEdits, ignoreKey, severityName } from '../lib/source-ignore.mjs';
+import { escapes, escapesFrom4 } from '../lib/quotes.mjs';
 
 const SE = {
   file: null, textFile: null, shownFor: null, text: '', orig: '', edit: true,
@@ -261,12 +262,14 @@ function blockAtOffset(text, offset, knownNames) {
   const matches = [];
   for (const match of text.matchAll(declarations)) {
     const open = match.index + match[0].lastIndexOf('{');
-    let depth = 0, quote = false, escaped = false, comment = false, close = text.length;
+    let depth = 0, quote = false, comment = false, close = text.length;
     for (let i = open; i < text.length; i++) {
       const c = text[i];
       if (comment) { if (c === '\n') comment = false; continue; }
-      if (quote) { if (escaped) escaped = false; else if (c === '\\') escaped = true; else if (c === '"') quote = false; continue; }
+      if (escapes(text, i, quote)) { i++; continue; }
+      if (quote) { if (c === '"') quote = false; continue; }
       if (c === '#') { comment = true; continue; }
+      // quotes-ok: the rule is asked a few lines above, where the text is walked
       if (c === '"') { quote = true; continue; }
       if (c === '{') depth++;
       else if (c === '}' && --depth === 0) { close = i; break; }
@@ -391,6 +394,17 @@ function draftApplied(text) {
   if (!draft) return;
   try { saveRecoveryDraft(localStorage, project, SE.file, text, draft.baseText, Date.now(), S.project?.opening); } catch { /* storage can be full */ }
 }
+/**
+ * The song has the text that was sent to it. That is not always what the editor shows now: a person types on while it is on its way, and
+ * that newer text is still to be sent. Taken for text of the song, it was put back to the older text by the next message, and lost.
+ */
+function textApplied(sent, file) {
+  if (SE.file !== file || SE.textFile !== file) return;   // another file is open by now
+  draftApplied(sent);
+  holdText(sent);
+  SE.syncedText = sent;
+  if (($('#se-ta')?.value ?? sent) !== sent) saveSourceDraftSoon();   // the draft holds the newer text again
+}
 function saveSourceDraftSoon() { clearTimeout(draftTimer); draftTimer = setTimeout(saveSourceDraft, 250); }
 function clearSourceDraft(path) { try { removeRecoveryDraft(localStorage, S.project?.id || '', path); } catch { /* local storage can be unavailable */ } }
 /** Stops what goes on by itself a moment after typing: keeping the draft, and bringing the text into the song. */
@@ -404,9 +418,13 @@ function stopTyped() {
 function dropTyped(path) {
   if (SE.file === path) {
     stopTyped();
-    SE.text = SE.base = SE.orig;
-    const ta = $('#se-ta');
-    if (ta) ta.value = SE.orig;
+    // for a song the text the editor holds as loaded can be the text that was applied and is thrown away now: the saved song comes with
+    // ample:reverted, when it has been read again. Any other file is held as it was read from the disk.
+    if (!isSong()) {
+      SE.text = SE.base = SE.orig;
+      const ta = $('#se-ta');
+      if (ta) ta.value = SE.orig;
+    }
   }
   clearSourceDraft(path);
 }
@@ -1171,6 +1189,7 @@ function wordUnder(text, ch) {
 function commentAt(text) {
   let inString = false;
   for (let k = 0; k < text.length; k++) {
+    if (escapesFrom4(text, k, inString)) { k++; continue; }
     if (text[k] === '"') inString = !inString;
     else if (!inString && text[k] === '#' && !(k > 0 && /[A-Za-z0-9]/.test(text[k - 1]))) return k;
   }
@@ -1722,12 +1741,16 @@ export async function apply() {
   SE.text = ta.value;
   if (!SE.edit) return false;
   if (isModuleSource()) {
+    const sent = SE.text, file = SE.file;
     try {
-      S.moduleDoc = await api.put('/api/module/source', { path: SE.file, text: SE.text, baseVersion: S.moduleDoc.version });
+      S.moduleDoc = await api.put('/api/module/source', { path: file, text: sent, baseVersion: S.moduleDoc.version });
       await refreshActiveModule();
-      holdText(SE.text);
-      clearSourceDraft(SE.file);
-      toast(`Applied ${SE.file} to the working copy.`);
+      clearSourceDraft(file);
+      if (SE.file === file) {
+        holdText(sent);
+        if (ta.value !== sent) saveSourceDraftSoon();   // typed on meanwhile
+      }
+      toast(`Applied ${file} to the working copy.`);
     }
     catch (e) { toast(e.message); return false; }
   } else if (isSong()) {
@@ -1746,11 +1769,10 @@ export async function apply() {
       if (choice === 'merge') SE.text = ta.value = text;
     }
     if (SE.lsp) { await SE.lsp.change(SE.text); await new Promise((r) => setTimeout(r, 150)); }
-    const doc = await applyText(SE.text);
+    const sent = SE.text, file = SE.file;
+    const doc = await applyText(sent);
     if (!doc) return false;
-    draftApplied(SE.text);
-    holdText(SE.text);
-    SE.syncedText = SE.text;
+    textApplied(sent, file);
     toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a checkpoint).');
   } else {
     try { if (!(await applyFile(ta))) return false; } catch (e) { toast(e.message); return false; }
@@ -1841,15 +1863,22 @@ async function revert() {
   if (!(await ask('Revert file', `Throw away your changes to ${SE.file} and go back to the saved text?`, [{ label: 'Revert', value: true, primary: true }, { label: 'Keep editing', value: false }]))) return;
   // the working copy on the server holds what was applied (the song stays changed and dirty): it goes back to the saved file there first
   try { await throwAway(SE.file, { song: isSong() }); } catch (e) { toast(e.message || String(e)); return; }
-  SE.text = isSong() ? S.doc?.text || SE.orig : SE.orig;
+  showSaved(isSong() ? S.doc?.text || SE.orig : SE.orig);
+  toast(`Reverted ${SE.file}.`);
+}
+
+/** The editor shows the saved text of its file and holds nothing else: after a Revert, from here or from the save menu or the row of tabs. */
+function showSaved(text) {
+  SE.text = text;
   holdText(SE.text);
   SE.syncedText = SE.text;
+  SE.appliedText = null;
   S.sourceEditMessage = null;
-  $('#se-ta').value = SE.text;
+  const ta = $('#se-ta');
+  if (ta) ta.value = SE.text;
   SE.shownFor = SE.file;
   if (isSong() && SE.lsp) SE.lsp.change(SE.text).catch(() => {});
   gutter(); overlay(); status();   if (isSong()) syncSourceCursor();
-  toast(`Reverted ${SE.file}.`);
 }
 
 /** What the person told AMPLE to stop showing in this browser until the page is reloaded: path, code and the text of the line. The song is not changed. */
@@ -2330,11 +2359,10 @@ async function syncSong({ quiet = true } = {}) {
   SE.text = ta.value;
   if (SE.text === SE.orig) return true;
   if (S.doc.text !== SE.orig && SE.text !== S.doc.text) return quiet ? false : apply();
-  const doc = await applyText(SE.text);
+  const sent = SE.text, file = SE.file;
+  const doc = await applyText(sent);
   if (!doc) return false;
-  draftApplied(SE.text);
-  holdText(SE.text);
-  SE.syncedText = SE.text;
+  textApplied(sent, file);
   return true;
 }
 const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => { if (V.mode === 'src') syncSong({ quiet: true }).catch(() => {}); }, 1500); };
@@ -2353,6 +2381,9 @@ export function initSource() {
   // the changes of a file were thrown away (Discard when its tab closes): the editor must not write its copy again from the text it still holds
   document.addEventListener('ample:discarded', (e) => {
     if (e.detail?.path) dropTyped(e.detail.path);
+  });
+  document.addEventListener('ample:reverted', (e) => {
+    if (SE.file === e.detail?.path && isSong() && S.doc && $('#se-ta')) showSaved(S.doc.text);
   });
   // the server still has to do it: the text stays on the page until then, but nothing keeps or applies it any more
   document.addEventListener('ample:throwing', (e) => {

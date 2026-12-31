@@ -175,6 +175,7 @@ export function lexerDepth(text, from, end, depth) {
     let c = text[i];
     if (quoted) {
       if (c === '\\') i++;
+      // quotes-ok: the pattern text of a tracker has its own reader; a backslash takes the next character there too
       else if (c === '"') quoted = false;
     } else if (c === '"') {
       quoted = !row;

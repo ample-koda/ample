@@ -8,6 +8,7 @@ namespace Ample.Serendipity.Tests.MidiLive;
 /// and is not lost when its song, its project or the Studio closes. A transport and a clock of the test: 120 a minute, a beat is 500.
 /// </summary>
 [Collection(KnobTapeAlone.Name)]
+[KnobsClean]
 public sealed class OneRecordTests
 {
     [Fact]
@@ -211,7 +212,8 @@ public sealed class OneRecordTests
                     Assert.Equal(("pad", "cutoff"), (lane.Block, lane.Parameter));
                     Assert.Equal([(11.0, 900.0), (12.0, 1200.0)], lane.Points.Select(p => (Math.Round(p.Beat, 3), p.Value)));
                     Assert.Equal(500, lane.From);   // where the knob stood then, not the 1200 the song has by now
-                    string kept = KnobTakeWriter.Into(doc.Text, new Ample.Language.SongEditContext(doc.Spec, t => Ample.Language.Parser.Parse(t, doc.Spec)), [lane]).Text;
+                    string kept = KnobTakeWriter.Into(
+                        doc.Text, new Ample.Language.SongEditContext(doc.Spec, t => Ample.Language.Parser.Parse(t, doc.Spec), () => new Ample.Language.ParseOptions()), [lane]).Text;
                     Assert.Contains("cutoff auto(1:500 hold, ", kept, StringComparison.Ordinal);
 
                     rig.Session.Settings.KnobMoves = false;

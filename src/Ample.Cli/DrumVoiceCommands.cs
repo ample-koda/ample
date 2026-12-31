@@ -81,7 +81,7 @@ internal static class DrumVoiceCommands
             }
 
             if (next is null) { output.WriteLine(error); return 1; }
-            File.WriteAllText(path, spread?.Back(next) ?? next);
+            Ample.Audio.IO.ProjectText.Write(path, spread?.Back(next) ?? next);
             return 0;
         });
         return command;

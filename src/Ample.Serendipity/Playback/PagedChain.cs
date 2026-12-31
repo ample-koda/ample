@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using Ample.Audio.Engine;
+using Ample.Audio.Streaming;
 
 namespace Ample.Serendipity.Playback;
 
@@ -41,6 +41,10 @@ internal sealed class PagedChain
     private long skipped;   // of those the ones that came from a move under it: what comes after such a one is late
     private long missed;   // the gaps its rings had given (their underruns) when the chain was moved last: one more since then is in the page, or in what its effects remember
     private readonly HashSet<long> gaps = [];   // the pages that were made again once because of that
+    private readonly long[] again;   // of each page: the lap in which it was asked once more because it was kept with a gap (one place each: nothing is allocated while it plays)
+    private bool silent;   // a page is kept with a gap
+    private long worked;   // PlacesAhead.Worked when the chain was moved last
+    private long loose;   // the pieces of its blocks that were not the build's by then (a count that was behind): one more since then is in the page, as with a gap
     private int back = 1;   // the pages of the next run back: more each time, so the first is there soon
     private long lastMade = -1;
 
@@ -62,6 +66,8 @@ internal sealed class PagedChain
         unheard = new int[Step * channels];
         before = new int[Edge * channels];
         carry = new int[Edge * channels];
+        again = new long[((length - 1) / PageFrames) + 1];
+        Array.Fill(again, -1);
         state = State();
     }
 
@@ -160,7 +166,7 @@ internal sealed class PagedChain
     {
         int under = State();
         long wanted = Interlocked.Read(ref wantedEpoch);
-        if (under == state && wanted == seen) return false;
+        if (under == state && wanted == seen) return Counted();
         if (under != state) place = -1;   // a branch that came in stands somewhere else
         if (making is { } half)
         {
@@ -172,6 +178,49 @@ internal sealed class PagedChain
         epoch++;
         gaps.Clear();
         return true;
+    }
+
+    // the pages that were made while a count was behind are made again when counts have their places since: not before, or they would be made again and again
+    // and hold up the others. Each time only after more counts are there, so it ends
+    private bool Counted()
+    {
+        long now = PlacesAhead.Worked;
+        bool any = false;
+        foreach (Page kept in pages.Values)
+        {
+            if ((kept.Later ?? kept) is not { Loose: { } then } page || then == now || page.Epoch != epoch) continue;
+            page.Epoch = -1;
+            any = true;
+        }
+
+        if (any && making is null) place = -1;   // what its blocks remember is of that run too
+        return any;
+    }
+
+    /// <summary>
+    /// Asks the pages that are kept with a gap once more, each of them once in a lap: when all that comes next is there, so the machine has time. Without this a page that was late
+    /// twice was silent in every lap, long after the machine was in time again.
+    /// </summary>
+    /// <param name="lap">The lap that is heard.</param>
+    /// <returns>True when a page is to be made again.</returns>
+    public bool Again(long lap)
+    {
+        if (!silent) return false;
+        silent = false;
+        bool any = false;
+        foreach (Page kept in pages.Values)
+        {
+            if ((kept.Later ?? kept) is not { Gap: true } page) continue;
+            silent = true;
+            if (page.Epoch != epoch || again[page.Index] == lap) continue;
+            again[page.Index] = lap;
+            gaps.Remove(page.Index);
+            page.Epoch = -1;
+            any = true;
+        }
+
+        if (any && making is null) place = -1;   // what its blocks remember is of that run too
+        return any;
     }
 
     /// <summary>Whether a page is as the chain plays now.</summary>
@@ -209,10 +258,12 @@ internal sealed class PagedChain
             }
 
             int n = (int)Math.Min(Math.Min(end - place, Step), left);
+            long late = Misses();
             int got = Pull(unheard, n);
             if (got <= 0) return left;
             long offset = place - got - (page.Index * PageFrames);
             int inPage = (int)Math.Clamp(PageFrames - offset, 0, got);
+            if (inPage > 0) page.Missed += Misses() - late;
             if (inPage > 0) unheard.AsSpan(0, inPage * channels).CopyTo(page.Data.AsSpan((int)offset * channels));
             if (inPage < got) unheard.AsSpan(inPage * channels, (got - inPage) * channels).CopyTo(page.After.AsSpan((int)(offset + inPage - PageFrames) * channels));
             left -= got;
@@ -234,6 +285,7 @@ internal sealed class PagedChain
             }
 
             long start = first * PageFrames, from = Math.Max(0, start - warm);
+            (worked, loose) = (PlacesAhead.Worked, Loose());   // before the seek: rings make sound from then on
             foreach (SwapInput swap in Swaps()) swap.AtAnyFrame = true;
             voice.KeepWholeUnder();
             voice.SeekTo(from);
@@ -265,14 +317,23 @@ internal sealed class PagedChain
         if (inPage >= Edge) page.Data.AsSpan((inPage - Edge) * channels, Edge * channels).CopyTo(before);
         page.After.CopyTo(carry, 0);
         lastMade = page.Index;
-        // a worker under it was late, so there is silence in the page or in the run up to it. It is kept for every lap, so it is made once more (once: a machine that is too slow goes on)
-        if (Misses() == missed) gaps.Remove(page.Index);
+        // a worker under it was late, so there is silence in the page or in the run up to it. It is kept, so it is made once more (once: a machine that is too slow goes on), and
+        // when that is late too it is heard as it is and asked again when there is time (Again)
+        page.Gap = Misses() != missed;
+        silent |= page.Gap;
+        if (!page.Gap) gaps.Remove(page.Index);
         else if (gaps.Add(page.Index)) page.Epoch = -1;
         bool gap = page.Epoch < 0;
+        if (Loose() != loose) page.Loose = worked;   // it is heard meanwhile, and made again (Counted)
         // another run of the chain is not exactly where the run beside it was (its warm-up is not the whole song, a knob was turned): the page goes over from it without a step
         if (Beside(page.Index - 1, page) is { } earlier) Blend(earlier.After, page.Data.AsSpan(0, Edge * channels), rising: true);
         if (Beside(page.Index + 1, page) is { } later && inPage == PageFrames) Blend(later.Before, page.Data.AsSpan((PageFrames - Edge) * channels, Edge * channels), rising: false);
         if (gap && pages.ContainsKey(page.Index)) free.Push(page.Data);   // the page that is there sounds on until this one is made without a gap
+        else if (page.Gap && Better(page) is { } better)
+        {
+            free.Push(page.Data);
+            better.Epoch = epoch;   // it stays, with its gap: asked again in another lap
+        }
         else if (heard.Contains(page.Index) && pages.TryGetValue(page.Index, out Page? played))
         {
             if (played.Later is { } older) free.Push(older.Data);
@@ -281,14 +342,31 @@ internal sealed class PagedChain
         else Put(page);
         bool more = !gap && Skips() == skipped && page.Index < wanted && place < length;
         making = more ? new Page(page.Index + 1, run, epoch, channels, Room()) : null;
+        if (page.Loose is { } then && then != PlacesAhead.Worked) (place, making) = (-1, null);   // the counts came: the next page is a new run, with them
         if (gap || place >= length || Skips() != skipped) place = -1;   // past its end the chain begins again: the next page is a new run (after a gap too: the frames after it may be silent)
     }
+
+    // the page that is there already, of the same values, when a try after it has more silence of its own. A gap is counted for the whole run, so a page can be marked while all of
+    // its own frames are whole
+    private Page? Better(Page page) =>
+        pages.TryGetValue(page.Index, out Page? there) && (there.Later ?? there) is var kept
+        && Stays(kept.Made == page.Made, kept.Loose is not null, kept.Gap, kept.Missed, page.Missed) ? kept : null;
+
+    /// <summary>Whether a page that is there stays when it was made once more and that try had a gap.</summary>
+    /// <param name="sameValues">Whether both are of the same values: no edit and no other branch came between them (a jump changes nothing in a page).</param>
+    /// <param name="loose">Whether the one that is there is not the sound of the build: made while a count was behind.</param>
+    /// <param name="gap">Whether the run of the one that is there had a gap.</param>
+    /// <param name="missed">The gaps while the frames of the one that is there were pulled.</param>
+    /// <param name="missedNow">The same of the new try.</param>
+    /// <returns>True when the new try goes away.</returns>
+    internal static bool Stays(bool sameValues, bool loose, bool gap, long missed, long missedNow) => sameValues && !loose && (!gap || missed < missedNow);
 
     // the page next to one, when it is of another run and is heard, or is as the chain plays now
     private Page? Beside(long index, Page page)
     {
         if (!pages.TryGetValue(index, out Page? there)) return null;
         there = there.Later ?? there;
+        if (there.Gap || page.Gap) return null;   // its edge may be silence: the page beside it would keep that, also when this one is made again
         return there.Run != page.Run && (there.Epoch == epoch || heard.Contains(index)) ? there : null;
     }
 
@@ -379,7 +457,14 @@ internal sealed class PagedChain
     private long Misses()
     {
         long all = 0;
-        foreach (FuseBranch ring in voice.Branches(throughSwaps: true)) all += ring.Underruns + ring.SeekGaps;
+        foreach (FuseBranch ring in voice.Branches(throughSwaps: true)) all += ring.Underruns + ring.SeekGaps + ring.Faults;
+        return all;
+    }
+
+    private long Loose()
+    {
+        long all = 0;
+        foreach (FuseChainVoice under in voice.Tree()) all += under.NotTheBuild;
         return all;
     }
 
@@ -406,13 +491,21 @@ internal sealed class PagedChain
 
         public long Epoch { get; set; } = epoch;
 
+        public long Made { get; } = epoch;   // the values it was made of, also when it is to be made again
+
+        public long Missed { get; set; }   // the gaps of its own frames, as far as they were counted while those were pulled
+
         public long Stamp { get; } = Interlocked.Increment(ref made);
+
+        public long? Loose { get; set; }   // a count was behind while it was made: PlacesAhead.Worked at the start of its run
 
         public int[] Data => data;
 
         public int[] Before { get; } = new int[Edge * channels];   // what the run gave before the page
 
         public int[] After { get; } = new int[Edge * channels];   // and after it
+
+        public bool Gap { get; set; }   // a worker was late while it was made: there may be silence in it
 
         public bool Moved { get; init; }   // the first page after a move of the chain
 

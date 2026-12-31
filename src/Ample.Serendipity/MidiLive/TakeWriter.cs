@@ -1,5 +1,6 @@
-using Ample.Audio.Engine;
 using System.Globalization;
+using Ample.Audio.Engine;
+using Ample.Audio.Live;
 using Ample.Language;
 
 namespace Ample.Serendipity.MidiLive;
@@ -89,12 +90,16 @@ internal sealed record KeptKnobs(IReadOnlyList<KnobLane> Lanes, IReadOnlyList<Wr
 /// </summary>
 /// <param name="parse">Parses a text of the song.</param>
 /// <param name="spec">The language data.</param>
-internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spec)
+/// <param name="noteOptions">The options of the project for the notes of a pipeline (<see cref="SongEditContext.NoteOptions"/>).</param>
+internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spec, Func<ParseOptions> noteOptions)
 {
     /// <summary>Gets what parses a text when the components of files that are copied are known (<see cref="SongEditContext.ParseWith"/>), or null.</summary>
     public Func<string, ComingComponents, AmpleDocument>? ParseWith { get; init; }
 
-    private SongEditContext Context => new(spec, parse) { ParseWith = ParseWith };
+    /// <summary>Gets the folder of the project, for a kit that reads its voices from a file; or null.</summary>
+    public string? ProjectRoot { get; init; }
+
+    private SongEditContext Context => new(spec, parse, noteOptions) { ParseWith = ParseWith };
 
     private const int MaxBars = 512;
     private const int DefaultBars = 8;
@@ -309,7 +314,7 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         if (clip is null) return sounds is null ? null : ClipUnder(doc, spec, part, taken, sounds);
         if (taken.Any(t => t.Clip == clip.Name)) return null;
         bool drums = PlayersOf(doc, clip.Name).Any(b => IsDrums(doc, b));
-        return drums == (part.Target == LiveTarget.Drums) && Writable(clip) && OffsetOf(clip, part, doc.Project) is not null ? clip.Name : null;
+        return drums == (part.Target == LiveTarget.Drums) && Writable(doc, clip) && OffsetOf(clip, part, doc.Project) is not null ? clip.Name : null;
     }
 
     // the one clip of plain notes that the block that sounded plays: the notes go into it when nothing else plays it and nothing of it comes twice (the rule of Nectar)
@@ -319,7 +324,7 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         string? input = (doc.Spec ?? spec).Templates.TryGetValue(block.Type, out TemplateSpec? template) ? template.Inputs.FirstOrDefault(i => i.Type == "midi")?.Name : null;
         if (ClipOf(doc, block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == input)?.Block) is not { Parts.Count: <= 1 } clip) return null;
         bool alone = !clip.Skipped && PlayersOf(doc, clip.Name).Count == 1 && !taken.Any(t => t.Clip == clip.Name) && Value(clip, "loop") is "" or "off";
-        return alone && Writable(clip) && OffsetOf(clip, part, doc.Project) is not null ? clip.Name : null;
+        return alone && Writable(doc, clip) && OffsetOf(clip, part, doc.Project) is not null ? clip.Name : null;
     }
 
     private static bool IsDrums(AmpleDocument doc, BlockNode player) => player.Type is "drums" or "drum-voice" || GmVoice.For(doc, player.Name) is { Drum: true };
@@ -331,15 +336,19 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         section.Parameters.Any(p => p.Name == "from" && p.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("pressure")) || section.Sections.Any(Routes);
 
     // a clip with notes in ticks, notes from a formula, or a melody or chords (which notes would silence) is left alone
-    private static bool Writable(BlockNode clip)
+    private static bool Writable(AmpleDocument doc, BlockNode clip)
     {
         string notes = Value(clip, "notes");
+        // where the meter changes, the bars before the clip are not as long as those it plays: a place of the song is then no place in its notes
+        if (ClipWindow.Hidden(clip) > 0 && !ClipBars.Of(doc.Project, clip).Same) return false;
         if (clip.Flags.Contains("lock")) return false;
         if (Value(clip, "ppq") is { Length: > 0 } ppq && ppq != "1000000") return false;
         if (notes.Length == 0) return Value(clip, "melody").Length == 0 && Value(clip, "chords").Length == 0;
-        bool formula = notes.Contains("|>", StringComparison.Ordinal) || NotePipeline.IsExpression(notes) || NotePipeline.IsPropertyExpression(notes);
-        return !formula;
+        return !IsFormula(notes);
     }
+
+    private static bool IsFormula(string notes) =>
+        notes.Contains("|>", StringComparison.Ordinal) || NotePipeline.IsExpression(notes) || NotePipeline.IsPropertyExpression(notes);
 
     private static string Value(BlockNode block, string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') ?? string.Empty;
 
@@ -357,7 +366,10 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         (int at, bool placed) = PlaceIn(job.Doc, job.Part, clip);
         // the bars of the clip, from where it starts: a later meter gives them other lengths
         RollBars bar = RollBars.Of(job.Doc.Project, clip ?? (placed ? new BlockNode { Parts = { new Part(at, 1, string.Empty) } } : null));
-        double offset = clip is not null ? OffsetOf(clip, job.Part, job.Doc.Project) ?? 0 : placed ? SongPlaces.QuartersAt(job.Doc.Project, at) : 0;
+        double begins = clip is not null ? OffsetOf(clip, job.Part, job.Doc.Project) ?? 0 : placed ? SongPlaces.QuartersAt(job.Doc.Project, at) : 0;
+        // the bars that the clip hides at its start are in front of the place where it begins (ClipWindow), and are not in its length
+        int hidden = clip is null ? 0 : ClipWindow.Hidden(clip);
+        double offset = begins - bar.Start(hidden + 1);
         double from = job.Part.From - offset, to = job.Part.To - offset;
         List<string> said = [];
         bool drums = job.Part.Target == LiveTarget.Drums;
@@ -383,6 +395,7 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         if (needed > MaxBars) return (null, $"A clip holds {MaxBars} bars and the take ends in bar {needed}.", null);
 
         List<(string Name, string Value)> values = [("notes", "\"" + NotesText.Format(had.Concat(added), unread) + "\"")];
+        needed -= hidden;
         if (needed > LengthOf(clip)) values.Add(("bars", needed.ToString(CultureInfo.InvariantCulture)));
         bool after = had.Any(n => NotesText.Start(n, bar) >= to);
         List<KeptLane> lanes = [.. job.Part.Lanes.Where(l => l.Number != 64 || (all && !drums))
@@ -433,20 +446,135 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
             int bars = made.Parts.Count > 0 ? made.Parts.Max(p => p.At + p.Length) - at : LengthOf(made);
             PlayedTake take = new(drums, played.Block, played.Font, at, bars, placed, lanes.Count > 0)
             {
-                Hits = HitsOf(job, notes, offset, bar, played.Block),
+                Hits = HitsOf(job, notes, begins, bar, played.Block),
                 KitGain = ClipBlock(job.Doc, played.Block) is { Type: "drums" } kit ? LiveSounds.KitGain(kit, job.Doc) : 0,
             };
-            SongEditContext context = new(spec, parse);
+            SongEditContext context = new(spec, parse, noteOptions);
             string? differs = job.Fresh ? null : TakeHome.PlanOf(parse(written), spec, name, take).Differs;
             SongEditResult home = job.Fresh ? TakeHome.Feed(written, context, name, played.Block!, take) : TakeHome.Connect(written, context, name, take);
             if (home.Text is null) return (null, home.Error, null);
             written = home.Text;
             if (job.Fresh) differs = home.Summary;
             if (!string.IsNullOrEmpty(differs)) said.Add(differs);
+            (written, string? mapped) = WithMap(written, name, played.Block, notes, added);
+            if (mapped is not null) said.Add(mapped);
         }
 
         remarks.AddRange(said.Where(s => !remarks.Contains(s)));
         return (written, null, new WrittenClip(job.Part.Target, name, [.. added.Select(NotesText.Entry)]) { Sound = job.Part.Sound?.Key, Own = job.Part.Own });
+    }
+
+    // the keys of a drum-voice that the build reads as another voice, or as none, go into its map: what was played is what is built, also when the block gets more voices later
+    private (string Text, string? Said) WithMap(string text, string clip, string? sounded, IReadOnlyList<KeptNote> notes, IReadOnlyList<RollNote> written)
+    {
+        AmpleDocument doc = parse(text);
+        if (ClipBlock(doc, sounded) is not { Type: "drum-voice" } || DrumsOf(doc, clip) is not { } player) return (text, null);
+        if (DrumKeys.OfBlock(player, ProjectRoot, DrumKitSources.VoiceBlocks(doc.Blocks)) is not { } keys) return (text, null);
+        string had = Value(player, "map");
+        if (!DrumNoteMap.TryParse(had, out IReadOnlyDictionary<int, string> map, out _)) return (text, null);
+        int[] other = [.. notes.Select(n => Math.Clamp(n.Pitch, 0, 127)).Distinct().Order().Where(p => keys.Names[p] is { } voice && voice != DrumNoteMap.VoiceOf(p, map))];
+        if (other.Length == 0) return (text, null);
+        // an entry that is there stays: it is what the person wrote
+        int[] free = [.. other.Where(p => !map.ContainsKey(p))];
+        string added = string.Join("; ", free.Select(p => p.ToString(CultureInfo.InvariantCulture) + "=" + keys.Names[p]));
+        (string? next, string? error) = added.Length == 0 ? (null, "its map gives them another voice.")
+            : Edits.WithParameters(doc, text, player.Name, [("map", "\"" + (map.Count > 0 ? had.TrimEnd(' ', ';', ',') + "; " : string.Empty) + added + "\"")], parse, spec);
+        if (next is not null) return (next, $"{player.Name}: map {added}{Woken(doc, player, clip, [.. free], written)}.");
+        string silent = string.Join(", ", other.Select(p => p.ToString(CultureInfo.InvariantCulture)));
+        return (text, $"{player.Name} does not play the notes {silent} in the song: {error}");
+    }
+
+    // The map counts for every note of the block, so notes that were there and were silent are heard from now on: how many. What a formula makes, and what is no list of notes, is not
+    // counted here: the number is a least one then, and without a number the line says that there may be some.
+    private static string Woken(AmpleDocument doc, BlockNode player, string clip, HashSet<int> pitches, IReadOnlyList<RollNote> take)
+    {
+        int count = 0;
+        bool sure = true;
+        HashSet<string> seen = [];
+        Queue<string> next = new(player.Froms.Where(f => !f.Disabled).Select(f => f.Block));
+        while (next.TryDequeue(out string? name))
+        {
+            if (!seen.Add(name) || ClipBlock(doc, name) is not { Type: "midi-clip" } from)
+            {
+                sure = false;   // a clip that is heard twice, or a block that makes notes of its own
+                continue;
+            }
+
+            if (from.Skipped) continue;
+            string notes = Value(from, "notes");
+            string[] parts = [.. doc.Blocks.Where(b => b.Type == "midi-clip" && b.Name != name && Joins(from, b.Name)).Select(b => b.Name)];
+            if (parts.Length > 0 && OnlyJoins(notes, parts))
+            {
+                foreach (string part in parts) next.Enqueue(part);
+                continue;
+            }
+
+            if (notes.Length == 0 ? Value(from, "melody").Length > 0 || Value(from, "chords").Length > 0 : IsFormula(notes))
+            {
+                sure = false;
+                continue;
+            }
+
+            (List<RollNote> had, List<string> unread) = NotesText.Parse(notes);
+            sure &= unread.Count == 0;
+            int hidden = ClipWindow.Hidden(from);   // what the clip hides is not heard, also with the new map
+            List<string> own = name == clip ? [.. take.Select(NotesText.Entry)] : [];
+            // a tied note is one, however many bars it is written in
+            count += had.Where(n => n.Bar > hidden && pitches.Contains(n.Pitch) && !own.Remove(NotesText.Entry(n)))
+                .Select((n, i) => TieOf(n) is { } tie ? (n.Pitch, tie) : (n.Pitch, "#" + i)).Distinct().Count();
+        }
+
+        if (count == 0) return sure ? string.Empty : "; notes that were silent may now play";
+        return (sure ? "; " : "; at least ") + (count == 1 ? "1 note that was silent now plays" : count.ToString(CultureInfo.InvariantCulture) + " notes that were silent now play");
+    }
+
+    // whether the notes of a clip are those of other clips, each one time, put together and moved in time: then no pitch and no number of notes is another one
+    private static bool OnlyJoins(string notes, IEnumerable<string> parts)
+    {
+        foreach (string source in parts.Select(p => Edits.Quote(p) + ".notes").OrderByDescending(s => s.Length))
+        {
+            string[] around = notes.Split(source);
+            if (around.Length != 2) return false;
+            notes = string.Join(' ', around);
+        }
+
+        foreach (string step in notes.Split("|>", StringSplitOptions.TrimEntries).Where(s => s.Length > 0))
+        {
+            string rest = step.StartsWith("merge(", StringComparison.Ordinal) ? step[6..].Trim() : step;
+            if (rest.StartsWith("shift(", StringComparison.Ordinal)) rest = rest[(rest.IndexOf(')', StringComparison.Ordinal) + 1)..];
+            if (rest.Trim(' ', ')').Length > 0) return false;
+        }
+
+        return true;
+    }
+
+    // the drum-voice a clip feeds, by itself or through a clip that joins it with another one
+    private static BlockNode? DrumsOf(AmpleDocument doc, string clip)
+    {
+        HashSet<string> seen = [clip];
+        Queue<string> next = new(seen);
+        while (next.TryDequeue(out string? from))
+        {
+            foreach (BlockNode reader in doc.Blocks.Where(b => !b.Skipped && (b.Froms.Any(f => !f.Disabled && f.Block == from) || (b.Type == "midi-clip" && Joins(b, from)))))
+            {
+                if (reader.Type == "drum-voice") return reader;
+                if (reader.Type == "midi-clip" && seen.Add(reader.Name)) next.Enqueue(reader.Name);
+            }
+        }
+
+        return null;
+    }
+
+    // whether the notes of a clip come from another one: "old.notes" is not "very-old.notes"
+    private static bool Joins(BlockNode clip, string from)
+    {
+        string notes = Value(clip, "notes"), source = Edits.Quote(from) + ".notes";
+        for (int at = notes.IndexOf(source, StringComparison.Ordinal); at >= 0; at = notes.IndexOf(source, at + 1, StringComparison.Ordinal))
+        {
+            if (at == 0 || !(char.IsLetterOrDigit(notes[at - 1]) || notes[at - 1] is '-' or '_' or '.')) return true;
+        }
+
+        return false;
     }
 
     // the hits by the voice that sounded, for a kit that plays a pattern

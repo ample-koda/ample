@@ -28,7 +28,7 @@ public sealed class ProjectSettingsWindow : Window
     private readonly TextBox summaries = new() { Width = 200 };
     private readonly TextBox archived = new() { Width = 200 };
     private readonly TextBox instrument = new() { Width = 200 };
-    private readonly TextBlock problem = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+    private readonly Controls.PathTextBlock problem = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
     private readonly Dictionary<string, Func<string>> pulseSaid = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action<string>> pulseShow = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (FrameworkElement Control, Fold? Fold)> fields = new(StringComparer.Ordinal);
@@ -37,6 +37,7 @@ public sealed class ProjectSettingsWindow : Window
     private readonly ComboBox workflow = new() { Width = 200, ItemsSource = new[] { "No preference", "AMPLE", "Nectar" }, SelectedIndex = 0 };
     private readonly ComboBox pluginKeys = new() { Width = 200 };
     private readonly ComboBox manyLines = new() { Width = 200 };
+    private readonly ComboBox liveNotReady = new() { Width = 200 };
     private readonly TextBox manyFrom = new() { Width = 200, Text = ProjectManyLines.DefaultFrom.ToString(System.Globalization.CultureInfo.InvariantCulture) };
     private readonly CheckBox safePlugins = new() { Content = "Safe mode for live plugins", VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel sourceControl = new() { Margin = new Thickness(0, 0, 0, SectionGap) };
@@ -146,6 +147,9 @@ public sealed class ProjectSettingsWindow : Window
         manyLines.SelectedIndex = 0;   // what a project without the setting has
         AddRow(part, ProjectSettingsText.ManyLines, manyLines, null, "How the Playlist and the mixer show a song with many lines. The sound stays the same.", null);
         AddRow(part, ProjectSettingsText.ManyLinesFrom, manyFrom, "lines", null, ProjectSettingsField.ManyLinesFrom);
+        foreach ((string value, string label, string tip) in ProjectLiveNotReady.Choices) liveNotReady.Items.Add(new ComboBoxItem { Content = label, Tag = value, ToolTip = tip });
+        liveNotReady.SelectedIndex = 0;   // what a project without the setting has
+        AddRow(part, ProjectLiveNotReady.Label, liveNotReady, null, ProjectLiveNotReady.Help, null);
     }
 
     // the project's defaults of live play: a choice or a number per setting, with what it does under it and on hover
@@ -387,6 +391,7 @@ public sealed class ProjectSettingsWindow : Window
         pluginKeys.SelectedIndex = ProjectPluginKeys.Known(form.PluginKeys) == ProjectPluginKeys.Own ? 1 : 0;
         manyLines.SelectedIndex = Math.Max(0, ManyLines.Choices.ToList().FindIndex(c => c.Value == form.ManyLines));
         manyFrom.Text = form.ManyLinesFrom ?? string.Empty;
+        liveNotReady.SelectedIndex = Math.Max(0, ProjectLiveNotReady.Choices.ToList().FindIndex(c => c.Value == form.LiveNotReady));
         foreach ((string name, Action<string> show) in pulseShow) show(settings.Pulse.GetValueOrDefault(name, string.Empty));
         advanced.Refresh();
     }
@@ -420,6 +425,7 @@ public sealed class ProjectSettingsWindow : Window
             PluginKeys = pluginKeys.SelectedIndex == 1 ? ProjectPluginKeys.Own : ProjectPluginKeys.Shared,
             ManyLines = ManyLines.Choices[Math.Max(0, manyLines.SelectedIndex)].Value,
             ManyLinesFrom = manyFrom.Text,
+            LiveNotReady = ProjectLiveNotReady.Choices[Math.Max(0, liveNotReady.SelectedIndex)].Value,
         });
         if (next is null) { Refuse(error ?? "That cannot be saved.", field); return; }
         SourceControlPreferences? wanted = sourcePreferences?.Read();

@@ -117,7 +117,7 @@ public sealed class FusePlaybackTests
     }
 
     [Fact]
-    public void The_crossfade_keeps_the_power_and_has_no_step()
+    public void The_crossfade_has_no_step()
     {
         using TakeStream first = new(Ramp(96_000), Rate, 1);
         using TakeStream second = new(Ramp(96_000, offset: 0.5f), Rate, 1);

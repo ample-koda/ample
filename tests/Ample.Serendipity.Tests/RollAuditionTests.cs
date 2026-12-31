@@ -99,6 +99,97 @@ public sealed class RollAuditionTests : IAsyncLifetime
         Assert.Equal(built.AsSpan(0, frames).ToArray(), heard.AsSpan(0, frames).ToArray());
     }
 
+    // an older song: the drum is louder than full scale, which ample 2 cut and ample 4 keeps
+    private const string OldDrum = """
+        composition "old drum" { ample 2  tempo 120  master-seed 7 }
+
+        midi-clip keys at 1 for 1 {
+          notes 1:0:1:38:100
+        }
+
+        drum-voice beat {
+          voice snare { preset 909-snare  level 4 dB }
+          from keys.notes -> notes
+        }
+
+        master out {
+          from beat.audio -> audio
+        }
+        """;
+
+    // Pins: the roll and the value play took the song as it is written, so an older song was heard there with the defaults of now and not as its build
+    [Fact]
+    public async Task The_audition_of_an_older_song_is_the_first_hit_of_its_build()
+    {
+        AmpleDocument written = session!.Parse(OldDrum), played = AmpleVersions.ForBuild(written);
+        int rate = Ample.Engine.Engine.BuildEngine.Clock(played).Rate;
+        short[] Heard(AmpleDocument doc)
+        {
+            RollAudition.Voice voice = RollAudition.For(session!.Spec, session.ProjectRoot, doc, "keys", 38, 100, rate);
+            Assert.True(voice.Twin is not null, voice.Why);
+            return Left(RollAudition.Wav(voice.Twin!, rate));
+        }
+
+        (WaveSource? sound, string message) = await session.BuildBlockAsync(session.FirstSong, OldDrum, "beat");
+        Assert.True(sound is not null, message);
+        using Stream wav = session.OpenBlockSound(sound!, CancellationToken.None);
+        using MemoryStream copy = new();
+        await wav.CopyToAsync(copy);
+        short[] built = Left(copy.ToArray()), heard = Heard(played), asWritten = Heard(written);
+        int frames = Math.Min(heard.Length, built.Length);
+        Assert.True(frames > rate / 4);
+        Assert.Equal(built.AsSpan(0, frames).ToArray(), heard.AsSpan(0, frames).ToArray());
+        Assert.False(built.AsSpan(0, frames).SequenceEqual(asWritten.AsSpan(0, Math.Min(frames, asWritten.Length))), "both readings sound the same: this song shows nothing");
+    }
+
+    // the note steps on the way are blocks of the older song too: ample 1 kept a note of a 5/4 bar inside four beats
+    [Fact]
+    public void The_notes_of_an_older_song_go_through_its_steps_as_its_build_reads_them()
+    {
+        string song = Through("quantize grid {\n  grid 1/16\n").Replace("tempo 120", "tempo 120  meter 5/4", StringComparison.Ordinal);
+        AmpleDocument written = session!.Parse(song);
+        double Start(AmpleDocument doc)
+        {
+            RollAudition.Route route = RollAudition.RouteOf(doc, "keys", session!.Spec)!;
+            Assert.Equal(["grid"], route.Steps.Select(s => s.Name));
+            byte[] notes = RollClipNotes.Through(session.Spec, session.ProjectRoot, doc, route.Steps, RollClipNotes.Json([new ToolNote(4.5, 0.25, 60, 100)], 5), 44100, 1);
+            return System.Text.Json.JsonDocument.Parse(notes).RootElement.GetProperty("notes")[0].GetProperty("beat").GetDouble();
+        }
+
+        // a step reads the version of its block, carried or as written; the same song of ample 2 has the whole bar of five beats
+        AmpleDocument two = session.Parse(song.Replace("ample 1", "ample 2", StringComparison.Ordinal));
+        Assert.Equal((3.999, 3.999, 4.5), (Start(AmpleVersions.ForBuild(written)), Start(written), Start(AmpleVersions.ForBuild(two))));
+    }
+
+    // the clip is in 4/4 for two bars and then in 5/4: a note of the fifth beat of its third bar stays there, as in the build
+    [Fact]
+    public void A_note_step_counts_a_later_meter_as_the_build_does()
+    {
+        AmpleDocument doc = session!.Parse(Through("quantize grid {\n  grid 1/16\n")
+            .Replace("ample 1", "ample 2", StringComparison.Ordinal)
+            .Replace("tempo 120", "tempo 120  meter 5/4 at 3", StringComparison.Ordinal)
+            .Replace("at 1 for 1", "at 1 for 4", StringComparison.Ordinal));
+        RollAudition.Route route = RollAudition.RouteOf(doc, "keys", session.Spec)!;
+        ClipBars bars = ClipBars.Of(doc.Project, 1);
+        byte[] notes = RollClipNotes.Through(session.Spec, session.ProjectRoot, doc, route.Steps, RollClipNotes.Json([new ToolNote(12.5, 0.25, 60, 100)], bars), 44100, 3);
+        System.Text.Json.JsonElement note = System.Text.Json.JsonDocument.Parse(notes).RootElement.GetProperty("notes")[0];
+        Assert.Equal((3, 4.5), (note.GetProperty("bar").GetInt32(), note.GetProperty("beat").GetDouble()));
+
+        // bars of one length for the live voice: the same place, four beats to a bar
+        System.Text.Json.JsonElement placed = System.Text.Json.JsonDocument.Parse(RollClipNotes.Placed(notes, bars, q => q, 4)).RootElement.GetProperty("notes")[0];
+        Assert.Equal((4, 0.5), (placed.GetProperty("bar").GetInt32(), placed.GetProperty("beat").GetDouble()));
+    }
+
+    // a word that keeps the old sound stands in no line of the text: without it in the name of the sound the first reading would stay
+    [Fact]
+    public void The_name_of_a_kept_sound_has_the_words_of_an_older_song()
+    {
+        AmpleDocument written = session!.Parse(OldDrum);
+        string Name(AmpleDocument doc) => RollAudition.Key(doc, RollAudition.RouteOf(doc, "keys", session!.Spec)!, session.ProjectRoot, 38, 44100);
+        Assert.NotEqual(Name(written), Name(AmpleVersions.ForBuild(written)));
+        Assert.Contains("voice-peaks ample-legacy-v0.3.2", Name(AmpleVersions.ForBuild(written)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_sampler_2_that_reads_its_choke_input_has_no_twin_and_says_why()
     {

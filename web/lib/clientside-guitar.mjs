@@ -52,7 +52,7 @@ export function guitarJob(params, timing = null) {
 
 export function guitarWorkingSetBytes(outputFrames, sampleFrames) { return outputFrames * 8 + sampleFrames * 8; }
 
-export async function renderGuitarChannels(sampleNotes, notes, params, sampleRate, firstBar, bars, samplesPerBar, activeBars, signal, songBars = 0) {
+export async function renderGuitarChannels(sampleNotes, notes, params, sampleRate, firstBar, bars, samplesPerBar, activeBars, signal, songBars = 0, { stopsAtGaps = false, silent = [], endBar = 0 } = {}) {
   const frames = bars * samplesPerBar, sampleFrames = sampleNotes.reduce((sum, sample) => sum + sample.channels[0].length, 0);
   if (!Number.isSafeInteger(frames) || frames < 1 || guitarWorkingSetBytes(frames, sampleFrames) > 128 * 1024 * 1024) throw new Error('The local guitar preview exceeds its 128 MiB working-set limit.');
   if (Number(text(params.humanize)) !== 0) throw new Error('Local guitar preview currently requires humanize 0.');
@@ -70,7 +70,8 @@ export async function renderGuitarChannels(sampleNotes, notes, params, sampleRat
       worker.onerror = (event) => reject(new Error(event.message || 'The local guitar preview failed.'));
       const samples = sampleNotes.map((sample) => ({ pitch: sample.pitch, sourceRate: sample.sourceRate, samples: sample.channels[0].slice().buffer }));
       const transfers = samples.map((sample) => sample.samples);
-      worker.postMessage({ samples, notes, params: normalized, sampleRate, firstBar, bars, samplesPerBar, strums, activeBars, songBars, stepsPerBar: steps, beatsPerBar: barBeats() }, transfers);
+      worker.postMessage({ samples, notes, params: normalized, sampleRate, firstBar, bars, samplesPerBar, strums, activeBars, songBars, stepsPerBar: steps,
+        beatsPerBar: barBeats(), stopsAtGaps, silent, endBar }, transfers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

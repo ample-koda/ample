@@ -114,8 +114,8 @@ function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars,
   if (!Number.isSafeInteger(frames) || frames < 1 || synth2WorkingSetBytes(frames) > 256 * 1024 * 1024) throw new Error('Synth preview exceeds its working-set limit.');
   const sections = blockSections(lines, header);
   // the block's maths (#2515): the voice, its filters and its wavetables
-  const maths = mathOf(blockParameters(lines, header), voiceVersion('synth', sections, songVersionOf(lines)));
-  const centred = pulseIsCentred(blockParameters(lines, header), songVersionOf(lines));
+  const version = voiceVersion('synth', sections, songVersionOf(lines));   // of the block: a newer voice option reads as ample 4 (AmpleVersions.OfBlock)
+  const maths = mathOf(blockParameters(lines, header), version), centred = pulseIsCentred(blockParameters(lines, header), version);
   const { patch, files } = readSynthPatch(block, sections, specs, rate, gainDb, false, maths, centred);
   // the wavetables and samples the patch names come from the caller (previewSynth2 loads them); without them the caller keeps the built take
   const loaded = synthFileNames(files).length ? loadedSynthFiles(files, given, block, maths) : { tables: null, samples: null, operatorSamples: null, tuning: null };
@@ -153,11 +153,26 @@ function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars,
   }
   // the engine hands the voice engine (int)BeatsPerBar (Synth2.cs): a bar of 7/8 is 3 quarter notes for an LFO synced to bars (#2018 review 3)
   // a free LFO or oscillator counts from the song's bar 1 (FreePhase), or with the older word from the bar the block starts at
-  const freeFrom = freePhaseBar(blockParameters(lines, header), songVersionOf(lines), origin);
+  const freeFrom = freePhaseBar(blockParameters(lines, header), version, origin);
   const out = renderSynth(patch, placed, frames, rate, seed, { bpm, beatsPerBar: Math.trunc(beatsPerBar), songStart: (firstBar - freeFrom) * samplesPerBar, filterCurves,
     cc: readCcLanes(controls, firstBar, samplesPerBar, rate, frames, ctlPoints), ...loaded, part });
   if (part) return out;
   return { left: Float32Array.from(out.left), right: Float32Array.from(out.right) };
+}
+
+/** The most seconds after a note that a key of the piano roll renders. */
+export const ROLL_TAIL_SECONDS = 5;
+/**
+ * The piano roll's key of a synth 2.0: one note at bar 1, beat 0, through the twin the song's preview uses, with its release, cut where it is silent.
+ * note = { pitch, velocity }, beats = its length; the other arguments are those of previewSynth2. A key is one voice chain, so one worker renders it.
+ */
+export async function rollSynth2({ note, beats, ...args }) {
+  const { rate, samplesPerBar, beatsPerBar = 4 } = args, length = beats * samplesPerBar / beatsPerBar;
+  const notes = [{ bar: 1, beat: 0, beats, pitch: note.pitch, velocity: note.velocity ?? 100 }];
+  const out = await previewSynth2({ workers: 1, ...args, notes, firstBar: 1, bars: Math.ceil((length + ROLL_TAIL_SECONDS * rate) / samplesPerBar) });
+  let end = Math.min(out.left.length, Math.ceil(length));
+  for (let i = out.left.length - 1; i >= end; i--) if (Math.abs(out.left[i]) > 1e-5 || Math.abs(out.right[i]) > 1e-5) { end = i + 1; break; }
+  return [out.left.slice(0, Math.max(1, end)), out.right.slice(0, Math.max(1, end))];
 }
 
 /** The paths of the wavetable, sample and tuning files a synth block names. */

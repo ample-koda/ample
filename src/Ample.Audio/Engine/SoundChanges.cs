@@ -351,6 +351,91 @@ public static class SoundChanges
         new("PulseOffset.Legacy", 4, SoundChangeKind.Kept,
             "pulse-offset ample-legacy-v0.3.2 keeps the offset of ample 3 for one synth.",
             "The word the migration writes for a block that keeps its old sound."),
+        new("FileRead.ExactFrom", 4, SoundChangeKind.Choice,
+            "A stereo sound file in an import-audio or ambience block stays stereo at every sample rate and in every format, in a build and in a preview build. "
+            + "A file that is not at 44.1 kHz also keeps its "
+            + "highest tones clean, and a long one stays in time to its end. In ample 3 such a file was mixed to mono, so a sound on one side was 6 dB softer.",
+            "Only a 16-bit file at the rate of the song, and a deeper one that plays once, kept its two channels; the others went through the reader of the samplers, which gives one.")
+        {
+            Find = doc => WordHits(doc, FileRead.Word, false,
+                "It plays a sound file: a stereo file that is not at 44.1 kHz, or of 24 bits and more in a loop, was mono in ample 3 and is stereo in ample 4. "
+                + "A 16-bit file at 44.1 kHz builds the same."),
+            Headline = "a stereo sound file stays stereo",
+        },
+        new("FileRead.Legacy", 4, SoundChangeKind.Kept,
+            "file-read ample-legacy-v0.3.2 reads the sound file of one block as ample 3 did.",
+            "The word the migration writes for a block that keeps its old sound."),
+        new("TiedNotes.SamePitchFrom", 4, SoundChangeKind.Choice,
+            "A piece of a tied note goes on only with a piece of the same number, pitch and channel that ends where it starts. In ample 3 the number was enough, so where two clips with "
+            + "ties were merged, a choke input missed a cut and a plugin missed the pressure of a note, and in a gm channel of a sequencer the second of two notes with one number was struck "
+            + "again at the bar line.",
+            "Every clip counts its ties from the same number, and the notes of a merge kept them.")
+        {
+            Find = doc => TiedNoteHits(doc, null),
+            Headline = "a merged tied note is not taken for a piece of another one",
+        },
+        new("TiedNotes.Legacy", 4, SoundChangeKind.Kept,
+            "tied-notes ample-legacy-v0.3.2 keeps the ties by number for one clip, as in ample 3.",
+            "The word the migration writes for a block that keeps its old sound."),
+        new("TruePeakFilter.LongFrom", 4, SoundChangeKind.Choice,
+            "A limiter with true-peak on holds the peaks between the samples of a bright sound under its ceiling, so it turns such a peak down up to about 1 dB more. "
+            + "In ample 3 it read them too low.",
+            "The filter that finds them was 16 samples long, too short for a sound with much above 15 kHz; it is 32 long now.")
+        {
+            Find = doc => WordHits(doc, TruePeakFilter.Word, false, "It counts the peaks between the samples: ample 4 finds more of them, so it turns a bright peak down a little more."),
+            Headline = "a limiter with true-peak on holds bright peaks under its ceiling",
+        },
+        new("TruePeakFilter.Legacy", 4, SoundChangeKind.Kept,
+            "true-peak-filter ample-legacy-v0.3.2 keeps the short filter of ample 3 for one limiter.",
+            "The word the migration writes for a block that keeps its old sound."),
+        new("VoicePeaks.KeepsFrom", 4, SoundChangeKind.Choice,
+            "A loud drum voice (drum-voice, and a drums block with a kit of voices) keeps its peaks up to the output of the block, so a higher level or gain is louder and no more distorted. "
+            + "In ample 3 every voice was cut at full scale first: the kick, the snare and the clap of the 909 lie there.",
+            "The voices were kept as 16-bit samples, which cannot be louder than full scale.")
+        {
+            Find = doc => WordHits(doc, VoicePeaks.Word, false, "It plays synthesized drum voices: one that is louder than full scale keeps its peaks in ample 4, ample 3 cut them."),
+            Headline = "a loud drum voice keeps its peaks",
+        },
+        new("VoicePeaks.Legacy", 4, SoundChangeKind.Kept,
+            "voice-peaks ample-legacy-v0.3.2 cuts every drum voice of one block at full scale, as in ample 3.",
+            "The word the migration writes for a block that keeps its old sound."),
+        new("KitDefaults.BalancedFrom", 4, SoundChangeKind.Choice,
+            "kit 909 without a name plays 909 balanced: the snare and the clap 6 dB and the hats 10 dB under the kick, so it makes a beat without a mixer. In ample 2 and 3 it played "
+            + "909 modern, with the kick far above the rest. kit 909 modern gives the kit of ample 2 and 3.",
+            "The voices of the 909 were set by their peak and not by how loud they are.")
+        {
+            Find = doc => [.. doc.Blocks.Where(b => !b.Skipped && AmpleVersions.OfBlock(b, AmpleVersions.Of(doc)) < KitDefaults.BalancedFrom && !ReferenceEquals(KitDefaults.Keep(b), b))
+                .Select(b => new SoundChangeHit(b.Name, b.Line + 1, true, "It plays the kit 909 without a name: in ample 4 that is 909 balanced, in ample 2 and 3 it was 909 modern."))],
+            Headline = "the kit 909 is in balance",
+        },
+        new("GapNotes.SilentFrom", 4, SoundChangeKind.Choice,
+            "An instrument begins no note in a bar in which it has no clip, so a clip that you delete from the middle is silent, "
+            + "also when it is the clip that gives the notes; what sounded before it rings out. "
+            + "In ample 3 a synth, a sampler and most others played the notes between two clips.",
+            "Those instruments got all the notes and never asked in which bars they play. A piano, a bass, a guitar and a gm did ask; a glide behind the gap still held "
+            + "their note through it, and the last strum of a guitar rang until the next one.")
+        {
+            Find = doc => WordHits(doc, GapNotes.Word, false, "It, or the clip that gives its notes, has a gap between the clips: ample 3 played or gave the notes that lie there, "
+                + "or held a note or a strum over it; ample 4 does not."),
+            Headline = "a bar without a clip is silent",
+        },
+        new("GapNotes.Legacy", 4, SoundChangeKind.Kept,
+            "gap-notes ample-legacy-v0.3.2 keeps the notes between two clips of one instrument, as in ample 3.",
+            "The word the migration writes for a block that keeps its old sound."),
+        new("InputPlaces.SongFrom", 4, SoundChangeKind.Choice,
+            "A sound that begins later is heard at its own bar behind a send, a crossfade or a vocoder without a placement, and so is everything behind it."
+            + " A key works at its own bars too: a kick that begins "
+            + "at bar 5 ducks from bar 5. In ample 3 an instrument at bar 5 was heard from bar 1 behind the send, and that kick ducked from bar 1.",
+            "The build laid every sound that went into the send, the crossfade or the vocoder, and every key, on the first frame of the block. "
+            + "A mixer, a bus and a send with a placement did put them on their bars.")
+        {
+            Find = doc => WordHits(doc, InputPlaces.Word, false, "It gets a sound or a key from another bar than its own first one: "
+                + "ample 3 played it from its first bar, ample 4 at the bar of the song where it lies."),
+            Headline = "a late sound stays late behind a send and as a key",
+        },
+        new("InputPlaces.Legacy", 4, SoundChangeKind.Kept,
+            "input-place ample-legacy-v0.3.2 lays the sounds of one send, crossfade or vocoder, or the key of one block, on its first bar, as in ample 3.",
+            "The word the migration writes for a block that keeps its old sound."),
         new("ClapRender.OfflineFrom", 4, SoundChangeKind.Choice,
             "A build tells a CLAP plugin that it renders. A plugin that knows this may take the time for a better sound, so it can sound a little different from ample 3 and from live play.",
             "The host of ample 3 told a CLAP plugin nothing, so it worked as if it played live.")
@@ -422,6 +507,9 @@ public static class SoundChanges
         new("ModuleSections.KeptFrom", 4, SoundChangeKind.None,
             "The sections of a block in a module go along when the module says ample 4.",
             "The version of the module file decides, so a song that migrates sounds the same; AMP2294 names what an older module leaves out."),
+        new("ModuleNames.OwnFrom", 4, SoundChangeKind.None,
+            "A formula in a module (notes riff.notes, cutoff 600 Hz + 3000 * sweep.level, kit synth:snap) names a block of the module when the module says ample 4.",
+            "The version of the module file decides, so a song that migrates sounds the same; AMP2300 names the block an older module takes from the song."),
         new("AmpleVersions.HelperBarsMeterFrom", 4, SoundChangeKind.Choice,
             "The notes of a midi-clip that a helper, a constant or a sum works out are counted in bars of the song's meter: 3 beats a bar in 3/4 and 6/8. That is so for a length (4bars), for "
             + "the steps in a helper and for written or baked notes there. Ample 3 counted 4 beats a bar there in every meter.",
@@ -450,6 +538,14 @@ public static class SoundChanges
         new("AmpleVersions.TimelineFrom", 4, SoundChangeKind.None,
             "A song can change its tempo and its meter later on (tempo 140 at 17, meter 7/8 at 9). An older song that says so is refused (AMP7132).",
             "New syntax: an older song that builds has one tempo and one meter, and both read as before."),
+        new("OverBarNotes.From", 4, SoundChangeKind.None,
+            "A note of a midi-clip may end after its bar (1:3:2:60:100); it plays as its tied pieces do. In an older song that is an error (AMP2012), as it was.",
+            "New syntax: an older song that builds has no such note, so it reads as before."),
+        new("AmpleVersions.QuoteRuleFrom", 4, SoundChangeKind.None,
+            "Inside quotes a backslash takes the next character along in every reader. An older song keeps the reading it had, where a comment after an "
+            + "escaped quote could stay in the text or a comment sign in the text could be taken out.",
+            "A migrated song sounds the same: the migration writes a comment that the old reading took out of a text as spaces, and refuses a song with "
+            + "another text that would read otherwise; it names the block and both readings."),
     ];
 
     /// <summary>Gets the constants that only repeat another one (<c>public const string Legacy = DrumKitCatalog.Legacy</c>), with the key of the one they repeat.</summary>
@@ -471,7 +567,7 @@ public static class SoundChanges
     /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (<see cref="SequencerBends.Resolver"/>), or null.</param>
     /// <param name="sfzOffsets">What it says about the SFZ files of a block (<see cref="SfzOffsets.Resolver"/>), or null.</param>
     /// <returns>One row per rule and block, in the order of the rules and the song.</returns>
-    public static IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> Rows(AmpleDocument doc, int to, Func<BlockNode, SongFacts, bool?>? sequenceBends = null,
+    public static IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> Rows(AmpleDocument doc, int to, SequenceAnswers? sequenceBends = null,
         Func<BlockNode, bool?>? sfzOffsets = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
@@ -481,6 +577,7 @@ public static class SoundChanges
             IReadOnlyList<SoundChangeHit> hits = change.Key switch
             {
                 "TiedBends.JoinsFrom" => TiedBendHits(doc, sequenceBends),
+                "TiedNotes.SamePitchFrom" => TiedNoteHits(doc, sequenceBends),
                 "SfzKeys.ControlFrom" => SfzKeyHits(doc, sfzOffsets),
                 _ => change.Find!(doc),
             };
@@ -626,17 +723,28 @@ public static class SoundChanges
         int version = AmpleVersions.Of(doc);
         SongFacts? song = null;
         List<SoundChangeHit> hits = [];
-        foreach (BlockNode block in doc.Blocks.Where(b => !b.Skipped && word.Types.Contains(b.Type) && !word.IsNew(b, version) && word.Differs(b)))
+        foreach (BlockNode block in doc.Blocks.Where(b => !b.Skipped && word.Types.Contains(b.Type) && !word.IsNew(b, version)))
         {
-            if (word.DiffersInSong?.Invoke(block, song ??= SongFacts.Of(doc)) != false) hits.Add(new SoundChangeHit(block.Name, block.Line + 1, certain, text));
+            if (word.Sounds(block, song ??= SongFacts.Of(doc) with { WritesText = true })) hits.Add(new SoundChangeHit(block.Name, block.Line + 1, certain, text));
         }
 
         return hits;
     }
 
+    // ample 4 (TiedNotes.SamePitchFrom): a clip of which a changed tie can be heard, or a sequencer with two notes of one number over a bar line in a gm channel
+    private static List<SoundChangeHit> TiedNoteHits(AmpleDocument doc, SequenceAnswers? sequences)
+    {
+        int version = AmpleVersions.Of(doc);
+        SongFacts song = SongFacts.Of(doc) with { WritesText = true, SequenceBends = sequences };
+        return [.. doc.Blocks.Where(b => !b.Skipped && !TiedNotes.Word.IsNew(b, version) && !ReferenceEquals(TiedNotes.Word.KeepLegacy(b, song), b)).Select(b =>
+            new SoundChangeHit(b.Name, b.Line + 1, false, b.Type == "sequencer"
+                ? "Two notes of a gm channel can have the same tie number: ample 3 struck the second again at the bar line, ample 4 lets it sound on."
+                : "Two of its notes can have the same tie number: ample 3 took the second for a piece of the first, ample 4 strikes it."))];
+    }
+
     // ample 4 (TiedBends.JoinsFrom): a clip or sequencer with a tied bend in its text, or a clip with any bend outside 4/4 (will change), or whose notes the song text does not
     // show (may change)
-    private static List<SoundChangeHit> TiedBendHits(AmpleDocument doc, Func<BlockNode, SongFacts, bool?>? sequenceBends)
+    private static List<SoundChangeHit> TiedBendHits(AmpleDocument doc, SequenceAnswers? sequenceBends)
     {
         int version = AmpleVersions.Of(doc);
         SongFacts song = SongFacts.Of(doc) with { SequenceBends = sequenceBends };

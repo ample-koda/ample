@@ -80,7 +80,7 @@ while condition max 128 { ... }
 
 ## 6. Recursion, fuel and limits
 
-* Recursion is allowed. Evaluation is bounded by **stack-depth**, **fuel** and **event/memory caps**, and by a guard on the real stack: a recursion that would run the native stack out ends with the stack-depth error (AMP5712). The C# evaluator runs every evaluation on its own thread with a fixed 32 MB stack, so a song inside its limits gives the same result on every OS and from every calling thread and the guard is only a last backstop. At most 1,000 constants read each other in a row (`let a = b`, `let b = c`); more gives AMP5712 too, in the browser as well. Going past any of them stops the evaluation with a diagnostic. The browser twin has a smaller stack, so a very deep recursion that Build evaluates can stop there with the same error.
+* Recursion is allowed. Evaluation is bounded by **stack-depth**, **fuel** and **event/memory caps**, and by a guard on the real stack: a recursion that would run the native stack out ends with the stack-depth error (AMP5712). The C# evaluator runs every evaluation on its own thread with a fixed 32 MB stack, so a song inside its limits gives the same result on every OS and from every calling thread and the guard is only a last backstop. At most 1,000 constants read each other in a row (`let a = b`, `let b = c`); more gives AMP5712 too, in the browser as well. A constant goes before a word of the note language with its name, also in another casing: `let major = 3` changes `scale(C, major)`, and `let c4 = 3` changes `set(pitch=C4)`. The song gets the warning `AMP2121` at the `let`. Going past any of them stops the evaluation with a diagnostic. The browser twin has a smaller stack, so a very deep recursion that Build evaluates can stop there with the same error.
 * Calls form a graph; strongly connected components are found once. A recursive component with no visible base case (no `if ... return` before the self call) would get a lint; that lint is not built. Tail calls are not optimized (v1).
 * **Fuel** is an abstract, deterministic unit (one per evaluated node, N per operator step, events weighted). Because it is abstract, C# and JS run out at the same instruction, so "fuel exhausted" is a reproducible language result. **Wall time is not deterministic**: it only ever produces an *environment failure* ("took too long on this machine"), never part of a take's identity.
 * Hierarchy: **server cap** (fixed, configuration only) > **project** policy (default) > **song** (`settings { limits { ... } }`, may raise or lower, never above the server cap, a raise is shown with a badge) > **local** annotation on a helper or loop (`@limits(stack-depth 8)`, may only tighten). `@limits { }` at song level is accepted as sugar for the `settings` block, so there is one place.
@@ -441,9 +441,9 @@ A record is a small immutable value with named fields: `let r = {steps: 3, label
 Three ways make text, and they share one rule for how a value reads as text.
 
 ```ample
-let a = "Bar " + 4                       # simple joining: "Bar 4"
-let b = "Gain: " + String(-6dB)          # explicit conversion: "Gain: -6dB"
-let c = sprintf("Bar %03d at %.1f%%", 4, 75.55)   # controlled formatting: "Bar 004 at 75.6%"
+let barText = "Bar " + 4                       # simple joining: "Bar 4"
+let gainText = "Gain: " + String(-6dB)          # explicit conversion: "Gain: -6dB"
+let filled = sprintf("Bar %03d at %.1f%%", 4, 75.55)   # controlled formatting: "Bar 004 at 75.6%"
 log sprintf("Generated %d notes", count(notes))
 ```
 

@@ -35,6 +35,28 @@ public enum FreezeLevel
 /// <param name="Origin">Where the value came from.</param>
 public sealed record SeedState(string Name, ulong Value, bool Locked, SeedOrigin Origin);
 
+/// <summary>What a request for variants made: the takes, in the order asked, and which of them had been discarded before and are candidates again because the
+/// person asked for them again.</summary>
+/// <param name="takes">The takes.</param>
+/// <param name="cameBack">The ids of the takes that came back.</param>
+public sealed class MadeVariants(IReadOnlyList<TakeRecord> takes, IReadOnlyList<string> cameBack) : IReadOnlyList<TakeRecord>
+{
+    /// <summary>Gets the takes that had been discarded and are candidates again.</summary>
+    public IReadOnlyList<string> CameBack { get; } = cameBack;
+
+    /// <inheritdoc/>
+    public int Count => takes.Count;
+
+    /// <inheritdoc/>
+    public TakeRecord this[int index] => takes[index];
+
+    /// <inheritdoc/>
+    public IEnumerator<TakeRecord> GetEnumerator() => takes.GetEnumerator();
+
+    /// <inheritdoc/>
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
 /// <summary>A variant of a block.</summary>
 /// <param name="TakeId">The take.</param>
 /// <param name="Index">Number within its request.</param>
@@ -178,6 +200,12 @@ public sealed class ControlService : IBuildControl
     public ValueTask SelectTakeAsync(string block, string takeId) => Bus.RunAsync("take.select", Json(new { block, takeId }), () =>
     {
         bank.GetTake(takeId);
+        // a clean-up that runs may have dropped it a moment ago: a chosen take is a take with its sound, or it is not chosen
+        if (!bank.ReviveIfWhole(takeId))
+        {
+            throw new AmpleException("AMP5223", $"The take {takeId} was removed by a clean-up and its sound is gone, so it cannot be selected. Render the block again.");
+        }
+
         Run(c =>
         {
             Exec(c, "INSERT OR REPLACE INTO c_selected (block, take_id) VALUES ($b, $t)", ("$b", block), ("$t", takeId));
@@ -188,7 +216,7 @@ public sealed class ControlService : IBuildControl
     });
 
     /// <summary>Makes <paramref name="count"/> takes of one block, each with its own seed derived from the master seed (<c>kind</c> is <c>variant</c>, <c>resing</c> or <c>rewrite</c>); asking again gives the same variants.</summary>
-    public async ValueTask<IReadOnlyList<TakeRecord>> RequestVariantsAsync(AmpleDocument doc, string block, int count, string kind = "variant", CancellationToken cancellationToken = default)
+    public async ValueTask<MadeVariants> RequestVariantsAsync(AmpleDocument doc, string block, int count, string kind = "variant", CancellationToken cancellationToken = default)
     {
         List<TakeRecord> made = [];
         await Bus.RunAsync("variants.request", Json(new { block, count, kind }), async () =>
@@ -207,7 +235,30 @@ public sealed class ControlService : IBuildControl
                 Run(c => Exec(c, "INSERT OR IGNORE INTO c_variants (block, take_id, idx, state) VALUES ($b, $t, $i, 'candidate')", ("$b", block), ("$t", result.TakeId), ("$i", i)));
             }
         }, cancellationToken).ConfigureAwait(false);
-        return made;
+        return await ComeBackAsync(block, made).ConfigureAwait(false);
+    }
+
+    // A variant the person discarded and now asks for again is a candidate again: the request returns it as made, so the list must not go on saying that it is
+    // discarded (owner, 2026-12-30). Only this act of the person does it; a build that writes the same content leaves the variant discarded. The discard stays in
+    // the black box, and the coming back is a record of its own: its start is written before the row changes, so a run that dies in between leaves an unfinished
+    // record that the black box shows. A row that somebody else changed after the look is not told as come back.
+    private async ValueTask<MadeVariants> ComeBackAsync(string block, List<TakeRecord> made)
+    {
+        const string Discarded = "SELECT take_id FROM c_variants WHERE block = $b AND take_id = $t AND state = 'discarded'";
+        const string Back = "UPDATE c_variants SET state = 'candidate' WHERE block = $b AND take_id = $t AND state = 'discarded' RETURNING take_id";
+        List<string> back = [];
+        foreach (string takeId in made.Select(t => t.TakeId).Distinct())
+        {
+            List<string> Rows(string sql) => Run(c => Query(c, sql, r => r.GetString(0), ("$b", block), ("$t", takeId)));
+            if (Rows(Discarded).Count == 0) continue;
+            await Bus.RunAsync("variants.back", Json(new { block, takeId, reason = "asked for again" }), () =>
+            {
+                back.AddRange(Rows(Back));
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+        }
+
+        return new MadeVariants(made, back);
     }
 
     /// <summary>Previews deterministic field changes without rendering or changing the song.</summary>
@@ -218,7 +269,9 @@ public sealed class ControlService : IBuildControl
     }
 
     /// <summary>Builds repeatable variants with only the chosen fields changed; the per-take plan records the effective values.</summary>
-    public async ValueTask<IReadOnlyList<TakeRecord>> RequestVariantsAsync(AmpleDocument doc, string block, int count, int startIndex, string kind, IReadOnlyList<string> fields, TemplateSpec template, CancellationToken cancellationToken = default)
+    public async ValueTask<MadeVariants> RequestVariantsAsync(
+        AmpleDocument doc, string block, int count, int startIndex, string kind, IReadOnlyList<string> fields,
+        TemplateSpec template, CancellationToken cancellationToken = default)
     {
         BlockNode node = doc.Blocks.FirstOrDefault(candidate => candidate.Name == block) ?? throw new AmpleException("AMP5261", $"There is no block named '{block}'.");
         IReadOnlyList<IReadOnlyList<VariantFieldChange>> changes = VariantFieldPlanner.Propose(masterSeed, node, template, count, startIndex, kind, fields);
@@ -240,7 +293,7 @@ public sealed class ControlService : IBuildControl
                 Run(c => Exec(c, "INSERT OR IGNORE INTO c_variants (block, take_id, idx, state) VALUES ($b, $t, $i, 'candidate')", ("$b", block), ("$t", result.TakeId), ("$i", i)));
             }
         }, cancellationToken).ConfigureAwait(false);
-        return made;
+        return await ComeBackAsync(block, made).ConfigureAwait(false);
     }
 
     /// <summary>Lists the variants of a block.</summary>

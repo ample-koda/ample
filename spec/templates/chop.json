@@ -118,6 +118,7 @@
       "name": "step-grid",
       "type": "text",
       "default": "beat",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "beat",

@@ -70,6 +70,16 @@ The song uses it with `use groove@1.0 as intro { kit kit/808  from chords.notes 
 - **Expansion.** Before a song is built each `use` becomes plain blocks named `<instance>/<block>` (nested instances: `outer/inner/block`). The tool expands in memory; the song file keeps the short `use`. `ample modules expand song.amplet` prints the result.
 - **Seeds.** A block's seed is derived from its name, so the seeds of an instance depend on the instance path: the same module used twice gives two different sets of seeds, each stable, and renaming an instance changes its seeds (like renaming a block).
 - **Parameters.** The use may set any declared parameter; the others keep their default. `$name` is replaced in parameter values only.
+- **Formulas.** From `ample 4` in the module file a formula names what a cable there names: a block of the module (`notes riff.notes |> transpose(12)`, `release max(pad.release, 100ms)`,
+  `cutoff 600 Hz + 3000 * sweep.level`, `kit synth:snap`), an input (`notes in.chords |> transpose(12)`) or an output of an instance inside it. A value that the song gives to a parameter
+  names blocks of the song; the default of the parameter names blocks of the module. A song reads an output of an instance in a formula too: `notes intro.tune |> transpose(12)`.
+  In a module file of `ample 1` to `ample 3` a formula looks for the block in the song, as it always did, and `AMP2300` says which one it reads. Write `ample 4` in the module file to
+  give it its own blocks; that changes other things in how the file is read too, so check the rest of the module then. Only the parameters of a block are filled in, in a song and in a
+  module: an option inside a section (`filter 1 { cutoff ... }`) follows no control (`AMP2295`), so a name there stays as written.
+- **Helpers and constants.** A module file may declare its own `helper`, `let`, `type` and `error`. From `ample 4` in the module file its formulas use those, also when the song has one with
+  the same name: each instance gets a copy of the ones it uses, named after the instance (`intro_lift`). A module does not use a helper, a constant or a block that only the song has:
+  that is `AMP2302`, which says what to write. An older module file uses those of the song, and `AMP2300` says so. A `type` or an `error` with the same text is one and the same for the song and
+  all its modules. When the text differs, the one of the module gets another name (`TooHigh_2`) and the warning `AMP2301`: code that compares `e.type` with a text sees that name.
 - **Versions.** `@1.0` asks for the same major version and a minor version that is not older; no `@` takes any. The versions and hashes that were used are pinned in `ample.lock` (a `modules` section); a changed module is AMP5328 until `ample lock update`.
 - **Not in a module:** placement (`at ... for ...`) works as written but cannot be moved by the use, and a module cannot read a block of the song except through its inputs.
 - **Diagnostics** (runtime): AMP5320 to AMP5328 are reported at the `use` line. The editor (parser) does not load modules; it accepts the shape of `use` and references to an instance.

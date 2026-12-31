@@ -33,17 +33,17 @@ public sealed class LiveKitFollowTests : IDisposable
 
     public void Dispose() => Directory.Delete(project, recursive: true);
 
-    private static AmpleDocument Parse(string blocks) =>
-        Parser.Parse("composition \"t\" { ample 3 tempo 120 master-seed 1 }\n\n" + blocks, Spec, new ParseOptions { RequireProjectLine = false });
+    private static AmpleDocument Parse(string blocks, int ample = 3, string takes = "") =>
+        Parser.Parse($"composition \"t\" {{ ample {ample} {takes} tempo 120 master-seed 1 }}\n\n" + blocks, Spec, new ParseOptions { RequireProjectLine = false });
 
     private static string Drums(string voice, string kit = "909") => "drums beat {\n  kit " + kit + "\n  pattern \"snare:X...............\"\n  " + voice + "\n}\n";
 
     private static string Voices(string snare) =>
         "drum-voice beat {\n  kit 808\n  pattern \"snare:X...............\"\n  voice snare {\n    preset 909-snare\n    " + snare + "\n  }\n}\n";
 
-    private LiveKit KitOf(string song)
+    private LiveKit KitOf(string song, int ample = 3, string takes = "")
     {
-        AmpleDocument doc = AmpleVersions.ForBuild(Parse(song));
+        AmpleDocument doc = AmpleVersions.ForBuild(Parse(song, ample, takes));
         return Assert.IsType<LiveKit>(LiveSounds.Make(LiveSounds.Choose(LiveTarget.Drums, doc, "beat", 0), new LiveSource(doc, Spec, project, Rate)));
     }
 
@@ -70,6 +70,25 @@ public sealed class LiveKitFollowTests : IDisposable
         int n = Math.Min(expected.Length, heard.Length);
         Assert.True(n > 8000, $"only {n} samples to compare");
         for (int i = 0; i < n; i++) Assert.True(expected[i] == heard[i], $"sample {i}: {expected[i]} and {heard[i]}");
+    }
+
+    [Fact]
+    public void A_pad_of_a_loud_voice_keeps_its_peaks_in_ample_4_and_is_cut_with_the_word_of_an_older_song()
+    {
+        const string old = VoicePeaks.Parameter + " " + VoicePeaks.Legacy + "\n  ";
+        static string Beat(string word, string voice) => "drum-voice beat {\n  " + word + "pattern \"snare:X...............\"\n  voice snare {\n    preset 909-snare\n    " + voice + "\n  }\n}\n";
+        static double Peak(float[] sound) => sound.Max(x => Math.Abs((double)x));
+        double soft = Peak(Hit(KitOf(Beat(string.Empty, "gain -12 dB"), 4))), loud = Peak(Hit(KitOf(Beat(string.Empty, "gain 12 dB"), 4)));
+        Assert.InRange(loud / soft, 15.6, 16.1);   // 24 dB
+        Assert.InRange(loud, 3, 8);
+        Assert.InRange(Peak(Hit(KitOf(Beat(old, "gain 12 dB"), 4))), 0.5, 1);
+        Assert.InRange(Peak(Hit(KitOf(Beat(string.Empty, "gain 12 dB")))), 0.5, 1);   // ample 3
+        // a block with a level of its own plays its voices rendered: they keep their peaks too
+        Assert.True(Peak(Hit(KitOf(Beat("gain -1 dB\n  ", "gain 12 dB"), 4))) > 1.5);
+        Assert.InRange(Peak(Hit(KitOf(Beat("gain -1 dB\n  ", "gain 12 dB")))), 0.5, 1);
+        // a take of 16 bits ends at full scale, so its pads do too (a pad is 0.5 dB over its take): of the song, and of the block alone
+        Assert.InRange(Peak(Hit(KitOf(Beat(string.Empty, "gain 12 dB"), 4, "takes 16"))), 0.5, 1.06);
+        Assert.InRange(Peak(Hit(KitOf(Beat("takes 16\n  ", "gain 12 dB"), 4))), 0.5, 1.06);
     }
 
     // the reference is the pattern's own twin (the take of a build), not another live kit
@@ -161,11 +180,11 @@ public sealed class LiveKitFollowTests : IDisposable
     {
         DrumVoiceSounds kept = new(300);
         int made = 0;
-        short[] Get(double ratio, ulong seed = 1) => kept.Get(new DrumVoiceSpec(Modes: [new DrumMode(ratio)]), Rate, seed, () =>
+        short[] Get(double ratio, ulong seed = 1) => kept.Get(new DrumVoiceSpec(Modes: [new DrumMode(ratio)]), Rate, seed, true, () =>
         {
             made++;
-            return new short[50];
-        });
+            return new VoiceSound(new short[50], 0);
+        }).Samples;
         short[] first = Get(1.5);
         Assert.Same(first, Get(1.5));   // another record with the same modes
         Assert.NotSame(first, Get(1.6));

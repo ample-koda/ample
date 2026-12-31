@@ -251,7 +251,7 @@ export function playKit({ kit, params, seed, sampleRate, firstBar, bars, activeB
           }
           let gain = shr15(Math.trunc((pieceVelocity * 3) / 4), region.gainQ15);
           if (hitLevel !== 0) gain = shr15(gain, gainQ15Wide(hitLevel / 100));
-          hits.push({ start: pieceAt, voice, samples, gain, pan: hitPan, polyphony: region.polyphony ?? 0, group: region.group ?? 0, offBy: region.offBy ?? 0 });
+          hits.push({ start: pieceAt, voice, samples, gain, wide: region.wide === true, pan: hitPan, polyphony: region.polyphony ?? 0, group: region.group ?? 0, offBy: region.offBy ?? 0 });
           if (hits.length > MAX_HITS) throw new Error('The drums have too many hits.');
         }
       }
@@ -285,7 +285,7 @@ export function playKit({ kit, params, seed, sampleRate, firstBar, bars, activeB
     }
     const length = cut >= 0 ? cut : h.samples.length, hitFade = cut >= 0 ? Math.min(fade, cut) : 0;
     if (h.start + length <= 0) continue;
-    const make = (gain) => ({ start: h.start, voice: h.voice, samples: h.samples, gain, length, fade: hitFade });
+    const make = (gain) => ({ start: h.start, voice: h.voice, samples: h.samples, gain, length, fade: hitFade, wide: h.wide });
     if (stereo) {
       left.push(make(shr15(h.gain, panGain(panTable.left, h.pan))));
       right.push(make(shr15(h.gain, panGain(panTable.right, h.pan))));
@@ -294,13 +294,14 @@ export function playKit({ kit, params, seed, sampleRate, firstBar, bars, activeB
   return { left, right, total, samplesPerBar };
 }
 
-/** One hit as 16-bit samples (MixHit): the first `length` samples at the gain, the last `fade` of them falling to nothing. */
+/** One hit as 16-bit samples (MixHit): the first `length` samples at the gain, the last `fade` of them falling to nothing. A wide hit (a loud drum voice) keeps what is over 16 bits. */
 export function mixHitSamples(hit) {
-  const n = Math.max(0, Math.min(hit.samples.length, hit.length)), out = new Int16Array(n);
+  const n = Math.max(0, Math.min(hit.samples.length, hit.length)), out = hit.wide ? new Int32Array(n) : new Int16Array(n);
   for (let step = 0; step < n; step++) {
     let v = shr15(hit.samples[step], hit.gain);
     if (hit.fade > 0 && step > n - hit.fade) v = Math.trunc((v * (n - step)) / hit.fade);
-    out[step] = clip16(Math.max(-(1 << 20), Math.min(1 << 20, v)));
+    v = Math.max(-(1 << 20), Math.min(1 << 20, v));
+    out[step] = hit.wide ? v : clip16(v);
   }
   return out;
 }

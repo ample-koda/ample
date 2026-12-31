@@ -1,5 +1,6 @@
 // "# ample-ignore CODE" says the person knows: the warnings and notes with that code on the line (a comment at its end) or on the next line (a comment line above, for a block header) are not shown.
 // An error is never silenced. The twin of Parser.Silenced of the server, for the checks that the browser does by itself. @ample:ignore-comments
+import { escapes } from './quotes.mjs';
 
 const IGNORE = /^#\s*ample-ignore\s+(.+)$/;
 const codesOf = (text) => text.split(/[\s,]+/).filter(Boolean).map((c) => c.toUpperCase());
@@ -8,7 +9,7 @@ const codesOf = (text) => text.split(/[\s,]+/).filter(Boolean).map((c) => c.toUp
 function commentOf(line) {
   let inString = false;
   for (let k = 0; k < line.length; k++) {
-    if (inString && line[k] === '\\') k++;
+    if (escapes(line, k, inString)) k++;
     else if (line[k] === '"') inString = !inString;
     else if (!inString && line[k] === '#' && !(k > 0 && /[A-Za-z0-9]/.test(line[k - 1]))) return line.slice(k);
   }

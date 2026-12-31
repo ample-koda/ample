@@ -1,0 +1,102 @@
+# What a new block writes, one line per block type: every option with a default, except those marked "unwritten" in spec/templates.
+# Read by NewBlockLinesTests, which says what to do when an option is not here.
+ace-music: solver lm_temperature lm_cfg_scale lm_top_p lm_top_k lm_seed seed channels math
+ai-voice: fit solver lm_temperature lm_cfg_scale lm_top_p lm_top_k lm_seed seed channels math
+ambience: enabled segment crossfade variation channels math
+arpeggiator: enabled rate pattern octaves gate ties
+autotune: enabled key speed amount humanize vibrato method channels crop math
+bass: set pattern gain humanize ties channels tuning math
+basskit: enabled drive voicing bass sub crop
+bitcrusher: enabled bits downsample mix channels crop
+bus: gains pan mutes solos inputs gain fader fader-curve mute solo channels
+choir: voices spread channels
+chop: slices sensitivity gap step gate fit repeat crop
+chord: enabled type inversion
+chorus: enabled depth period mix channels crop
+click: accent per_beat
+compressor: envelope enabled threshold ratio attack release makeup reduction knee mode keyFilter channels crop
+convolution: enabled ir mix predelay length level normalize channels crop math
+crossfade: start length shape channels
+curve: value unit
+cut: enabled loop channels crop
+deesser: envelope enabled model drive frequency threshold ratio channels crop
+delay-llama: enabled vowel voice mouth glide vibrato vibrato_rate breath unison detune spread attack decay sustain release echo leveler limit gain character
+delay: enabled time sync feedback mix channels crop
+denoise: enabled reduction sensitivity noise learn learn_from channels optimize crop math
+distortion: enabled drive mode oversample tone level mix channels crop
+drum-voice: pattern bars steps swing humanize nudge channels math
+drums: kit pattern bars steps swing humanize nudge feel channels math
+duck: enabled depth release pattern channels crop
+eq: rounding enabled low mid high low_hz high_hz channels crop
+fade: enabled direction start length shape channels crop
+filter: rounding enabled type slope cutoff resonance drive gain vowel lfo_rate lfo_depth lfo_shape channels crop
+fire: enabled threshold direction note velocity length gap
+flanger: enabled depth period feedback mix channels crop
+follow: enabled band baseline baseline_window attack release normalize curve range unit threshold hold
+galactic: enabled replace brightness detune bigness mix crop
+gate: envelope enabled threshold attack hold release channels crop
+gm: file bank program channel gain limiter engine level ties channels meter math
+granular: enabled grain density scatter pitch channels crop math
+guitar: strum steps voicing stagger gain humanize channels tuning math
+import-amplet: tempo
+import-audio: loop crossfade_curve fingerprint channels math
+join: enabled seconds beats channels
+limiter: enabled ceiling release lookahead channels crop
+lyrics: lang timing first5s
+macro: enabled engine harmonics timbre morph decay colour pitch-env timbre-env morph-env chord-set mode output voices velocity tune octave gain math
+map: enabled in_low in_high out_low out_high unit invert limit smooth
+marbles: enabled model rate t-bias jitter deja-vu deja-vu-on length spread x-bias steps scale range root voices gate velocity
+master: limiter target channels tail
+mda-dx10: enabled preset attack decay release coarse fine mod-init mod-decay mod-sustain mod-release mod-velocity vibrato octave tune waveform mod-thru lfo-rate gain math
+mda-epiano: enabled preset decay release hardness treble modulation lfo-rate sensitivity width polyphony tune detune overdrive rounding gain math
+mda-leslie: enabled speed lo-width lo-throb hi-width hi-depth hi-throb crossover output rotor-speed crop
+mda-loudness: enabled loudness output link crop
+mda-piano: enabled decay release hardness velocity-hardness muffle velocity-muffle sensitivity width polyphony tune detune stretch rounding gain math
+mda-subsynth: enabled type level tune dry threshold release crop
+meter: enabled channels crop
+miauw: enabled voice say attack decay meow resonance bend vibrato vibratoDelay speed chorus noise poly glide gain math
+midi-clip: ppq melody-lengths scale bars pressure_events
+midi-humanize: enabled velocity timing meter ties
+midi-render: file bank program gain limiter engine track ties channels meter math
+midi: track bars limiter channels meter
+mixer: gains pan mutes solos inputs fader fader-curve channels
+modal: enabled model voices legato velocity contour bow bow-timbre bow-speak blow flow blow-timbre strike mallet strike-timbre geometry brightness damping position space fm serial low-cut gain math
+normalize: enabled mode peak loudness limit max_gain channels crop math
+opl: enabled preset gain ties
+orbitkick: enabled drop shape start finish threshold mix crop math
+pan: enabled pan channels model angle turn crop
+peq: enabled band1_type band1_hz band1_gain band1_q band1_enabled band2_type band2_hz band2_gain band2_q band2_enabled band3_type band3_hz band3_gain band3_q band3_enabled band4_type band4_hz band4_gain band4_q band4_enabled band5_type band5_hz band5_gain band5_q band5_enabled band6_type band6_hz band6_gain band6_q band6_enabled channels crop
+phaser: enabled stages period mix channels crop
+physical: enabled model voices release pressure reed noise vibrato vibrato-rate pickup sustain stiffness jet jet-reflection end-reflection breath-sustain legato glide breath-attack noise-delay noise-fade aperture blow-position lip slide softness breath-cutoff tonehole vent fipple-pitch fipple-gain blow-pitch bow-pressure bow-position body detune mic coupling instrument energy decay objects tune modulation crossfade vowel preset hardness position stick size resonance gain tuning math
+piano: set velocity gain humanize ties channels tuning math
+pitch: enabled semitones method decay threshold hold mix quality channels crop math
+plugin-effect: tail gain
+plugin-instrument: tail gain
+quantize: enabled grid strength lengths meter
+reverb: rounding enabled size decay mix channels crop
+reverse: enabled channels crop
+rewind: enabled sound fade hardness blend smear brake curve end channels crop math
+ringmod: enabled preset frequency follow ratio shape mix wobble_rate wobble_depth crop math
+sampler: enabled root mode ties release gain channels math
+scorer: limit
+scratch: enabled pattern depth mix channels crop
+send: levels channels
+sequencer: gain channels math
+shift: enabled seconds beats channels crop
+silence: length
+speech: engine voice mode duration_policy text rate fit_max_rate pitch_hz pitch_range lead_trim pause_scale brightness tuning level gain reference_midi reference_hz math
+splitter: channels
+stretch: enabled speed channels crop
+strum: enabled spread direction loose ties
+synth: enabled wave attack decay sustain release detune cutoff gain ties channels math
+talkbox: wet dry swap quality gain level limit ceiling enabled crop math
+tape: enabled input tilt shape flutter flutter-speed bias head-bump head-frequency output dust crop
+tracker: subsong start repeats end placements tail tempo speed pitch varispeed ticks profile interpolation ramping separation seed play instrument missing plugins gain channels
+transpose: enabled semitones
+tremolo: enabled mode rate sync depth shape pattern phase law width channels crop
+trim: enabled threshold gap sections padding fadein fadeout crop math
+variants: count vary channels
+vocoder: bands low high attack release width sibilance shift mix gain math
+voice-clone: model language auto_detect channels
+volume: enabled gain fader fader-curve left_gain right_gain linked left right mono channels crop
+width: enabled width channels crop

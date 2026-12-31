@@ -3,6 +3,11 @@ using System.Globalization;
 
 namespace Ample.Language;
 
+/// <summary>What a host that knows the project says about the rows of a sequencer: true or false, or null when they cannot be read.</summary>
+/// <param name="Bends">Whether they hold a bent note over a bar line.</param>
+/// <param name="Ties">Whether the notes of a gm channel that go on over a bar line sound different in the two readings of <see cref="TiedNotes"/>.</param>
+public sealed record SequenceAnswers(Func<BlockNode, SongFacts, bool?> Bends, Func<BlockNode, SongFacts, bool?> Ties);
+
 /// <summary>
 /// What an upgrade step may know about the whole song, so that a migration writes a legacy word only where the migrated song would otherwise sound different
 /// (owner, 2026-12-07): the meter, and which samplers can get a note tied over a bar line. Without facts (a single block) a step writes its word, which is
@@ -18,6 +23,7 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// <returns>The facts.</returns>
     public static SongFacts Of(ProjectInfo? project, IReadOnlyList<BlockNode> blocks) => new(project?.BeatsPerBar ?? 4.0, blocks)   // song-clock-ok: as above, of the composition line
     {
+        Version = AmpleVersions.Of(project),
         Bars = clip => ClipBars.Of(project, clip),
         Tempo = project?.Tempo ?? 120,   // song-clock-ok: the facts are those of the composition line
         Clock = SongClock.Of(project, 44100),
@@ -48,14 +54,17 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// <summary>Gets the bars of a clip in the meters of the song; null when only the first meter is known (<see cref="BeatsPerBar"/>).</summary>
     public Func<BlockNode, ClipBars>? Bars { get; init; }
 
+    /// <summary>Gets the version the song is written for: that of a block without one of its own (<see cref="AmpleVersions.OfBlock"/>); 0, an old one, when it is not known.</summary>
+    public int Version { get; init; }
+
     /// <summary>Gets the tempo of the song.</summary>
     public double Tempo { get; init; } = 120;
 
     /// <summary>
-    /// Gets what a host that knows the project says about a sequencer: whether its rows hold a bent note over a bar line (<see cref="TiedBends"/>), also when they are in a
-    /// file; null when they cannot be read. Without it a sequencer with a file may hold one.
+    /// Gets what a host that knows the project says about a sequencer, also when its rows are in a file: whether they hold a bent note over a bar line (<see cref="TiedBends"/>) and
+    /// whether the ties of a gm channel sound different (<see cref="TiedNotes"/>). Without it a sequencer with a file may do both.
     /// </summary>
-    public Func<BlockNode, SongFacts, bool?>? SequenceBends { get; init; }
+    public SequenceAnswers? SequenceBends { get; init; }
 
     /// <summary>
     /// Gets what a host that knows the project says about a block that names SFZ files: whether a <c>&lt;control&gt;</c> of one of them moves its keys (<see cref="SfzKeys"/>); null when
@@ -79,11 +88,21 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     public IReadOnlySet<string> Helpers { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Whether a note pipeline of the song can read the piece of a tied note (a <c>;tie=</c> mark): a clip that writes one, or notes from a file (a notes file or
+    /// Whether a note pipeline of the song can read the piece of a tied note (<see cref="TiedNotes.MayTie"/>): a clip that writes one, or notes from a file (a notes file or
     /// a MIDI file) that the song text does not show.
     /// </summary>
-    public bool MayHaveTiedPieces => Blocks.Any(b => b.Type == "midi" || (b.Type == "midi-clip" && b.Parameters.Any(p => p.Name is "file" or "notes-file"
-        || (p.Name == "notes" && p.Value.Contains(";tie=", StringComparison.Ordinal)))));
+    public bool MayHaveTiedPieces => HasTiedPieces(TiedNotes.MayTie);
+
+    /// <summary>
+    /// The same for a step from ample 1, which wrote its word up to 0.3.2 only where it saw the mark <c>;tie=</c>. A build keeps to that: another word would give the block another take, and
+    /// in a module of ample 1 another sound. A text that is migrated gets the word for a tie in the ninth field too.
+    /// </summary>
+    internal bool HadTiedPieces => HasTiedPieces(HadTie);
+
+    private bool HadTie(string notes) => WritesText ? TiedNotes.MayTie(notes) : notes.Contains(";tie=", StringComparison.Ordinal);
+
+    private bool HasTiedPieces(Func<string, bool> tied) => Blocks.Any(b => b.Type == "midi" || (b.Type == "midi-clip" && b.Parameters.Any(p => p.Name is "file" or "notes-file"
+        || (p.Name == "notes" && tied(p.Value)))));
 
     /// <summary>
     /// The facts of a parsed song with everything its blocks can read: its helpers and constants, its components, the files it imports and its module instances. Every question about a
@@ -99,11 +118,34 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
         return facts with
         {
             DeclarationsMayBend = facts.DeclarationsMayBend || components.Any(c => c.Text.Contains("bend", StringComparison.OrdinalIgnoreCase)),
-            DeclarationsMayTie = facts.DeclarationsMayTie || components.Any(c => c.Text.Contains("tie", StringComparison.OrdinalIgnoreCase)),
+            DeclarationsMayTie = facts.DeclarationsMayTie || components.Any(c => TiedNotes.MayTie(c.Text)),
             UnseenMayTie = doc.Uses.Count > 0 || (doc.ComponentImports.Count > 0 && doc.ImportedComponents.Count == 0),
             Declarations = doc.HelperTable,
+            PlayedNotes = PlayedNotesOf(doc),
             ReadsElsewhere = doc.ComponentImports.Count > 0 || doc.Uses.Count > 0,
         };
+    }
+
+    /// <summary>
+    /// Gets the notes a pipeline of a midi-clip makes, as compact text, or null where they are not known here: it reads a file, the clock or a module, or it has a problem. The
+    /// pipelines are worked out at the first question, so a song without one that is asked about costs nothing.
+    /// </summary>
+    internal Func<BlockNode, string?>? PlayedNotes { get; init; }
+
+    private static Func<BlockNode, string?> PlayedNotesOf(AmpleDocument doc)
+    {
+        Lazy<IReadOnlyDictionary<string, FlowEntry>> flow = new(() => NoteFlow.Analyze(
+            doc.Blocks,
+            (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture),   // song-clock-ok: a pipeline counts seconds in the tempo of the composition line, as the parser does
+            NotePipeline.HardCap,   // the parse of the song has refused more than its own limit already
+            readFile: null,
+            midiSource: _ => null,   // a MIDI file is not read here: what reads it has a problem, so it is not known
+            masterSeed: doc.Project?.MasterSeed ?? 0,
+            helpers: doc.HelperTable,
+            beatsPerBar: doc.Project?.BeatsPerBar ?? 4.0,   // song-clock-ok: as in the parser, the bars of each clip follow
+            version: AmpleVersions.Of(doc),
+            bars: b => ClipBars.Of(doc.Project, b)));
+        return clip => flow.Value.GetValueOrDefault(clip.Name) is { Result: { Errors.Count: 0, Dynamic: false, Tainted: false } made, StageIssues.Count: 0 } ? made.Notes : null;
     }
 
     /// <summary>
@@ -214,10 +256,10 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     }
 
     // the answer per clip (and beats of the bar, which a copy of these facts can change): a song of thousands of blocks asks it once per block, mostly of the same clip
-    private readonly ConcurrentDictionary<(BlockNode Clip, bool LegacyLengths, bool OffBeat, double Beats), bool> clipTies = new();
+    private readonly ConcurrentDictionary<(BlockNode Clip, bool LegacyLengths, bool OffBeat, double Beats, bool WritesText), bool> clipTies = new();
 
     private bool ClipMayTie(BlockNode clip, bool legacyLengths, bool offBeat) =>
-        clipTies.GetOrAdd((clip, legacyLengths, offBeat, BeatsPerBar), static (key, facts) => facts.ReadClipTies(key.Clip, key.LegacyLengths, key.OffBeat), this);
+        clipTies.GetOrAdd((clip, legacyLengths, offBeat, BeatsPerBar, WritesText), static (key, facts) => facts.ReadClipTies(key.Clip, key.LegacyLengths, key.OffBeat), this);
 
     // the notes of a clip as compact text (bar:beat:beats:...): a note that ends after the bar it starts in is cut at the bar line
     // offBeat: only a note (or a saved tied piece) that starts after the first beat of its bar counts
@@ -250,7 +292,7 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
 
             if (offBeat && beat == 0) continue;
             if (beat + beats > BeatsPerBar + 1e-9) return true;
-            if (token.Contains(";tie=", StringComparison.Ordinal)) return true;   // a piece written with its tie id (the form a cut note is saved in)
+            if (HadTie(token)) return true;   // a piece written with its tie id (the form a cut note is saved in)
         }
 
         return false;

@@ -16,6 +16,9 @@ public sealed partial class FuseChainVoice
     /// <summary>Gets how this voice's own live blocks are made again, by block.</summary>
     internal Dictionary<string, Maker> Makers { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets what was turned in this tree, for the branches that come into it later (Pulse), or null.</summary>
+    internal TreeTurns? Turns { get; init; }
+
     /// <summary>Gets this voice and every voice under it: mixer and send inputs, keys, shared and late branches.</summary>
     /// <returns>The voices, each once.</returns>
     internal IReadOnlyList<FuseChainVoice> Tree()
@@ -51,14 +54,21 @@ public sealed partial class FuseChainVoice
         foreach (FuseChainVoice v in Tree())
         {
             if (v.SourceBlock != block || (v.input is PlacedInput placed ? placed.Inner : v.input) is not InstrumentInput played) continue;
-            if (make(played) is not ISeekableInstrument fresh || !played.Renote(fresh)) return false;
-            if (notes is not null) played.Notes = notes;
+            if (make(played) is not ISeekableInstrument fresh) return false;
+            lock (newTwins)
+            {
+                if (!played.Renote(fresh)) return false;
+                if (notes is not null) played.Notes = notes;
+            }
+
             any = true;
         }
 
         if (any) HearSoon(block);
         return any;
     }
+
+    private readonly Lock newTwins = new();   // new notes and new values come from two threads; the playing thread takes no lock for them
 
     // whether a synth 2.0 in this tree follows a key made from the block: its key take would stay the old one, so the tree is made again
     private bool FollowedBy(string block) =>
@@ -110,19 +120,43 @@ public sealed partial class FuseChainVoice
         IReadOnlyList<InstrumentInput> places = PlacesOf(block);
         if (places.Count == 0) return false;
         List<(InstrumentInput Place, IStreamingInstrument Twin)> made = [];
-        foreach (InstrumentInput place in places)
+        while (true)
         {
-            if (make(place, place.Instrument) is not { } fresh) return false;
-            made.Add((place, fresh));
-        }
+            made.Clear();
+            byte[]?[] notes = [.. places.Select(p => p.Notes)];
+            foreach (InstrumentInput place in places)
+            {
+                if (make(place, place.Instrument) is not { } fresh) return Unheard(0);
+                made.Add((place, fresh));
+            }
 
-        foreach ((InstrumentInput place, IStreamingInstrument twin) in made)
-        {
-            if (!place.Retune(twin)) return false;
+            lock (newTwins)
+            {
+                // new notes came in while the twins were made: these have the old ones, so they are made again
+                if (places.Where((p, i) => !ReferenceEquals(p.Notes, notes[i])).Any())
+                {
+                    Unheard(0);
+                    continue;
+                }
+
+                for (int i = 0; i < made.Count; i++)
+                {
+                    if (!made[i].Place.Retune(made[i].Twin)) return Unheard(i);
+                }
+
+                break;
+            }
         }
 
         HearSoon(block);
         return true;
+
+        // a twin that no place takes is closed: one of speech goes on working out its take otherwise
+        bool Unheard(int first)
+        {
+            foreach ((_, IStreamingInstrument twin) in made.Skip(first)) (twin as IDisposable)?.Dispose();
+            return false;
+        }
     }
 
     /// <summary>The places where an instrument plays live in this tree (any thread but the audio thread).</summary>
@@ -187,6 +221,7 @@ public sealed partial class FuseChainVoice
     /// <returns>False when the block runs nowhere live, or a place under the top cannot take these values while it plays.</returns>
     internal bool Turn(BlockNode node, Func<string, string> values, string channelMode)
     {
+        Turns?.Keep(node, values, channelMode);   // first: a branch that is made meanwhile finds it
         bool any = false;
         foreach (FuseChainVoice v in Tree())
         {
@@ -208,8 +243,13 @@ public sealed partial class FuseChainVoice
             if (StreamingEffects.WithPlaces(() => make(node, values, channelMode), out PlacesAhead ahead) is not { } fresh) return false;
             // under the top the branches are lined up by their look-ahead: a turn that changes it needs the tree made again
             Stage? now = Array.Find(Volatile.Read(ref v.stages), s => s.Block == node.Name);
-            if (now is null || (v != this && now.Effect.LatencyFrames != fresh.LatencyFrames)) return false;
-            any |= v.RetuneWhenKnown(node.Name, fresh, ahead, () => FuseBranch.MarkHot(Branches(), [node.Name]));
+            if (now is null || (v != this && now.Effect.LatencyFrames != fresh.LatencyFrames))
+            {
+                Unused(fresh);   // made and not handed over
+                return false;
+            }
+
+            any |= v.RetuneWhenKnown(node.Name, fresh, ahead, () => FuseBranch.MarkHot(Branches(), [node.Name]), TurnNotHeard);
         }
 
         if (any) HearSoon(node.Name);
@@ -218,6 +258,18 @@ public sealed partial class FuseChainVoice
 
     // the turns that wait for their running counts, by block
     private readonly Dictionary<string, WaitingTurn> waitingTurns = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gets or sets who is told that a turn is not heard (the block, and why): the running counts of its twin are not worked out any further, so the block
+    /// plays on as it was. Set on the top voice; called on another thread.
+    /// </summary>
+    internal Action<string, string>? TurnNotHeard { get; set; }
+
+    /// <summary>How long a twin waits for counts of which no further place is worked out, in milliseconds; a count that comes nearer is waited for.</summary>
+    internal static int StandStillMs { get; set; } = 30_000;
+
+    // closes a twin that is never handed over
+    private static void Unused(IStreamingEffect twin) => (twin as IDisposable)?.Dispose();
 
     /// <summary>A twin that is worked out, and the newest one that came meanwhile.</summary>
     private sealed class WaitingTurn
@@ -229,27 +281,45 @@ public sealed partial class FuseChainVoice
     /// Retunes a block once the running counts of its new twin reach the place that is heard; until then the block plays on as it was. While a value is
     /// dragged the twin that is worked out is heard when it is ready, and then the newest one: the ones between are left out.
     /// </summary>
-    private bool RetuneWhenKnown(string block, IStreamingEffect fresh, PlacesAhead ahead, Action heard)
+    /// <remarks>
+    /// The twin is handed to the audio thread only when its counts are known there: a twin whose counts are not walks from the last known place in its first
+    /// buffer, on the audio thread (late in a long song that is minutes of sound). When they will not come (a count that threw, counts that stand still, a
+    /// block that left the chain) the turn is given up: the block plays on as it was and <paramref name="notHeard"/> is told why.
+    /// </remarks>
+    private bool RetuneWhenKnown(string block, IStreamingEffect fresh, PlacesAhead ahead, Action heard, Action<string, string>? notHeard = null)
     {
         bool Known(PlacesAhead counts) => counts.Reach(Own(Interlocked.Read(ref lastFrame)));
         WaitingTurn mine = new();
+        // a twin that is not handed over is closed, after the lock is left: closing one with a host of its own can take a while, and a turn on the
+        // thread of the window takes the same lock
+        IStreamingEffect? unused = null;
+        bool? done = null;
         lock (waitingTurns)
         {
             if (Known(ahead))
             {
                 waitingTurns.Remove(block);
-                return Retune(block, fresh);
+                done = Retune(block, fresh);
+                if (done == false) unused = fresh;
             }
-
-            if (Array.FindIndex(Volatile.Read(ref stages), s => s.Block == block) < 0) return false;
-            if (waitingTurns.TryGetValue(block, out WaitingTurn? waiting))
+            else if (Array.FindIndex(Volatile.Read(ref stages), s => s.Block == block) < 0)
             {
-                waiting.Next = (fresh, ahead);
-                return true;
+                (done, unused) = (false, fresh);
             }
-
-            waitingTurns[block] = mine;
+            else if (waitingTurns.TryGetValue(block, out WaitingTurn? waiting))
+            {
+                unused = waiting.Next?.Fresh;   // never heard: the newer turn goes in its place
+                waiting.Next = (fresh, ahead);
+                done = true;
+            }
+            else
+            {
+                waitingTurns[block] = mine;
+            }
         }
+
+        if (unused is not null) Unused(unused);
+        if (done is { } answer) return answer;
 
         async Task Later()
         {
@@ -257,25 +327,76 @@ public sealed partial class FuseChainVoice
             while (true)
             {
                 now.Ahead.Ask();
-                long until = Environment.TickCount64 + 30_000;   // a hang limit: the twin then walks there itself
-                while (!Known(now.Ahead) && Environment.TickCount64 < until) await Task.Delay(5).ConfigureAwait(false);
-                bool more;
-                lock (waitingTurns)
+                long seen = now.Ahead.Done, least = long.MaxValue, until = Environment.TickCount64 + StandStillMs;
+                string? gaveUp = null;
+                while (gaveUp is null && !Known(now.Ahead))
                 {
-                    if (waitingTurns.GetValueOrDefault(block) != mine) return;   // a turn that had to wait for nothing went before it
-                    Retune(block, now.Fresh);
-                    more = mine.Next is not null;
-                    if (mine.Next is { } next) (now, mine.Next) = (next, null);
-                    else waitingTurns.Remove(block);
+                    // it comes nearer when fewer places are still to come: a long song takes its time. Places that come while the song runs on as fast
+                    // do not bring it nearer, and would be waited for without an end
+                    long behind = now.Ahead.Behind(Own(Interlocked.Read(ref lastFrame)));
+                    if (behind < least) (least, seen, until) = (behind, now.Ahead.Done, Environment.TickCount64 + StandStillMs);
+                    if (now.Ahead.Fault is { } fault) gaveUp = "its running counts could not be worked out (" + fault + ")";
+                    else if (Array.FindIndex(Volatile.Read(ref stages), s => s.Block == block) < 0) gaveUp = "the block is not in the chain any more";
+                    else if (Environment.TickCount64 >= until)
+                    {
+                        gaveUp = now.Ahead.Done == seen ? "its running counts stand still" : "its running counts do not catch up with the song";
+                    }
+                    else await Task.Delay(5).ConfigureAwait(false);
                 }
 
-                heard();
+                bool more, passed;
+                IStreamingEffect? left = null, never = null;
+                lock (waitingTurns)
+                {
+                    passed = waitingTurns.GetValueOrDefault(block) != mine;   // a turn that had to wait for nothing went before it
+                    if (passed) (left, never, more) = (now.Fresh, mine.Next?.Fresh, false);
+                    else
+                    {
+                        // a twin that is not handed over is closed: one with a thread or a host of its own (a plugin effect) must not wait for the collector
+                        if (gaveUp is not null || !Retune(block, now.Fresh)) left = now.Fresh;
+                        more = mine.Next is not null;
+                        if (mine.Next is { } next) (now, mine.Next) = (next, null);
+                        else waitingTurns.Remove(block);
+                    }
+                }
+
+                if (left is not null) Unused(left);
+                if (never is not null) Unused(never);
+                if (passed) return;
+                if (gaveUp is null) heard();
+                else notHeard?.Invoke(block, gaveUp);
                 if (!more) return;
             }
         }
 
-        // fire-and-forget-ok: it only waits and hands the twin over; nothing in it throws
-        _ = Later();
+        async Task Told()
+        {
+            try
+            {
+                await Later().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // whatever a twin throws: the block must take the next turn, and the person hears that this one is not heard
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                IStreamingEffect? never = null;
+                lock (waitingTurns)
+                {
+                    if (waitingTurns.GetValueOrDefault(block) == mine)
+                    {
+                        waitingTurns.Remove(block);   // else every later turn of the block waits behind this one for good
+                        never = mine.Next?.Fresh;
+                    }
+                }
+
+                LiveFault.Tell("The turn of " + block + " is not heard", ex);
+                notHeard?.Invoke(block, ex.GetType().Name + ": " + ex.Message);
+                if (never is not null) Unused(never);
+            }
+        }
+
+        // fire-and-forget-ok: it only waits and hands the twin over; what it throws is told
+        _ = Told();
         return true;
     }
 }

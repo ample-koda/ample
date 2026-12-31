@@ -20,10 +20,10 @@ public sealed class TextDialog : Window
         ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "Chrome");
         SetResourceReference(ForegroundProperty, "Text");
-        TextBlock head = new() { Text = intro, Margin = new Thickness(12, 10, 12, 6), TextWrapping = TextWrapping.Wrap };
+        TextBlock head = new() { Text = UserFolderText.InText(intro), Margin = new Thickness(12, 10, 12, 6), TextWrapping = TextWrapping.Wrap };
         TextBox body = new()
         {
-            Text = text,
+            Text = UserFolderText.InText(text),   // Copy gives the text as it is
             IsReadOnly = true,
             FontFamily = new FontFamily("Cascadia Mono, Consolas"),
             FontSize = 12,

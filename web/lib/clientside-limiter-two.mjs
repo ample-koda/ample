@@ -8,6 +8,7 @@ import { curvePerSample } from './curve-reader.mjs';
 import { readLimiter, sectionsOfText, refuseRange } from './effect-sections.mjs';
 import { mixLane } from './clientside-delay-two.mjs';
 import { truePeakLevels } from './true-peak.mjs';
+import { truePeakTaps } from './sound-words.mjs';
 import { reductionControl } from './clientside-compressor-two.mjs';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -114,8 +115,8 @@ export async function limiterWithSections(audio, params, keyAudio, signal, tempo
   const mix = mixLane(s.mix, samplesPerBar, rate, firstBar, length, 10000);
   const n = audio.channels.length > 1 ? 2 : 1, input = audio.channels.slice(0, n);
   const window = Math.round(lookaheadMs * rate / 1000), ramp = clamp(Math.round(s.attackMs * rate / 1000), 1, Math.max(1, window));
-  // the detector runs on past the end over silence by the look-ahead (and the 8 samples the true peak reads ahead), as the live twin does (LimiterTwo.Process)
-  const total = length + (s.listen ? 0 : window + (s.truePeak ? 8 : 0));
+  // the detector runs on past the end over silence by the look-ahead (and the half filter the true peak reads ahead), as the live twin does (LimiterTwo.Process)
+  const taps = truePeakTaps(params), total = length + (s.listen ? 0 : window + (s.truePeak ? taps / 2 : 0));
   const sound = input.map((channel) => {
     const out = new Float64Array(total);
     for (let i = 0; i < length; i++) {
@@ -142,7 +143,7 @@ export async function limiterWithSections(audio, params, keyAudio, signal, tempo
   const toFloat = (x) => x.map((channel) => Float32Array.from(channel, (v) => clamp(v, -1, 1)));
   const meter = new Float64Array(length);
   if (s.listen) return { sampleRate: rate, channels: toFloat(source), reduction: reductionControl(meter, rate) };
-  const level = source.map((x) => (s.truePeak ? truePeakLevels(x, s.oversample) : x.map(Math.abs)));
+  const level = source.map((x) => (s.truePeak ? truePeakLevels(x, s.oversample, taps) : x.map(Math.abs)));
   const state = released(s, level, n, total, ceiling, releaseMs, rate);
   const applied = new Float64Array(length).fill(1), out = [];
   for (let c = 0; c < n; c++) {

@@ -27,7 +27,13 @@ public sealed class CatWindow : Window
     private readonly LlamaWindow.StripView strip;
     private readonly Button sing = new() { Content = "▶ Sing", Padding = new Thickness(12, 3, 12, 3), MinWidth = 90 };
     private readonly ProgressBar buildBar = new() { Width = 70, Height = 6, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
-    private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260 };
+    private readonly Controls.PathTextBlock status = new()
+    {
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(10, 0, 0, 0),
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        MaxWidth = 260,
+    };
     private readonly ComboBox preset = new() { MinWidth = 150 };
     private readonly ComboBox voice = new() { MinWidth = 100 };
     private readonly ComboBox says = new() { MinWidth = 100 };

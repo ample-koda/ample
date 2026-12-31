@@ -3,6 +3,6 @@ under CC0 1.0 Universal: you may copy, change, use and share them for any purpos
 https://creativecommons.org/publicdomain/zero/1.0/legalcode
 
 The code in this folder (build.mjs, lib/, src/, tools/, test/) is under the MIT License of the repository (see LICENSE in the root).
-The files in vendor/ keep their own licences (see vendor/NOTICE.md).
+The highlighter that the build puts in site/vendor/ keeps its own licences (see web/vendor/NOTICE.md in the root).
 
 The names AMPLE and Koda and their logos are not part of this: please do not use them to name a product that is derived from this project.

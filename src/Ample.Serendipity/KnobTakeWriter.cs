@@ -149,7 +149,7 @@ public static class KnobTakeWriter
         // than its own time (CurveBars.Late): the move is written where it was heard
         int origin = CurveBars.Origin(doc, node), lap = lane.Points[^1].Lap;
         double late = CurveBars.Late(doc, node);
-        double heard = node.Parts.Count > 0 ? CurveBars.Length(doc, node) + 1 : double.PositiveInfinity;
+        double heard = node.Parts.Count > 0 ? CurveBars.Length(doc, node) + 1 + ClipWindow.Hidden(node) : double.PositiveInfinity;
         double reached = double.NegativeInfinity;
         List<KnobMove> moves = [];
         foreach (KnobPoint p in lane.Points.Where(p => p.Lap == lap))

@@ -28,7 +28,7 @@ public sealed partial class SequencerView : UserControl
     private readonly WrapPanel tabs = new() { Margin = new Thickness(6, 4, 6, 2) };
     private readonly TextBlock barsText = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0), MinWidth = 52 };
     private readonly TextBlock statusText = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock errorText = new() { Margin = new Thickness(8, 4, 8, 4), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+    private readonly Controls.PathTextBlock errorText = new() { Margin = new Thickness(8, 4, 8, 4), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private readonly ProgressBar buildBar = new() { Width = 90, Height = 6, Margin = new Thickness(8, 0, 0, 0), IsIndeterminate = false, Visibility = Visibility.Collapsed };
     private readonly Button playSong, playPattern, stop;
     private readonly ScrollViewer playlistScroll;

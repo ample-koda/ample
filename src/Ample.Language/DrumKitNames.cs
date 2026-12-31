@@ -58,6 +58,18 @@ public static partial class DrumKitCatalog
     /// <param name="value">The value, without quotes.</param>
     public static bool IsTableKit(string? value) => KitOf(value) is not null;
 
+    /// <summary>One voice of a built-in kit as a <c>source</c> names it: <c>909.kick</c>, or with the name of its sounds <c>909 modern.kick</c>.</summary>
+    /// <param name="value">The value, without quotes.</param>
+    /// <returns>The kit with its name, and the voice; null when the value is no voice of a built-in kit.</returns>
+    public static (string Kit, string Voice)? VoiceOf(string? value)
+    {
+        string text = value ?? string.Empty;
+        int dot = text.LastIndexOf('.');
+        if (dot <= 0 || KitOf(text[..dot]) is not { } kit) return null;
+        string voice = text[(dot + 1)..].Trim().ToLowerInvariant();
+        return Names[kit].Voices.Contains(voice, StringComparer.Ordinal) ? (text[..dot], voice) : null;
+    }
+
     /// <summary>The built-in kit a value starts with, or null.</summary>
     /// <param name="value">The value, without quotes.</param>
     public static string? KitOf(string? value)
@@ -202,17 +214,52 @@ public static partial class DrumKitCatalog
         return new KitChoice(name, version ?? defaultVersion);
     }
 
+    /// <summary>A <c>source</c> of a voice section with the name its kit played in ample N written out: <c>909</c>, or a voice of it (<c>909.kick</c>).</summary>
+    /// <param name="value">The value as written.</param>
+    /// <param name="ample">The ample N of the block.</param>
+    /// <returns>The value for the current version.</returns>
+    public static string ExplicitSource(string value, int ample)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string bare = value.Trim().Trim('"').Trim();
+        return VoiceOf(bare) is { } one ? value.Replace(bare, Explicit(one.Kit, ample) + "." + one.Voice, StringComparison.Ordinal) : Explicit(value, ample);
+    }
+
+    /// <summary>A voice map (<c>kick:808/kick; crash:909/crash</c>) with the name each kit played in ample N written out: the folder before the last slash of each rule.</summary>
+    /// <param name="value">The value as written.</param>
+    /// <param name="ample">The ample N of the block.</param>
+    /// <param name="asWritten">True for the step from ample 1, which leaves a text it cannot read whole to the step from ample 3 (<see cref="KitDefaults"/>).</param>
+    /// <returns>The value for the current version.</returns>
+    public static string ExplicitMap(string value, int ample, bool asWritten = false)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return string.Join(';', value.Split(';').Select(rule =>
+        {
+            int colon = rule.IndexOf(':', StringComparison.Ordinal), slash = rule.LastIndexOf('/');
+            return colon <= 0 || slash <= colon ? rule : rule[..(colon + 1)] + Explicit(rule[(colon + 1)..slash], ample, asWritten) + rule[slash..];
+        }));
+    }
+
     /// <summary>
     /// The value an <c>ample N</c> block meant, written out for the current version: the name (and the version, when it differs) that N played where the value writes
     /// none, so the sound stays the same. Any other value comes back as it is.
     /// </summary>
     /// <param name="value">The value as written (quotes kept).</param>
     /// <param name="ample">The ample N of the block.</param>
-    public static string Explicit(string value, int ample)
+    /// <param name="asWritten">True for the step from ample 1, which leaves a text it cannot read whole to the step from ample 3 (<see cref="KitDefaults"/>).</param>
+    public static string Explicit(string value, int ample, bool asWritten = false)
     {
         ArgumentNullException.ThrowIfNull(value);
         string bare = value.Trim().Trim('"').Trim();
-        if (KitOf(bare) is not { } kit || Reference(bare, ample) is not { Warnings.Count: 0 } then || Reference(bare) is not { } now || then.Key == now.Key) return value;
+        if (KitOf(bare) is not { } kit || Reference(bare, ample) is not { } then || Reference(bare) is not { } now) return value;
+        if (then.Warnings.Count > 0)
+        {
+            // a text that no version can read whole was left as it is, so it played the default of ample 3: that sound is written out when ample 4 has another
+            KitReference played = Reference(bare, AsWrittenUpTo)!;
+            return asWritten || played.Key == now.Key ? value : value.Replace(bare, Text(played), StringComparison.Ordinal);
+        }
+
+        if (then.Key == now.Key) return value;
         KitNameTable table = Names[kit];
         string rest = bare[kit.Length..].TrimStart();
         if (rest.Length > 0 && rest[0] != '{') return value;   // a written name with no version: its default version is the same in every N today
@@ -224,5 +271,19 @@ public static partial class DrumKitCatalog
 
         string replaced = written + (rest.Length > 0 ? " " + rest : string.Empty);
         return value.Replace(bare, replaced, StringComparison.Ordinal);
+    }
+
+    /// <summary>The last version whose default a text plays that cannot be read whole (<c>909 vintage</c>, <c>909 { version 7 }</c>) in a song older than ample 4.</summary>
+    public const int AsWrittenUpTo = 3;
+
+    // a reference with every name written, and a version where it is not the one of the name now
+    private static string Text(KitReference kit)
+    {
+        KitNameTable table = Names[kit.Kit];
+        string Of(KitChoice c) => c.Name + (c.Version == table.DefaultVersion(c.Name, AmpleVersions.Current) ? string.Empty : " { version " + c.Version + " }");
+        string voices = string.Join("  ", kit.Voices.Select(v => v.Voice + " " + Of(v.Choice)));
+        bool plain = kit.Choice.Version == table.DefaultVersion(kit.Choice.Name, AmpleVersions.Current);
+        string inside = string.Join("  ", new[] { plain ? string.Empty : "version " + kit.Choice.Version, voices }.Where(t => t.Length > 0));
+        return kit.Kit + " " + kit.Choice.Name + (inside.Length > 0 ? " { " + inside + " }" : string.Empty);
     }
 }

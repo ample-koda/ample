@@ -486,6 +486,14 @@ public sealed partial class SongDocument
         }
 
         /// <inheritdoc/>
+        public void ResetStrip(RackRow row, bool pan)
+        {
+            if (row.Mixer is not { } mixer) return;
+            string parameter = MixChannels.Name(pan ? "pan" : "gain", mixer.Lane + 1);
+            if (!song.RefusesReset(mixer.Block, parameter, (pan ? "Pan of " : "Volume of ") + row.Name)) SetStrip(row, pan, 0);
+        }
+
+        /// <inheritdoc/>
         public void KnobMenu(RackRow row, bool pan, FrameworkElement at)
         {
             if (row.Mixer is not { } mixer) return;
@@ -893,7 +901,7 @@ public sealed partial class SongDocument
             if (row.Kind == RackRowKind.Channel) return row.Text;
             if (row.Clip is not { } clip || shownOf?.Blocks.FirstOrDefault(b => b.Name == clip) is not { } node) return string.Empty;
             string own = node.Parameters.LastOrDefault(p => p.Name == "notes")?.Value.Trim().Trim('"') ?? string.Empty;
-            if (own.Length > 0) return char.IsAsciiDigit(own[0]) && !own.Contains("|>", StringComparison.Ordinal) ? own : string.Empty;
+            if (own.Length > 0) return char.IsAsciiDigit(own[0]) && !own.Contains("|>", StringComparison.Ordinal) ? ClipWindow.Seen(shownOf.Project, node)!.Trim().Trim('"') : string.Empty;
             return RollBake.WrittenNotes(shownOf, clip)?.Text ?? string.Empty;
         }
 

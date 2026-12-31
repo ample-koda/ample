@@ -24,6 +24,19 @@ public sealed class DrumLineActionsTests
         }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   # a waltz")]
+    [InlineData("   # not meter 4/4")]
+    public void A_song_in_3_4_has_twelve_steps_in_a_bar_also_with_a_comment_behind_its_composition_line(string comment)
+    {
+        string song = "composition \"x\" { ample 2  tempo 120  meter 3/4  master-seed 1 }" + comment + "\ndrums d {\n  kit ample-circuit\n  pattern kick:x...x...x...\n}\n";
+        LineAction expand = Assert.Single(LineActions.At(song, 3), x => x.Id == "drums.expand");
+        string expanded = LineActions.Apply(song, expand);
+        Assert.Matches(@"\n    kick +x\.\.\. x\.\.\. x\.\.\.\n", expanded);
+        Assert.Matches(@"\n    # +1 +2 +3\n", expanded);   // no fourth beat
+    }
+
     [Fact]
     public void The_separator_action_switches_between_spaces_and_bars()
     {

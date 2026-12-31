@@ -103,6 +103,7 @@
       "name": "loop-count",
       "type": "text",
       "default": "exact",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "exact",
@@ -114,6 +115,7 @@
       "name": "helper-bars",
       "type": "text",
       "default": "meter",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "meter",
@@ -122,9 +124,18 @@
       "doc": "How many beats a bar has where a helper, a constant or a sum works out the notes: for a length (shift(2 * 4bars)), for the steps in a helper (bars, repeat) and for notes written or baked there. meter: those of the song's meter (the default from ample 4). ample-legacy-v0.3.2: four beats in every meter, as ample 3 counted. In 4/4 the two are the same."
     },
     {
+      "name": "offset",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "-2bars",
+      "doc": "Where in the clip its notes start, in whole bars. -2bars: the first two bars of the notes are hidden and stay in the text, and the clip begins with the third. A note that begins in a hidden bar is not heard, also when it sounds on. Loops and pipelines are worked out first. Empty: at the start of the clip."
+    },
+    {
       "name": "placements",
       "type": "text",
       "default": "continue",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "continue",
@@ -151,6 +162,7 @@
       "name": "bends",
       "type": "text",
       "default": "joined",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "joined",
@@ -243,6 +255,7 @@
       "name": "open-length",
       "type": "text",
       "default": "content",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "content",
@@ -254,6 +267,7 @@
       "name": "note-steps",
       "type": "text",
       "default": "exact",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "exact",
@@ -265,12 +279,37 @@
       "name": "long-notes",
       "type": "text",
       "default": "full",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "full",
         "ample-legacy-v0.3.2"
       ],
       "doc": "How long a note of the melody sounds when it is longer than what is left of its bar. full: as long as it says, at most to the end of the clip or its loop (the default from ample 4). ample-legacy-v0.3.2: it stops at the bar line, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "tied-notes",
+      "type": "text",
+      "default": "same-pitch",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "same-pitch",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Which piece of a tied note goes on with an earlier one and is not struck. same-pitch: one with the same tie number, pitch and channel as a piece that ends where it starts (the default from ample 4). ample-legacy-v0.3.2: every piece whose number was seen before, also of another pitch, as in ample 3. It is heard where clips with ties are merged and go to a choke input or a plugin. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "A bar between two clips of this block in which it has no clip. silent: it gives no notes there, so nothing that reads them plays (the default from ample 4). ample-legacy-v0.3.2: the notes of that bar are given, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

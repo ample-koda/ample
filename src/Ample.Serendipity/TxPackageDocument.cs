@@ -113,7 +113,7 @@ public sealed record TxOverview(string File, IReadOnlyList<string> Summary, IRea
 public sealed class TxPackageDocument : UserControl, IStudioDocument, IBinaryViewer
 {
     private readonly AudioPlayer player = new();
-    private readonly TextBlock status = new() { Margin = new Thickness(10, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(10, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>Initializes a new instance of the <see cref="TxPackageDocument"/> class.</summary>
     /// <param name="path">The full path of the package.</param>

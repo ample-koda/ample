@@ -18,6 +18,9 @@ namespace Ample.Storage.Backup;
 /// </summary>
 public sealed class BackupStore
 {
+    // what SQLite keeps beside a database: the write-ahead log and its index, and the journal of a database that is not in that mode
+    private static readonly string[] Journals = ["-wal", "-shm", "-journal"];
+
     /// <summary>The most files one backup may list (a manifest from outside is refused above it).</summary>
     public const int MaxEntries = 1_000_000;
 
@@ -365,9 +368,18 @@ public sealed class BackupStore
         return new RestorePlan(replace, add, remove);
     }
 
-    /// <summary>Puts a backup into an existing project: files are replaced or added, files that are not in the backup are moved to <c>.ample/tmp/restore-trash-*</c>. Used only by <see cref="RestoreInPlaceAct"/>.</summary>
+    /// <summary>How long a restore into a project waits for a writer of the history (a seam for tests).</summary>
+    internal int HistoryWaitMs { get; init; } = 30000;
+
+    /// <summary>
+    /// Puts a backup into an existing project: files are replaced or added, files that are not in the backup are moved to <c>.ample/tmp/restore-trash-*</c>, and
+    /// so are the journals of a database that is replaced. Used only by <see cref="RestoreInPlaceAct"/>. It has the lock of the history for all of it.
+    /// </summary>
     internal void RestoreInPlace(string idOrPrefix, string projectRoot)
     {
+        // The database of the history is one of the files that are replaced: wait for whoever writes it, and hold every writer off until all files are in place.
+        // Taken before the plan is made, so what the plan saw is what is replaced. AMP5204 when it stays busy; nothing was changed then.
+        using IDisposable history = Ample.Storage.History.HistoryLock.Take(projectRoot, HistoryWaitMs);
         BackupManifest m = Get(idOrPrefix);
         RestorePlan plan = PlanRestoreInPlace(m.Id, projectRoot);
         string trash = Path.Combine(projectRoot, ".ample", "tmp", "restore-trash-" + clock.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
@@ -381,7 +393,42 @@ public sealed class BackupStore
 
         foreach (BackupEntry e in m.Entries.Where(e => plan.Replace.Contains(e.Path) || plan.Add.Contains(e.Path)))
         {
-            CopyVerified(e, Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, e.Path));
+            string to = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, e.Path);
+            List<(string Kept, string From)> moved = [];
+            if (e.Path.EndsWith(".db", StringComparison.Ordinal))
+            {
+                // The journals of a database are never in a backup (the backup is made of a database that is whole). The ones of the database that is replaced
+                // belong to that one: left beside the new file, SQLite reads them against it. They go with the other things that the backup does not hold
+                foreach (string journal in Journals.Where(j => File.Exists(to + j)))
+                {
+                    string kept = Path.Combine(trash, (e.Path + journal).Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+                    File.Move(to + journal, kept, true);
+                    moved.Add((kept, to + journal));
+                }
+            }
+
+            try
+            {
+                CopyVerified(e, to);
+            }
+            catch
+            {
+                // the old database still stands (a copy is put in place whole or not at all): it gets its journals back
+                foreach ((string kept, string from) in moved)
+                {
+                    try
+                    {
+                        File.Move(kept, from, true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // the error of the copy is the one to tell; the journal stays in the folder of the restore
+                    }
+                }
+
+                throw;
+            }
         }
     }
 

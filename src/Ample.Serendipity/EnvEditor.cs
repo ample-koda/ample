@@ -11,6 +11,9 @@ public sealed class EnvEditor : FrameworkElement
     private const double Reach = 18;
     private (double A, double D, double S, double R) values = (5, 300, 80, 200);
     private int dragging = -1;
+    private Point pressedOn;
+    private Vector beside;   // from the middle of the handle to where it was grabbed
+    private bool moved;
     private (double A, double D, double S, double R) pressed;   // the values before the press
 
     /// <summary>Initializes a new instance of the <see cref="EnvEditor"/> class.</summary>
@@ -22,6 +25,12 @@ public sealed class EnvEditor : FrameworkElement
 
     /// <summary>Raised on release with the new attack, decay, sustain and release.</summary>
     public event Action<(double A, double D, double S, double R)>? Commit;
+
+    /// <summary>Raised while a handle is dragged, with the values it shows.</summary>
+    public event Action<(double A, double D, double S, double R)>? Moving;
+
+    /// <summary>Raised when a drag ends where it began: nothing is written.</summary>
+    public event Action? Returned;
 
     /// <summary>Sets the values (not while dragging).</summary>
     /// <param name="attack">Attack in ms.</param>
@@ -80,12 +89,21 @@ public sealed class EnvEditor : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        Point pt = e.GetPosition(this);
+        Press(e.GetPosition(this));
+        if (dragging >= 0) CaptureMouse();
+    }
+
+    /// <summary>A press takes the handle that is near it.</summary>
+    /// <param name="pt">The place on the graph.</param>
+    internal void Press(Point pt)
+    {
         double top = 20, h = ActualHeight - top - 4;
         (double X, double Y)[] p = EnvShape.Points(ActualWidth, h, values.A, values.D, values.S, values.R);
         dragging = EnvShape.Hit(p, pt.X, pt.Y - top, Reach);
+        if (dragging >= 0) beside = new Vector(pt.X - p[dragging].X, pt.Y - top - p[dragging].Y);
         pressed = values;
-        if (dragging >= 0) CaptureMouse();
+        pressedOn = pt;
+        moved = false;
         InvalidateVisual();
     }
 
@@ -93,22 +111,45 @@ public sealed class EnvEditor : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (dragging < 0) return;
-        Point pt = e.GetPosition(this);
+        Drag(e.GetPosition(this));
+    }
+
+    /// <summary>The handle that is held goes along.</summary>
+    /// <param name="pt">The place on the graph.</param>
+    internal void Drag(Point pt)
+    {
+        if (dragging < 0 || (!moved && pt == pressedOn)) return;   // the capture of the mouse tells of a move that is none
+        moved = true;
         double top = 20, h = ActualHeight - top - 4;
-        values = EnvShape.Drag(dragging, pt.X, pt.Y - top, ActualWidth, h, values);
+        // the handle keeps the distance it was grabbed at; back where it was pressed it has its values of before
+        values = pt == pressedOn ? pressed : EnvShape.Drag(dragging, pt.X - beside.X, pt.Y - top - beside.Y, ActualWidth, h, values);
         InvalidateVisual();
+        Moving?.Invoke(values);
     }
 
     /// <inheritdoc />
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        LetGo();
+    }
+
+    /// <summary>The handle is let go.</summary>
+    internal void LetGo()
+    {
         if (dragging < 0) return;
         dragging = -1;
         ReleaseMouseCapture();
-        Commit?.Invoke(values);
+        Ended();
         InvalidateVisual();
+    }
+
+    // written only when a value is another one; a recording keeps a movement that came back
+    private void Ended()
+    {
+        if (values != pressed || (moved && KnobTape.IsOpen)) Commit?.Invoke(values);
+        else if (moved) Returned?.Invoke();
+        moved = false;
     }
 
     /// <summary>Something else took the mouse (a menu, another window): the turn ends here, and what was turned is written.</summary>
@@ -118,7 +159,7 @@ public sealed class EnvEditor : FrameworkElement
         base.OnLostMouseCapture(e);
         if (dragging < 0) return;
         dragging = -1;
-        if (values != pressed) Commit?.Invoke(values);
+        Ended();
         InvalidateVisual();
     }
 }

@@ -10,6 +10,8 @@ public sealed class WaveEditor : FrameworkElement
     private const double Radius = 14;
     private IReadOnlyList<double> values = [];
     private int dragging = -1;
+    private string pressed = string.Empty;
+    private double beside;   // the value under the pointer minus the point's, at the grab
 
     /// <summary>Initializes a new instance of the <see cref="WaveEditor"/> class.</summary>
     public WaveEditor()
@@ -71,26 +73,41 @@ public sealed class WaveEditor : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        Point p = e.GetPosition(this);
+        if (Press(e.GetPosition(this))) CaptureMouse();
+        InvalidateVisual();
+    }
+
+    /// <summary>A press takes the point that is near, or makes one.</summary>
+    /// <param name="p">The place.</param>
+    /// <returns>True when a point is held.</returns>
+    internal bool Press(Point p)
+    {
         dragging = WavePoints.Hit(values, p.X, p.Y, ActualWidth, ActualHeight, Radius);
         if (dragging < 0)
         {
             values = WavePoints.Insert(values, p.X / Math.Max(1, ActualWidth), WavePoints.ValueAt(p.Y, ActualHeight));
             Commit?.Invoke(WavePoints.Format(values));
-            InvalidateVisual();
-            return;
+            return false;
         }
 
-        CaptureMouse();
-        InvalidateVisual();
+        pressed = WavePoints.Format(values);
+        beside = WavePoints.ValueAt(p.Y, ActualHeight) - values[dragging];
+        return true;
     }
 
     /// <inheritdoc />
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        Drag(e.GetPosition(this));
+    }
+
+    /// <summary>The point that is held follows the pointer, at the distance it was grabbed at.</summary>
+    /// <param name="p">The place.</param>
+    internal void Drag(Point p)
+    {
         if (dragging < 0) return;
-        values = WavePoints.Move(values, dragging, WavePoints.ValueAt(e.GetPosition(this).Y, ActualHeight));
+        values = WavePoints.Move(values, dragging, WavePoints.ValueAt(p.Y, ActualHeight) - beside);
         InvalidateVisual();
     }
 
@@ -98,10 +115,16 @@ public sealed class WaveEditor : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        LetGo();
+    }
+
+    /// <summary>The point is let go.</summary>
+    internal void LetGo()
+    {
         if (dragging < 0) return;
         dragging = -1;
         ReleaseMouseCapture();
-        Commit?.Invoke(WavePoints.Format(values));
+        if (WavePoints.Format(values) != pressed) Commit?.Invoke(WavePoints.Format(values));
         InvalidateVisual();
     }
 

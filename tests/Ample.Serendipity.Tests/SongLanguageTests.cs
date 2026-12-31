@@ -16,7 +16,7 @@ public sealed class SongLanguageTests
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
-    private static SongLanguage Make() => new(Spec, t => Parser.Parse(t, Spec));
+    private static SongLanguage Make() => new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
 
     // the 1-based line and column of the first match of a piece of text (the column of an offset inside it)
     private static (int Line, int Col) At(string text, string piece, int offset = 0)
@@ -40,6 +40,8 @@ public sealed class SongLanguageTests
         CodeCompletion reverb = Assert.Single(items, i => i.Kind == "block-type" && i.Label == "reverb");
         Assert.StartsWith("reverb reverb {\n", reverb.Insert, StringComparison.Ordinal);
         Assert.EndsWith("}", reverb.Insert, StringComparison.Ordinal);
+        Assert.Contains("  decay 60%\n", reverb.Insert, StringComparison.Ordinal);
+        Assert.DoesNotContain("curves", reverb.Insert, StringComparison.Ordinal);   // an option marked unwritten: not a line of a new block
         Assert.Equal(1, start);
     }
 
@@ -131,7 +133,7 @@ public sealed class SongLanguageTests
     public void One_text_is_parsed_once_for_several_questions()
     {
         int parses = 0;
-        SongLanguage language = new(Spec, t => { parses++; return Parser.Parse(t, Spec); });
+        SongLanguage language = new(Spec, t => { parses++; return Parser.Parse(t, Spec); }, () => new ParseOptions());
         (int line, int col) = At(Song, "from space.audio", 6);
         language.Definition(Song, line, col);
         language.References(Song, line, col);

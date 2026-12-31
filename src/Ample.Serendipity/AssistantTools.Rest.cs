@@ -92,19 +92,10 @@ public sealed partial class AssistantTools
     {
         string text = Song(path).Text;
         BlockNode block = Parse(text).Blocks.FirstOrDefault(b => b.Name == name) ?? throw new ArgumentException($"There is no block '{name}'.");
-        string[] lines = text.ReplaceLineEndings("\n").Split('\n');
-        StringBuilder own = new();
-        int depth = 0;
-        bool opened = false;
-        for (int i = Math.Max(0, block.Line - 1); i < lines.Length; i++)
-        {
-            own.AppendLine(lines[i]);
-            depth += lines[i].Count(c => c == '{') - lines[i].Count(c => c == '}');
-            opened |= lines[i].Contains('{', StringComparison.Ordinal);
-            if (opened && depth <= 0) break;
-        }
-
-        return own + "\n" + Impact(path, name);
+        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');   // as the parser counts them
+        // the parser knows where the block ends (a brace in a text or a comment is none); one that is never closed runs to the end
+        int last = block.CloseLine < 0 ? lines.Length - 1 : block.CloseLine;
+        return string.Join('\n', lines[block.Line..(last + 1)]) + "\n\n" + Impact(path, name);
     }
 
     private string FileText(string path, int offset)
@@ -149,7 +140,7 @@ public sealed partial class AssistantTools
         string relative = "notes/ai-findings/" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..4] + ".md";
         string target = InCopy(relative);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.WriteAllText(target, text, new UTF8Encoding(false));
+        Ample.Audio.IO.ProjectText.Write(target, text);
         return "Written to " + relative + " in your copy; the person gets it with the proposal.";
     }
 

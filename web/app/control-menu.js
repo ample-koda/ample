@@ -4,7 +4,7 @@ import { openThingMenu, toast, wireThingMenu } from './ui.js';
 import { readOnly } from './store.js';
 import { liveMenu } from './menu-options.js';
 import * as learn from './midi-learn.js';
-import { createCurve, editCurve, hasCurve, noCurveReason, removeCurve } from './automation-actions.js';
+import { createCurve, editCurve, hasCurve, keptValue, noCurveReason, removeCurve } from './automation-actions.js';
 import { showBlockSource } from './open-block.js';
 import { copiedValue, pasteable } from '../lib/control-values.mjs';
 
@@ -33,6 +33,7 @@ export function controlItems(control) {
   const { target = null, unit = '', element, defaultValue = null, noCurve = null, learnTarget = target, block = target?.block ?? null } = control, steered = Boolean(control.disabled);
   const off = steered || readOnly(), moved = steered ? 'A control moves this value, so it is not set here.' : '';
   const curve = target && hasCurve(target), why = target ? noCurveReason(target) : null, isDefault = defaultValue !== null && Math.abs(control.value() - defaultValue) < 1e-9;
+  const kept = keptValue(target, control.label);
   const automation = !target ? (noCurve ? [{ label: 'Create automation clip', disabled: true, reason: noCurve, fn: () => {} }] : []) : curve ? [
     { label: 'Edit automation…', fn: () => editCurve(target), disabled: steered, reason: moved, edits: true },
     { label: 'Remove automation', fn: () => removeCurve(target), disabled: steered, reason: moved, edits: true },
@@ -45,8 +46,8 @@ export function controlItems(control) {
     { label: 'Copy value', fn: () => { copied = { value: control.value(), unit }; navigator.clipboard?.writeText(copiedValue(copied)).catch(() => {}); } },
     { label: 'Paste value', disabled: steered || !pasteable(copied, unit), edits: true, reason: steered ? moved : !copied ? 'Copy a value first' : !pasteable(copied, unit)
       ? `The copied value is in ${copied.unit || 'no unit'}` : '', info: copied && pasteable(copied, unit) ? copiedValue(copied) : undefined, fn: () => control.set(copied.value) },
-    ...(control.reset || defaultValue !== null ? [{ label: 'Reset to default', hint: 'Alt+click', disabled: steered || isDefault, edits: true,
-      reason: steered ? moved : isDefault ? 'It is at its default already' : '', fn: () => (control.reset ? control.reset() : control.set(defaultValue)) }] : []),
+    ...(control.reset || defaultValue !== null ? [{ label: 'Reset to default', hint: 'Alt+click', disabled: steered || Boolean(kept) || isDefault, edits: true,
+      reason: steered ? moved : kept || (isDefault ? 'It is at its default already' : ''), fn: () => (control.reset ? control.reset() : control.set(defaultValue)) }] : []),
     ...(block ? [{ label: 'Show in the song text', fn: () => showBlockSource(block) }] : []),
   ];
 }

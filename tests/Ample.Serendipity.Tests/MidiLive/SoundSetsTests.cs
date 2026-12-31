@@ -345,7 +345,7 @@ public sealed class SoundSetsTests : IDisposable
         KeptPart PartOf(string set) => new(LiveTarget.Melody, null, [new KeptNote(0, 1, 60, 100)], [], 0, 4, false) { Sound = new TakenSound("harm", "harm", null) { SetPath = set } };
         TakeOrigin oa = new("C:/p/a.amplet", a, Parse), ob = new("C:/p/b.amplet", b, Parse);
         TakeSounds sounds = new(0) { SetOrigin = p => p == "C:/p/a.amplet" ? oa : ob };
-        TakeWritten written = new TakeWriter(Parse, Spec).Write(text, [PartOf("C:/p/a.amplet"), PartOf("C:/p/b.amplet")], null, false, 2, null, sounds);
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(text, [PartOf("C:/p/a.amplet"), PartOf("C:/p/b.amplet")], null, false, 2, null, sounds);
         Assert.Null(written.Error);
         Assert.Equal(2, written.Brought.Count);
         Assert.Equal(2, written.Brought.Select(x => x.Name).Distinct().Count());

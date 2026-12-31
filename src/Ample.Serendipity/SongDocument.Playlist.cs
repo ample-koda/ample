@@ -78,13 +78,13 @@ public sealed partial class SongDocument
     {
         playlist.LevelOf = mixer.LevelOfLane;
         playlist.TextRevision = () => Revision;
-        playlist.PartChanged += (block, part, at, length) =>
-            ApplyEdit((doc, t) => TimelineEdits.WithPart(doc, t, block, part, at, length), $"{block} now plays from bar {at} for {length} bar(s).");
-        playlist.PartRemoveRequested += (block, part) =>
-            ApplyEdit((doc, t) => TimelineEdits.WithoutPart(doc, t, block, part), $"Removed clip {part + 1} of {block}.");
+        playlist.SongNow = () => Model;
+        playlist.Said += Say;
+        playlist.PartChanged += MoveClip;
+        playlist.PartRemoveRequested += RemoveClip;
         playlist.TimingRequested += AskClipTiming;
         playlist.ClipSplitRequested += (block, part, bar) =>
-            ApplyEdit((doc, t) => TimelineClipEdits.Split(doc, t, block, part, bar), $"Split clip {part + 1} of {block} at bar {bar}.");
+            ApplyEdit((doc, t) => TimelineClipEdits.Split(doc, t, block, part, bar, SplitContext(doc, t)), $"Split clip {part + 1} of {block} at bar {bar}.");
         playlist.ClipCopyRequested += (block, part) =>
         {
             if (StudioBehaviour.Of("clip.place") != "repeat" && !PlaysFile(block))
@@ -150,11 +150,15 @@ public sealed partial class SongDocument
         };
         playlist.LineMoveRequested += (lineId, up) => ApplyEdit(
             (_, t) => PlaylistLineEdits.MoveLine(t, playlist.Layout.Lines, lineId, up), up ? "Moved the line up." : "Moved the line down.");
-        playlist.ClipMoveToLineRequested += move => EditSong(
+        playlist.ClipMoveToLineRequested += move => EditClips(
             (t, context) => ClipEdits.ToLine(t, context, move, playlist.Layout.SongBars),
             move.Bus is { } bus ? $"Moved clip {move.Part + 1} of {move.Block} to {bus}, with its own sound." : $"Moved clip {move.Part + 1} of {move.Block} to {move.To}.");
-        playlist.ClipAddRequested += (block, at, length) => EditSong(
+        playlist.ClipAddRequested += (block, at, length) => EditClips(
             (t, context) => ClipEdits.Add(t, context, block, at, length, playlist.Layout.SongBars), $"Made a clip of {block} at bar {at} for {length} bar(s).");
+        playlist.SongText = () => editor.Text;
+        playlist.ClipPasteRequested += (block, at, copied, part, cut) => EditClips(
+            (t, context) => ClipEdits.Paste(t, context, block, at, copied, part, StudioBehaviour.Of("clip.place") == "repeat" || PlaysFile(block), cut),
+            $"Pasted the clip of {block} at bar {at}.");
         playlist.LineGroupRequested += GroupLine;
         // routing (PV06): a line into another bus, and the sidechain key of a step, each one change of the text
         playlist.RerouteRequested += (lineId, bus) =>
@@ -351,7 +355,7 @@ public sealed partial class SongDocument
         PlaylistLayout layout = playlist.Layout;
         List<(string Line, string Block)> live = [.. layout.Lines.Where(l => l.Terminal is not null).Select(l => (l.Id, l.Terminal!))];
         if (live.Count == layout.Lines.Count && LiveLinesRequested?.Invoke(live, muted, solo) == true) return;   // heard at once from the last build
-        (PlaylistPlay? play, string? error) = PlaylistPreview.Plan(model, text, layout, muted, solo);
+        (PlaylistPlay? play, string? error) = PlaylistPreview.Plan(model, session.Spec, text, layout, muted, solo);
         if (play is null)
         {
             StatusChanged?.Invoke(error ?? "Nothing to hear.");

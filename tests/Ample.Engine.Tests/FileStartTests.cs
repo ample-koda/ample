@@ -73,7 +73,7 @@ public sealed class FileStartTests
     [InlineData(3, "start 1 s", false)]
     public void A_file_that_begins_again_keeps_the_place_of_its_first_clip(int ample, string lines, bool word)
     {
-        SongEditContext context = new(EngineRig.Spec, EngineRig.Parse);
+        SongEditContext context = new(EngineRig.Spec, EngineRig.Parse, () => new ParseOptions());
         foreach (SongEditResult made in (SongEditResult[])[ClipRepeats.RestartFile(Song(lines, ample), context, "s"), ClipRepeats.Repeat(Song(lines, ample), context, "s", 5, restart: true)])
         {
             Assert.True(made.Ok, made.Error);

@@ -62,7 +62,7 @@ public sealed class ReduxEntriesTests
     {
         string folder = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Storage", "History");
         string[] kinds = [.. Directory.GetFiles(folder, "*.cs").SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), "\"(history\\.[a-z.]+)\""))
-            .Select(m => m.Groups[1].Value).Where(k => k != "history.db").Distinct()];
+            .Select(m => m.Groups[1].Value).Where(k => k is not ("history.db" or "history.lock")).Distinct()];   // those two are names of files, not acts
         Assert.Contains("history.checkpoint", kinds);
         Assert.All(kinds, k => Assert.NotEqual(k, ReduxEntry.From(Record(1, k, "{}")).Kind));
         ReduxEntry restored = ReduxEntry.From(Record(2, "history.restore", "{\"node\":\"node:0123456789\"}"));

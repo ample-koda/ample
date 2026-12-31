@@ -20,7 +20,7 @@ public sealed class EffectChainTests
     [Fact]
     public void A_lane_strip_is_named_after_its_source_and_its_column_is_told_to_the_chips()
     {
-        string one = ChainEdits.Add(Song, new SongEditContext(Spec, Parse), "mix", 1, "compressor").Text!;
+        string one = ChainEdits.Add(Song, new SongEditContext(Spec, Parse, () => new ParseOptions()), "mix", 1, "compressor").Text!;
         Exception? failure = null;
         WpfThread.Run(() =>
         {

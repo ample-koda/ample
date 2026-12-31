@@ -67,10 +67,12 @@ test('dragging a part moves its source placement', async ({ page }) => {
 });
 
 test('zoom changes the width of the bars', async ({ page }) => {
-  const before = (await page.locator('#arr .bar[data-block="drums"]').boundingBox())!.width;
+  // the arrangement is drawn once more after the page is ready: a bar that is replaced while it is measured has no box, so the bar that is there now is measured
+  const width = () => page.evaluate(() => document.querySelector('#arr .bar[data-block="drums"]')?.getBoundingClientRect().width ?? 0);
+  await expect.poll(width).toBeGreaterThan(0);
+  const before = await width();
   await page.locator('#arr-ctl button', { hasText: '+' }).click();
-  const after = (await page.locator('#arr .bar[data-block="drums"]').boundingBox())!.width;
-  expect(after).toBeGreaterThan(before);
+  await expect.poll(width).toBeGreaterThan(before);
 });
 
 test('dragging over the ruler chooses a bar range', async ({ page }) => {

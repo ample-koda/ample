@@ -1,4 +1,5 @@
 using System.IO;
+using Ample.Language;
 
 namespace Ample.Serendipity.Tests;
 
@@ -36,5 +37,22 @@ public sealed class PluginWindowWriteTests : IAsyncLifetime
         Assert.Equal([true, false], whole);
         Assert.True(FuseChainHost.EditWait(whole: true) < TimeSpan.FromMilliseconds(50));
         Assert.Equal(FuseChainHost.SegmentEditDelay, FuseChainHost.EditWait(whole: false));
+    });
+
+    // Pins: a state that could not be written was said once and counted as written, so the window never tried again
+    [Fact]
+    public void What_cannot_be_written_is_no_write() => WpfThread.Run(() =>
+    {
+        SongDocument song = new(session!, session!.FirstSong, Song);
+        InstalledPlugin plugin = new("x.y", "XY", "1.0.0", string.Empty, folder, "xy", [], new Dictionary<string, IReadOnlyDictionary<string, double>>(), null);
+        byte[] big = new byte[PluginBlobs.MaxBytes + 1];
+        (string, string)[] lines = [("cutoff", "800 Hz"), ("state", "\"" + PluginBlobs.IdOf(big) + "\"")];
+        string bin = Path.Combine(session!.ProjectRoot, "bin");
+        if (Directory.Exists(bin)) Directory.Delete(bin, recursive: true);
+        File.WriteAllText(bin, "a file where the folder must come");
+        Assert.Throws<IOException>(() => song.WriteWindow("lead", plugin, lines, big));
+        Assert.Equal(Song, song.Text);
+        Assert.Throws<InvalidOperationException>(() => song.WriteWindow("nobody", plugin, [("cutoff", "800 Hz")], null));
+        Assert.Equal(Song, song.Text);
     });
 }

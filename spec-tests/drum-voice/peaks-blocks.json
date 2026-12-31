@@ -1,0 +1,72 @@
+[
+  {
+    "kit": "909",
+    "ample": 1,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "CA369526CA09E42F08670CAE5C673F0F1A70EFC6E442EDD52E5C5A7E92126691"
+  },
+  {
+    "kit": "909",
+    "ample": 2,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "B231ECAACF8ACBBD0904D7D859827815E5F2C404236EB3D36ABA87D7BD8360EE"
+  },
+  {
+    "kit": "909",
+    "ample": 3,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "A7140923DBE7EBA2E24526BA3A051588312BA243E1C7B2ADAF52B703CF798A29"
+  },
+  {
+    "kit": "909",
+    "ample": 4,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "86DC595BD1932BA9E870D0091BEA9BB59953E31EDD59403DCAA0ADB7B9DDE721"
+  },
+  {
+    "kit": "808",
+    "ample": 1,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "AB0B69E4C1435956E01E937833D2AE328EE60CEF479D0FDE473F2B0BBE18E75B"
+  },
+  {
+    "kit": "808",
+    "ample": 2,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "BAFD682CD55BFF97E9CE97289B9A115AFB9EBFFBCCE3A938E272733852BBD680"
+  },
+  {
+    "kit": "808",
+    "ample": 3,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "28B7094EEFBE0C58505B96F9DAB6B312C97D2FFAF53CA7EDD106D2891F45C4F9"
+  },
+  {
+    "kit": "808",
+    "ample": 4,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "2266F5D1A27F63C9BE74F8F89CF3375EE78153967182A21757994C7599CC81FB"
+  },
+  {
+    "kit": "909 balanced",
+    "ample": 3,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "F14512593EBA67D5C589A4921E5D9B92CFB1AA2365EE6D8F272C1F6F03F1C364"
+  },
+  {
+    "kit": "909 balanced",
+    "ample": 4,
+    "pattern": "kick:x...x...x...x... snare:....x.......x... clap:....x.......x... rim:..x............. hat:x.x.x.x.x.x.x.x. crash:x...............",
+    "seed": "1432414855452885658",
+    "sha256": "86DC595BD1932BA9E870D0091BEA9BB59953E31EDD59403DCAA0ADB7B9DDE721"
+  }
+]

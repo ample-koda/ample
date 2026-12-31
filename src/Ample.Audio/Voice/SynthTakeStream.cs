@@ -126,6 +126,9 @@ public static partial class SynthEngine
         /// <summary>Gets or sets a seam for a test: called with a chain and false when its voice is made ahead and not handed over yet, and with true once it is.</summary>
         internal Action<int, bool>? MadeAhead { get; set; }
 
+        /// <summary>Gets or sets a value indicating whether a fault of making voices ahead was told (the thread of <see cref="ChainPreparer"/>).</summary>
+        internal bool AheadFailed { get; set; }
+
         /// <summary>True while the thread of <see cref="ChainPreparer"/> is making the voice of a chain that starts soon (for a test that must not race with it).</summary>
         internal bool AheadIsBeingMade()
         {
@@ -178,7 +181,7 @@ public static partial class SynthEngine
             // a note that is let go ends where its level is 0: keys that follow each other fast do not pile up voices nobody hears
             long release = Envelope.SilentAfter(amp, key, p.Rate)
                 ?? (long)Math.Ceiling(((Math.Max(0, amp.Release) * 4) + (amp.NoteEnd == "nectar" ? EnvelopeSpec.NectarTailLengthMs : 0)) * p.Rate / 1000.0);
-            return new LiveChain(new ChainVoice(one, [0], amp, 0, long.MaxValue, long.MaxValue, 0, MaxPiece), key, release);
+            return new LiveChain(new ChainVoice(one, [0], amp, 0, long.MaxValue, long.MaxValue, 0, MaxPiece, follows: true), key, release);
         }
 
         /// <inheritdoc/>
@@ -232,7 +235,8 @@ public static partial class SynthEngine
 
         /// <summary>
         /// Takes over from the twin that plays (plan/pulse-live P2; audio thread, no allocation): its chains that sound, and its live notes, go on here with the
-        /// values they started with; the chains of the take that start from the place on are this twin's. A chain does not take new values while it sounds yet.
+        /// values they started with; the chains of the take that start from the place on are this twin's. A chain of the take does not take new values
+        /// while it sounds; a live note glides to the ones it can take (<see cref="ChainVoice.Follow"/>).
         /// </summary>
         /// <param name="playing">The twin that plays now.</param>
         /// <returns>False for another kind of twin, another length or too many sounding chains.</returns>
@@ -271,6 +275,7 @@ public static partial class SynthEngine
             for (int k = 0; k < MaxLive; k++)
             {
                 live[k] = old.live[k];
+                if (take.P is { } mine) live[k]?.Follow(mine.Patch);
                 old.live[k] = null;
                 livePitch[k] = old.livePitch[k];
                 liveEnd[k] = old.liveEnd[k];
@@ -361,6 +366,7 @@ public static partial class SynthEngine
                         live[slot]!.Dispose();
                     }
 
+                    if (take.P is { } p) voice.Follow(p.Patch);   // it can be made by the twin of before
                     live[slot] = voice;
                     livePitch[slot] = e.Pitch;
                     liveRelease[slot] = e.ReleaseFrames;
@@ -534,6 +540,14 @@ internal static class ChainPreparer
                 }
                 catch (ArgumentException)
                 {
+                }
+#pragma warning disable CA1031 // this is the whole work of a thread: an exception that leaves it ends the program (no memory for a voice, too)
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    // the mark of the pass stays in the slot, so the voice that failed is not tried again here: it is made while it plays, as above. Told once for a twin
+                    if (!s.AheadFailed) LiveFault.Tell("A synth makes its voices while it plays", ex);
+                    s.AheadFailed = true;
                 }
             }
         }

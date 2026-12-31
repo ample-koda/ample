@@ -1,5 +1,7 @@
 // The clip a kept take goes into (M25-W1): the rule of TakeWriter in the Studio (src/Ample.Serendipity/MidiLive/TakeWriter.cs). Pure. @ample:virtual-keyboard
+import { hiddenBars } from './clip-window.mjs';
 import { takesNotes } from './live-take.mjs';
+import { evenBeats } from './meter.mjs';
 
 import { isOwnOnly, padSounds } from './pad-sounds.mjs';
 
@@ -29,7 +31,7 @@ export function clipFor(graph, part, { chosen = null, sounded = null, withSound 
   const clipOf = (id) => graph.nodes.find((node) => node.id === id && node.tpl === 'midi-clip') ?? null, found = clipOf(chosen), [plays] = found ? playersOf(graph, found.id) : [];
   // a chosen clip that another instrument plays would give the take another sound than it was heard with
   const picked = withSound && plays && plays.id !== sounded ? null : found;
-  const fits = (clip) => !taken.includes(clip.id) && isFree(clip) && offsetOf(clip, part, beatsPerBar) !== null;
+  const fits = (clip) => !taken.includes(clip.id) && isFree(clip) && !(hiddenBars(clip.params) && !evenBeats()) && offsetOf(clip, part, beatsPerBar) !== null;   // as TakeWriter.Writable
   if (picked) return playersOf(graph, picked.id).some(isDrums) === part.drums && fits(picked) ? picked : null;
   const block = withSound && !part.lanes.length ? graph.nodes.find((node) => node.id === sounded) : null;
   if (!block || block.tpl === 'drums' || block.parts?.length) return null;

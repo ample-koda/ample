@@ -35,6 +35,46 @@ public sealed class DrumVoiceBlockTests
         Assert.Contains("AMP6020", Errors(Kit, SyntaxGate.Shipped & ~SyntaxFeatures.Sections));   // a gate without sections
     }
 
+    [Theory]
+    [InlineData("  kit 909\n  pattern kick:x... snare:..x.\n", "")]
+    [InlineData("  kit \"909 classic\"\n  pattern kick:x... crash:..x.\n", "")]
+    [InlineData("  kit 808\n  voice bell { preset 808-cowbell }\n  pattern kick:x... bell:..x.\n", "")]
+    [InlineData("  kit synth:base\n  pattern kick:x... ping:..x.\n", "")]
+    [InlineData("  kit synth:above\n  pattern snare:x... ping:..x.\n", "")]   // through another block, which adds to an 808
+    [InlineData("  kit drums/mine.ampledrum\n  pattern zap:x...\n", "")]   // a file: only the build reads it, as with file
+    [InlineData("  kit synth:drums/mine.ampledrum\n  pattern zap:x...\n", "")]
+    [InlineData("  kit synth:filed\n  pattern zap:x...\n", "")]
+    [InlineData("  kit 909\n  pattern kick:x... bell:..x.\n", "bell")]
+    [InlineData("  kit 909\n  pattern kick:x... oh:..x.\n", "oh")]   // a drum-voice block has no other names for its voices
+    [InlineData("  kit synth:base\n  pattern kick:x... snare:..x.\n", "snare")]
+    [InlineData("  kit synth:nobody\n  pattern kick:x...\n", "kick")]
+    [InlineData("  kit synth:kit\n  voice kick { preset 808-kick }\n  pattern kick:x... snare:..x.\n", "snare")]   // a loop ends
+    [InlineData("  kit samples/mine\n  pattern kick:x...\n", "kick")]
+    public async Task A_lane_may_play_a_voice_of_the_kit_the_block_starts_from(string body, string missing)
+    {
+        const string Others = "\ndrum-voice base {\n  voice kick { preset 808-kick }\n  voice ping { preset 808-cowbell }\n}\n"
+            + "\ndrum-voice above {\n  kit 808\n  voice ping { preset 808-cowbell }\n}\n\ndrum-voice filed {\n  file drums/mine.ampledrum\n}\n";
+        AmpleDocument doc = Parse(Song(body) + Others, SyntaxGate.Implemented);
+        string[] refused = [.. doc.Diagnostics.Where(d => d.Code == "AMP2109").Select(d => d.Message)];
+        string[] expected = missing.Length == 0 ? [] : [$"The pattern plays {missing}, and this drum-voice has no voice {missing}."];
+        Assert.Equal(expected, refused);
+
+        // and what passes is heard: every lane of the pattern has a sound (a file is not there in this test, its voices are the build's)
+        bool ofFile = body.Contains(".ampledrum", StringComparison.Ordinal) || body.Contains("synth:filed", StringComparison.Ordinal);
+        if (missing.Length == 0 && !ofFile) await EveryLaneSoundsAsync(Song(body) + Others, doc);
+    }
+
+    private static async Task EveryLaneSoundsAsync(string song, AmpleDocument doc)
+    {
+        BlockNode block = doc.Blocks.Single(b => b.Name == "kit");
+        IReadOnlyDictionary<string, DrumVoiceSpec> voices = DrumKitSources.VoicesOfBlock(block, null, DrumKitSources.VoiceBlocks(doc.Blocks)).Voices;
+        using EngineRig rig = await EngineRig.CreateAsync();
+        BuildReport built = await rig.Engine.BuildAsync(Parser.Parse(song, EngineRig.Spec));
+        Assert.True(built.Blocks.Single(b => b.Block == "kit").TakeId is not null);
+        string pattern = block.Parameters.Single(p => p.Name == "pattern").Value;
+        Assert.All(pattern.Split(' ', StringSplitOptions.RemoveEmptyEntries), lane => Assert.Contains(lane[..lane.IndexOf(':', StringComparison.Ordinal)], voices.Keys));
+    }
+
     [Fact]
     public void A_voice_is_its_preset_changed_by_its_options()
     {
@@ -51,7 +91,7 @@ public sealed class DrumVoiceBlockTests
 
     private static async Task<short[]> Render(string body)
     {
-        BlockNode block = Parse(Song(body), SyntaxGate.Implemented).Blocks.Single(b => b.Name == "kit");
+        BlockNode block = AmpleVersions.ForBuild(Parse(Song(body), SyntaxGate.Implemented)).Blocks.Single(b => b.Name == "kit");
         RenderRequest request = new(block, EngineRig.Spec.Templates["drum-voice"], Rate, 2 * Rate, 1, 1, new HashSet<int> { 1 }, new Dictionary<string, byte[]>(), 1, Path.GetTempPath());
         IReadOnlyList<RenderOutput> outputs = await new DrumVoiceRenderer().RenderAsync(request, CancellationToken.None);
         return Wav.Decode(outputs.Single(o => o.Role == "audio").Data).Samples;

@@ -7,11 +7,13 @@ namespace Ample.Core.Tests;
 public sealed class DrumKitTableTests
 {
     // classic has the fingerprints the kits had before the modern crash and ride (main a3d1f74d6): its takes are the old ones; a kit without a name is modern
-    // (chip has only classic)
+    // (chip has only classic, and the 909 is balanced from ample 4)
     [Theory]
     [InlineData("ample-circuit", "29EDC97A1A02599B")]
     [InlineData("808", "1C2E549971EB270B")]
-    [InlineData("909", "107C7B6C9C95D975")]
+    [InlineData("909", "E1B505AB67047E4C")]
+    [InlineData("909 balanced { version 3 }", "E1B505AB67047E4C")]
+    [InlineData("909 modern", "107C7B6C9C95D975")]
     [InlineData("chip", "C2778091C7C296B1")]
     [InlineData("ample-circuit classic", "40CED47E59596DA8")]
     [InlineData("808 classic", "82E31D9C2FED020E")]
@@ -50,7 +52,7 @@ public sealed class DrumKitTableTests
     {
         static string Of(IReadOnlyDictionary<string, Ample.Audio.Voice.DrumVoiceSpec> voices, string voice) => JsonSerializer.Serialize(voices[voice]);
         IReadOnlyDictionary<string, Ample.Audio.Voice.DrumVoiceSpec> classic = DrumKits.VoicesOf(kit + " classic");
-        IReadOnlyDictionary<string, Ample.Audio.Voice.DrumVoiceSpec> modern = DrumKits.VoicesOf(kit);
+        IReadOnlyDictionary<string, Ample.Audio.Voice.DrumVoiceSpec> modern = DrumKits.VoicesOf(kit + " modern");
         IReadOnlyDictionary<string, Ample.Audio.Voice.DrumVoiceSpec> mixed = DrumKits.VoicesOf(kit + " classic { crash modern }");
         Assert.Equal(classic.Keys, mixed.Keys);
         foreach (string voice in classic.Keys)

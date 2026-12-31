@@ -107,12 +107,10 @@ public static class RollAudition
         double length = beats > 0 && double.IsFinite(beats) ? beats : NoteBeats;
         byte[] notes = System.Text.Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
             $"{{\"notes\":[{{\"bar\":1,\"beat\":0,\"beats\":{length},\"pitch\":{Math.Clamp(pitch, 0, 127)},\"velocity\":{Math.Clamp(velocity, 1, 127)}}}]}}"));
-        int samplesPerBar = Ample.Engine.Engine.BuildEngine.Clock(doc).SamplesPerBar;
         foreach (BlockNode step in steps)
         {
             if (MidiEffects.All.FirstOrDefault(r => r.BlockType == step.Type) is not { } renderer || !spec.Templates.TryGetValue(step.Type, out TemplateSpec? template)) continue;
-            ulong seed = Ample.Engine.Engine.BuildEngine.IsSeedFree(step.Type) ? 0 : Ample.Engine.Engine.BuildEngine.SongSeed(doc, step);
-            RenderRequest request = new(step, template, rate, samplesPerBar, 1, 1, new HashSet<int> { 1 }, new Dictionary<string, byte[]> { ["notes"] = notes }, seed, projectRoot);
+            RenderRequest request = RollClipNotes.Request(doc, step, template, rate, 1, notes, projectRoot);
             IReadOnlyList<RenderOutput> made = renderer.RenderAsync(request, CancellationToken.None).AsTask().GetAwaiter().GetResult();
             notes = made.FirstOrDefault(o => o.Role == "notes")?.Data ?? notes;
         }
@@ -141,6 +139,10 @@ public static class RollAudition
             return b.Line >= 0 && b.Line <= last ? doc.Lines.Skip(b.Line).Take(last - b.Line + 1) : [];
         }
 
+        // the words an older song is played with stand in no line of its text, and can come from another block
+        static IEnumerable<string> Carried(BlockNode b) =>
+            b.AsWritten is { } written ? b.Parameters.Where(v => !written.Parameters.Contains(v)).Select(v => v.Name + " " + v.Value) : [];
+
         string files;
         try
         {
@@ -154,7 +156,7 @@ public static class RollAudition
         ProjectInfo? p = doc.Project;
         string head = string.Create(CultureInfo.InvariantCulture,
             $"{p?.Name}|{p?.Tempo}|{p?.MasterSeed}|{p?.MeterNumerator}/{p?.MeterDenominator}|{p?.Ample}|{rate}|{pitch}|{route.Instrument.Name}");
-        return string.Join('\n', [head, files, .. route.Steps.SelectMany(Own), "--", .. Own(route.Instrument)]);
+        return string.Join('\n', [head, files, .. route.Steps.SelectMany(b => Own(b).Concat(Carried(b))), "--", .. Own(route.Instrument), .. Carried(route.Instrument)]);
     }
 
     /// <summary>The twin of the roll's instrument with the key's note (through the note steps) at its start, or why there is none.</summary>
@@ -176,7 +178,7 @@ public static class RollAudition
         try
         {
             byte[] notes = Notes(spec, projectRoot, doc, route.Steps, pitch, velocity, rate, beats);
-            IStreamingInstrument? twin = FuseInstruments.Create(spec, projectRoot, doc, instrument, notes, rate);
+            IStreamingInstrument? twin = FuseInstruments.Create(spec, projectRoot, doc, instrument, notes, rate, oneKey: true);
             return twin is null ? new Voice(instrument, null, "no live twin") : new Voice(instrument, twin, null);
         }
         catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException or InvalidDataException or ArgumentException)

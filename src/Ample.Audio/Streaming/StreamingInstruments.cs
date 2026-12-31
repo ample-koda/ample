@@ -59,6 +59,16 @@ public interface ISeekableInstrument : IStreamingInstrument
     bool HasNoState => false;
 }
 
+/// <summary>An instrument that counts what it plays unheard to get to a place.</summary>
+internal interface IWalked
+{
+    /// <summary>Gets the frames of the take the last <see cref="ISeekableInstrument.WalkTo"/> played unheard.</summary>
+    long Walked { get; }
+
+    /// <summary>Gets whether that way began at the start of the take.</summary>
+    bool FromStart { get; }
+}
+
 /// <summary>
 /// An instrument twin that takes new values while it plays (plan/pulse-live P2): a twin made off the audio thread from the new text, with the same notes, takes over
 /// from the twin that plays, without a build and without a new tree. The notes that sound go on with the values they started with, except what the type changes in
@@ -264,6 +274,7 @@ public static class StreamingInstruments
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(timing);
+        notes = PlayedNotes.Of(block, notes, timing.Song is null ? timing.FirstBar : 1);   // before the clock writes the bars of a block as one
         if (timing.Song is not null)
         {
             // a song with later tempos or meters: the twin sees the block as Build does, its bars as one (RenderClock.Prepare), so every plan below is the plan of the take
@@ -282,8 +293,9 @@ public static class StreamingInstruments
                 block = GainCurve.Settle(UnitValues.Normalize(block, template.Sections), template, bar, timing.DeviceRate, timing.FirstBar, Math.Max(1, bars) * bar);
                 gain = GainCurveLevels.Of(block, template, bar, timing.DeviceRate);
             }
-            catch (Ample.Core.Abstractions.AmpleException)
+            catch (Ample.Core.Abstractions.AmpleException ex)
             {
+                TwinRefusal.Say(ex.Message);
                 return null;   // Build refuses the curve; the take says why
             }
 
@@ -426,14 +438,14 @@ public static class StreamingInstruments
         ToneHit[] left = [.. OneShotSamplerRenderer.HitsOf(request with { SampleChannel = 1, Probe = probe }, out OneShotSamplerRenderer.LiveSample? one)];
         if (!probe.Seen)
         {
-            return new ToneStream("sampler", [left], 0, length, one is null ? null : (p, v, _) => [OneShotSamplerRenderer.LiveHit(one, p, v)], FloatsOf(request));
+            return new ToneStream("sampler", [left], 0, length, one is null ? null : (p, v, _) => [OneShotSamplerRenderer.LiveHit(one, p, v)], FloatsOf(request), one?.Gain ?? Unity);
         }
 
         ToneHit[] right = [.. OneShotSamplerRenderer.HitsOf(request with { SampleChannel = 2, Probe = probe }, out OneShotSamplerRenderer.LiveSample? two)];
         Func<int, int, ulong, ToneHit[]>? both = one is null || two is null
             ? null
             : (p, v, _) => [OneShotSamplerRenderer.LiveHit(one, p, v), OneShotSamplerRenderer.LiveHit(two, p, v)];
-        return new ToneStream("sampler", [left, right], 0, length, both, FloatsOf(request));
+        return new ToneStream("sampler", [left, right], 0, length, both, FloatsOf(request), one?.Gain ?? Unity);
     }
 
     // the notes and hits that cut the block, under the input names the build gives them
@@ -506,7 +518,7 @@ public static class StreamingInstruments
         "mda-piano", "mda-epiano", "mda-dx10", "opl", "modal", "physical", "delay-llama", "miauw", "macro", "sequencer", "tracker",
     };
 
-    // ample 3: a WAV of 24 bits or more at the song's rate is a float take (ImportAudioRenderer.FloatPlaced), placed once here (not on the audio thread); else the 16-bit take
+    // ample 3: a WAV of 24 bits or more at the song's rate (ample 4: at any rate) is a float take (ImportAudioRenderer.FloatPlaced), placed once here (not on the audio thread); else the 16-bit take
     private static IFrameSource ImportTakeOf(RenderRequest request) =>
         FloatsOf(request) && ImportAudioRenderer.FloatPlaced(request) is { } placed
             ? new ImportAudioRenderer.FloatImportTake(placed.Left, placed.Right)
@@ -532,12 +544,9 @@ public static class StreamingInstruments
             };
             return new FrameStream(request.Block.Type, take, FloatsOf(request));
         }
-        catch (Ample.Core.Abstractions.AmpleException)
+        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
+            TwinRefusal.Say(ex.Message);
             return null;
         }
     }
@@ -726,6 +735,7 @@ public static class StreamingInstruments
         }
         catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
         {
+            TwinRefusal.Say(ex.Message);
             return null;
         }
     }
@@ -788,12 +798,9 @@ public static class StreamingInstruments
                 s.FilterCurves, s.Cc) ?? new SynthEngine.Take(null, [], length);
             return new SynthEngine.TakeStream(take, FloatTake.Makes("synth", true, timing.FloatMode));   // takes float: the twin gives the float take
         }
-        catch (Ample.Core.Abstractions.AmpleException)
+        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
+            TwinRefusal.Say(ex.Message);
             return null;
         }
     }
@@ -899,12 +906,9 @@ public static class StreamingInstruments
 
             return SampleSet.FolderOf(request.ProjectRoot, request.AmpleRoot, block) is { } folder ? SampleSetOf(request, folder, length) : null;
         }
-        catch (Ample.Core.Abstractions.AmpleException)
+        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
+            TwinRefusal.Say(ex.Message);
             return null;
         }
     }
@@ -933,12 +937,9 @@ public static class StreamingInstruments
             long frames = (long)request.BarCount * request.SamplesPerBar;
             return new ToneStream("drums", channels, 0, frames, (p, v, n) => live(p, v, n) is { } hit ? [hit] : null, FloatsOf(request));
         }
-        catch (Ample.Core.Abstractions.AmpleException)
+        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
+            TwinRefusal.Say(ex.Message);
             return null;
         }
     }
@@ -974,17 +975,17 @@ public static class StreamingInstruments
                 if (a is null) return null;
                 if (two is null) return [a];
                 return two(p, v, n) is { } b ? [a, b] : null;
-            }, FloatsOf(request));
+            }, FloatsOf(request), type == "drums" ? Unity : GainInHits(request));
         }
-        catch (Ample.Core.Abstractions.AmpleException)
+        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
+            TwinRefusal.Say(ex.Message);
             return null;
         }
     }
+
+    // the gain of a sampled bass, piano or guitar is in each hit
+    private static int GainInHits(RenderRequest request) => BuiltInRenderers.ToneGain(request) is not 0 and int gain ? gain : Unity;
 
     // ample 3: whether the build writes the take of this block as a float take (the twin then gives the floats of that take)
     private static bool FloatsOf(RenderRequest request) => InstrumentOut.Floats(request.Block.Type, request);
@@ -1260,13 +1261,10 @@ public static class StreamingInstruments
             });
             return first ?? new SoundFontStream(type, made.Plans, made.Summed, made.SoftLimit, made.Stereo, length, !made.Summed, known);
         }
-        catch (Ample.Core.Abstractions.AmpleException)
+        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException)
         {
+            TwinRefusal.Say(ex.Message);
             return null;   // Build refuses the block too (a missing font, an SF3 font without engine float, a bad value): its take shows why
-        }
-        catch (IOException)
-        {
-            return null;
         }
     }
 
@@ -1338,7 +1336,10 @@ public static class StreamingInstruments
 
     private static readonly Func<ToneHit, int> StepTone = h => h.Step();
 
-    private sealed record ToneLiveEvent(ToneHit[]? Hits, int Pitch);
+    // Gain: the gain that is in the hits already (32768 is 0 dB), of the twin that made them
+    private sealed record ToneLiveEvent(ToneHit[]? Hits, int Pitch, int Gain = Unity);
+
+    private const int Unity = 32768;
 
     // the keys that go up, made once: the audio thread lets go of a note without allocating
     private static readonly SynthLiveEvent[] SynthOffs = [.. Enumerable.Range(0, 128).Select(p => new SynthLiveEvent(null, p))];
@@ -1350,7 +1351,14 @@ public static class StreamingInstruments
     // the most sounding notes a twin carries over from the one it takes over from (plan/pulse-live P2); more: the swap fades instead
     private const int MostCarried = 64;
 
-    private sealed class SynthStream : IRetunableInstrument, IFloatInstrument, Ample.Audio.Live.IPreparedNotes
+    /// <summary>One step of the low pass on the sum of the synth without sections, as the build takes it. It never puts two states in the other order.</summary>
+    /// <param name="state">The state.</param>
+    /// <param name="input">The sample.</param>
+    /// <param name="a">The coefficient, 0 to 32768.</param>
+    /// <returns>The next state, which is also the sample given.</returns>
+    internal static long LowPassStep(long state, long input, long a) => state + (a * (input - state) >> 15);
+
+    private sealed class SynthStream : IRetunableInstrument, IFloatInstrument, IWalked, Ample.Audio.Live.IPreparedNotes
     {
         private readonly SynthRenderer.SynthVoice[] byStart;
         // voices of the twin this one took over from that still sound (plan/pulse-live P2): their own values, the new gain glided in
@@ -1455,35 +1463,7 @@ public static class StreamingInstruments
             for (int f = 0; f < frames; f++, Position++)
             {
                 long at = Position;
-                while (next < byStart.Length && byStart[next].Start <= at)
-                {
-                    SynthRenderer.SynthVoice v = byStart[next++];
-                    if (v.Start + v.Total <= at) continue;   // ended before now: nothing to step (a jump into the take, phase 3)
-                    while (v.Start + v.Steps < at && v.Steps < v.Total) v.Step();   // a voice that began before the take: silent steps up to now
-                    if (v.Steps < v.Total) active[activeCount++] = v;
-                }
-
-                long left = 0, right = 0;
-                for (int k = 0; k < activeCount; k++)
-                {
-                    SynthRenderer.SynthVoice v = active[k];
-                    int voiced = v.Step();
-                    if (stereo)
-                    {
-                        left += (int)((long)voiced * PanTable.LeftGain(v.Position) >> 15);
-                        right += (int)((long)voiced * PanTable.RightGain(v.Position) >> 15);
-                    }
-                    else
-                    {
-                        left += voiced;
-                    }
-
-                    if (v.Steps >= v.Total)
-                    {
-                        active[k--] = active[--activeCount];   // done: the last one takes its place (the sum does not care about order)
-                    }
-                }
-
+                (long left, long right) = TakeAt(at);
                 for (int k = 0; k < carriedCount; k++)
                 {
                     SynthRenderer.SynthVoice v = carried[k];
@@ -1529,25 +1509,14 @@ public static class StreamingInstruments
                     a = glideCoefficient;
                 }
 
-                if (Cutoffs is { } cutoffs && Timing is { } timing)
-                {
-                    int centi = cutoffs.At(timing.SongSample(at));
-                    if (centi != curveCenti)
-                    {
-                        curveCoefficient = AudioEffects.CoefficientCenti(centi, rate);   // as LowPassCurve: worked out when the cutoff changes
-                        curveCenti = centi;
-                    }
-
-                    a = curveCoefficient;
-                }
-
+                if (Cutoffs is not null) a = CurveAt(at);
                 if (a > 0 || Cutoffs is not null)
                 {
-                    low[0] += a * (l - low[0]) >> 15;
+                    low[0] = LowPassStep(low[0], l, a);
                     l = (int)low[0];
                     if (stereo)
                     {
-                        low[1] += a * (r - low[1]) >> 15;
+                        low[1] = LowPassStep(low[1], r, a);
                         r = (int)low[1];
                     }
                     else
@@ -1579,6 +1548,55 @@ public static class StreamingInstruments
                 interleaved[i] = FixedAudio.Clip(l);
                 for (int ch = 1; ch < channels; ch++) interleaved[i + ch] = FixedAudio.Clip(ch == 1 ? r : l);
             }
+        }
+
+        // the sum of the voices of the take at a frame, each stepped once
+        private (long Left, long Right) TakeAt(long at)
+        {
+            long left = 0, right = 0;
+            while (next < byStart.Length && byStart[next].Start <= at)
+            {
+                SynthRenderer.SynthVoice v = byStart[next++];
+                if (v.Start + v.Total <= at) continue;   // ended before now: nothing to step (a jump into the take, phase 3)
+                while (v.Start + v.Steps < at && v.Steps < v.Total) v.Step();   // a voice that began before the take: silent steps up to now
+                if (v.Steps < v.Total) active[activeCount++] = v;
+            }
+
+            for (int k = 0; k < activeCount; k++)
+            {
+                SynthRenderer.SynthVoice v = active[k];
+                int voiced = v.Step();
+                if (stereo)
+                {
+                    left += (int)((long)voiced * PanTable.LeftGain(v.Position) >> 15);
+                    right += (int)((long)voiced * PanTable.RightGain(v.Position) >> 15);
+                }
+                else
+                {
+                    left += voiced;
+                }
+
+                if (v.Steps >= v.Total)
+                {
+                    active[k--] = active[--activeCount];   // done: the last one takes its place (the sum does not care about order)
+                }
+            }
+
+            return (left, right);
+        }
+
+        // the coefficient a curve on the cutoff gives at a frame
+        private long CurveAt(long at)
+        {
+            if (Cutoffs is not { } cutoffs || Timing is not { } timing) return coefficient;
+            int centi = cutoffs.At(timing.SongSample(at));
+            if (centi != curveCenti)
+            {
+                curveCoefficient = AudioEffects.CoefficientCenti(centi, rate);   // as LowPassCurve: worked out when the cutoff changes
+                curveCenti = centi;
+            }
+
+            return curveCoefficient;
         }
 
         // the live notes asked for since the last buffer: new ones take a free place or the oldest one's, a let-go note starts its release
@@ -1653,12 +1671,66 @@ public static class StreamingInstruments
             return true;
         }
 
-        // the voices come back from the notes and their age; the low pass on the sum is the one shared state (exact only without it)
+        // the voices come back from the notes and their age; the low pass on the sum is the one shared state (exact only without it, see WalkTo)
         public bool SkipTo(long frame)
         {
             Restart();
             Position = frame;
             return !Filtered;
+        }
+
+        public long Walked { get; private set; }
+
+        public bool FromStart { get; private set; }
+
+        // The low pass is the one state the notes do not give. A step of it never puts two states in the other order (a is at most 32768), so one that starts at the highest
+        // state there can be and one at the lowest keep the true one between them: where the two are equal, that is the state of the take, to the last bit. How long that
+        // takes follows the cutoff. A stretch where they do not meet (a silence leaves them apart) is tried again from further back, at last from the start of the take.
+        // In a silence a step that changes nothing is the last one that has to be taken: every next one is the same, unless a curve moves the cutoff.
+        public bool WalkTo(long frame)
+        {
+            Walked = 0;
+            FromStart = false;
+            if (SkipTo(frame) || frame <= 0) return true;
+            long a = Math.Max(1, Cutoffs is null ? coefficient : CurveAt(frame));
+            long last = 0;   // where the last note before the place ends: only sound brings the two together
+            foreach (SynthRenderer.SynthVoice v in byStart)
+            {
+                if (v.Start < frame) last = Math.Max(last, Math.Min(frame, v.Start + v.Total));
+            }
+
+            if (last <= 0) return true;   // nothing sounded yet: the state is still 0, as SkipTo left it
+
+            for (long back = 1024 + (32 * 32768 / a); ; back *= 4)
+            {
+                long begin = Math.Max(0, last - back);
+                SkipTo(begin);
+                long most = begin == 0 ? 0 : 1L << 32;   // the sum is an int, so no state lies outside; at the start the state is 0
+                (long over, long under, long overRight, long underRight) = (most, -most, most, -most);
+                for (; Position < frame; Position++)
+                {
+                    (long left, long right) = TakeAt(Position);
+                    if (Cutoffs is not null) a = CurveAt(Position);
+                    (long, long, long, long) before = (over, under, overRight, underRight);
+                    over = LowPassStep(over, (int)left, a);
+                    under = LowPassStep(under, (int)left, a);
+                    if (stereo)
+                    {
+                        overRight = LowPassStep(overRight, (int)right, a);
+                        underRight = LowPassStep(underRight, (int)right, a);
+                    }
+
+                    if (Position >= last && Cutoffs is null && before == (over, under, overRight, underRight)) break;
+                }
+
+                Walked += Position - begin;
+                if (over != under || (stereo && overRight != underRight)) continue;
+                low[0] = over;
+                low[1] = stereo ? overRight : 0;
+                Position = frame;
+                FromStart = begin == 0;
+                return true;
+            }
         }
 
         public long[] SaveState() => !Filtered ? [] : [low[0], low[1]];
@@ -1828,6 +1900,17 @@ public static class StreamingInstruments
         private readonly ToneHit[]?[] played = new ToneHit[]?[MaxLive];
         private readonly int[] fading = new int[MaxLive];
         private readonly int[] pitches = new int[MaxLive];
+
+        // the gain of the live notes, for a gain that changes while they sound: a note whose level is its own is added after the gain of the take, at the level it is on
+        // its way to (LevelFrames); the others are added before it, as the take's hits are
+        private const int LevelFrames = 960;   // 20 ms at 48 kHz
+        private readonly int hitGain;
+        private readonly int[] madeWith = new int[MaxLive];
+        private readonly bool[] ownLevel = new bool[MaxLive];
+        private readonly double[] level = new double[MaxLive];
+        private readonly double[] levelTo = new double[MaxLive];
+        private readonly int[] levelLeft = new int[MaxLive];
+
         // one queue in the order the keys were pressed and let go (Z69): a key pressed again in the same buffer must not be let go by the release of the press before it
         private readonly System.Collections.Concurrent.ConcurrentQueue<ToneLiveEvent> events = new();
         private readonly LiveBend bend = new();
@@ -1843,9 +1926,10 @@ public static class StreamingInstruments
         // ample 3: the build writes the sum of the hits as a float take (InstrumentOut.Hits): no clip at the adds, the gain in double; this twin plays the take's hits only
         private readonly bool floats;
 
-        public ToneStream(string blockType, ToneHit[][] hits, int gain, long length, Func<int, int, ulong, ToneHit[]?>? live, bool floats = false)
+        public ToneStream(string blockType, ToneHit[][] hits, int gain, long length, Func<int, int, ulong, ToneHit[]?>? live, bool floats = false, int hitGain = Unity)
         {
             this.floats = floats;
+            this.hitGain = hitGain;
             BlockType = blockType;
             this.hits = hits;
             this.gain = gain;
@@ -1862,7 +1946,8 @@ public static class StreamingInstruments
         }
 
         // plan/pulse-live P2: the hits that sound go on here with the values (and the gain) they started with; the hits of the take that start from the place on, and
-        // new live notes, are this twin's. The instruments of hits cannot change a hit that sounds (owner decision 1: the next notes)
+        // new live notes, are this twin's. The instruments of hits cannot change a hit that sounds (owner decision 1: the next notes), but the gain is only a level: the
+        // live notes glide to the one of this twin
         public bool TakeOver(IStreamingInstrument playing)
         {
             if (floats || playing is not ToneStream old || old.floats) return false;
@@ -1902,12 +1987,29 @@ public static class StreamingInstruments
                 played[k] = old.played[k];
                 fading[k] = old.fading[k];
                 pitches[k] = old.pitches[k];
+                if (played[k] is not null) TakeLevel(k, old);
             }
 
             Array.Copy(old.bentLive, bentLive, Math.Min(old.bentLive.Length, bentLive.Length));
             liveCount = old.liveCount;
             asked = Interlocked.Read(ref old.asked);
             return true;
+        }
+
+        // the gain of the take as a factor
+        private double Post => gain == 0 ? 1 : gain / (double)Unity;
+
+        // the level at which a hit that was made with a gain sounds as one of this twin
+        private double LevelOf(int gainOfHit) => Post * hitGain / gainOfHit;
+
+        private void TakeLevel(int k, ToneStream old)
+        {
+            madeWith[k] = old.madeWith[k];
+            double from = old.ownLevel[k] ? old.level[k] : old.Post, to = LevelOf(madeWith[k]);
+            bool struck = false;
+            foreach (ToneHit h in played[k]!) struck |= h.Steps > 0;
+            ownLevel[k] = madeWith[k] != hitGain || (struck && from != to);
+            (level[k], levelTo[k], levelLeft[k]) = struck ? (from, to, from == to ? 0 : LevelFrames) : (to, to, 0);
         }
 
         // the carried hits of one channel at this frame: before the gain those with this twin's gain (as the take adds them), after it those with another
@@ -1957,7 +2059,7 @@ public static class StreamingInstruments
         }
 
         public ToneStream? Again() => hits.All(c => c.All(h => h is SamplerHit))
-            ? new(BlockType, [.. hits.Select(c => c.Select(h => (ToneHit)((SamplerHit)h).Copy()).ToArray())], gain, LengthFrames, live, floats)
+            ? new(BlockType, [.. hits.Select(c => c.Select(h => (ToneHit)((SamplerHit)h).Copy()).ToArray())], gain, LengthFrames, live, floats, hitGain)
             : null;
 
         public int Channels => hits.Length;
@@ -2015,7 +2117,7 @@ public static class StreamingInstruments
             if (live is null || floats) return null;
             ulong count = (ulong)Interlocked.Increment(ref asked);
             int note = Math.Clamp(pitch, 0, 127);
-            return live(note, Math.Clamp(velocity, 1, 127), count) is { Length: > 0 } made ? new ToneLiveEvent(made, note) : null;   // not on the audio thread
+            return live(note, Math.Clamp(velocity, 1, 127), count) is { Length: > 0 } made ? new ToneLiveEvent(made, note, hitGain) : null;   // not on the audio thread
         }
 
         public void StartLive(object made) => events.Enqueue((ToneLiveEvent)made);
@@ -2045,6 +2147,7 @@ public static class StreamingInstruments
                 int first = 0;
                 for (int c = 0; c < hits.Length; c++)
                 {
+                    double levelled = 0;
                     int sample = Take(c, Position);
                     if (carriedAll > 0) sample = Carried(c, sample, beforeGain: true);
                     for (int k = 0; k < MaxLive; k++)
@@ -2065,10 +2168,12 @@ public static class StreamingInstruments
                         }
 
                         if (fading[k] > 0) v = (int)((long)v * fading[k] / Fade);
-                        sample = FixedAudio.Clip(sample + v);
+                        if (ownLevel[k]) levelled += v * level[k];
+                        else sample = FixedAudio.Clip(sample + v);
                     }
 
                     if (gain != 0) sample = FixedAudio.Clip((long)sample * gain / 32768);
+                    if (levelled != 0) sample = FixedAudio.Clip(sample + (long)Math.Round(levelled));
                     if (carriedAll > 0) sample = Carried(c, sample, beforeGain: false);
                     if (c == 0) first = sample;
                     if (c < channels) interleaved[(f * channels) + c] = sample;
@@ -2213,6 +2318,12 @@ public static class StreamingInstruments
                 bool done = true;
                 foreach (ToneHit h in note) done &= h.Steps >= h.Total;
                 if (fading[k] > 0 && --fading[k] == 0) done = true;
+                if (levelLeft[k] > 0)
+                {
+                    level[k] += (levelTo[k] - level[k]) / levelLeft[k];
+                    if (--levelLeft[k] == 0) (level[k], ownLevel[k]) = (levelTo[k], madeWith[k] != hitGain);
+                }
+
                 if (done) played[k] = null;
             }
         }
@@ -2230,6 +2341,8 @@ public static class StreamingInstruments
                     for (int c = 0; c < this.hits.Length; c++) bentLive[(slot * this.hits.Length) + c].Reset(0);
                     pitches[slot] = e.Pitch;
                     fading[slot] = 0;
+                    (madeWith[slot], ownLevel[slot], levelLeft[slot]) = (e.Gain, e.Gain != hitGain, 0);
+                    level[slot] = levelTo[slot] = LevelOf(e.Gain);
                     liveCount++;
                     continue;
                 }

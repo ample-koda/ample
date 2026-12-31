@@ -16,6 +16,8 @@ public sealed class RangeStrip : FrameworkElement
     private readonly bool keyboard;
     private int low, high;
     private bool dragging, movingHigh;
+    private (int, int) pressed;
+    private double beside;
 
     /// <summary>Initializes a new instance of the <see cref="RangeStrip"/> class.</summary>
     /// <param name="min">The lowest value.</param>
@@ -131,15 +133,19 @@ public sealed class RangeStrip : FrameworkElement
         Focus();
         double x = e.GetPosition(this).X;
         movingHigh = Math.Abs(x - X(high)) < Math.Abs(x - X(low)) || (x > X(high));
+        pressed = (low, high);
         dragging = CaptureMouse();
-        Apply(x);
+        // near a handle it is taken where it is; on the bar the nearer one comes to the pointer
+        double handle = X(movingHigh ? high : low);
+        beside = Math.Abs(x - handle) <= 6 ? x - handle : 0;
+        if (beside == 0) Apply(x);
         e.Handled = true;
     }
 
     /// <inheritdoc />
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (dragging) Apply(e.GetPosition(this).X);
+        if (dragging) Apply(e.GetPosition(this).X - beside);
     }
 
     /// <inheritdoc />
@@ -148,7 +154,7 @@ public sealed class RangeStrip : FrameworkElement
         if (!dragging) return;
         dragging = false;
         ReleaseMouseCapture();
-        Committed?.Invoke(low, high);
+        if ((low, high) != pressed) Committed?.Invoke(low, high);
     }
 
     /// <inheritdoc />

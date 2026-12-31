@@ -97,6 +97,7 @@
       "name": "placements",
       "type": "text",
       "default": "continue",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "continue",
@@ -108,6 +109,7 @@
       "name": "tail-bars",
       "type": "number",
       "default": 0,
+      "unwritten": true,
       "min": 0,
       "max": 1000,
       "doc": "How many bars the file sounds on after the last placement of the block, into the tail of the master (master: tail on). They do not make the song longer. AMPLE writes it in a Derived package, for a baked reverb that rings past the last bar. 0: the block stops where its placement ends."
@@ -116,12 +118,25 @@
       "name": "file-start",
       "type": "text",
       "default": "exact",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "exact",
         "ample-legacy-v0.3.2"
       ],
       "doc": "Where a WAV of 24 bits or more begins. exact: at the first written placement, after the offset (the default from ample 4). ample-legacy-v0.3.2: the other way, as ample 3 played it (offset 1 s cut the first second off the file). A 16-bit file and a loop play the same either way."
+    },
+    {
+      "name": "file-read",
+      "type": "text",
+      "default": "exact",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "How the file is read. exact: a stereo file stays stereo at every sample rate and in every format, and a file at another rate is resampled cleanly (the default from ample 4). ample-legacy-v0.3.2: as ample 3 did: a file at another rate than the song, of 24 bits or more in a loop, or in a preview build, is mixed to mono. A 16-bit file at 44.1 kHz builds the same either way."
     },
     {
       "name": "loop_start",

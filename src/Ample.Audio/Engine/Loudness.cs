@@ -153,8 +153,17 @@ public static class Loudness
         return peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;   // sample-math-ok: a readout (meters, analyzers), never a sample
     }
 
+    /// <summary>Gets the true peak in dBTP of one or more float channels in -1..1, by the same rule as <see cref="TruePeakDb(IReadOnlyList{short[]})"/>.</summary>
+    /// <param name="channels">The channels.</param>
+    public static double TruePeakDb(IReadOnlyList<float[]> channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        double peak = channels.Count == 0 ? 0 : channels.Max(TruePeak);
+        return peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;   // sample-math-ok: a readout (the build report), never a sample
+    }
+
     /// <summary>
-    /// Gets the true peak of float samples in -1..1 as an amplitude (1 is full scale), by the same Annex 2 rule as <see cref="TruePeakDb"/>: the one function
+    /// Gets the true peak of float samples in -1..1 as an amplitude (1 is full scale), by the same Annex 2 rule as <see cref="TruePeakDb(IReadOnlyList{short[]})"/>: the one function
     /// for both (the quality check of Ample.Storage measures with it, Z23). For samples that are 16-bit values divided by 32768 the result is the same bits.
     /// </summary>
     /// <param name="samples">The samples.</param>

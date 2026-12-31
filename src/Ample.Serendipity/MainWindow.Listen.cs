@@ -49,11 +49,16 @@ public partial class MainWindow
     {
         if (FuseChainHost.Shared is null)
         {
-            FuseChainHost.Shared = new FuseChainHost(FuseProject, () => StopAudio(keepPosition: true));   // J2: the live chain of the window
-            FuseChainHost.Shared.StatusChanged += line =>
+            // the window listens to the player it made: what that one says late (the notes of a pass that ends after another player took the shared
+            // place, or none) is about that player, and the shared place can be empty by then
+            FuseChainHost mine = new(FuseProject, () => StopAudio(keepPosition: true));   // J2: the live chain of the window
+            FuseChainHost.Shared = mine;
+            mine.StatusChanged += line =>
             {
+                // a player that left the shared place has nothing to say to the window any more: its late line would write over the newer one's
+                if (!ReferenceEquals(FuseChainHost.Shared, mine)) return;
                 Status.Text = line;
-                if (!FuseChainHost.Shared.SegmentMode || !FuseChainHost.Shared.Playing) return;
+                if (!mine.SegmentMode || !mine.Playing) return;
                 transportLoaded = true;   // the segment engine has no board states to start these by
                 ShowPauseLabel(true);
                 playTimer.Start();
@@ -86,7 +91,7 @@ public partial class MainWindow
                 if (level == "start" || fuseRun is null || fuseRun.Ended)
                 {
                     fuseRun?.Close();
-                    fuseRun = buildLog.Begin(level == "start" ? text : "Fuse", "Fuse", DateTimeOffset.Now);
+                    fuseRun = buildLog.Begin(level == "start" ? text : "Fuse", "Fuse", DateTimeOffset.Now, build: false);
                     if (level == "start") return;
                 }
 

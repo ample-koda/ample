@@ -14,8 +14,8 @@ const templateFiles = fs.readdirSync(path.join(root, 'spec', 'templates')).filte
 const templates = templateFiles.map((f) => readJson('spec', 'templates', f)).sort((a, b) => a.id.localeCompare(b.id));
 
 const snippets = Object.fromEntries(templates.map((t) => {
-  // a parameter whose default is empty is left out, as the editor does when it adds a block (an empty text or phonemes line is an error)
-  const params = t.parameters.filter((p) => String(p.default).length > 0).map((p, i) => `  ${p.name} \${${i + 2}:${String(p.default).replace(/[\\$}]/g, '\\$&')}}`);
+  // as the editor does when it adds a block (TemplateSpec.NewLines): not a parameter whose default is empty (an empty text or phonemes line is an error) and not one marked "unwritten"
+  const params = t.parameters.filter((p) => String(p.default).length > 0 && p.unwritten !== true).map((p, i) => `  ${p.name} \${${i + 2}:${String(p.default).replace(/[\\$}]/g, '\\$&')}}`);
   return [t.title || t.id, { prefix: [t.id], description: t.description || t.title, body: [`${t.id} \${1:${t.id}} {`, ...params, '}', '$0'] }];
 }));
 

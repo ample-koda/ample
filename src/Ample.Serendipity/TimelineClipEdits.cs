@@ -17,12 +17,20 @@ public static class TimelineClipEdits
     /// <param name="partIndex">The part (0-based).</param>
     /// <param name="bar">The first bar of the second piece; it must lie inside the part, after its first bar.</param>
     /// <returns>The new text, or why it was refused.</returns>
-    public static (string? Text, string? Error) Split(AmpleDocument doc, string text, string block, int partIndex, int bar)
+    /// <remarks>
+    /// A split changes no music: the second piece goes on where the first one stops. A plain block plays on in its own time, so two placements say that already. A
+    /// block that begins again at every placement (<c>placements restart</c>) would play its start again in the second piece: there the pieces are written by
+    /// <see cref="ClipRepeats.Layout"/>, as the Playlist and the web do, with the second piece beginning later in what is played. Without
+    /// <paramref name="context"/> such a split is refused.
+    /// </remarks>
+    /// <param name="context">The language data and the parser, for a block that begins again at every placement; null refuses the split of such a block.</param>
+    public static (string? Text, string? Error) Split(AmpleDocument doc, string text, string block, int partIndex, int bar, SongEditContext? context = null)
     {
         if (Find(doc, block, partIndex) is not { } found) return (null, Missing(doc, block, partIndex));
         (BlockNode b, Part part, (int AtStart, int AtEnd, int LenStart, int LenEnd, int End) range, string raw) = found;
         int end = part.At + part.Length;   // the bar after the part
         if (bar <= part.At || bar >= end) return (null, $"A split goes at a bar inside the clip, after its first bar (bars {part.At + 1} to {end - 1}).");
+        if (ClipPlaces.Restarts(b)) return GoingOn(doc, text, b, partIndex, bar, context);
         string first = (bar - part.At).ToString(CultureInfo.InvariantCulture);
         string second = ", " + bar.ToString(CultureInfo.InvariantCulture) + " for " + (end - bar).ToString(CultureInfo.InvariantCulture);
         // the length of the first piece replaces the length of the part (also an auto length: the piece has a fixed length now), the second piece follows the part
@@ -52,6 +60,42 @@ public static class TimelineClipEdits
         string copy = ", " + at.ToString(CultureInfo.InvariantCulture) + " for " + part.Length.ToString(CultureInfo.InvariantCulture);
         IReadOnlyList<TextEdit> notes = Edits.NotesFollow(doc, b, [.. b.Parts, new Part(at, part.Length, string.Empty)]);   // notes that begin again at every clip
         return (Edits.Apply(text, [new TextEdit(b.Line + 1, range.End + 1, b.Line + 1, range.End + 1, copy), .. notes]), null);
+    }
+
+    // the split of a block that begins again at every placement: the second piece skips what the first one played
+    private static (string? Text, string? Error) GoingOn(AmpleDocument doc, string text, BlockNode b, int partIndex, int bar, SongEditContext? context)
+    {
+        const string Refused = "begins again at every clip, so its second piece would play the start again";
+        if (context is null) return (null, $"\"{b.Name}\" {Refused}. Split it in the Playlist.");
+        if (Edits.OnLines(doc, text, b.Name, (d, t) => Split(d, t, b.Name, partIndex, bar, context)) is { } spread) return spread;
+        // the layout counts the clips of the first block of the line that has any, in the order of its header: when a block that plays these notes (also through
+        // another block) has other clips, or the same ones in another order, part n here is not clip n there
+        if (PlaysElsewhere(doc, b) is { } elsewhere)
+        {
+            return (null, $"\"{b.Name}\" begins again at every clip, and \"{elsewhere.Name}\" plays it at other bars. Split the clip of \"{elsewhere.Name}\" instead.");
+        }
+
+        ClipBars meter = ClipBars.Of(doc.Project, 1);
+        if (!meter.Same) return (null, $"\"{b.Name}\" {Refused}, and the meter changes in this song.");
+        Part part = b.Parts[partIndex];
+        long first = (bar - part.At) * meter.First;
+        List<ClipWish> wishes = [.. b.Parts.Select((p, i) => new ClipWish(i, new ClipSpot(p.At, 0), (i == partIndex ? bar - p.At : p.Length) * meter.First))];
+        wishes.Add(new ClipWish(partIndex, new ClipSpot(bar, 0), (part.Length * meter.First) - first, first));
+        SongEditResult made = ClipRepeats.Layout(text, context, b.Name, wishes);
+        return (made.Text, made.Error);
+    }
+
+    // a block down the line from these notes whose clips are not these clips, one for one in the order they are written
+    private static BlockNode? PlaysElsewhere(AmpleDocument doc, BlockNode notes)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal) { notes.Name };
+        for (BlockNode now = notes; ;)
+        {
+            BlockNode[] readers = [.. doc.Blocks.Where(r => r.Froms.Any(f => !f.Disabled && f.Block == now.Name))];
+            if (readers.FirstOrDefault(r => r.Parts.Count > 0 && !r.Parts.Select(x => (x.At, x.Length)).SequenceEqual(notes.Parts.Select(x => (x.At, x.Length)))) is { } other) return other;
+            if (readers.Length != 1 || !seen.Add(readers[0].Name)) return null;
+            now = readers[0];
+        }
     }
 
     private static (BlockNode Block, Part Part, (int AtStart, int AtEnd, int LenStart, int LenEnd, int End) Range, string Raw)? Find(AmpleDocument doc, string block, int partIndex)

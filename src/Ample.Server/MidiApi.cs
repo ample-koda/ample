@@ -147,6 +147,8 @@ internal static class MidiApi
 
         BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == Str(body, "block") && candidate.Type == "midi-clip")
             ?? throw new AmpleException("AMP5501", "The block is not a midi-clip of this song.");
+        // whole: true also gives the bars that the clip hides at its start, for notes that are written beside the word (a melody or chords written out)
+        if (body.TryGetProperty("whole", out JsonElement whole) && whole.ValueKind == JsonValueKind.True) block = ClipWindow.Whole(block);
         int bars = int.TryParse(UnitValues.Bare(block.Parameters.FirstOrDefault(p => p.Name == "bars")?.Value.Trim().Trim('"') ?? string.Empty, "bars"),
             System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsedBars) && parsedBars is > 0 and <= 512
              ? parsedBars : 16;

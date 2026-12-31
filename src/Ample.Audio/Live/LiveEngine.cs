@@ -101,6 +101,9 @@ public abstract class LiveEngine
     /// <summary>Gets a value indicating whether a note sounds or a message waits: while it is not, the sound is silence.</summary>
     public virtual bool Busy => Sounding > 0 || queue.TryPeek(out _);
 
+    /// <summary>Gets a value indicating whether a note of the keys sounds or waits. An instrument can be busy without one: a plugin with its window open.</summary>
+    public virtual bool NoteSounds => Busy;
+
     /// <summary>Gets a value indicating whether the build gives this block one channel: both sides are then the same, and what follows reads it as mono.</summary>
     public virtual bool Mono => false;
 

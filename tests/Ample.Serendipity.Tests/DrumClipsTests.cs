@@ -8,7 +8,7 @@ public sealed class DrumClipsTests
 {
     private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
 
-    private static SongEditContext Context => new(Spec, t => Parser.Parse(t, Spec));
+    private static SongEditContext Context => new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
 
     [Theory]
     [InlineData("a*4", 8, "a*4 a*4")]

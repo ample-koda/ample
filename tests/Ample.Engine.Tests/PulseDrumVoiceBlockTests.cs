@@ -37,7 +37,7 @@ public sealed class PulseDrumVoiceBlockTests
         AmpleDocument doc = Parse(song);
         BuildReport report = await rig.Engine.BuildAsync(doc);
         foreach (BlockResult bad in report.Blocks.Where(b => b.TakeId is null)) Assert.Fail($"{bad.Block}: {bad.Status} {bad.Message}");
-        return new Built(doc, P.Take(rig, report, "beat"), rig.ProjectRoot);
+        return new Built(AmpleVersions.ForBuild(doc), P.Take(rig, report, "beat"), rig.ProjectRoot);
     }
 
     private static IStreamingInstrument? TwinOf(AmpleDocument doc, string root, bool withBlocks = true)

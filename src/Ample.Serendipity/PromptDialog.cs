@@ -7,7 +7,7 @@ namespace Ample.Serendipity;
 public sealed class PromptDialog : Window
 {
     private readonly TextBox input = new() { Margin = new Thickness(12, 0, 12, 0), Padding = new Thickness(4) };
-    private readonly TextBlock problem = new() { Margin = new Thickness(12, 4, 12, 0), TextWrapping = TextWrapping.Wrap };
+    private readonly Controls.PathTextBlock problem = new() { Margin = new Thickness(12, 4, 12, 0), TextWrapping = TextWrapping.Wrap };
 
     private PromptDialog(string title, string intro, string initial, Func<string?, string?>? check)
     {

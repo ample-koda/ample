@@ -107,6 +107,7 @@ public static partial class SourceDiagnostics
         bool inString = false;
         for (int k = 0; k < line.Length; k++)
         {
+            if (Quotes.EscapeFrom4(line, ref k, inString)) continue;
             if (line[k] == '"') inString = !inString;
             else if (!inString && line[k] == '#' && !(k > 0 && char.IsLetterOrDigit(line[k - 1]))) return k;
         }

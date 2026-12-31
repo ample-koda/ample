@@ -169,12 +169,25 @@
       "name": "key-input",
       "type": "text",
       "default": "used",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "used",
         "ample-legacy-v0.3.2"
       ],
       "doc": "The key of a block without sections. used: the key decides instead of the sound itself (the default from ample 4). ample-legacy-v0.3.2: the key is not listened to, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "input-place",
+      "type": "text",
+      "default": "song",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Where a sound on key lies when it begins at another bar than this block, or comes through a mixer or a bus. song: at its own bars of the song (the default from ample 4). ample-legacy-v0.3.2: from the first bar of the block, as ample 3 played it. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

@@ -39,10 +39,11 @@ public static partial class LiveKitMaker
     /// <param name="projectRoot">The project.</param>
     /// <param name="voiceBlocks">The drum-voice blocks of the song.</param>
     /// <param name="ticksPerSecond">The ticks of a second; 0 for the clock of the machine.</param>
+    /// <param name="floatTake">Whether the take of the block keeps what is over full scale; a take of 16 bits cuts it, and so do its pads.</param>
     /// <returns>The kit, or null when no voice can be made.</returns>
     public static LiveKit? Of(
         BlockNode block, TemplateSpec template, StreamTiming timing, ulong seed, string projectRoot, IReadOnlyDictionary<string, BlockNode>? voiceBlocks,
-        long ticksPerSecond = 0)
+        long ticksPerSecond = 0, bool floatTake = true)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(timing);
@@ -81,17 +82,22 @@ public static partial class LiveKitMaker
             {
                 return StreamingInstruments.Create(one, template, null, slow, total, seed, projectRoot, voiceBlocks: voiceBlocks);
             }
-            catch (AmpleException)
+            catch (AmpleException ex)
             {
+                TwinRefusal.Say(ex.Message);
                 return null;   // a lane without a sound in this kit
             }
         }
 
         List<LiveKitVoice> voices = [];
-        short[] room = [];
+        // a loud voice keeps its peaks, as in the take
+        bool wide = floatTake && VoicePeaks.PlaysVoices(block) && !VoicePeaks.Word.IsLegacy(block);
+        int[] room = [];
         IReadOnlyDictionary<string, ChokeGroup.VoiceChoke> groups = ChokeGroup.Voices(block);
         // the voices of the kit and the lanes of the pattern; a made kit has the General MIDI voices
-        IEnumerable<string> all = own.Count > 0 ? own : Enumerable.Range(0, 128).Select(DrumNoteMap.Gm);
+        // a drum-voice block has the voices it writes, whether the pattern plays them or not
+        IReadOnlyList<string> asWritten = block.Type == "drum-voice" ? DrumKeys.VoicesOf(block, projectRoot, voiceBlocks) : [];
+        IEnumerable<string> all = own.Count > 0 ? own : asWritten.Count > 0 ? asWritten : Enumerable.Range(0, 128).Select(DrumNoteMap.Gm);
         // the sound files of the pads are voices of the map: no pattern has to name them
         List<(string Lane, double Seconds)> pads = [.. PadSoundEdits.Of(block).Select(s => (PadSoundEdits.VoiceOf(s.Pitch), PadSoundLength.SecondsOf(projectRoot, s) ?? 0))];
         // a file longer than what is held in memory would ring into the next hit of that pass: it gets one of its own
@@ -107,13 +113,14 @@ public static partial class LiveKitMaker
                 long first = v * Levels.Length * (long)slow.SamplesPerBar * bars;
                 IReadOnlyList<(short[] Left, short[] Right)>? hits;
                 IReadOnlyList<(int Left, int Right)> gains = [];
-                if (plain is null) hits = HitsOf(twin, first, slow.SamplesPerBar * bars, ref room);
+                if (plain is null) (hits, gains) = HitsOf(twin, first, slow.SamplesPerBar * bars, wide, ref room);
                 else (hits, gains) = HitsOf(plain, first, slow.SamplesPerBar * bars);
                 if (hits is null) continue;
                 ChokeGroup.VoiceChoke choke = groups.TryGetValue(lane, out ChokeGroup.VoiceChoke? written) ? written : new ChokeGroup.VoiceChoke(string.Empty, string.Empty, false);
                 voices.Add(new LiveKitVoice(lane, [.. Levels.Select(c => VelocityOf(c, legacy))], hits)
                 {
                     Gains = gains,
+                    Wide = wide,
                     Regions = [.. Levels.Select(c => regions(lane, VelocityOf(c, legacy)))],
                     Group = choke.Group,
                     Cuts = choke.Cuts,
@@ -152,6 +159,7 @@ public static partial class LiveKitMaker
         else
         {
             // one lane that has no sound stops the pass of all of them: each on its own then; so are the long grids of the kit before kits
+            TwinRefusal.Take();   // that lane is no reason: the first of these, a voice of the block itself, says it
             foreach (string name in names)
             {
                 if (Twin([name]) is { } one) Take([name], one);
@@ -163,7 +171,7 @@ public static partial class LiveKitMaker
         string rules = string.Join(';', block.Parameters.Where(p => p.Name == "choke").Select(p => p.Value.Trim().Trim('"')));
         // the hits come from a pattern; the build plays a note of a drum-voice block at a level of its own, without the level of the kit
         double gain = block.Type == "drum-voice" ? SoundLevel.FromDb(-NotesGain(block, voiceBlocks)) : 1;
-        LiveKit kit = new(voices, PitchesOf(block, voices), rules, fade, rate, ticksPerSecond, gain);
+        LiveKit kit = new(voices, PitchesOf(block, voices, asWritten), rules, fade, rate, ticksPerSecond, gain);
         kit.StartReading();
         return kit;
     }
@@ -188,35 +196,27 @@ public static partial class LiveKitMaker
     internal static int VelocityOf(char level, bool legacy = false) =>
         level == 'X' ? 127 : legacy ? (level - '0') * 100 / 9 : (int)Math.Round(127.0 * (level - '0') / 9);
 
-    // the voice of every pitch: the map of a drum-voice block, the General MIDI name, or the voice that name means in a kit
-    private static int[] PitchesOf(BlockNode block, List<LiveKitVoice> voices)
+    // the voice of every pitch: of a drum-voice block by the rule of its keys, else the General MIDI name, or the voice that name means in a kit
+    private static int[] PitchesOf(BlockNode block, List<LiveKitVoice> voices, IReadOnlyList<string> written)
     {
-        IReadOnlyDictionary<int, string> map = new Dictionary<int, string>();
-        if (block.Type == "drum-voice" && DrumNoteMap.TryParse(block.Parameters.LastOrDefault(p => p.Name == "map")?.Value, out IReadOnlyDictionary<int, string> own, out _))
+        List<string> names = [.. voices.Select(v => v.Name)];
+        if (block.Type == "drum-voice")
         {
-            map = own;
+            IReadOnlyDictionary<int, string> map = DrumNoteMap.TryParse(DrumKeys.MapText(block), out IReadOnlyDictionary<int, string> own, out _) ? own : new Dictionary<int, string>();
+            // the voices as they are written, also one that could not be made: the names on the screen come from the same list
+            return [.. DrumKeys.Of(written.Count > 0 ? written : names, map, DrumKeys.LanesOf(block)).Names.Select(n => n is null ? -1 : names.IndexOf(n))];
         }
 
         int[] of = new int[128];
         for (int pitch = 0; pitch < 128; pitch++)
         {
-            if (block.Type == "drums" && pitch >= PadSoundEdits.First)
-            {
-                of[pitch] = voices.FindIndex(v => v.Name == PadSoundEdits.VoiceOf(pitch));   // the sound file of a pad, or silence when it is not there: never another sound
-                continue;
-            }
-
-            string name = DrumNoteMap.VoiceOf(pitch, map);
-            int at = voices.FindIndex(v => v.Name == name);
-            if (at < 0) at = voices.FindIndex(v => v.Name == DrumKits.Classify(name));
-            of[pitch] = at >= 0 ? at : voices.FindIndex(v => DrumKits.Classify(v.Name) == DrumKits.Classify(name) && Known(v.Name));   // hat-open is the open hat
+            // the sound file of a pad, or silence when it is not there: never another sound
+            string? name = block.Type == "drums" && pitch >= PadSoundEdits.First ? PadSoundEdits.VoiceOf(pitch) : DrumKeys.Named(DrumNoteMap.Gm(pitch), names);
+            of[pitch] = name is null ? -1 : names.IndexOf(name);
         }
 
         return of;
     }
-
-    // Classify calls every name it does not know a hat: a cowbell must not answer for one
-    private static bool Known(string name) => DrumKits.Classify(name) != "hat" || name.Contains("hat", StringComparison.Ordinal) || name.StartsWith("hh", StringComparison.Ordinal);
 
     // the block without its pattern, its time and its chokes
     private static BlockNode Bare(BlockNode block)
@@ -234,7 +234,10 @@ public static partial class LiveKitMaker
         return copy;
     }
 
-    private static IEnumerable<string> LanesOf(string text) => Lane().Matches(text).Select(m => m.Groups[1].Value.ToLowerInvariant());
+    /// <summary>The lanes a pattern names, in its order, lower case.</summary>
+    /// <param name="text">The text of the pattern.</param>
+    /// <returns>The names, a repeated one again.</returns>
+    internal static IEnumerable<string> LanesOf(string text) => Lane().Matches(text).Select(m => m.Groups[1].Value.ToLowerInvariant());
 
     [GeneratedRegex(@"([A-Za-z][A-Za-z0-9_-]*):", RegexOptions.CultureInvariant)]
     private static partial Regex Lane();
@@ -278,18 +281,20 @@ public static partial class LiveKitMaker
         return hits.Select((hit, h) => LiveKit.LengthOf(hit, gains[h])).Any(n => n > 0) ? (hits, gains) : (null, gains);
     }
 
-    // the hits of one voice rendered (the kit before kits, whose voices are no samples), each without the silence after it; null for a voice that is silent
-    private static (short[] Left, short[] Right)[]? HitsOf(IStreamingInstrument twin, long from, int length, ref short[] room)
+    // the hits of one voice rendered (the kit before kits, whose voices are no samples), each without the silence after it; null for a voice that is silent.
+    // wide: a hit over full scale is halved until it fits, and its gain says how often
+    private static ((short[] Left, short[] Right)[]? Hits, (int Left, int Right)[] Gains) HitsOf(IStreamingInstrument twin, long from, int length, bool wide, ref int[] room)
     {
         int sides = twin.Channels == 1 ? 1 : 2;
         int[] buffer = new int[Block * sides];
-        short[] left = room.Length >= length ? room : room = new short[length], right = sides == 1 ? left : new short[length];
+        int[] left = room.Length >= length ? room : room = new int[length], right = sides == 1 ? left : new int[length];
         (short[] Left, short[] Right)[] hits = new (short[], short[])[Levels.Length];
+        (int Left, int Right)[] gains = new (int, int)[Levels.Length];
         bool any = false;
         if (twin.Position != from) throw new InvalidOperationException("the voices are read in their order: " + twin.Position.ToString(CultureInfo.InvariantCulture));
         for (int h = 0; h < hits.Length; h++)
         {
-            int last = -1;
+            int last = -1, peak = 0;
             for (int done = 0; done < length;)
             {
                 int count = Math.Min(Block, length - done);
@@ -297,19 +302,24 @@ public static partial class LiveKitMaker
                 for (int i = 0; i < count; i++)
                 {
                     int l = buffer[i * sides], r = buffer[(i * sides) + sides - 1];
-                    left[done + i] = FixedAudio.Clip(l);
-                    right[done + i] = FixedAudio.Clip(r);
+                    left[done + i] = wide ? l : FixedAudio.Clip(l);
+                    right[done + i] = wide ? r : FixedAudio.Clip(r);
+                    peak = Math.Max(peak, Math.Max(Math.Abs(l), Math.Abs(r)));
                     if (l != 0 || r != 0) last = done + i;
                 }
 
                 done += count;
             }
 
-            short[] kept = left[..(last + 1)];
-            hits[h] = (kept, sides == 1 ? kept : right[..(last + 1)]);
+            int halves = 0;
+            while (wide && peak >> halves > short.MaxValue) halves++;
+            short[] Kept(int[] side) => Array.ConvertAll(side[..(last + 1)], v => (short)(v >> halves));
+            short[] kept = Kept(left);
+            hits[h] = (kept, sides == 1 ? kept : Kept(right));
+            gains[h] = (32768 << halves, 32768 << halves);
             any |= last >= 0;
         }
 
-        return any ? hits : null;
+        return (any ? hits : null, gains);
     }
 }

@@ -42,11 +42,11 @@ public sealed partial class SongDocument
 
     // what one lap is made from: the notes, the bars and the seconds, read from the roll and the song as they are now
     private sealed record PreviewShape(AmpleDocument Doc, IReadOnlyList<ToolNote> Notes, double BeatsPerBar, int Bars, double Seconds, double BarSeconds, string Key,
-        ProjectInfo? Map = null);
+        ProjectInfo? Map = null, AmpleDocument? Written = null, int WrittenBars = 0);
 
     private PreviewShape? ShapeNow()
     {
-        if (Parsed is not { } doc) return null;
+        if (AsPlayed is not { } doc) return null;
         PianoRollView view = ShownRoll;
         IReadOnlyList<ToolNote> notes = view.AllNotes;
         double tempo = doc.Project?.Tempo is > 0 and { } t ? t : 120;
@@ -60,18 +60,17 @@ public sealed partial class SongDocument
     }
 
     // a song whose tempo or meter changes: the lap follows the song from the bar where the clip starts. The live voice counts in one tempo, the one of the start,
-    // so every note is put where its seconds lie in that tempo; only what the instrument itself times by the tempo keeps the tempo of the start.
+    // so every note is put where its seconds lie in that tempo, after the note steps ran on the bars as the song has them;
+    // only what the instrument itself times by the tempo keeps the tempo of the start.
     private PreviewShape MappedShape(AmpleDocument doc, RollBars grid, IReadOnlyList<ToolNote> notes, double beats, string key)
     {
         BlockNode? clip = doc.Blocks.FirstOrDefault(b => b.Name == rollClip);
         ProjectInfo here = SongPlaces.From(doc.Project, clip is null ? 1 : SongPlaces.Origin(clip))!;
         double tempo = here.Tempo > 0 ? here.Tempo : 120;
         double seconds = Math.Min(PreviewMaxSeconds, SongPlaces.SecondsAt(here, Math.Max(1, grid.Count(beats)) + 1));
-        double Placed(double quarters) => SongPlaces.SecondsAt(here, SongPlaces.BarsOfQuarters(here, quarters)) * tempo / 60;
-        IReadOnlyList<ToolNote> placed = [.. notes.Select(n => n with { Start = Placed(n.Start), Length = Placed(n.Start + n.Length) - Placed(n.Start) })];
         int bars = Math.Max(1, (int)Math.Ceiling((seconds * tempo / 60 / here.BeatsPerBar) - 1e-9));
         AmpleDocument steady = doc.WithProject(here with { Timeline = null });
-        return new PreviewShape(steady, placed, here.BeatsPerBar, bars, seconds, here.BeatsPerBar * 60 / tempo, key, here);
+        return new PreviewShape(steady, notes, here.BeatsPerBar, bars, seconds, here.BeatsPerBar * 60 / tempo, key, here, doc, Math.Max(1, grid.Count(beats)));
     }
 
     private async Task StartRollPreviewAsync()
@@ -90,7 +89,7 @@ public sealed partial class SongDocument
             return;
         }
 
-        (byte[]? wav, string? why) = await RenderPreviewAsync(shape.Doc, clip, shape.Notes, shape.BeatsPerBar, shape.Bars, shape.Seconds);
+        (byte[]? wav, string? why) = await RenderPreviewAsync(clip, shape);
         if (mine != previewTicket || closed) return;
         if (wav is null)
         {
@@ -144,7 +143,7 @@ public sealed partial class SongDocument
 
     private async Task RenderLapAsync(long mine, long number, string clip, PreviewShape shape)
     {
-        (byte[]? wav, string? why) = await RenderPreviewAsync(shape.Doc, clip, shape.Notes, shape.BeatsPerBar, shape.Bars, shape.Seconds);
+        (byte[]? wav, string? why) = await RenderPreviewAsync(clip, shape);
         if (mine != previewTicket || closed) return;
         if (wav is not null)
         {
@@ -185,8 +184,9 @@ public sealed partial class SongDocument
         RollPreviewChanged?.Invoke(false);
     }
 
-    private Task<(byte[]? Wav, string? Why)> RenderPreviewAsync(AmpleDocument doc, string clip, IReadOnlyList<ToolNote> notes, double beatsPerBar, int bars, double seconds)
+    private Task<(byte[]? Wav, string? Why)> RenderPreviewAsync(string clip, PreviewShape shape)
     {
+        AmpleDocument doc = shape.Doc;
         SpecData spec = Spec;
         string root = ProjectRoot;
         int rate = Ample.Engine.Engine.BuildEngine.Clock(doc).Rate;
@@ -197,9 +197,22 @@ public sealed partial class SongDocument
             if (StreamingInstruments.TakeReason(instrument, root, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks)) is { } reason) return (null, reason);
             try
             {
-                byte[] json = RollClipNotes.Through(spec, root, doc, route.Steps, RollClipNotes.Json(notes, beatsPerBar), rate, bars);
+                byte[] json;
+                if (shape is { Map: { } map, Written: { } written })
+                {
+                    // the steps count in the bars of the song as the build does; the live voice then gets every note at its seconds
+                    ClipBars clipBars = ClipBars.Of(written.Project, written.Blocks.FirstOrDefault(b => b.Name == clip) is { } block ? SongPlaces.Origin(block) : 1);
+                    json = RollClipNotes.Through(spec, root, written, route.Steps, RollClipNotes.Json(shape.Notes, clipBars), rate, shape.WrittenBars);
+                    double tempo = map.Tempo > 0 ? map.Tempo : 120;
+                    json = RollClipNotes.Placed(json, clipBars, q => SongPlaces.SecondsAt(map, SongPlaces.BarsOfQuarters(map, q)) * tempo / 60, shape.BeatsPerBar);
+                }
+                else
+                {
+                    json = RollClipNotes.Through(spec, root, doc, route.Steps, RollClipNotes.Json(shape.Notes, shape.BeatsPerBar), rate, shape.Bars);
+                }
+
                 IStreamingInstrument? twin = FuseInstruments.Create(spec, root, doc, instrument, json, rate);
-                return twin is null ? (null, $"{instrument.Name} has no live voice") : (RollAudition.Wav(twin, rate, seconds), null);
+                return twin is null ? (null, $"{instrument.Name} has no live voice") : (RollAudition.Wav(twin, rate, shape.Seconds), null);
             }
             catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or System.IO.IOException or System.IO.InvalidDataException or ArgumentException)
             {

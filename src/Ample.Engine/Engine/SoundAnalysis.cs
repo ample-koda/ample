@@ -15,8 +15,8 @@ file static class SoftKnee
 }
 
 /// <summary>X03: the master's own peak, RMS and integrated loudness, always available (not only when a <see cref="SoundFinding"/> flags it as too loud or
-/// too quiet) so a UI meter can show the master's level after every build.</summary>
-public sealed record MasterLevels(double PeakDbfs, double RmsDbfs, double? Lufs);
+/// too quiet) so a UI meter can show the master's level after every build. <see cref="TruePeakDb"/> is the peak between the samples (dBTP).</summary>
+public sealed record MasterLevels(double PeakDbfs, double RmsDbfs, double? Lufs, double TruePeakDb = double.NegativeInfinity);
 
 /// <summary>
 /// The sound of a built song: per block that makes audio, silent, very quiet, clipping, not heard (does not reach the master), plus the loudness of the master and
@@ -156,7 +156,10 @@ public static class SoundAnalysis
                 double? lufs = floatLeft is not null
                     ? FloatLufs(floatLeft, floatRight!, rate)
                     : Loudness.IntegratedLufs(ReferenceEquals(left, right) ? [left] : [left, right], rate, SampleMath.Legacy);   // legacy: an analysis finding, never a sample
-                masterLevels = new MasterLevels(peak, rms, lufs);
+                bool one = floatLeft is null ? ReferenceEquals(left, right) : ReferenceEquals(floatLeft, floatRight);
+                double truePeak = floatLeft is null ? Loudness.TruePeakDb(one ? [left] : [left, right]) : Loudness.TruePeakDb(one ? [floatLeft] : [floatLeft, floatRight!]);
+                masterLevels = new MasterLevels(peak, rms, lufs, truePeak);
+                if (MasterTruePeak.Warning(block, truePeak) is { } overCeiling) findings.Add(new SoundFinding("warning", "sound.true-peak", block.Name, overCeiling, null));
                 if (lufs is not null && lufs > -9) findings.Add(new SoundFinding("warning", "sound.master-loud", block.Name, $"the master is very loud ({lufs.Value.ToString("F1", CultureInfo.InvariantCulture)} LUFS)", null));
                 if (lufs is not null && lufs < -30) findings.Add(new SoundFinding("warning", "sound.master-quiet", block.Name, $"the master is very quiet ({lufs.Value.ToString("F1", CultureInfo.InvariantCulture)} LUFS)", null));
             }

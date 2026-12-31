@@ -13,6 +13,7 @@ public static partial class Formatter
         bool quoted = false;
         for (int i = 0; i < line.Length; i++)
         {
+            if (Quotes.EscapeFrom4(line, ref i, quoted)) continue;
             char c = line[i];
             if (c == '"') quoted = !quoted;
             else if (!quoted && c == '#' && (i == 0 || line[i - 1] is ' ' or '\t')) break;
@@ -23,10 +24,29 @@ public static partial class Formatter
         return n;
     }
 
+    // the statements of a line that is written over several lines, or null when it stays as it is. The splitter drops a comment behind the last statement. Mostly it was taken off
+    // the line before; a song of before ample 4 can read it as text (behind "a\""), and there it stays, as it is written, with the last statement
+    private static List<string>? Several(string line, int version, TemplateSpec? template)
+    {
+        bool Prose(string name) => Statements.IsProse(template, name);
+        if (!Statements.Splits(line, version, Prose)) return null;
+        IReadOnlyList<Statement> read = Statements.Split(line, version, Prose);
+        List<string> parts = [.. read.Select(x => x.Text)];
+        string rest = read.Count == 0 ? line : line[(read[^1].Column + read[^1].Text.Length)..];
+        string dropped = rest.TrimStart(' ', '\t', ';');
+        if (dropped.Length == 0) return parts;
+        if (parts.Count == 1) return null;
+        if (parts.Count == 0) return [dropped];
+        parts[^1] += rest;
+        return parts;
+    }
+
     /// <summary>Formats a whole document.</summary>
     public static string Format(string text, SpecData spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(text);
+        using Quotes.Scope reading = Quotes.ForText(text);   // a whole song: its own version
         bool takesSections = false;   // the block takes sections (plan instrument-depth D1): their lines keep the layout the author chose
         int sectionDepth = 0;
         string normalized = text.TrimStart('﻿').Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
@@ -181,10 +201,10 @@ public static partial class Formatter
                         continue;
                     }
 
-                    if (sectionDepth == 0 && Statements.Splits(line, version, name => Statements.IsProse(template, name)))
+                    if (sectionDepth == 0 && Several(line, version, template) is { } parts)
                     {
-                        List<string> parts = [.. Statements.Split(line, version, name => Statements.IsProse(template, name)).Select(x => x.Text)];
-                        if (comment.Length > 0 && parts.Count > 0) parts[^1] += "  " + comment;   // the comment goes with the last statement
+                        if (comment.Length > 0 && parts.Count == 0) parts.Add(comment);   // only empty statements: the comment is what is left
+                        else if (comment.Length > 0) parts[^1] += "  " + comment;   // the comment goes with the last statement
                         comment = string.Empty;
                         work.RemoveAt(at);
                         work.InsertRange(at, parts);
@@ -308,7 +328,8 @@ public static partial class Formatter
         for (int i = 0; i < line.Length; i++)
         {
             char c = line[i];
-            if (inString) { if (c == '\\') i++; else if (c == '"') inString = false; continue; }
+            if (Quotes.Escape(line, ref i, inString)) continue;
+            if (inString) { if (c == '"') inString = false; continue; }
             if (c == '"') { inString = true; continue; }
             if (c == '#' && !(i > 0 && (char.IsLetterOrDigit(line[i - 1]) || line[i - 1] == '_')))
             {
@@ -333,7 +354,8 @@ public static partial class Formatter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (inString) { if (c == '\\') i++; else if (c == '"') inString = false; continue; }
+            if (Quotes.Escape(text, ref i, inString)) continue;
+            if (inString) { if (c == '"') inString = false; continue; }
             if (c == ' ') continue;
             if (c == '"') { inString = true; atStart = false; continue; }
             if (c == '}') { delta--; if (atStart) leading++; }

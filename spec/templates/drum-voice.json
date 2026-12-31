@@ -51,7 +51,7 @@
       "name": "kit",
       "type": "text",
       "default": "",
-      "doc": "The voices this block starts from: a built-in kit (ample-circuit, 808, 909, chip), a .ampledrum file of the project, or synth:<name of another drum-voice block> (synth:<file.ampledrum> is a file too). A voice section of this block, or of its file, wins over a voice of the same name in the kit. Kits start from each other at most 8 deep and never in a loop (AMP1130, AMP1131). A kit that is not found leaves its voices out and gives the warning AMP1129."
+      "doc": "The voices this block starts from: a built-in kit (ample-circuit, 808, 909, chip; 909 is 909 balanced from ample 4, 909 modern is that of ample 2 and 3), a .ampledrum file of the project, or synth:<name of another drum-voice block> (synth:<file.ampledrum> is a file too). A voice section of this block, or of its file, wins over a voice of the same name in the kit. Kits start from each other at most 8 deep and never in a loop (AMP1130, AMP1131). A kit that is not found leaves its voices out and gives the warning AMP1129."
     },
     {
       "name": "pattern",
@@ -177,6 +177,30 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines). The renderer of this block uses fixed maths on every machine, so the word only steers the pitch-bend step (a bend that comes with its notes bends the sound with the chosen maths)."
+    },
+    {
+      "name": "voice-peaks",
+      "type": "text",
+      "default": "keep",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "keep",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "How a loud voice is played. keep: a voice louder than full scale keeps its peaks up to the output of the block, so a higher level or gain is louder and no more distorted (the default from ample 4). ample-legacy-v0.3.2: every voice is cut at full scale first, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The notes of a bar between two clips of this block in which it has no clip. silent: none begins there, what sounded before rings out, and a note held over the gap begins again in the next bar with a clip (the default from ample 4). ample-legacy-v0.3.2: they play, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "sections": [
@@ -332,7 +356,13 @@
         },
         {
           "name": "level",
-          "doc": "The level of the voice.",
+          "doc": "The level of the voice; it replaces the level of the preset (909-clap has 9 dB).",
+          "kind": "number",
+          "unit": "dB"
+        },
+        {
+          "name": "gain",
+          "doc": "A gain on top of the level: 3 dB plays the voice 3 dB louder than its preset or its level says. -60 to 24.",
           "kind": "number",
           "unit": "dB"
         },

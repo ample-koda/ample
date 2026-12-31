@@ -7,7 +7,8 @@ import { absolute, parse } from './notes-model.mjs';
 import { roundEven } from './fixed-math.mjs';
 import { barBeats } from './meter.mjs';
 import { bendParts, joinsBends } from './tied-bends.mjs';
-import { clipPlaces } from './clip-places.mjs';
+import { notePlaces } from './clip-places.mjs';
+import { windowRows } from './clip-window.mjs';
 import { curveAgain } from './clip-curves.mjs';
 import { bendChannelsWide } from './clientside-autotune.mjs';
 
@@ -35,9 +36,11 @@ export function bendCurve(clip, rate, samplesPerBar, firstBar, length, beats = b
     const rows = absolute(parse(notes, ppq)), parts = joins ? bendParts(rows, ppq) : new Map();
     // placements restart (ClipPlaces): the notes once for every placement. A piece keeps the part of the glide that it has in the pattern, so a bend that is still on its way where a
     // placement ends stops there, and the next placement begins it again
-    const places = clipPlaces(clip?.parts, clip), barTicks = Number(perBar);
+    const places = notePlaces(clip?.parts, clip), barTicks = Number(perBar);
+    // the hidden bars are gone first, and a row that is left keeps the part of its glide
+    const shown = new Map(windowRows(rows.map((row) => ({ ...row, row })), clip, barTicks).map((n) => [n.row, n.at]));
     const played = places
-      ? places.flatMap((p) => rows.filter((n) => n.at < p.bars * barTicks).map((n) => ({ note: n, place: n.at + p.offset * barTicks })))
+      ? places.flatMap((p) => [...shown].filter(([, at]) => at < p.bars * barTicks).map(([note, at]) => ({ note, place: at + p.offset * barTicks })))
       : rows.map((n) => ({ note: n, place: n.at }));
     for (const { note, place } of played) {
       if (!note.bend) continue;
@@ -66,7 +69,7 @@ function addClipBend(curve, clip, rate, samplesPerBar, firstBar) {
     const whole = panPoints(text, samplesPerBar, rate), scale = whole ? 1 : 100;
     // the curve begins again at every placement when the notes do (clip.parts: the placements of the clip)
     const steps = whole ?? panPoints(text, samplesPerBar, rate, true)?.map((p) => ({ ...p, value: Math.round(p.value * 100) }));   // a level comes as the decimal
-    const points = curveAgain(steps, clipPlaces(clip?.parts, clip), samplesPerBar);
+    const points = curveAgain(steps, notePlaces(clip?.parts, clip), samplesPerBar);
     if (points) {
       // Automation.CurveAt: the value of every point (clamped to -100..100, times the range: cents), straight lines between them, the ends held
       const cents = points.map((p) => ({ at: p.sample, value: Math.max(-100 * scale, Math.min(100 * scale, p.value)) * range }));

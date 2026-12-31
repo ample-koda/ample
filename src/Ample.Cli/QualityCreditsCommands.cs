@@ -107,7 +107,7 @@ internal static class QualityCreditsCommands
             string text = string.Equals(parse.GetValue(format), "json", StringComparison.OrdinalIgnoreCase) ? CreditsService.ToJson(sheet) : CreditsService.ToMarkdown(sheet);
             if (parse.GetValue(outFile) is { } path)
             {
-                await File.WriteAllTextAsync(path, text, token);
+                Ample.Audio.IO.ProjectText.Write(path, text);
                 output.WriteLine($"Wrote {path} ({sheet.Blocks.Count.ToString(CultureInfo.InvariantCulture)} block(s), {sheet.Assets.Count.ToString(CultureInfo.InvariantCulture)} asset(s), {sheet.Warnings.Count.ToString(CultureInfo.InvariantCulture)} warning(s)).");
             }
             else

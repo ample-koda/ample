@@ -25,8 +25,7 @@ internal static partial class PathText
         // the longest first: a project inside the home folder is the project, not a place in the home folder
         foreach ((string folder, string name) in Folders(s).Where(f => f.Folder.Length > 3).OrderByDescending(f => f.Folder.Length))
         {
-            StringComparison how = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            text = text.Replace(folder, name, how).Replace(folder.Replace('\\', '/'), name, how);
+            text = FolderText.Replace(text, folder, name, OperatingSystem.IsWindows());
         }
 
         return text;

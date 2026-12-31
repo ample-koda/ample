@@ -64,7 +64,16 @@ public sealed record PlaylistClip(string Block, int Index, int At, int Length, b
 
     /// <summary>Gets how long the clip is, in bars.</summary>
     public double Span { get; init; } = Length;
+
+    /// <summary>Gets the bars inside the clip in which no note begins, because what gives its notes has no clip there; empty when there are none.</summary>
+    public IReadOnlyList<PlaylistSilence> Silent { get; init; } = [];
 }
+
+/// <summary>Bars inside a clip in which no note begins, because what gives its notes has no clip there.</summary>
+/// <param name="At">The first bar of the song (1-based).</param>
+/// <param name="Length">The length in bars.</param>
+/// <param name="By">The blocks that give the notes and have no clip there.</param>
+public sealed record PlaylistSilence(int At, int Length, IReadOnlyList<string> By);
 
 /// <summary>A link between lines that is not the main route: a sidechain key, a send or a side input.</summary>
 /// <param name="Kind">"key", "send" or "side".</param>
@@ -521,6 +530,11 @@ public static class PlaylistModel
             return [new PlaylistClip(name, 0, 1, bars, false, string.Empty, true)];
         }
 
+        // the bars inside a clip in which no note begins, because what gives its notes has no clip there
+        Func<string, int, int, IReadOnlyList<NoteGap>> silentIn = NoteGaps.In(doc);
+        PlaylistClip WithSilence(PlaylistClip clip) => clip.Fine || clip.Auto ? clip
+            : clip with { Silent = [.. silentIn(clip.Source, clip.At, clip.Length).Select(g => new PlaylistSilence(g.At, g.Length, g.By))] };
+
         // 9. names, order, groups
         IReadOnlyDictionary<string, string> names = view?.Names ?? new Dictionary<string, string>();
         foreach (PlaylistLine line in lines)
@@ -531,7 +545,7 @@ public static class PlaylistModel
             line.Name = custom is not null ? names[custom] : root is not null ? (root.EndsWith("-bus", StringComparison.Ordinal) ? root[..^4] : root) : line.Id;
             line.CustomName = custom is not null;
             line.NameBlock = custom ?? root ?? string.Empty;
-            foreach (PlaylistSource s in line.Sources) if (s.Block is { } source) line.Clips.AddRange(ClipsOf(source, line));
+            foreach (PlaylistSource s in line.Sources) if (s.Block is { } source) line.Clips.AddRange(ClipsOf(source, line).Select(WithSilence));
             line.SharedNotes.AddRange(line.NoteSides.Where(n => n.Steps.Any(sharedNotes.Contains)).Select(n => n.Instrument));
         }
 

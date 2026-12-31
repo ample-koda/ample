@@ -24,7 +24,7 @@ public sealed class CompareView : DockPanel
     private readonly ComboBox before = Picker("A (before)");
     private readonly ComboBox after = Picker("B (after)");
     private readonly ListBox files = HistoryLists.Make("Changed files", rows: true);
-    private readonly TextBlock count = NeonParts.Label(string.Empty, "Text", 12, bold: true);
+    private readonly Controls.PathTextBlock count = NeonParts.PathLabel(string.Empty, "Text", 12, bold: true);
     private readonly TextBlock about = NeonParts.Label(About, "Muted", 11.5);
     private readonly TextBlock note = NeonParts.Label(string.Empty, "Muted", 12);
     private readonly Border lines = new();

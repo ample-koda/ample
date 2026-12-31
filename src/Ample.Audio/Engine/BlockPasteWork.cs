@@ -112,12 +112,44 @@ public sealed record PasteRow(string Id, string Title, string Detail, bool On, I
 /// <param name="Count">How many blocks and files.</param>
 public sealed record PasteView(BlockPasteResult Result, IReadOnlyList<string> Preview, IReadOnlyList<string> Joined, string Count);
 
+/// <summary>
+/// What was ticked or cleared in earlier windows Paste special, for each sort of paste. It belongs to whoever keeps it: the Studio keeps one until it closes, for the one
+/// person at that desk. A server that answers several people keeps none: there, the choices of a window are what its page sends, so one tab never changes what another shows.
+/// </summary>
+public sealed class PasteChoicesMemory
+{
+    private readonly Lock gate = new();
+    private readonly Dictionary<(BlockPasteSort Sort, string Id), bool> kept = [];
+
+    /// <summary>Keeps a choice.</summary>
+    /// <param name="sort">The sort of paste.</param>
+    /// <param name="id">The box.</param>
+    /// <param name="on">Whether it goes along.</param>
+    public void Keep(BlockPasteSort sort, string id, bool on)
+    {
+        lock (gate) kept[(sort, id)] = on;
+    }
+
+    /// <summary>What was chosen before for a box.</summary>
+    /// <param name="sort">The sort of paste.</param>
+    /// <param name="id">The box.</param>
+    /// <returns>The choice, or null when none was made.</returns>
+    public bool? Of(BlockPasteSort sort, string id)
+    {
+        lock (gate) return kept.TryGetValue((sort, id), out bool on) ? on : null;
+    }
+
+    /// <summary>Forgets every choice.</summary>
+    public void Forget()
+    {
+        lock (gate) kept.Clear();
+    }
+}
+
 /// <summary>The choices of the window Paste special, without the window.</summary>
 public sealed class PasteSpecialModel
 {
-    // until the Studio closes, for each sort of paste: what was ticked or cleared
-    private static readonly Dictionary<(BlockPasteSort Sort, string Id), bool> Remembered = [];
-
+    private readonly PasteChoicesMemory? memory;
     private readonly BlockPasteWork work;
     private readonly BlockNeeds needs;
     private readonly Dictionary<string, bool> chosen = new(StringComparer.Ordinal);
@@ -127,9 +159,11 @@ public sealed class PasteSpecialModel
     /// <summary>Initializes a new instance of the <see cref="PasteSpecialModel"/> class.</summary>
     /// <param name="work">The paste.</param>
     /// <param name="onto">The block that is chosen on the board: it can get only the settings; null when there is none.</param>
-    public PasteSpecialModel(BlockPasteWork work, string? onto = null)
+    /// <param name="memory">The choices of earlier windows, which this one starts from and adds to; null for a window that starts from the usual and keeps nothing.</param>
+    public PasteSpecialModel(BlockPasteWork work, string? onto, PasteChoicesMemory? memory)
     {
         this.work = work ?? throw new ArgumentNullException(nameof(work));
+        this.memory = memory;
         needs = BlockNeeds.Of(work.Source.Document, work.Context.Spec, work.Source.Blocks);
         if (onto is null || needs.Chosen.Count != 1) return;
         IReadOnlyList<BlockSetting> list = BlockSettings.List(work.Source.Document, needs.Chosen[0], work.Context.Parse(work.Text), onto, work.Context.Spec);
@@ -189,7 +223,7 @@ public sealed class PasteSpecialModel
         }
 
         chosen[id] = on;
-        Remembered[(work.Sort, id)] = on;
+        memory?.Keep(work.Sort, id, on);
     }
 
     /// <summary>Takes the new sound of a block, or keeps the old one.</summary>
@@ -226,10 +260,7 @@ public sealed class PasteSpecialModel
         return new(result, Added(before, after, result.Plan), Join(before, after), result.Copies.Count == 0 ? count : $"{count}, {BlockFileScan.Count(result.Copies)}");
     }
 
-    /// <summary>For a test: forgets what was chosen in earlier windows.</summary>
-    public static void Forget() => Remembered.Clear();
-
-    private bool On(string id, bool usual) => chosen.TryGetValue(id, out bool now) ? now : Remembered.TryGetValue((work.Sort, id), out bool before) ? before : usual;
+    private bool On(string id, bool usual) => chosen.TryGetValue(id, out bool now) ? now : memory?.Of(work.Sort, id) ?? usual;
 
     private bool SettingOn(BlockSetting s) => settingsOn.Contains(s.Name) || (s.On && !settingsOff.Contains(s.Name));
 

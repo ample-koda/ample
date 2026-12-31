@@ -106,7 +106,7 @@ internal static class ComponentCommands
 
             ComponentEditResult result = ComponentEdits.Seal(text, parse.GetValue(sealName)!, parse.GetValue(sealVersion), Spec(parse.GetValue(sealRoot)), sign);
             if (!result.Ok) throw new AmpleException("AMP5731", result.Message);
-            await File.WriteAllTextAsync(file, result.Text, token);
+            Ample.Audio.IO.ProjectText.Write(file, result.Text);
             output.WriteLine(result.Message);
             return 0;
         }));
@@ -121,7 +121,7 @@ internal static class ComponentCommands
             string file = Path.GetFullPath(parse.GetValue(unsealFile)!);
             ComponentEditResult result = ComponentEdits.Unseal(await File.ReadAllTextAsync(file, token), parse.GetValue(unsealName)!, parse.GetValue(unsealVersion), Spec(parse.GetValue(unsealRoot)));
             if (!result.Ok) throw new AmpleException("AMP5724", result.Message);
-            await File.WriteAllTextAsync(file, result.Text, token);
+            Ample.Audio.IO.ProjectText.Write(file, result.Text);
             output.WriteLine(result.Message);
             return 0;
         }));
@@ -137,7 +137,7 @@ internal static class ComponentCommands
             string file = Path.GetFullPath(parse.GetValue(newFile)!);
             ComponentEditResult result = ComponentEdits.NewVersion(await File.ReadAllTextAsync(file, token), parse.GetValue(newName)!, parse.GetValue(newFrom), parse.GetValue(newVersionNumber)!, Spec(parse.GetValue(newRoot)));
             if (!result.Ok) throw new AmpleException("AMP5730", result.Message);
-            await File.WriteAllTextAsync(file, result.Text, token);
+            Ample.Audio.IO.ProjectText.Write(file, result.Text);
             output.WriteLine(result.Message);
             return 0;
         }));
@@ -166,7 +166,7 @@ internal static class ComponentCommands
             string module = parse.GetValue(embedModule) ?? (Path.GetFileNameWithoutExtension(roots[0].Origin) is { Length: > 0 } stem ? stem : "embedded");
             ComponentEditResult result = ComponentEmbedding.Embed(text, closure, module, null, null, spec);
             if (!result.Ok) throw new AmpleException("AMP5725", result.Message);
-            await File.WriteAllTextAsync(song, result.Text, token);
+            Ample.Audio.IO.ProjectText.Write(song, result.Text);
             output.WriteLine(result.Message);
             return 0;
         }));
@@ -188,7 +188,7 @@ internal static class ComponentCommands
                 ?? throw new AmpleException("AMP5726", $"No imported file has the component \"{name}\": import the template first.");
             ComponentEditResult result = ComponentEmbedding.UseTemplate(text, template, spec);
             if (!result.Ok) throw new AmpleException("AMP5725", result.Message);
-            await File.WriteAllTextAsync(song, result.Text, token);
+            Ample.Audio.IO.ProjectText.Write(song, result.Text);
             output.WriteLine(result.Message);
             return 0;
         }));
@@ -203,8 +203,9 @@ internal static class ComponentCommands
             ComponentExtraction result = ComponentEmbedding.Extract(await File.ReadAllTextAsync(song, token), parse.GetValue(sourceName)!, parse.GetValue(sourceVersion), parse.GetValue(extractFile)!, Spec(parse.GetValue(sourceRoot)));
             if (!result.Ok) throw new AmpleException("AMP5723", result.Message);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await File.WriteAllTextAsync(target, result.FileText, token);
-            await File.WriteAllTextAsync(song, result.SongText, token);
+            Ample.Audio.IO.ProjectText.Check(song);
+            Ample.Audio.IO.ProjectText.Write(target, result.FileText);
+            Ample.Audio.IO.ProjectText.Write(song, result.SongText);
             output.WriteLine(result.Message);
             return 0;
         }));
@@ -215,7 +216,7 @@ internal static class ComponentCommands
             string song = Path.GetFullPath(parse.GetValue(songArg)!);
             ComponentEditResult result = ComponentEmbedding.Detach(await File.ReadAllTextAsync(song, token), parse.GetValue(sourceName)!, parse.GetValue(sourceVersion), Spec(parse.GetValue(sourceRoot)));
             if (!result.Ok) throw new AmpleException("AMP5724", result.Message);
-            await File.WriteAllTextAsync(song, result.Text, token);
+            Ample.Audio.IO.ProjectText.Write(song, result.Text);
             output.WriteLine(result.Message);
             return 0;
         }));
@@ -243,7 +244,7 @@ internal static class ComponentCommands
             {
                 throw new AmpleException("AMP5729", $"The impact is {plan.Impact}: look at the preview, then run again with --acknowledge. Nothing was changed.");
             }
-            await File.WriteAllTextAsync(song, plan.Text, token);
+            Ample.Audio.IO.ProjectText.Write(song, plan.Text);
             output.WriteLine($"Migrated {parse.GetValue(migrateBlock)} to {plan.BlockType} {plan.BlockVersion}.");
             return 0;
         }));

@@ -222,7 +222,8 @@ public static class PluginUi
     {
         id = inside = string.Empty;
         if (!line.StartsWith("ui ", StringComparison.Ordinal) || !line.EndsWith('}')) return false;
-        int open = line.IndexOf('"', StringComparison.Ordinal), close = open < 0 ? -1 : line.IndexOf('"', open + 1), brace = line.IndexOf('{', StringComparison.Ordinal);
+        int open = line.IndexOf('"', StringComparison.Ordinal), length = open < 0 ? -1 : Statements.QuotedLength(line[open..]);
+        int close = length < 0 ? -1 : open + length - 1, brace = line.IndexOf('{', Math.Max(0, close));
         if (open < 0 || close < 0 || brace < close) return false;
         id = line[(open + 1)..close];
         inside = line[(brace + 1)..^1];
@@ -240,6 +241,7 @@ public static class PluginUi
         int from = 0;
         for (int i = 0; i < text.Length; i++)
         {
+            if (Quotes.EscapeFrom4(text, ref i, quoted)) continue;
             if (text[i] == '"') quoted = !quoted;
             else if (text[i] == ';' && !quoted)
             {
@@ -267,9 +269,9 @@ public static class PluginUi
             int start = i;
             if (text[i] == '"')
             {
-                i++;
-                while (i < text.Length && text[i] != '"') i++;
-                i = Math.Min(text.Length, i + 1);
+                // a ui line is a line of the song, as the ui of a component (ComponentUi): the text is walked by the one rule
+                int length = Statements.QuotedLength(text[i..]);
+                i = length < 0 ? text.Length : i + length;
             }
             else
             {

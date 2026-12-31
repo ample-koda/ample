@@ -97,8 +97,8 @@ public sealed class NectarTransportUiTests
             AutomationElement board = studio.Need(FlaUI.Core.Tools.Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByClassName("BlockGraphView")), TimeSpan.FromSeconds(10)).Result);
             AutomationElement card = studio.Need(FlaUI.Core.Tools.Retry.WhileNull(() => board.FindFirstDescendant(studio.By.ByName("lead")), TimeSpan.FromSeconds(10)).Result);
             studio.DoubleClick(card.GetClickablePoint());
-            // the window of a plain synth has this button; the source has no window
-            bool window = FlaUI.Core.Tools.Retry.WhileNull(() => studio.FindAnywhere("Play this block"), TimeSpan.FromSeconds(workflow == "nectar" ? 10 : 3)).Result is not null;
+            // the name of the window itself: its buttons ("Hear this block") stand in Properties too, which shows the block after the first click
+            bool window = FlaUI.Core.Tools.Retry.WhileNull(() => studio.FindAnywhere("Synth lead"), TimeSpan.FromSeconds(workflow == "nectar" ? 10 : 3)).Result is not null;
             Assert.Equal(workflow == "nectar", window);
             Assert.Equal(workflow == "nectar", studio.ViewTab("Blocks").IsSelected);
         }

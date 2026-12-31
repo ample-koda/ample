@@ -230,6 +230,67 @@
       "firstBar": 7
     },
     {
+      "name": "a brace in a text or a comment opens and closes nothing, also after an escaped quote",
+      "text": [
+        "speech a {",
+        "  text \"x {\"",
+        "  rate 2",
+        "}",
+        "speech b { text \"hello \\\" {\" }",
+        "volume c at 5 for 1 {",
+        "  # } not the end",
+        "  gain -4",
+        "}"
+      ],
+      "blocks": [
+        {
+          "type": "speech",
+          "name": "a",
+          "start": 0,
+          "end": 3
+        },
+        {
+          "type": "speech",
+          "name": "b",
+          "start": 4,
+          "end": 4
+        },
+        {
+          "type": "volume",
+          "name": "c",
+          "start": 5,
+          "end": 8
+        }
+      ],
+      "values": [
+        {
+          "block": "a",
+          "param": "rate",
+          "value": "2"
+        },
+        {
+          "block": "c",
+          "param": "gain",
+          "value": "-4"
+        }
+      ],
+      "switches": [
+        {
+          "block": "a",
+          "on": true
+        },
+        {
+          "block": "b",
+          "on": true
+        },
+        {
+          "block": "c",
+          "on": true
+        }
+      ],
+      "firstBar": 5
+    },
+    {
       "name": "no blocks",
       "text": [
         "# only a comment",

@@ -89,9 +89,7 @@ public sealed record KodaFacts
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         foreach ((string folder, string name) in new[] { (projectRoot, "./project"), (home, "~") })
         {
-            string whole = folder.TrimEnd('/', '\\');
-            if (whole.Length < 4) continue;
-            text = text.Replace(whole, name, StringComparison.OrdinalIgnoreCase).Replace(whole.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase);
+            text = Ample.Audio.IO.FolderText.Replace(text, folder, name, anyCase: true);
         }
 
         return text;

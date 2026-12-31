@@ -531,19 +531,21 @@ internal sealed partial class StudioApp : IDisposable
     }
 
     // The main window is asked to close, and never killed from here: the Closed handler still writes the last Redux steps ("Closed the project"). Not Close of
-    // FlaUI: it waits five seconds in which nobody answers a question. False: a dialog holds the window, so it did not get the request.
+    // FlaUI: it waits five seconds in which nobody answers a question. And not Process.CloseMainWindow: that takes the first visible window without an owner, and
+    // the tip beside an open suggestions list is one, so the tip got the request and the Studio stayed. False: a dialog holds the window, so it did not get the request.
     private bool AskToClose()
     {
-        try
-        {
-            using Process studio = Process.GetProcessById(app.ProcessId);
-            return studio.CloseMainWindow();
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            return true;   // it ended just now
-        }
+        IntPtr window = Main.Properties.NativeWindowHandle.Value;
+        return IsWindowEnabled(window) && PostMessageW(window, CloseMessage, IntPtr.Zero, IntPtr.Zero);
     }
+
+    private const uint CloseMessage = 0x0010;   // WM_CLOSE
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
 
     // the dialog in front: a dialog that a dialog opened comes first
     private Window? Dialog()

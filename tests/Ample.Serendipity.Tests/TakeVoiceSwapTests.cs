@@ -122,6 +122,51 @@ public sealed class TakeVoiceSwapTests
         }
     }
 
+    // a tone that is not the same on both sides and does not repeat on the slices of the fade
+    private static TakeStream Tone(out short[] left, out short[] right)
+    {
+        left = [.. Enumerable.Range(0, 2 * Rate).Select(f => (short)Math.Round(24000 * Math.Sin(2 * Math.PI * 173 * f / Rate)))];
+        right = [.. Enumerable.Range(0, 2 * Rate).Select(f => (short)Math.Round(15000 * Math.Cos(2 * Math.PI * 311 * f / Rate)))];
+        return new TakeStream(new WaveFileReader(new MemoryStream(StereoWav.Encode(new StereoBuffer(left, right), Rate))), Rate, 2, "take");
+    }
+
+    // the first second of a take that is swapped halfway for the same take
+    private static float[] SwappedForItself(int buffer, out short[] left, out short[] right)
+    {
+        const int Boundary = Rate / 2;
+        TakeStream old = Tone(out left, out right), fresh = Tone(out _, out _);
+        TakeVoice voice = new(old, "test") { Playing = true };
+        fresh.Seek(Boundary);
+        voice.SwapTo(fresh, Boundary, Rate / 100);
+        float[] heard = new float[2 * Rate];
+        for (int at = 0; at < Rate;)
+        {
+            foreach (TakeStream take in new[] { old, fresh }) if (!take.IsClosed) take.Pump();
+            int n = Math.Min(buffer, Rate - at);
+            voice.Render(heard.AsSpan(2 * at, 2 * n), n);
+            at += n;
+        }
+
+        Assert.Equal(1, voice.Swaps);
+        Assert.Equal(0, voice.Underruns);
+        voice.Close();
+        return heard;
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(480)]
+    [InlineData(37)]
+    public void A_take_swapped_for_the_same_take_is_heard_as_that_take(int buffer)
+    {
+        float[] heard = SwappedForItself(buffer, out short[] left, out short[] right);
+        for (int f = 0; f < Rate; f++)
+        {
+            Assert.True(Math.Abs(heard[2 * f] - (left[f] / 32768f)) < 1e-6f, $"left, frame {f}: {heard[2 * f]} and not {left[f] / 32768f}");
+            Assert.True(Math.Abs(heard[(2 * f) + 1] - (right[f] / 32768f)) < 1e-6f, $"right, frame {f}: {heard[(2 * f) + 1]} and not {right[f] / 32768f}");
+        }
+    }
+
     [Fact]
     public void The_boundary_leaves_time_to_read() => Assert.Equal(Lead, TakeVoice.NextBoundary(0, 0, Lead));
 }

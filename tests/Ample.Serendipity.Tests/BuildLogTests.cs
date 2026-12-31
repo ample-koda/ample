@@ -112,6 +112,75 @@ public sealed class BuildLogTests
         Assert.Equal("warning", log.LinesAfter(0)[^1].Level);
     }
 
+    // a line of the keys opens a run of its own and ends it at once: the bar of the build that goes on disappeared
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // the build has not said which blocks it makes yet
+    public void The_bar_of_a_build_stays_when_a_run_of_one_line_ends(bool blocks)
+    {
+        BuildLog log = new();
+        BuildRun song = log.Begin("song.amplet", "Build and play", Noon);
+        if (blocks) song.Report("a", "rendering", 0.5);
+        BuildRun line = log.Begin("lead", "Live", Noon);
+        line.Note("info", "The effects after lead wait for loud (normalize).", "lead");
+        if (blocks) Assert.Equal("song.amplet", log.Progress()!.Title);   // also while the line is written
+        line.Close();
+        Assert.Equal("song.amplet", log.Progress()!.Title);
+        song.Close();
+        Assert.Null(log.Progress());
+    }
+
+    [Fact]
+    public void Of_two_builds_the_one_with_the_most_blocks_is_shown_and_then_the_other()
+    {
+        BuildLog log = new();
+        BuildRun song = log.Begin("song.amplet", "Build and play", Noon), take = log.Begin("kick", "Fuse", Noon);
+        song.Report("a", "queued", 0);
+        take.Report("kick", "rendering", 0.5);
+        Assert.Equal("kick", log.Progress()!.Title);   // as many blocks: the newest
+        song.Report("b", "queued", 0);
+        Assert.Equal("song.amplet", log.Progress()!.Title);
+        song.Fail("Build stopped.", stopped: true);
+        Assert.Equal("kick", log.Progress()!.Title);
+        take.Close();
+        Assert.Null(log.Progress());
+    }
+
+    [Fact]
+    public void A_run_that_is_only_lines_is_no_progress()
+    {
+        BuildLog log = new();
+        BuildRun fuse = log.Begin("Fuse", "Fuse", Noon, build: false);
+        fuse.Note("info", "The song plays.");
+        Assert.Null(log.Progress());
+        Assert.Equal(2, log.LinesAfter(0).Count);
+    }
+
+    [Fact]
+    public void The_window_goes_on_reading_the_lines_of_a_build_after_another_run_ended() => WpfThread.Run(() =>
+    {
+        BuildLog log = new();
+        List<string> shown = [];
+        BuildLogClock clock = new(() =>
+        {
+            shown = [.. log.LinesAfter(0).Select(l => l.Text)];
+            return log.Progress() is not null;
+        });
+        BuildRun song = log.Begin("song.amplet", "Build and play", Noon);
+        clock.Start();
+        BuildRun other = log.Begin("lead", "Live", Noon);
+        clock.Start();
+        other.Close();
+        clock.Read();
+        Assert.True(clock.Goes, "the clock stopped while the build runs");
+        song.Finish("a", "rendered");
+        clock.Read();
+        Assert.Contains("a: rendered", shown);
+        song.Close();
+        clock.Read();
+        Assert.False(clock.Goes);
+    });
+
     [Fact]
     public void Warnings_of_the_song_carry_their_line_and_only_new_lines_are_handed_out()
     {

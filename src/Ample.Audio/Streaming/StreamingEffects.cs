@@ -46,7 +46,10 @@ public interface IStreamingEffect
     /// <param name="takeFrame">The frame of the take the first one is, at the device rate.</param>
     void Process(Span<int> interleaved, int frames, long takeFrame) => Process(interleaved, frames);
 
-    /// <summary>Forgets the state (a seek: what rang before is gone).</summary>
+    /// <summary>
+    /// Forgets the state (a seek: what rang before is gone). Never while another thread is in <c>Process</c>: an effect has no lock for it. Who moves a
+    /// chain is who pulls it (the thread that plays, or the worker of its ring), or it moves a chain nobody pulls yet.
+    /// </summary>
     void Reset();
 }
 
@@ -238,6 +241,23 @@ public static partial class StreamingEffects
         bool approximate = false, string? output = null, bool valuesOnly = false, EffectSections? sections = null, EffectHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(text);
+        // the running counts of the effect read what its values say about a part that is not ready (LiveNotReady), while it is made on this thread
+        string? outer = makingAs;
+        makingAs ??= LiveNotReady.Of(text);
+        try
+        {
+            return Made(blockType, text, sampleRate, channels, monoInput, timing, keyed, approximate, output, valuesOnly, sections, host);
+        }
+        finally
+        {
+            makingAs = outer;
+        }
+    }
+
+    private static IStreamingEffect? Made(
+        string blockType, Func<string, string> text, int sampleRate, int channels, bool monoInput, StreamTiming? timing, bool keyed,
+        bool approximate, string? output, bool valuesOnly, EffectSections? sections, EffectHost? host)
+    {
         // a block type a program added (the plugin effect): its twin needs the project and the block, so without them there is none
         if (extendedLabels.ContainsKey(blockType))
         {
@@ -350,7 +370,7 @@ public static partial class StreamingEffects
             case "limiter":
                 {
                     if (output is not (null or "audio" or "out")) return Refused.Output;   // the model names the main output "out", a song "audio"
-                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadLimiter("limiter", s.Sections, s.Specs);
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadLimiter("limiter", s.Sections, s.Specs, T(Ample.Language.TruePeakFilter.Parameter) == Ample.Language.TruePeakFilter.Legacy);
                     string[] lanesOf = ["ceiling", "release", "lookahead"];
                     LaneCurves read = new(timing);
                     MovingValue?[] moving = [read.Lane(patch.Gain, -12, 36), read.Mix(patch.Mix)];
@@ -1096,10 +1116,13 @@ public static partial class StreamingEffects
                     int ceilingDb = Math.Clamp(Ample.Language.Decibels.Hundredths(ceilingText, -100), -1200, 0);
                     long ceiling = (long)FixedAudio.GainFromCentiDb(ceilingDb) * 32767 >> 15;
                     (int masterLook, int masterRelease) = MasterLimiterTimes(sampleRate);
-                    LimiterStream sixteen = new(false, ceiling, masterLook, masterRelease, c);
+                    bool peaks = T(Ample.Language.MasterTruePeak.Parameter) == "on";   // the 16-bit limiter then reads the level as a key
+                    LimiterStream sixteen = new(false, ceiling, masterLook, masterRelease, c) { Keyed = peaks };
                     // takes float: a float mix is limited in float and rounded once with dither, as the build's master (FloatMaster)
                     // ample 3: the master keeps the float take (no rounding, no dither), as FloatMaster.RenderFloat
-                    return timing is { FloatTakes: true } ? new FloatMasterTwin(sixteen, ceilingDb, sampleRate, c, timing, TakePrecision.Makes("master", false, timing.FloatMode)) : sixteen;
+                    if (timing is not { FloatTakes: true } && !peaks) return sixteen;
+                    return new FloatMasterTwin(
+                        sixteen, ceilingDb, sampleRate, c, timing, timing is { FloatTakes: true } && TakePrecision.Makes("master", false, timing.FloatMode), peaks);
                 }
 
             case "limiter":
@@ -1354,7 +1377,7 @@ public static partial class StreamingEffects
             "mda-leslie" => Ms(100),   // a horn delay of 200 frames and the crossover; the rotors follow the time (MdaLeslieCore.PlaceAt)
             // a limiter twin (LimiterStream) comes back from any gain reduction in at most LimiterMemory frames: its own times, not those of a compressor
             "limiter" => Math.Min(2 * sampleRate, LimiterMemory(LimiterTimes(T, sampleRate))),
-            "master" => Math.Min(2 * sampleRate, LimiterMemory(MasterLimiterTimes(sampleRate))),
+            "master" => Math.Min(2 * sampleRate, LimiterMemory(MasterLimiterTimes(sampleRate)) + (T(Ample.Language.MasterTruePeak.Parameter) == "on" ? TruePeak.LongTaps : 0)),
             "normalize" when NormalizeLimits(text) => Math.Min(2 * sampleRate, LimiterMemory(MasterLimiterTimes(sampleRate))),
             "compressor" or "gate" or "deesser" => Ms(Math.Clamp(Read("attack", 10), 0, 500) + Math.Clamp(Read("hold", 0), 0, 1000)
                 + Math.Clamp(Read("release", 150), 0, 2000) + 20),
@@ -1401,6 +1424,34 @@ public static partial class StreamingEffects
     }
 
     /// <summary>
+    /// The most a normalize promises to give before it is measured, 1 for full scale. The loudest sample goes to the target in peak mode, so more than that never comes out.
+    /// In loudness mode the peak is not known: a steady tone is about as loud as its peak, and 6 dB is left for sounds with peaks above their loudness.
+    /// </summary>
+    /// <param name="text">The block's parameters.</param>
+    /// <returns>The level, or null for one that is off.</returns>
+    public static double? NormalizeTarget(Func<string, string> text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
+        if (T("enabled") == "off") return null;
+        double target = T("mode") == "loudness" ? ExtraEffect.NumberOf(T("loudness"), -18) + 6 : ExtraEffect.NumberOf(T("peak"), -1);
+        return EngineMath.Pow(10, Math.Min(-0.1, target) / 20);
+    }
+
+    /// <summary>What stands in for a normalize that is not measured: it adds nothing, and gives nothing louder than a level.</summary>
+    /// <param name="target">The level (<see cref="NormalizeTarget"/>).</param>
+    /// <param name="channels">The channels.</param>
+    /// <param name="timing">Where the sound sits, or null.</param>
+    /// <param name="floats">Whether it reads and gives floats.</param>
+    /// <returns>The effect.</returns>
+    public static IFloatStreamingEffect NormalizeStandIn(double target, int channels, StreamTiming? timing = null, bool floats = true)
+    {
+        NormalizeGuard waits = new();
+        waits.Hold();
+        return new NormalizeStream(1, Math.Clamp(channels, 1, 2), timing) { Floats = floats, Guard = waits, Ceiling = 32768 * target };
+    }
+
+    /// <summary>
     /// The normalize as a live gain from a cached analysis of its input's take (W30): the engine's one gain, applied and rounded per sample. Exact while the
     /// blocks below it play as they were built; when one of them changes live, the gain is the one of the take until the next Listen.
     /// </summary>
@@ -1418,6 +1469,12 @@ public static partial class StreamingEffects
         string mode = T("mode");
         double peak = ExtraEffect.NumberOf(T("peak"), -1), loudness = ExtraEffect.NumberOf(T("loudness"), -18), most = NormalizeRenderer.MaxGainOf(ExtraEffect.NumberOf(T("max_gain"), 48));
         SampleMath math = SampleMath.Of(text);
+        if (analysis.Waits)
+        {
+            IStreamingEffect stand = NormalizeStandIn(NormalizeTarget(text) ?? 1, channels, timing, FloatsOf("normalize", timing));
+            return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(stand) : stand;
+        }
+
         if (NormalizeLimits(text))
         {
             IStreamingEffect limited = LimitedNormalize(text, analysis, Math.Clamp(channels, 1, 2), timing, math);
@@ -1428,8 +1485,14 @@ public static partial class StreamingEffects
         NormalizeStream stream = new(analysis.Later is null ? GainOf(analysis) : 1, Math.Clamp(channels, 1, 2), timing, analysis.Later is not null)
         {
             Floats = FloatsOf("normalize", timing),
+            Guard = analysis.Guard,
+            Ceiling = analysis.Later is null ? analysis.Peak * GainOf(analysis) : 0,
         };
-        analysis.Later?.When(measured => stream.Retarget(GainOf(measured)));   // off the audio thread: the gain moves on the next bar line
+        analysis.Later?.When(measured =>
+        {
+            stream.Ceiling = measured.Peak * GainOf(measured);
+            stream.Retarget(GainOf(measured));
+        });   // off the audio thread: the gain moves on the next bar line
         IStreamingEffect made = stream;
         return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
     }
@@ -2860,6 +2923,10 @@ public static partial class StreamingEffects
         /// <summary>The length of the move to a measured gain, in milliseconds.</summary>
         public const int RampMs = 50;
 
+        /// <summary>How long the ceiling holds after the guard was let go, or after the last sample that would pass it then.</summary>
+        internal const int LookSeconds = 5;
+
+        private const double RiseDb = 20, HeldRiseDb = 6;   // in a second: slower than a chord dies away as a rule, so it does not swell
         private const long NoTarget = long.MinValue;
         private long wanted = NoTarget;   // the bits of a gain asked for by Retarget, read by the audio thread
         private double now = gain;
@@ -2869,6 +2936,11 @@ public static partial class StreamingEffects
         private int rampLeft;
         private long take;
         private bool measured = !provisional;
+        private double most = double.PositiveInfinity;   // the highest gain the guard still allows
+        private bool held;   // the guard, at the start of this buffer
+        private int looks;   // the frames it is still guarded for after the guard was let go
+        private int since;   // the frames after the last sample that would pass the ceiling
+        private double rise, heldRise;   // how much the gain comes back in a frame
 
         public string BlockType => "normalize";
 
@@ -2877,9 +2949,17 @@ public static partial class StreamingEffects
         public int LatencyFrames => 0;
 
         /// <summary>Gets the gain that is applied now (the test seam).</summary>
-        internal double Gain => now;
+        internal double Gain => Math.Min(now, most);
 
-        private int RampFrames => Math.Max(1, (timing?.DeviceRate ?? 44100) * RampMs / 1000);
+        /// <summary>Gets what says that the sound is another one than the measured one, or null.</summary>
+        public NormalizeGuard? Guard { get; init; }
+
+        /// <summary>Gets or sets the loudest sample of the measured take with its gain, in 16-bit steps; 0 when nothing was measured, and then nothing is held.</summary>
+        public double Ceiling { get; set; }
+
+        private int Rate => timing?.DeviceRate ?? 44100;
+
+        private int RampFrames => Math.Max(1, Rate * RampMs / 1000);
 
         /// <summary>The measured gain: the move to it starts on the next bar line (at once without a timing).</summary>
         /// <param name="next">The gain.</param>
@@ -2908,6 +2988,7 @@ public static partial class StreamingEffects
                 startAt = NextLine(take);
             }
 
+            bool guards = Guards();
             for (int f = 0; f < frames; f++)
             {
                 if (startAt >= 0 && take + f >= startAt)
@@ -2923,10 +3004,18 @@ public static partial class StreamingEffects
                     now = to + ((from - to) * rampLeft / RampFrames);
                 }
 
+                double times = now;
+                if (guards)
+                {
+                    double loudest = 0;
+                    for (int ch = 0; ch < channels; ch++) loudest = Math.Max(loudest, Math.Abs((double)interleaved[(f * channels) + ch]));
+                    times = Under(loudest * 32768.0);
+                }
+
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int i = (f * channels) + ch;
-                    interleaved[i] = (float)(interleaved[i] * now);
+                    interleaved[i] = (float)(interleaved[i] * times);
                 }
             }
 
@@ -2942,6 +3031,7 @@ public static partial class StreamingEffects
                 startAt = NextLine(take);
             }
 
+            bool guards = Guards();
             for (int f = 0; f < frames; f++)
             {
                 if (startAt >= 0 && take + f >= startAt)
@@ -2957,10 +3047,18 @@ public static partial class StreamingEffects
                     now = to + ((from - to) * rampLeft / RampFrames);
                 }
 
+                double times = now;
+                if (guards)
+                {
+                    double loudest = 0;
+                    for (int ch = 0; ch < channels; ch++) loudest = Math.Max(loudest, Math.Abs((double)interleaved[(f * channels) + ch]));
+                    times = Under(loudest);
+                }
+
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int i = (f * channels) + ch;
-                    interleaved[i] = Over ? (int)Math.Round(interleaved[i] * now) : FixedAudio.Clip((long)Math.Round(interleaved[i] * now));
+                    interleaved[i] = Over ? (int)Math.Round(interleaved[i] * times) : FixedAudio.Clip((long)Math.Round(interleaved[i] * times));
                 }
             }
 
@@ -2973,6 +3071,40 @@ public static partial class StreamingEffects
             if (rampLeft > 0 || startAt >= 0) now = to;   // a jump does not wait for a bar line: the measured gain plays from the new place
             rampLeft = 0;
             startAt = -1;
+        }
+
+        // Whether this buffer is guarded. A guard that is let go says that the sound of the song is back, not that the loud one is gone: an echo or a reverb before this block
+        // rings on with it, and the first echo can come seconds later. So it looks on, and takes the gain back meanwhile
+        private bool Guards()
+        {
+            held = Guard is { Held: true } && Ceiling > 0;
+            if (rise == 0) (rise, heldRise) = (EngineMath.Pow(10, RiseDb / 20 / Rate), EngineMath.Pow(10, HeldRiseDb / 20 / Rate));
+            if (held) looks = Rate * LookSeconds;
+            if (held || looks > 0) return true;
+            most = double.PositiveInfinity;
+            return false;
+        }
+
+        // The gain of a frame under the guard: the same one for both sides. It falls on the sample that would pass the ceiling, as far as needed. That sample comes out at the
+        // ceiling, so there is no step, no delay, and the size of the buffer does not matter. It comes back from 50 ms after the last such sample,
+        // longer than half a wave of 10 Hz. While the guard is held it does so after a second, and slower: one loud chord does not make all that follows softer
+        private double Under(double loudest)
+        {
+            double level = loudest * Math.Min(now, most);
+            if (level > Ceiling && double.IsFinite(level))
+            {
+                most = Ceiling / loudest;
+                since = 0;
+                if (!held) looks = Rate * LookSeconds;
+            }
+            else if (most < double.PositiveInfinity)
+            {
+                if (since < (held ? Rate : Rate / 20)) since++;
+                else if ((most *= held ? heldRise : rise) >= now) most = double.PositiveInfinity;
+            }
+
+            if (!held && (looks > 1 || (looks == 1 && double.IsInfinity(most)))) looks--;   // not before the gain is back: that would be a step
+            return Math.Min(now, most);
         }
 
         // the first frame of the take at or after a frame that is on a bar line of the song

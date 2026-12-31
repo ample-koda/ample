@@ -58,18 +58,33 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     public async Task A_synth_kit_plays_live_in_Fuse_as_Build_makes_it()
     {
         string song = DrumSong("  kit synth:pad\n");
-        AmpleDocument parsed = session!.Parse(song);
+        AmpleDocument parsed = session!.ParseForPlay(song);
         IStreamingInstrument twin = Twin(parsed, "beat", null, null);
         short[][] take = await TakeOf(song, "beat");
         AssertSame(take, Play(twin, Odd));
         Assert.Null(StreamingInstruments.TakeReason(parsed.Blocks.Single(b => b.Name == "beat"), session.ProjectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(parsed.Blocks)));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task A_loud_kit_of_a_song_without_the_word_plays_as_its_take_in_every_ample(int ample)
+    {
+        string song = DrumSong("  kit synth:pad\n").Replace("ample 2 ", $"ample {ample}  takes 16 ", StringComparison.Ordinal)
+            .Replace("    preset 909-snare\n", "    preset 909-snare\n    level 9 dB\n", StringComparison.Ordinal);
+        Assert.DoesNotContain(VoicePeaks.Parameter, song, StringComparison.Ordinal);
+        short[][] take = await TakeOf(song, "beat"), cut = await TakeOf(song.Replace("  kit synth:pad\n", "  kit synth:pad\n  voice-peaks ample-legacy-v0.3.2\n", StringComparison.Ordinal), "beat");
+        Assert.Equal(ample == 4, !take[0].AsSpan().SequenceEqual(cut[0]));   // only ample 4 has the new reading
+        AssertSame(take, Play(Twin(session!.ParseForPlay(song), "beat", null, null), Odd));
+    }
+
     [Fact]
     public async Task The_text_of_the_drum_voice_block_changes_what_a_synth_kit_plays()
     {
         string slow = DrumSong("  kit synth:pad\n", "300ms"), quick = DrumSong("  kit synth:pad\n", "40ms");
-        short[][] a = Play(Twin(session!.Parse(slow), "beat", null, null), Odd), b = Play(Twin(session.Parse(quick), "beat", null, null), Odd);
+        short[][] a = Play(Twin(session!.ParseForPlay(slow), "beat", null, null), Odd), b = Play(Twin(session.ParseForPlay(quick), "beat", null, null), Odd);
         Assert.NotEqual(0, Differing(a, b));
         AssertSame(await TakeOf(quick, "beat"), b);   // and the short one is still the build's
     }
@@ -78,7 +93,7 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     public void A_synth_kit_that_the_caller_gives_no_blocks_for_has_no_twin()
     {
         // the voices are the song's drum-voice blocks: without them the twin cannot be made, and its take plays (the reason is given before)
-        AmpleDocument parsed = session!.Parse(DrumSong("  kit synth:pad\n"));
+        AmpleDocument parsed = session!.ParseForPlay(DrumSong("  kit synth:pad\n"));
         BlockNode node = parsed.Blocks.Single(b => b.Name == "beat");
         Assert.NotNull(StreamingInstruments.TakeReason(node, session.ProjectRoot));
         Assert.Null(StreamingInstruments.TakeReason(node, session.ProjectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(parsed.Blocks)));
@@ -87,8 +102,8 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     [Fact]
     public void The_built_in_kit_written_out_is_the_kit_left_out()
     {
-        short[][] written = Play(Twin(session!.Parse(DrumSong("  kit ample-circuit\n")), "beat", null, null), Odd);
-        short[][] omitted = Play(Twin(session.Parse(DrumSong(string.Empty)), "beat", null, null), Odd);
+        short[][] written = Play(Twin(session!.ParseForPlay(DrumSong("  kit ample-circuit\n")), "beat", null, null), Odd);
+        short[][] omitted = Play(Twin(session.ParseForPlay(DrumSong(string.Empty)), "beat", null, null), Odd);
         Assert.Equal(0, Differing(written, omitted));
         Assert.Contains(written[0], s => s != 0);   // not two silences that are the same
     }
@@ -97,7 +112,7 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     public async Task A_sampler_cut_by_a_clip_plays_live_in_Fuse_as_Build_makes_it()
     {
         string song = SamplerSong("Dm Bb F C", Cut);
-        AmpleDocument parsed = session!.Parse(song);
+        AmpleDocument parsed = session!.ParseForPlay(song);
         BlockNode lead = parsed.Blocks.Single(b => b.Name == "lead");
         (IReadOnlyDictionary<string, byte[]>? cuts, string why) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, lead, Rate);
         Assert.Equal(string.Empty, why);
@@ -114,7 +129,7 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
             + "sampler lead at 1 for 2 {\n  from chords.notes -> notes\n  file hit.wav\n  choke { group low }\n}\n"
             + "drums beat at 1 for 2 {\n  kit 808\n  pattern \"kick:..x...x...x..x..\"\n  voice kick { choke { cuts low } }\n}\n"
             + "mixer mix {\n  from lead.audio -> audio1\n  from beat.audio -> audio2\n}\nmaster out {\n  from mix.audio -> audio\n}\n";
-        AmpleDocument parsed = session!.Parse(song), turned = session.Parse(song.Replace("  file hit.wav\n", "  file hit.wav\n  gain -3 dB\n", StringComparison.Ordinal));
+        AmpleDocument parsed = session!.ParseForPlay(song), turned = session.ParseForPlay(song.Replace("  file hit.wav\n", "  file hit.wav\n  gain -3 dB\n", StringComparison.Ordinal));
         BlockNode lead = turned.Blocks.Single(b => b.Name == "lead");
         (IReadOnlyDictionary<string, byte[]>? cuts, string why) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, lead, Rate);
         Assert.Equal(string.Empty, why);
@@ -131,11 +146,11 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     public async Task The_cuts_change_what_a_sampler_plays()
     {
         string song = SamplerSong("Dm Bb F C", Cut), plain = SamplerSong("Dm Bb F C", "  choke { }\n");
-        AmpleDocument parsed = session!.Parse(song);
+        AmpleDocument parsed = session!.ParseForPlay(song);
         (IReadOnlyDictionary<string, byte[]>? cuts, _) = await FuseChainHost.ChokeNotesAsync(session, songPath, song, parsed, parsed.Blocks.Single(b => b.Name == "lead"), Rate);
         byte[] chords = await NotesOf(song, "chords");
         short[][] cut = Play(Twin(parsed, "lead", chords, cuts), Odd);
-        short[][] free = Play(Twin(session.Parse(plain), "lead", chords, null), Odd);
+        short[][] free = Play(Twin(session.ParseForPlay(plain), "lead", chords, null), Odd);
         Assert.NotEqual(0, Differing(cut, free));
     }
 
@@ -143,7 +158,7 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     public async Task A_sampler_that_is_cut_and_gets_no_cuts_has_no_twin()
     {
         string song = SamplerSong("Dm Bb F C", Cut);
-        AmpleDocument parsed = session!.Parse(song);
+        AmpleDocument parsed = session!.ParseForPlay(song);
         Assert.Null(FuseInstruments.Create(session.Spec, session.ProjectRoot, parsed, parsed.Blocks.Single(b => b.Name == "lead"), await NotesOf(song, "chords"), Rate));
     }
 
@@ -151,7 +166,7 @@ public sealed class FuseDrumVoiceChokeTests : IAsyncLifetime
     public async Task An_empty_list_of_cuts_is_no_list_for_a_sampler_nothing_cuts()
     {
         string song = SamplerSong("Dm Bb F C", "  choke { }\n");
-        AmpleDocument parsed = session!.Parse(song);
+        AmpleDocument parsed = session!.ParseForPlay(song);
         byte[] chords = await NotesOf(song, "chords");
         short[][] omitted = Play(Twin(parsed, "lead", chords, null), Odd);
         short[][] empty = Play(Twin(parsed, "lead", chords, new Dictionary<string, byte[]>()), Odd);

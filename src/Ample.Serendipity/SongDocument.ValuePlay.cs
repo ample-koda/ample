@@ -24,7 +24,7 @@ public sealed partial class SongDocument
         editor.ValuePlayBlocked = ValuePlayBlocked;
         editor.ValuePlayStart = (play, line, loop) => _ = PlayValueAsync(play, line, loop);
         editor.ValuePlayStop = StopValue;
-        Checked += _ => editor.Tempo = Parsed?.Project?.Tempo is > 0 and { } tempo ? tempo : 120;
+        Checked += _ => editor.Tempo = AsPlayed?.Project?.Tempo is > 0 and { } tempo ? tempo : 120;
     }
 
     /// <summary>Why Play of a value at a line cannot play, or null when it can.</summary>
@@ -34,7 +34,7 @@ public sealed partial class SongDocument
     internal string? ValuePlayBlocked(ValuePlay play, int line)
     {
         ArgumentNullException.ThrowIfNull(play);
-        if (Parsed is not { } doc || Diagnostics.Any(d => d.Severity == Severity.Error)) return "The song has errors";
+        if (AsPlayed is not { } doc || Diagnostics.Any(d => d.Severity == Severity.Error)) return "The song has errors";
         if (Queries.OwnerAt(doc, line) is not { } block) return "Not in a block";
         if (play.Kind == "note") return null;   // a note that no instrument plays sounds as the fallback tone (NotePreview), as in the piano roll
         if (block.Type != "drums") return "Only a drums block plays its lanes";
@@ -52,7 +52,7 @@ public sealed partial class SongDocument
         StopValue();
         long mine = ++valueTicket;
         if (ValuePlayBlocked(play, line) is { } blocked) { StatusChanged?.Invoke(blocked + "."); return; }
-        AmpleDocument doc = Parsed!;
+        AmpleDocument doc = AsPlayed!;
         BlockNode block = Queries.OwnerAt(doc, line)!;
         string text = checkedText ?? editor.Text, root = ProjectRoot;
         SpecData spec = Spec;
@@ -115,7 +115,7 @@ public sealed partial class SongDocument
     // the drums block with only the lanes of Play, placed at bar 1, on the twin the Studio plays drums with
     private (byte[]? Wav, string? Why) LanesWav(string text, BlockNode block, ValuePlay play, int rate, double seconds)
     {
-        if (block.CloseLine == block.Line && SpreadText.Of(text) is { } spread)
+        if (block.CloseLine == block.Line && SpreadText.Of(text, session.Spec) is { } spread)
         {
             // it is made line by line, so a block on one line goes in over several lines
             return session.ParseForPlay(spread.Text).Blocks.FirstOrDefault(b => b.Name == block.Name) is { } several && several.CloseLine > several.Line

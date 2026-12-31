@@ -89,11 +89,11 @@ public sealed class SynthTwoTwinTests
         return (left, right);
     }
 
-    private static IFloatInstrument FloatTwin(BlockNode block) =>
+    internal static IFloatInstrument FloatTwin(BlockNode block) =>
         StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, 4, 2, true, false), 2, 9,
             Path.GetTempPath()) as IFloatInstrument ?? throw new InvalidOperationException("no float twin");
 
-    private static (float[] Left, float[] Right) PlayFloat(IFloatInstrument twin, long frames, Func<int> size)
+    internal static (float[] Left, float[] Right) PlayFloat(IFloatInstrument twin, long frames, Func<int> size)
     {
         float[] l = new float[frames], r = new float[frames];
         float[] buffer = new float[2 * 8192];

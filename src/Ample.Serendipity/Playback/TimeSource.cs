@@ -1,4 +1,3 @@
-using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 
 namespace Ample.Serendipity.Playback;
@@ -32,6 +31,7 @@ public sealed class TimeSource : IFuseInput, IBranched
     private readonly bool[] fades;
     private bool givesFloat;
     private long at;   // the frame the next pull starts at
+    private long lap;   // one more each time it begins again or is moved
     private long looked;   // how many frames from there on have their pages
 
     /// <summary>Initializes a new instance of the <see cref="TimeSource"/> class.</summary>
@@ -144,7 +144,7 @@ public sealed class TimeSource : IFuseInput, IBranched
         if (floats && !givesFloat) FloatBits.Round(run);
         at += n;
         looked = Math.Max(0, looked - n);
-        if (at >= TotalFrames) at = 0;   // the next lap: its pages were made ahead
+        if (at >= TotalFrames) (at, lap) = (0, lap + 1);   // the next lap: its pages were made ahead
         return n;
     }
 
@@ -199,6 +199,17 @@ public sealed class TimeSource : IFuseInput, IBranched
             stuck = false;
         }
 
+        if (looked >= Math.Min(Ahead, TotalFrames + Window))
+        {
+            // all that comes next is there: time for what was kept with a gap
+            foreach (PagedChain chain in chains)
+            {
+                if (!chain.Again(lap)) continue;
+                looked = 0;
+                stuck = false;
+            }
+        }
+
         ranges.Clear();
         map.Reads(at, Contiguous(), ranges);
         foreach ((int input, long a, long b) in ranges)
@@ -242,6 +253,7 @@ public sealed class TimeSource : IFuseInput, IBranched
     {
         at = ((frame % TotalFrames) + TotalFrames) % TotalFrames;
         looked = 0;
+        lap++;
         foreach (PagedChain chain in chains) chain.Jump();
     }
 

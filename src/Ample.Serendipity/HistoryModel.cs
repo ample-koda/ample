@@ -226,8 +226,19 @@ public sealed class HistoryModel
     public string? MergedInto(string name)
     {
         if (HeadOf(name) is not { } head) return null;
-        return History.Nodes.Where(n => n.Kind == MergeKind && n.OtherId == head && !n.Undone && !IsArchived(n.NodeId)).Select(n => LineOf(n.NodeId))
-            .LastOrDefault(into => into is not null && into != name);
+        return History.Nodes.Where(n => n.Kind == MergeKind && n.OtherId == head && !n.Undone).Select(n => Holder(n, name))
+            .LastOrDefault(into => into is not null && into != name && Line(into)?.Archived != true);
+    }
+
+    // The branch that holds a merge: the one it is drawn on when that one still has it, else the first open branch that has it (the branch it was made on took it
+    // back with a restore, or was dropped, and a branch that was made after the merge kept it). A history that does not say who holds it: the branch it is drawn on.
+    private string? Holder(OutlineNode merge, string merged)
+    {
+        string? drawn = LineOf(merge.NodeId);
+        if (merge.HeldBy is not { } held) return drawn;
+        return drawn is not null && held.Contains(drawn, StringComparer.Ordinal)
+            ? drawn
+            : Lines.Select(l => l.Name).FirstOrDefault(l => l != merged && held.Contains(l, StringComparer.Ordinal));
     }
 
     /// <summary>The path from the root line down to a line.</summary>

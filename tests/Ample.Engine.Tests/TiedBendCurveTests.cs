@@ -152,8 +152,8 @@ public sealed class TiedBendCurveTests
             if (row is not null) File.WriteAllText(Path.Combine(root, "sequences", "a.ampleseq"), Sequence(row));
             string song = SequencerSong(3, "  file sequences/a.ampleseq\n");
             AmpleDocument doc = EngineRig.Parse(song);
-            Func<BlockNode, SongFacts, bool?> read = SequencerBends.Resolver(root);
-            Assert.Equal(found, read(doc.Blocks[0], SongFacts.Of(doc.Project, doc.Blocks)));
+            SequenceAnswers read = SequencerBends.Resolver(root);
+            Assert.Equal(found, read.Bends(doc.Blocks[0], SongFacts.Of(doc.Project, doc.Blocks)));
             string migrated = AmpleMigration.Plan(song, EngineRig.Spec, sequenceBends: read).Text;
             Assert.Equal(word, migrated.Contains("bends ample-legacy-v0.3.1", StringComparison.Ordinal));
             SoundChangeHit[] rows = [.. SoundChanges.Rows(doc, 4, read).Where(r => r.Change.Key == "TiedBends.JoinsFrom").Select(r => r.Hit)];
@@ -170,6 +170,6 @@ public sealed class TiedBendCurveTests
     public void A_sequence_file_outside_the_project_is_not_read()
     {
         AmpleDocument doc = EngineRig.Parse(SequencerSong(3, "  file ../a.ampleseq\n"));
-        Assert.Null(SequencerBends.Resolver(Path.GetTempPath())(doc.Blocks[0], SongFacts.Of(doc.Project, doc.Blocks)));
+        Assert.Null(SequencerBends.Resolver(Path.GetTempPath()).Bends(doc.Blocks[0], SongFacts.Of(doc.Project, doc.Blocks)));
     }
 }

@@ -153,7 +153,8 @@ public sealed class SampleSetHitTests : IDisposable
     [InlineData("ambience", "file audio/rain.wav|start 0.5|end 3.5|crossfade 0.2|segment 0.8", 4.0, "1d4b5db874f041fa")]
     [InlineData("import-audio", "file audio/loop.wav", 4.0, "7db37a2f066abab9.7db37a2f066abab9.a4c58ae31b549871")]
     [InlineData("import-audio", "file audio/wide.wav|offset 2 beats", 4.0, "fb5fc75a508fc08e.fb5fc75a508fc08e.e176d02458b0b073")]
-    [InlineData("import-audio", "file audio/slow.wav|offset -0.25", 4.0, "e8590e64034f5f17.e8590e64034f5f17.a4c58ae31b549871")]
+    [InlineData("import-audio", "file audio/slow.wav|offset -0.25|file-read ample-legacy-v0.3.2", 4.0, "e8590e64034f5f17.e8590e64034f5f17.a4c58ae31b549871")]
+    [InlineData("import-audio", "file audio/slow.wav|offset -0.25", 4.0, "1452078c741e2cbd.1452078c741e2cbd.a4c58ae31b549871")]   // the reader of ample 4: a file at another rate
     [InlineData("import-audio", "file audio/loop.wav|loop on|crossfade 0.1|crossfade_curve linear", 4.0, "f0215b1e6c82fe42.b0e846a8c2f25fbf.b99b5259e0888319")]
     [InlineData("import-audio", "file audio/wide.wav|loop on|crossfade 1 beat|loop_start 0.2|loop_end 1.0", 4.0, "fb7970953a19d95a.ca985a257a488297.fb8400af9890f3fe")]
     [InlineData("import-audio", "file audio/loop.wav|start 0.3|end 1.2|loop on|crossfade 0.05|crossfade_curve cosine", 4.0, "b995e333f7e30fd1.00ab0df1a5572099.e8eb908f1f7e6776")]

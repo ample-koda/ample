@@ -354,6 +354,9 @@ public sealed class Journal : IDisposable
         finally { gate.Release(); }
     }
 
+    /// <summary>Gets the number of the newest record; 0 when there is none. What a run of the program reads at its open to tell its own commands from older ones.</summary>
+    public long LastSequence => Interlocked.Read(ref nextSeq) - 1;
+
     /// <summary>Lists commands that started but never finished.</summary>
     public async ValueTask<IReadOnlyList<InterruptedCommand>> FindInterruptedAsync(CancellationToken cancellationToken = default)
     {

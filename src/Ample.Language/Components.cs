@@ -291,8 +291,9 @@ public static partial class ComponentReader
         bool inString = false;
         for (int k = 0; k < line.Length; k++)
         {
+            if (Quotes.EscapeFrom4(line, ref k, inString)) continue;
             char c = line[k];
-            if (c == '"' && (k == 0 || line[k - 1] != '\\')) inString = !inString;
+            if (Quotes.Turns(line, k)) inString = !inString;
             else if (!inString && c == '#' && !(k > 0 && char.IsLetterOrDigit(line[k - 1]))) break;
             else if (!inString && c == '{') { if (firstOpen < 0) firstOpen = k; depth++; }
             else if (!inString && c == '}') depth = Math.Max(0, depth - 1);
@@ -301,7 +302,8 @@ public static partial class ComponentReader
         return depth;
     }
 
-    private static string StripComment(string line) => NotePipeline.CommentStart(line) is >= 0 and int at ? line[..at] : line;
+    // a line of a component is read by the rule of the song language, as Depth above reads it
+    private static string StripComment(string line) => NotePipeline.CommentStart(line, note: false) is >= 0 and int at ? line[..at] : line;
 
     /// <summary>Reads the attributes of an attribute line: <c>#[MinValue(1), MaxValue(16)]</c>.</summary>
     /// <param name="line">The text of the line.</param>
@@ -346,7 +348,8 @@ public static partial class ComponentReader
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '"' && (i == 0 || text[i - 1] != '\\')) inString = !inString;
+            if (Quotes.EscapeFrom4(text, ref i, inString)) { current.Append(c).Append(text[i]); continue; }
+            if (Quotes.Turns(text, i)) inString = !inString;
             if (!inString)
             {
                 if (c is '(' or '[' or '{' or '<') depth++;
@@ -374,6 +377,7 @@ public static partial class ComponentReader
         List<ComponentIssue> issues = [];
         HashSet<int> blank = [];
         int ampleVersion = AmpleVersions.OfLines(lines);
+        using Quotes.Scope reading = Quotes.For(ampleVersion);   // a file of ample 1 to 3 is read as it was
         List<ComponentAnnotation> pending = [];
         List<EmbeddedModule> modules = [];
         int pendingStart = -1, moduleEnd = -1, moduleStart = -1, firstOfModule = 0;

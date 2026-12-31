@@ -20,6 +20,7 @@ import { syncedPeriod } from '../../../lib/clientside-tremolo.mjs';
 import { curvePerSample } from '../../../lib/curve-reader.mjs';
 import { BUILD_RATE, buildImpulseScale } from '../../../lib/clientside-convolution.mjs';
 import { LEGACY_OVERSAMPLE, OVERSAMPLE_LATENCY, legacyOversample } from '../../../lib/distortion-core.mjs';
+import { masterHoldsTruePeak } from '../../../lib/clientside-mix.mjs';
 import { mathOf } from '../../../lib/sample-math.mjs';
 
 const effectTypes = new Set(['eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'volume', 'chorus', 'tremolo']);   // the offline approximate render (effectGraph); the live graph below knows more types
@@ -482,6 +483,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
       set(dry.gain, gains.dry); set(wet.gain, gains.wet); };   // the server adds the echo to the untouched dry sound
   } else if (type === 'master') {
     // the end of the song: the limiter of the render (LimiterCore, ceiling as the master of the build uses it), then a loudness meter (BS.1770, lufs-core.mjs); the target is a reference
+    if (masterHoldsTruePeak(initial)) throw new Error('The live master of the browser does not hold true peaks (true-peak on). Build the song to hear it, or play it in Studio.');
     if (!workletReady(context)) throw new Error(`The live master: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
     const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' };
     const limiter = node(new AudioWorkletNode(context, 'ample-dynamics', { ...options, processorOptions: { kind: 'limiter', params: masterLimiter(initial) } }));
@@ -510,7 +512,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
   } else if (type === 'reverb nectar' && workletReady(context)) {
     // the measured room (room { model nectar }): the rooms of the offline render (nectar-stage.mjs) in an AudioWorklet, the dry and wet levels inside; the lines move on the song clock
     // from the start of the loop (free-running from there: a movement of 0 is the build's sample for sample)
-    const barFrames = Math.floor(4 * 60 * context.sampleRate * 1000 / Math.round((Number(tempo) || 120) * 1000)), origin = ((clock?.firstBar?.() || 1) - 1) * barFrames;
+    const barFrames = Math.floor(4 * 60 * context.sampleRate * 1000 / Math.round((Number(tempo) || 120) * 1000)), origin = ((clock?.firstBar?.() ?? 1) - 1) * barFrames;
     const room = node(new AudioWorkletNode(context, 'ample-nectar', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { nectar: initial.$nectar, origin },
     }));

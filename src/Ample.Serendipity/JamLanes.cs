@@ -88,7 +88,7 @@ public static class JamLanes
         foreach (BlockNode after in BlocksAfter(doc, block))
         {
             if (!spec.Templates.TryGetValue(after.Type, out TemplateSpec? type)) continue;
-            foreach (TemplateParameterSpec p in type.ParameterSpecs.Values.Where(p => p.Automatable)) lanes.Add(Lane(CurveCalls.Seen(after, doc), p, false));
+            foreach (TemplateParameterSpec p in type.ParameterSpecs.Values.Where(p => p.Automatable && !SectionRows.IsDead(after, p.Name))) lanes.Add(Lane(CurveCalls.Seen(after, doc), p, false));
         }
 
         return lanes;

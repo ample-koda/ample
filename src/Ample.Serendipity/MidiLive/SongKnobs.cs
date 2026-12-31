@@ -73,6 +73,18 @@ public sealed class SongKnobs(Func<SongDocument?> song, Func<SoundSetState?>? se
         return knob > found.Count ? null : new LearnTarget(node.Name, LaunchkeyPages.NameOf(found[knob - 1]));
     }
 
+    /// <summary>What a mapping turns now: a flat option of a block that has sections since then is the one in its section.</summary>
+    /// <param name="target">The parameter, as the mapping has it.</param>
+    /// <returns>The parameter; null when the block reads nothing in its place.</returns>
+    public LearnTarget? Home(LearnTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.IsGlobal || target.Name.Contains('.', StringComparison.Ordinal)) return target;
+        (AmpleDocument? doc, SpecData? spec) = OfSet(target.Block) is { } inSet ? (inSet.Doc, inSet.Spec) : (song()?.Parsed, song()?.Spec);
+        if (doc is null || spec is null || doc.Blocks.FirstOrDefault(b => b.Name == target.Block) is not { Sections.Count: > 0 } node) return target;
+        return LaunchkeySections.HomeOf(node, ComponentTemplates.For(doc, node, spec), target.Name) is { } name ? target with { Name = name } : null;
+    }
+
     /// <summary>Where a parameter is, or null when the song has none that can be turned.</summary>
     /// <param name="target">The parameter.</param>
     /// <returns>0 to 1.</returns>
@@ -167,6 +179,13 @@ public sealed class SongKnobs(Func<SongDocument?> song, Func<SoundSetState?>? se
 
         foreach ((LearnTarget target, SongDocument into, LaunchkeyWrite turned, double place) in done)
         {
+            // back where it began: nothing is written, and a curve is followed again
+            if (!KnobTape.IsOpen && turned.SendDb is null && Find(target) is { } before && Math.Abs(before.Knob.Norm - place) < 1e-9)
+            {
+                KnobTape.Back(turned.Block, turned.Name);
+                continue;
+            }
+
             // a value that is a part of a list or of a range is worked out again from the song as it is now: its neighbour can have landed a moment ago
             LaunchkeyWrite? write = turned.Item is null && !target.Name.Contains('.', StringComparison.Ordinal) ? turned : SongValues.Find(into.Model, into.Spec, target)?.At(place);
             if (write is null || into.Model.Blocks.All(b => b.Name != write.Block)) continue;

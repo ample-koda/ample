@@ -388,6 +388,33 @@ public sealed class ServerTests : IAsyncLifetime, IDisposable
         Assert.Contains("layout d 120 40", view.GetProperty("text").GetString(), StringComparison.Ordinal);
     }
 
+    // the door of the web Studio: a rename follows a value that reads the block, not only its cables
+    [Fact]
+    public async Task A_rename_follows_a_value_that_reads_the_block()
+    {
+        JsonElement doc = await http.GetFromJsonAsync<JsonElement>("/api/doc?path=song.amplet", CancellationToken.None);
+        int v = doc.GetProperty("version").GetInt32();
+        object[] ops =
+        [
+            new { type = "addBlock", blockType = "midi-clip", name = "theme-r" },
+            new { type = "addBlock", blockType = "midi-clip", name = "echo-r" },
+            new { type = "setParameter", block = "echo-r", name = "notes", value = "theme-r.notes |> transpose(+7)" },
+            new { type = "rename", block = "theme-r", newName = "tune-r" },
+        ];
+        JsonElement view = doc;
+        foreach (object op in ops)
+        {
+            HttpResponseMessage r = await http.PostAsJsonAsync("/api/doc/edit", new { path = "song.amplet", baseVersion = v, op }, CancellationToken.None);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            view = await r.Content.ReadFromJsonAsync<JsonElement>(CancellationToken.None);
+            v = view.GetProperty("version").GetInt32();
+        }
+
+        string text = view.GetProperty("text").GetString()!;
+        Assert.Contains("notes tune-r.notes |> transpose(+7)", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("theme-r", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Arrangement_parts_change_through_the_versioned_document_edit()
     {

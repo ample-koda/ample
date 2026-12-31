@@ -9,7 +9,7 @@ public sealed class KnobMovesTests
 {
     private const string Head = "composition \"t\" { ample 3 tempo 120 master-seed 1 }\n\n";
     private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
-    private static readonly SongEditContext Context = new(Spec, text => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false }));
+    private static readonly SongEditContext Context = new(Spec, text => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false }), () => new ParseOptions());
     private static readonly AutoRange Percent = new(0, 100, "%");
 
     private static KnobLane Lane(string block, string parameter, params (double Beat, double Value, int Lap)[] points) =>

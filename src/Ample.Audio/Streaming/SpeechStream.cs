@@ -255,6 +255,13 @@ internal sealed class SpeechStream : IRetunableInstrument, IFloatInstrument, IDi
         {
             failed = true;   // a take that sounds goes on: Build refuses the new values and says why
         }
+#pragma warning disable CA1031 // this is the whole work of a thread: an exception that leaves it ends the program
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            failed = true;
+            LiveFault.Tell("A spoken line could not be made. The one before stays", ex);
+        }
 
         finished.TrySetResult(Ready);
     }

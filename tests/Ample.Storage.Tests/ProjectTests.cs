@@ -278,7 +278,7 @@ public sealed class ProjectStoreTests
         }
     }
 
-    [Fact]
+    [FileLinkFact]
     public void A_real_link_that_leads_outside_is_refused_when_links_can_be_created()
     {
         string folder = Directory.CreateTempSubdirectory("ample-link-").FullName;
@@ -286,14 +286,7 @@ public sealed class ProjectStoreTests
         try
         {
             string link = Path.Combine(folder, "escape");
-            try
-            {
-                Directory.CreateSymbolicLink(link, outside);
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
-            {
-                return;
-            }
+            Directory.CreateSymbolicLink(link, outside);
 
             Assert.Equal("AMP5203", Assert.Throws<AmpleException>(() => ProjectPath.Resolve(new PhysicalFileSystem(), folder, "escape/file.txt")).DiagnosticCode);
         }

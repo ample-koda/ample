@@ -135,6 +135,7 @@
       "name": "ring-out",
       "type": "text",
       "default": "on",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "on",
@@ -146,6 +147,7 @@
       "name": "curves",
       "type": "text",
       "default": "follow",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "follow",

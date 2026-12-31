@@ -2,6 +2,9 @@
 
 # History v1: branches and promote (mock)
 
+**AMPLE Flux** ("Try anything, keep everything.") is the name of what this page describes: the source control of AMPLE. `ample flux <command>` is a
+second way to every command below, and `ample flux status` says where you are. The detail is in [AMPLE Flux: history management](history-management.md).
+
 The first design had no merge; since then a branch can be [merged block by block](history-management.md). You **promote** one branch to be the main line and continue from there.
 
 ## Model

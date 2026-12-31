@@ -1,4 +1,5 @@
 using System.IO;
+using Ample.Audio.Streaming;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
@@ -96,6 +97,13 @@ public sealed class TakeStream : IDisposable
     {
         DropStale();
         return Available > 0 && !SeekPending;
+    }
+
+    // whether some pieces of the place asked for last are there, or all there is to it; the older ones are dropped (the reader, so never beside the audio thread)
+    internal bool IsReadAhead(int pieces)
+    {
+        bool any = ReadyNow();
+        return IsRetired || (!SeekPending && Volatile.Read(ref ended) == 1) || (any && Available >= pieces);
     }
 
     internal bool IsRetired => Volatile.Read(ref retired) == 1;
@@ -274,9 +282,11 @@ public sealed class TakeStream : IDisposable
         {
             Pump();
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or ObjectDisposedException or FormatException)
+#pragma warning disable CA1031 // as the feeder does: a take that cannot be read is silent, and what plays beside it goes on
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
-            Retire();   // as the feeder does
+            Fail(ex);
             return false;
         }
 
@@ -311,14 +321,30 @@ public sealed class TakeStream : IDisposable
         TakeFeeder.Shared.Wake();
     }
 
+    /// <summary>A sound that cannot be read any more: it is not read again, it is silent from here on, and that is told once. One that was let go of already says nothing.</summary>
+    /// <param name="fault">What it threw.</param>
+    internal void Fail(Exception fault)
+    {
+        if (Interlocked.Exchange(ref retired, 1) == 1) return;
+        TakeFeeder.Shared.Wake();   // before it is told: the file is closed also when there is no memory for the words
+        LiveFault.Tell("The take " + Name + " cannot be read and is silent", fault);
+    }
+
     /// <summary>Closes the sound now (the feeder, or the owner after it took the stream out of every voice).</summary>
     public void Dispose()
     {
         Volatile.Write(ref retired, 1);
         lock (feed)
         {
-            source.Dispose();
-            Volatile.Write(ref closed, 1);
+            if (IsClosed) return;
+            try
+            {
+                source.Dispose();
+            }
+            finally
+            {
+                Volatile.Write(ref closed, 1);   // also when it fails: it is not closed a second time, and nobody waits for it
+            }
         }
     }
 
@@ -416,6 +442,7 @@ public sealed class TakeFeeder
     private long passes;
     private long busyTicks;
     private long worstPassTicks;
+    private Type? passFault;   // the last fault of a pass that was told, by its kind (the feeder thread)
 
     /// <summary>Gets the feeder.</summary>
     public static TakeFeeder Shared => SharedInstance.Value;
@@ -471,31 +498,16 @@ public sealed class TakeFeeder
             wake.WaitOne(10);
             Interlocked.Exchange(ref asked, 0);   // before the streams are looked at: who asks from here on gets a pass of its own
             long began = System.Diagnostics.Stopwatch.GetTimestamp();
-            TakeStream[] now = Volatile.Read(ref streams);
-            bool retiredAny = false;
-            foreach (TakeStream s in now)
+            try
             {
-                if (s.IsRetired)
-                {
-                    retiredAny = true;
-                    try { s.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { /* closed already */ }
-                    continue;
-                }
-
-                if (s.FedByBranch) continue;   // Z104: the worker of its branch reads ahead for it
-                try
-                {
-                    s.Pump();
-                }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or ObjectDisposedException or FormatException)
-                {
-                    s.Retire();   // a sound that cannot be read any more goes silent
-                }
+                Pass();
             }
-
-            if (retiredAny)
+#pragma warning disable CA1031 // this is the whole work of a thread: an exception that leaves it ends the program (no memory for the words or the list, too)
+            catch (Exception ex)
+#pragma warning restore CA1031
             {
-                lock (gate) Volatile.Write(ref streams, [.. Volatile.Read(ref streams).Where(s => !s.IsRetired)]);
+                if (passFault != ex.GetType()) LiveFault.Tell("Reading the takes ahead failed and goes on", ex);
+                passFault = ex.GetType();   // the same one is told once: the next pass is one wake or 10 ms away
             }
 
             long took = System.Diagnostics.Stopwatch.GetTimestamp() - began;
@@ -503,5 +515,49 @@ public sealed class TakeFeeder
             Interlocked.Add(ref busyTicks, took);
             if (took > Interlocked.Read(ref worstPassTicks)) Interlocked.Exchange(ref worstPassTicks, took);
         }
+    }
+
+    private void Pass()
+    {
+        bool closedAny = false;
+        foreach (TakeStream s in Volatile.Read(ref streams))
+        {
+            if (s.IsRetired)
+            {
+                closedAny = true;
+                try
+                {
+                    s.Dispose();
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                {
+                    // closed already
+                }
+#pragma warning disable CA1031 // one take that does not close: the others are read on
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    LiveFault.Tell("The take " + s.Name + " could not be closed", ex);   // it counts as closed: it leaves the list below
+                }
+
+                continue;
+            }
+
+            if (s.FedByBranch) continue;   // Z104: the worker of its branch reads ahead for it
+            try
+            {
+                s.Pump();
+            }
+#pragma warning disable CA1031 // one take that cannot be read (a file that is gone, one that asks too much memory): the others are read on
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                s.Fail(ex);
+            }
+        }
+
+        if (!closedAny) return;
+        // only what is closed: a take that was let go of after its turn in this pass is closed in the next one
+        lock (gate) Volatile.Write(ref streams, [.. Volatile.Read(ref streams).Where(s => !s.IsClosed)]);
     }
 }

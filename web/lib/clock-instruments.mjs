@@ -62,10 +62,10 @@ export function renderOnClock({ tpl, params = {}, notes, clock, bars, rate, seed
  * Renders a click or a sequencer of a song with later tempos or meters: block { tpl, params }; clock from the bar where it starts; bars; port: the output of a sequencer (mix, lane1 ...).
  * Returns { sampleRate, channels }, or null when the block cannot be made on the clock (a sequence the twin does not play, a curve on the gain). M: the maths of the block, for bent notes.
  */
-export async function renderSourceOnClock({ tpl, params = {}, clock, bars, rate, signal = new AbortController().signal, port = 'mix', M = null }) {
+export async function renderSourceOnClock({ tpl, params = {}, clock, bars, rate, signal = new AbortController().signal, port = 'mix', M = null, silent = null }) {
   if (tpl === 'click') return { sampleRate: rate, channels: [clickOnClock(params, clock, Math.max(1, bars), rate)] };
   if (tpl !== 'sequencer' || String(params.gain ?? '').includes('(')) return null;
-  const plan = sequencePreviewPlan(params.sequence, params.lanes ?? '', 1, Math.max(1, bars), 4);
+  const plan = sequencePreviewPlan(params.sequence, params.lanes ?? '', 1, Math.max(1, bars), 4, null, '', silent);
   if (!plan || (floatAll() && plan.channels.some((c) => c.notes.some((n) => n.bend)))) return null;   // a bent note of a float take plays the take
   // a sequence counts its bars from its block (the build plays a clip at bar 3 of a block at bar 3 in silence), so its first bar is 1
   const made = await renderSequenceChannels(plan, params, rate, 1, Math.max(1, bars), clock.frames(1, Math.max(1, bars)), signal, M, clock);

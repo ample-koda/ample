@@ -342,10 +342,10 @@ public sealed class TakebankCleanUpDuringCommitTests
                 Assert.Equal(before, DataFiles(root));
                 Assert.Equal(0, Removed(bank, id));
 
-                // the next commit with the same wait does not wait again: a build of many takes fails once, early
-                long from = Environment.TickCount64;
+                // the next commit with the same wait does not wait again: a build of many takes fails once, early. Timed on the hold alone, which only opens
+                // the lock file: the rest of a commit writes to the disk, and that takes as long as the disk is busy
                 await Assert.ThrowsAsync<AmpleException>(() => MakeAsync(bank, Sound, "{\"v\":3}"));
-                Assert.True(Environment.TickCount64 - from < 1000, "the second commit waited the whole time again");   // test-pattern-ok: at once against 2 s
+                Assert.True(HoldFailsIn(root, id, 2000) < 1000, "the next hold waited the whole time again");   // test-pattern-ok: at once against 2 s
             }
 
             // the removal is done (here it left the file): the next commit takes the lock and is whole
@@ -369,11 +369,14 @@ public sealed class TakebankCleanUpDuringCommitTests
             string id = await bank.PutDataAsync(new MemoryStream(Sound));
             string file = Directory.GetFiles(Path.Combine(root, ".ample", "data"), id["sha256:".Length..], SearchOption.AllDirectories).Single();
             Assert.Equal(0, bank.SegmentBytesOnDisk());
+            // A segment put waits half a second for a removal and then gives up (it is a cache). This test holds the lock for 300 ms, which a loaded machine
+            // stretched past that half second: the put gave up and the test failed, now and then. Here the put waits as long as the test needs
+            bank.SegmentWaitMs = 60_000;
             Task<SegmentPut> put;
             using (new FileStream(LockOf(root, id), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
                 put = Task.Run(() => bank.PutSegment("pulse:key", 0, 100, 2, Sound));
-                await Task.Delay(300);   // test-pattern-ok: a put that looks first has looked long before this
+                await Task.Delay(700);   // test-pattern-ok: a put that looks first has looked long before this; longer than the half second on purpose
                 File.Delete(file);
             }
 
@@ -385,6 +388,84 @@ public sealed class TakebankCleanUpDuringCommitTests
         finally
         {
             TakeFixtures.Cleanup(root);
+        }
+    }
+
+    // a commit that does not wait at all (a wait of 0) is not one whose wait was cut: it may not write its length over a longer one that still counts
+    [Fact]
+    public async Task A_wait_of_zero_does_not_shorten_the_mark_of_a_longer_wait_that_ran_out()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            string id = await bank.PutDataAsync(new MemoryStream(Sound));
+            using (new FileStream(LockOf(root, id), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                bank.LockWaitMs = 1500;
+                await Assert.ThrowsAsync<AmpleException>(() => MakeAsync(bank, Sound));
+                bank.LockWaitMs = 0;
+                await Assert.ThrowsAsync<AmpleException>(() => MakeAsync(bank, Sound, "{\"v\":2}"));
+                bank.LockWaitMs = 1500;
+                await Assert.ThrowsAsync<AmpleException>(() => MakeAsync(bank, Sound, "{\"v\":3}"));
+                Assert.True(HoldFailsIn(root, id, 1500) < 700, "the wait of 1.5 s was waited again");   // test-pattern-ok: at once against 1.5 s
+            }
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    // a hold that ended takes nothing new and says so; the caller holds for itself (Takebank: a put that still sees the hold of a flow that is done)
+    [Fact]
+    public void A_hold_that_ended_gives_false_and_holds_nothing()
+    {
+        string folder = Directory.CreateTempSubdirectory("ample-holds-").FullName;
+        try
+        {
+            string id = "sha256:" + new string('a', 64);
+            DataHolds.Commit hold = new("bank of " + folder, folder, 1000);
+            Assert.True(hold.Hold(id));
+            hold.Dispose();
+            Assert.False(hold.Hold(id));
+            using IDisposable? alone = DataHolds.TryAlone("bank of " + folder, folder, id);
+            Assert.NotNull(alone);   // neither the name nor the lock file is held
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    // why the lock file does not open decides what a commit says and whether it waits: only another that has it is waited for (LockFile.HeldByAnother). Windows gives a number for it;
+    // elsewhere a file that is there and does not open is held
+    [Theory]
+    [InlineData(32, true, true)]    // a sharing violation
+    [InlineData(33, true, true)]    // a lock violation
+    [InlineData(59, true, false)]   // the network broke off: nobody has it
+    [InlineData(59, false, false)]
+    public void Only_a_lock_that_another_has_is_a_clean_up(int code, bool there, bool held)
+    {
+        string folder = Directory.CreateTempSubdirectory("ample-holds-").FullName, file = Path.Combine(folder, "aa.lock");
+        try
+        {
+            if (there) File.WriteAllText(file, string.Empty);
+            int opened = 0;
+            FileStream Broken(string path)
+            {
+                opened++;
+                throw new IOException("the open failed", unchecked((int)0x80070000) | code);
+            }
+
+            AmpleException said = Assert.Throws<AmpleException>(() => DataHolds.Share(file, 30, Broken));
+            Assert.Equal("AMP5601", said.DiagnosticCode);
+            bool waits = held || (there && !OperatingSystem.IsWindows());
+            Assert.StartsWith(waits ? "Another AMPLE is cleaning up" : "AMPLE cannot make its lock file in " + folder, said.Message, StringComparison.Ordinal);
+            Assert.Equal(waits, opened > 1);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
         }
     }
 
@@ -483,6 +564,15 @@ public sealed class TakebankCleanUpDuringCommitTests
         {
             TakeFixtures.Cleanup(root);
         }
+    }
+
+    // how long a hold of the data waits before it fails, for a commit of another takebank object of the project with that wait
+    private static long HoldFailsIn(string root, string dataId, int waitMs)
+    {
+        using DataHolds.Commit hold = new("another object of " + root, Path.Combine(root, ".ample", "locks", "data"), waitMs);
+        long from = Environment.TickCount64;
+        Assert.Throws<AmpleException>(() => hold.Hold(dataId));
+        return Environment.TickCount64 - from;
     }
 
     private static string[] DataFiles(string root) =>

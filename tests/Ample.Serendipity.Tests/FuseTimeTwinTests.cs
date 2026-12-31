@@ -163,7 +163,7 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
     public Task DisposeAsync()
     {
         session?.Dispose();
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        TestFolders.DeleteWhenFree(folder);
         return Task.CompletedTask;
     }
 

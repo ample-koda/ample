@@ -1,23 +1,18 @@
 // Options > Audio setup, with what a browser can do: the output device (where the browser lets a page choose it), the sample rate, the delay the browser
 // reports and a test tone at -20 dB. A chosen device that is gone falls back to the system's device, and the Studio says so.
 import { $, el, toast } from './ui.js';
-import { outputDeviceId, playbackContext, playbackOutput, setOutputDevice } from './playback-volume.js';
+import { leaveGoneDevice, onOutputDevice, outputDeviceId, playbackContext, playbackOutput, setOutputDevice } from './playback-volume.js';
 
 const TONE_GAIN = 0.1;   // -20 dB
 
 export const canChooseOutput = () => typeof globalThis.AudioContext?.prototype.setSinkId === 'function';
 
-async function outputs() {
-  const all = await navigator.mediaDevices?.enumerateDevices?.() ?? [];
-  return all.filter((device) => device.kind === 'audiooutput' && device.deviceId && device.deviceId !== 'default');
-}
+const devices = async () => await navigator.mediaDevices?.enumerateDevices?.() ?? [];
+const outputs = async () => (await devices()).filter((device) => device.kind === 'audiooutput' && device.deviceId && device.deviceId !== 'default');
 
 /** Back to the system's device when the chosen one is no longer there; called when the list of devices changes. */
 export async function checkOutputDevice() {
-  const id = outputDeviceId();
-  if (!id || (await outputs()).some((device) => device.deviceId === id)) return;
-  await setOutputDevice('');
-  toast('The chosen sound output is gone: the Studio plays on the output of the system.');
+  if (await leaveGoneDevice(devices)) toast('The chosen sound output is gone: the Studio plays on the output of the system.');
 }
 
 function tone() {
@@ -52,7 +47,13 @@ async function deviceRow() {
     ...list.map((device, i) => el('option', { value: device.deviceId, textContent: device.label || `Output ${i + 1}` })),
   ]);
   select.setAttribute('aria-label', 'Output device');
-  select.value = list.some((device) => device.deviceId === outputDeviceId()) ? outputDeviceId() : '';
+  // the list can leave out the device that is heard: without a permission the browser names none
+  const show = (id) => {
+    if (id && ![...select.options].some((option) => option.value === id)) select.append(el('option', { value: id, textContent: 'The chosen output' }));
+    select.value = id;
+  };
+  show(outputDeviceId());
+  const stop = onOutputDevice((id) => { if (select.isConnected) show(id); else stop(); });
   select.onchange = async () => {
     try { await setOutputDevice(select.value); }
     catch (error) { select.value = outputDeviceId(); toast(`The browser does not open that device: ${error.message}`); }

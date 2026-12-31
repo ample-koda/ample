@@ -86,7 +86,7 @@ public sealed class PlaylistFileWaveTests
     {
         string song = "composition \"w\" { ample 4  tempo 120  master-seed 1 }\n\nimport-audio riser at 4 for 4, 10 for 4 {\n  file a.wav\n}\n\nmixer mix {\n  from riser.audio -> audio1\n}\n\n"
             + "master out {\n  from mix.audio -> audio\n}\n";
-        SongEditContext context = new(Spec, text => Parser.Parse(text, Spec));
+        SongEditContext context = new(Spec, text => Parser.Parse(text, Spec), () => new ParseOptions());
         SongEditResult made = SongDocument.RepeatClip(song, context, "riser", 16, 4, 0, all: true);
         Assert.True(made.Ok, made.Error);
         Assert.Contains("import-audio riser at 4 for 4, 10 for 4, 16 for 4 {\n  file a.wav\n  placements restart\n", made.Text!.ReplaceLineEndings("\n"), StringComparison.Ordinal);

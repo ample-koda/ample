@@ -11,7 +11,7 @@ public partial class MainWindow
     private void ShotTemplates(AmpleDocument song, string path)
     {
         string[] chosen = [.. song.Blocks.Skip(Math.Max(0, song.Blocks.Count - 2)).Select(b => b.Name)];
-        string source = TemplateEdits.Extract(ActiveSong!.Text, new SongEditContext(session!.Spec, _ => song), chosen).Text ?? string.Empty;
+        string source = TemplateEdits.Extract(ActiveSong!.Text, new SongEditContext(session!.Spec, _ => song, session.NoteOptions), chosen).Text ?? string.Empty;
         TemplateSaveDialog save = new(chosen, TemplateEdits.LeftOut(song, chosen), source) { Owner = this };
         save.TickForPicture();
         save.Show();

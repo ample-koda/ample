@@ -260,7 +260,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         editor.Text = text;
         editor.TextChanged += EditorTextChanged;
         // IntelliSense and the rest, answered in-process by the language lib; a migration fix is checked when it is chosen
-        editor.Assist = new SongLanguage(session.Spec, session.Parse) { SettingHints = session.SettingHints, MigrationFix = session.MigrationFix };
+        editor.Assist = new SongLanguage(session.Spec, session.Parse, session.NoteOptions) { SettingHints = session.SettingHints, MigrationFix = session.MigrationFix };
         editor.ConfirmMigration = ConfirmMigrationAsync;
         editor.TextReplaced += (next, description) => ApplyEdit((_, _) => (next, null), description);   // a rename, fix or format is one change that can be undone
         editor.AssistStatus += line => StatusChanged?.Invoke(line);
@@ -364,10 +364,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             // a block that was chosen in another view is in view when the board is shown
             if (e.NewValue is true && !fitNext && board.SelectedBlock is { } chosen) board.BringIntoView([chosen]);
         };
-        timeline.PartChanged += (block, part, at, length) =>
-            ApplyEdit((doc, t) => TimelineEdits.WithPart(doc, t, block, part, at, length), $"{block} now plays from bar {at} for {length} bar(s).");
-        timeline.PartRemoveRequested += (block, part) =>
-            ApplyEdit((doc, t) => TimelineEdits.WithoutPart(doc, t, block, part), $"Removed clip {part + 1} of {block}.");
+        timeline.TextRevision = () => Revision;
+        timeline.ReadNow = () => ShowTimeline(Model);
+        timeline.SongNow = () => Model;
+        timeline.Said += Say;
+        timeline.PartChanged += MoveClip;
+        timeline.PartRemoveRequested += RemoveClip;
         timeline.SeekRequested += bar => SeekRequested?.Invoke(bar);
         timeline.AllowDrop = true;   // B7: a sound dropped on the arrangement plays from the bar it lands on
         timeline.FileDropped += (path, bar) => _ = DropFileAsync(path, new Point(420, 330), null, bar);
@@ -386,7 +388,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         // the clips and sections of the arrangement (plan/native-studio-gaps.md C3, C4, C5, C7): each change is one edit of the text, so Undo and Redux get it
         timeline.TimingRequested += AskClipTiming;
         timeline.ClipSplitRequested += (block, part, bar) =>
-            ApplyEdit((doc, t) => TimelineClipEdits.Split(doc, t, block, part, bar), $"Split clip {part + 1} of {block} at bar {bar}.");
+            ApplyEdit((doc, t) => TimelineClipEdits.Split(doc, t, block, part, bar, SplitContext(doc, t)), $"Split clip {part + 1} of {block} at bar {bar}.");
         timeline.ClipCopyRequested += (block, part) =>
             ApplyEdit((doc, t) => TimelineClipEdits.CopyAfter(doc, t, block, part), $"Copied clip {part + 1} of {block} to the bars after it.");
         timeline.ClipPlayRequested += block => BlockPlayRequested?.Invoke(block, null);   // the lane button and Ctrl+Enter play the block on its own (again: stop)
@@ -432,11 +434,23 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Raised when a block got another name: the one of before and the new one.</summary>
     internal event Action<string, string>? BlockRenamed;
 
+    /// <summary>Gets a value indicating whether <see cref="Parsed"/> is of the text as it is now.</summary>
+    internal bool IsSettled => Parsed is not null && checkedText == editor.Text;
+
     /// <summary>Gets the song of the text as it is now; read again when it was changed since the last check.</summary>
     internal AmpleDocument Model => Parsed is not null && checkedText == editor.Text ? Parsed : session.Parse(editor.Text);
 
-    /// <summary>Gets the song as the views show it now (the last check), or null before the first check.</summary>
+    /// <summary>
+    /// Gets the song as the views show it now (the last check), as its text has it, or null before the first check. Not for sound: a block of an older song is read here
+    /// with the defaults of now. What makes sound takes <see cref="AsPlayed"/>.
+    /// </summary>
     public AmpleDocument? Parsed { get; private set; }
+
+    /// <summary>
+    /// Gets the song of <see cref="Parsed"/> as the build reads it (<see cref="AmpleVersions.ForBuild"/>), for what makes sound: the same text and lines, an older song with
+    /// the words that keep its sound.
+    /// </summary>
+    internal AmpleDocument? AsPlayed { get; private set; }
 
     /// <inheritdoc/>
     public IReadOnlyList<Diagnostic> Diagnostics { get; private set; } = Array.Empty<Diagnostic>();
@@ -981,6 +995,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         ApplyEdit(
             (doc, text) => Edits.WithParameters(doc, text, block, changes, session.Parse, session.Spec),   // D4: no parse per value on the UI thread
             Changed(block, changes));
+        if (IsSettled) CurveTurns.Refused(block, changes);
     }
 
     /// <summary>What the status line says of changed values: the values as long as they are short, and not the text of a whole pattern or a list of points.</summary>
@@ -1068,7 +1083,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             (text, context) =>
             {
                 SongEditResult painted = Tinted(text, context, block, tint);
-                return painted.Ok ? SongEditResult.From(painted.Text!, Edits.RenameBlock(context.Parse(painted.Text!), block, name)) : painted;
+                return painted.Ok ? SongEditResult.From(painted.Text!, Edits.RenameBlock(context.Parse(painted.Text!), block, name, Spec)) : painted;
             },
             $"Renamed {block} to {name}.");
         if (made is null) return;
@@ -1092,7 +1107,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private bool HoldsKnob(string block, IReadOnlyList<(string Name, string Value)> changes)
     {
         if (!KnobTape.Holds(this, block, changes)) return CurveTurns.Holds(this, block, changes);
-        foreach ((string name, _) in changes) CurveTurns.Cancel(block, name);   // that movement is the take's: a number that is typed later is no knob
+        foreach ((string name, _) in changes) CurveTurns.Kept(block, name);   // that movement is the take's: a number that is typed later is no knob
         return true;
     }
 
@@ -1100,6 +1115,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         if (HoldsKnob(block, [(name, value)])) return;
         ApplyEdit((doc, text) => BlockGraph.WithParameter(doc, text, block, name, value, session.Spec), Changed(block, [(name, value)]));
+        if (IsSettled) CurveTurns.Refused(block, [(name, value)]);
     }
 
     private bool looseDrop;   // a drop with Alt: the block that is added now stays unconnected
@@ -1787,6 +1803,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (viewsWhole && CheckPacing.IsUpToDate(text, checkedText) && Parsed is not null)
         {
             ParsedRevision = Revision;   // an edit and its undo gave the text of the last check back: its model is the model of this revision too
+            CurveTurns.Seen(Path, Parsed, CurveTurns.Mark);   // what was written and undone is not in the song: the keys have the text of the last check
             ReadBack?.Invoke();
             return;
         }
@@ -1813,7 +1830,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         System.Diagnostics.Stopwatch took = System.Diagnostics.Stopwatch.StartNew();
         // the problems (a parse with the modules expanded) and the model for the views (a plain parse) are two independent parses: they run side by side
         Task<IReadOnlyList<Diagnostic>> problems = Task.Run(() => { using (StartupTrace.Phase("check (problems parse)")) return current.Check(text, token); });
-        Task<AmpleDocument> model = Task.Run(() => { using (StartupTrace.Phase("parse (model for the views)")) return current.Parse(text, token); });
+        Task<(AmpleDocument Written, AmpleDocument Played)> model = Task.Run(() =>
+        {
+            using (StartupTrace.Phase("parse (model for the views)"))
+            {
+                AmpleDocument written = current.Parse(text, token);
+                return (written, AmpleVersions.ForBuild(written));
+            }
+        });
         try
         {
             await Task.WhenAll(problems, model);
@@ -1824,13 +1848,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }
 
         checkTimer.Interval = TimeSpan.FromMilliseconds(CheckPacing.DelayMs(took.Elapsed.TotalMilliseconds));   // a big song is checked less eagerly while typing
-        AmpleDocument doc = model.Result;
+        (AmpleDocument doc, AmpleDocument played) = model.Result;
         IReadOnlyList<Diagnostic> found = StudioSession.WithEditorRules(problems.Result, doc);
         if (!checks.Owns(mine) || closed) return;   // an edit or newer check owns the views now
         System.Diagnostics.Stopwatch apply = System.Diagnostics.Stopwatch.StartNew();
         viewsWhole = false;
         checkedText = text;
         Parsed = doc;
+        AsPlayed = played;
         ParsedRevision = revisionOfText;
         DropWaveformsOfGoneBlocks(doc, found);
         editor.Assist?.Know(text, doc);   // the help reuses the model of the last check
@@ -1915,9 +1940,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private void ShowTimeline()
     {
-        if (Parsed is not { } doc) return;
-        timeline.Show(doc, [.. ControlSteering.Controls(doc, doc.Spec ?? session.Spec).Select(c => c.Block).Distinct()]);   // plan C1: a lane per control
+        if (Parsed is { } doc) ShowTimeline(doc);
     }
+
+    private void ShowTimeline(AmpleDocument doc) =>
+        timeline.Show(doc, [.. ControlSteering.Controls(doc, doc.Spec ?? session.Spec).Select(c => c.Block).Distinct()]);   // plan C1: a lane per control
 
     private void ShowMixer()
     {
@@ -2107,8 +2134,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         bar.Children.Insert(bar.Children.IndexOf(rollTools) + 1, rollLanesToggle);
         // the lanes under the roll (web jam-lanes.js): parts, sound, automation; they follow the roll's zoom and scroll
         rollLanes = new JamLanesView(roll);
-        rollLanes.PartChanged += (block, part, at, length) =>
-            ApplyEdit((doc, t) => TimelineEdits.WithPart(doc, t, block, part, at, length), $"{block} now plays from bar {at} for {length} bar(s).");
+        rollLanes.PartChanged += MoveClip;
         rollLanes.LaneOpened += (block, parameter) =>
         {
             board.SelectBlock(block);
@@ -2372,6 +2398,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         int bars = ClipBarsShown(node);
         string shown = rollQuoted ? value.Trim('"') : value;
         RollBars meter = RollBars.Of(Parsed?.Project, node);
+        int hidden = node is null || notes is null || NotePipeline.IsExpression(notes.Value) ? 0 : ClipWindow.Hidden(node);   // what a pipeline or a melody makes is without them
+        if (node is not null && hidden == 0) bars -= ClipWindow.Hidden(node);
         rollSteps = null;
         if (node is { Type: "midi-clip" } && notes is not null && NotePipeline.IsExpression(notes.Value))
         {
@@ -2396,6 +2424,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             bars = Math.Max(bars, target.WrittenBars ?? 1);
         }
 
+        roll.HiddenBars = hidden;
         roll.Show(shown, meter, bars);
         roll.Steps = rollSteps;
         roll.ReadOnly = rollSteps is not null || target.WrittenNotes is not null;   // what a pipeline or a melody makes: select, never edit
@@ -2412,6 +2441,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         floatBake?.Show(node?.Name, source, bakeLine, editor.IsReadOnly);
         if (floatRoll is not null)
         {
+            floatRoll.HiddenBars = hidden;
             floatRoll.Show(shown, meter, bars);   // the same text, so the same notes in both views
             floatRoll.Steps = rollSteps;
             floatRoll.ReadOnly = roll.ReadOnly;
@@ -2823,6 +2853,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         if (values is null || values.Count == 0 || HoldsKnob(block, values)) return;
         ApplyEdit((doc, text) => Edits.WithParameters(doc, text, block, values, session.Parse, session.Spec), done);   // D4: no parse per value on the UI thread
+        if (IsSettled) CurveTurns.Refused(block, values);
     }
 
     /// <summary>Draws the board again (after a switch that every board shares, such as the minimap).</summary>
@@ -3511,7 +3542,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         ApplyEdit(
             (doc, text) =>
             {
-                EditResult r = Edits.RenameBlock(doc, oldName, newName);
+                EditResult r = Edits.RenameBlock(doc, oldName, newName, Spec);
                 refused = r.Ok ? null : r.Error;
                 return r.Ok ? (Edits.Apply(text, r.Edits), null) : (null, r.Error);
             },
@@ -3644,7 +3675,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (ArrangementDialogs.AskTiming(Window.GetWindow(this), block, now.At, now.Length) is not { } chosen) return;   // cancelled
 
         if (chosen.At == now.At && chosen.Length == now.Length) return;
-        ApplyEdit((doc, t) => TimelineEdits.WithPart(doc, t, block, part, chosen.At, chosen.Length), $"{block} now plays from bar {chosen.At} for {chosen.Length} bar(s).");
+        MoveClip(block, part, chosen.At, chosen.Length, moved: true);   // another start moves the clip; its new length is cut or drawn out at the end
     }
 
     /// <summary>Raised when the person asks to play one block on its own: its name and where in it (0 to 1), or null for the play button (play, or stop when it plays).</summary>
@@ -3804,7 +3835,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         if (Refused("Save a template")) return;
         AmpleDocument model = Parsed is not null && checkedText == editor.Text ? Parsed : session.Parse(editor.Text);
-        SongEditResult taken = TemplateEdits.Extract(editor.Text, new SongEditContext(session.Spec, _ => model), chosen);
+        SongEditResult taken = TemplateEdits.Extract(editor.Text, new SongEditContext(session.Spec, _ => model, session.NoteOptions), chosen);
         TemplateSaveDialog ask = new(chosen, TemplateEdits.LeftOut(model, chosen), taken.Text ?? string.Empty) { Owner = Window.GetWindow(this) };
         if (ask.ShowDialog() != true) return;
         (string? id, string? json, string? error) = ask.Make();

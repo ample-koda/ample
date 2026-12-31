@@ -62,7 +62,9 @@ async function recent(body) {
   projects.forEach((p) => {
     const c = el('div', { className: 'card' });
     c.dataset.project = p.name;
-    c.append(el('div', {}, [el('b', { textContent: p.name }), p.current ? el('span', { className: 'tag ok', textContent: 'open here', style: 'margin-left:6px' }) : '']), el('div', { className: 'note', textContent: p.path, style: 'word-break:break-all' }));
+    const here = p.current ? el('span', { className: 'tag ok', textContent: 'open here', style: 'margin-left:6px' }) : '';
+    const where = el('div', { className: 'note', textContent: p.shown ?? p.path, style: 'word-break:break-all' });
+    c.append(el('div', {}, [el('b', { textContent: p.name }), here]), where);
     const badges = el('div', { className: 'row' });
     badges.append(el('span', { className: `tag ${p.reachable ? 'ok' : 'missing'}`, textContent: p.reachable ? 'found' : 'folder missing' }));
     if (p.findings) badges.append(el('span', { className: 'tag missing', textContent: `${p.findings} problem(s)` }));
@@ -294,6 +296,13 @@ async function settings(body) {
   row('many lines', manyChoice, 'How the Playlist and the mixer show a song with many lines. It does not change the sound.', 'Project');
   row('fold them from', manyFrom, 'With Automatic, the groups of a song with this many lines or more are closed until you open them.', 'Project');
   saveBar('ps-save-many', 'Save many lines', () => import('./project-workflow.js').then((m) => m.saveManyLines(manyChoice.value, Number(manyFrom.value))));
+  // what Live does when a part is not ready in time: the values, their labels and their help come from the server (one text for the Studio and this page)
+  const late = s.liveNotReadyChoices;
+  if (late) {
+    const lateChoice = el('select', { id: 'ps-live-not-ready' }, late.values.map((c) => el('option', { value: c.value, textContent: c.label, title: c.help, selected: c.value === s.liveNotReady })));
+    row(late.label.toLowerCase(), lateChoice, late.help, 'Project');
+    saveBar('ps-save-live-not-ready', 'Save', () => api.post('/api/project/settings', { liveNotReady: lateChoice.value }));
+  }
   // safe saves: a checkpoint before and after every save, and an autosave every few minutes (kept in .ample/auto-checkpoint.json, not in project.json)
   const auto = await api.get('/api/project/auto-checkpoint');
   panel = panels.saves;

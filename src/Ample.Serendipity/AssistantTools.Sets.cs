@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Audio.Engine;
@@ -61,7 +60,8 @@ public sealed partial class AssistantTools
         string settings = InCopy(folder + "/" + SampleSet.SettingsFile);
         string existing = File.Exists(settings) ? File.ReadAllText(settings) : string.Empty;
         LoopPoints? points = SampleSetTools.FindLoop(wav);
-        File.WriteAllText(settings, SampleSetTools.MergeSettings(existing, SampleName.Parse(Path.GetFileNameWithoutExtension(destination).ToLowerInvariant()).Base, points, (JsonElement?)null));
+        string name = SampleName.Parse(Path.GetFileNameWithoutExtension(destination).ToLowerInvariant()).Base;
+        Ample.Audio.IO.ProjectText.Write(settings, SampleSetTools.MergeSettings(existing, name, points, (JsonElement?)null));
         return "Added " + destination + (points is null ? "; no loop was found, so it plays once." : "; loop points are written.");
     }
 
@@ -82,7 +82,7 @@ public sealed partial class AssistantTools
         }
 
         RefactorPlan plan = ProjectRefactor.Plan(texts, source, destination, false);
-        foreach ((string path, string text) in plan.Texts) File.WriteAllText(InCopy(path), text, new UTF8Encoding(false));
+        foreach ((string path, string text) in plan.Texts) Ample.Audio.IO.ProjectText.Write(InCopy(path), text);
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
         File.Move(from, to);
         return $"Moved {source} to {destination}; {plan.Edits.Count} line(s) changed.";

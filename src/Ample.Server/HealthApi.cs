@@ -84,14 +84,20 @@ internal static class HealthApi
         JsonElement b = await Body(c);
         long seq = b.GetProperty("seq").GetInt64();
         string seqText = seq.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        InterruptedCommand item = (await s.Journal.FindInterruptedAsync(c.RequestAborted)).FirstOrDefault(i => i.Start.Seq == seq)
-            ?? throw new AmpleException("AMP5231", $"There is no interrupted command with record {seqText}.");
+        InterruptedCommand? item = (await s.Journal.FindInterruptedAsync(c.RequestAborted)).FirstOrDefault(i => i.Start.Seq == seq);
+        if (item is null)
+        {
+            s.CutOffSeen(seq);   // dealt with in another window or by another program: the history stops naming it too
+            throw new AmpleException("AMP5231", $"There is no interrupted command with record {seqText}.");
+        }
+
         if (Str(b, "action") == "restore")
         {
             await s.Bus.ExecuteAsync(new RestorePreImageCommand(item.Start), c.RequestAborted);
         }
 
         await s.Bus.ResolveAsync(item, Str(b, "action") == "restore" ? "restored from the pre-image in the UI" : "accepted as it is in the UI", c.RequestAborted);
+        s.CutOffSeen(seq);
         return Ok(new { resolved = seq });
     }
 

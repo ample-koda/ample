@@ -262,7 +262,7 @@ public sealed class ChosenBlockTests
         Assert.Equal(("harm", "harm", "synth"), (from, name, type));
         TakeSounds again = sounds with { Brought = [new BroughtBlock("e", "harm", "b", "harm", "synth")] };
         AmpleDocument changed = Parser.Parse(doc.Text.Replace("attack 31 ms", "attack 5 ms", StringComparison.Ordinal), spec);
-        TakeWritten second = new TakeWriter(t => Parser.Parse(t, spec), spec).Write(changed.Text, [part], null, false, 2, null, again);
+        TakeWritten second = new TakeWriter(t => Parser.Parse(t, spec), spec, () => new ParseOptions()).Write(changed.Text, [part], null, false, 2, null, again);
         Assert.Null(second.Error);
         Assert.Empty(second.Brought);
         Assert.Single(Parser.Parse(second.Text!, spec).Blocks, b => b.Type == "synth" && b.Parameters.Any(p => p.Value == "5 ms"));
@@ -358,7 +358,7 @@ public sealed class ChosenBlockTests
     {
         SpecData spec = Ample.Docs.SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         AmpleDocument song = Parser.Parse(Song, spec);
-        TakeWriter writer = new(t => Parser.Parse(t, spec), spec);
+        TakeWriter writer = new(t => Parser.Parse(t, spec), spec, () => new ParseOptions());
         TakeSounds sounds = Sounds(124);
         KeptPart part = new(LiveTarget.Melody, null, [new KeptNote(0, 1, 60, 100)], [], 0, 4, false) { Sound = TakenSound.Of(On("strings", 48)) };
         Assert.Equal("strings", sounds.Of(song, part).Block);

@@ -61,6 +61,7 @@ function reader(text) {
   };
   const str = () => {
     const at = i++;
+    // quotes-ok: a voice line of a drums block has no escape: a text ends at the next quote
     const close = text.indexOf('"', i);
     if (close < 0) fail('a text in quotes is not closed');
     const value = text.slice(i, close);

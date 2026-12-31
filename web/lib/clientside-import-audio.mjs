@@ -1,7 +1,8 @@
-import { blend, curveOf, fadeWeights, loopFade, loopWeights, placeLoop, samplesOf, secondsOf as seconds, splitSeam } from './loop-place.mjs';
+import { blend, curveOf, fadeWeights, loopFade, loopPart, loopWeights, placeLoop, samplesOf, secondsOf as seconds, splitSeam } from './loop-place.mjs';
 import { roundEven } from './fixed-math.mjs';
 import { mathIsExact } from './ample-steps.mjs';
 import { readsOldStart } from './file-start.mjs';
+import { withLoopEnds } from './sound-file.mjs';
 
 /** The shift of `offset` in samples (twin of ImportAudio.TakeOf): seconds ("1.5", "1.5s") or beats ("2 beats"), quotes and all; not a number gives 0. */
 export function signedOffset(text, samplesPerBar, sampleRate, beatsPerBar = 4) {
@@ -16,7 +17,8 @@ export function signedOffset(text, samplesPerBar, sampleRate, beatsPerBar = 4) {
  * Places decoded project audio on the song timeline the way ImportAudioRenderer does: crop, offset, and a loop with the crossfade, its curve and the intro and outro of loop_start and loop_end (issue 79).
  * `places` (clip-places.mjs, `placements restart`): the file begins again at each, counted from `partAt`. @ample:placements
  * Two places that overlap: the first goes over into the second for as long as both play, with `crossfade_curve`. @ample:clip-crossfade
- * `audio.deep`: the build plays this file at full depth, where ample 3 counted the offset the other way (file-start.mjs); `firstAt` is the bar of the earliest placement, `partAt` that of the first
+ * `audio.deep`: the build plays this file at full depth, where ample 3 counted the offset the other way (file-start.mjs; not for a file at
+ * another rate, `audio.moved`); `firstAt` is the bar of the earliest placement, `partAt` that of the first
  * written one. @ample:file-start
  * Returns the whole sound as `audio` and `seam`, a 1 at every sample that was blended (the seam of the loop); `importedPort` turns that into the ports of the block.
  */
@@ -28,8 +30,7 @@ export function placeImportedPorts(audio, params, samplesPerBar, totalBars, rang
   const length = Math.max(0, onClock ? onClock.frames : samplesPerBar * bars), inputLength = audio.channels[0].length;
   const from = Math.min(inputLength, roundEven((seconds(params.start) || 0) * sampleRate));
   const requestedEnd = seconds(params.end), to = requestedEnd && requestedEnd > 0 ? Math.min(inputLength, roundEven(requestedEnd * sampleRate)) : inputLength;
-  const source = audio.channels.map((channel) => channel.subarray(from, Math.max(from, to)));
-  const keptLength = source[0].length;
+  const keptLength = Math.max(from, to) - from;
   const loop = params.loop === 'on';
   const crossfade = loop ? Math.min(samplesOf(params.crossfade, sampleRate, samplesPerBar, beatsPerBar) ?? 0, 10 * sampleRate) : 0;
   // loop_start and loop_end (seconds in the file): what lies before repeats never (an intro), what lies after plays once at the end of the block
@@ -37,7 +38,12 @@ export function placeImportedPorts(audio, params, samplesPerBar, totalBars, rang
   const loopFrom = loopStart === null ? 0 : Math.min(keptLength, Math.max(0, roundEven(loopStart * sampleRate) - from));
   const rawTo = loopEnd && loopEnd > 0 ? Math.min(keptLength, Math.max(0, roundEven(loopEnd * sampleRate) - from)) : -1;
   const loopTo = rawTo > loopFrom ? rawTo : -1;
-  const old = Boolean(audio.deep) && readsOldStart(params) && !loop && !crossfade, written = signedOffset(params.offset, samplesPerBar, sampleRate, beatsPerBar), shift = old ? -written : written;
+  // a file at another rate: near an end of the loop the filter hears what is played there (sound-file.mjs); @ample:file-read
+  const body = loop && audio.file && keptLength > 0 ? loopPart(keptLength, crossfade, loopFrom, loopTo) : null;
+  const read = body ? withLoopEnds(audio.file, audio.channels, { from: from + body.from, to: from + body.to, fade: body.fade }) : audio.channels;
+  const source = read.map((channel) => channel.subarray(from, from + keptLength));
+  const written = signedOffset(params.offset, samplesPerBar, sampleRate, beatsPerBar);
+  const old = Boolean(audio.deep) && !audio.moved && readsOldStart(params) && !loop && !crossfade, shift = old ? -written : written;
   // the frame of the block where this sound begins, and the frames from there to the first written placement
   const begun = onClock ? -onClock.startFrames : (firstBar - firstAt) * samplesPerBar, begin = onClock ? 0 : (partAt - firstAt) * samplesPerBar;
   const offset = begun + (old ? begin : -begin) - shift;

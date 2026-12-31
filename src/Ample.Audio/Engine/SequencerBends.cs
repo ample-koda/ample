@@ -13,18 +13,22 @@ public static class SequencerBends
 {
     /// <summary>Gives what a host that knows the project says about the notes of a sequencer (<see cref="SongFacts.SequenceBends"/>).</summary>
     /// <param name="projectRoot">The project folder.</param>
-    /// <returns>True or false, or null when the sequence is missing or cannot be read.</returns>
-    public static Func<BlockNode, SongFacts, bool?> Resolver(string projectRoot)
+    /// <returns>The answers: true or false, or null when the sequence is missing or cannot be read.</returns>
+    public static SequenceAnswers Resolver(string projectRoot)
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
-        return (block, song) =>
+        return new SequenceAnswers(
+            (block, song) => InBothBars(song, (tempo, bar) => Has(projectRoot, block, tempo, bar, AmpleVersions.Current)),
+            (block, song) => InBothBars(song, (tempo, bar) => SequencerTies.Differ(projectRoot, block, tempo, bar, AmpleVersions.Current)));
+
+        static bool? InBothBars(SongFacts song, Func<string, (long, long), bool?> has)
         {
             // the rows count in the bar of the song or in four quarters (SequencerMeter): a note that is one over the bar line in either of them counts
             string tempo = song.Tempo.ToString("0.###", CultureInfo.InvariantCulture);
-            bool? own = Has(projectRoot, block, tempo, MidiMeter.Fraction(song.BeatsPerBar), AmpleVersions.Current);
-            bool? four = song.FourBeats ? own : Has(projectRoot, block, tempo, (4, 1), AmpleVersions.Current);
+            bool? own = has(tempo, MidiMeter.Fraction(song.BeatsPerBar));
+            bool? four = song.FourBeats ? own : has(tempo, (4, 1));
             return own == true || four == true ? true : own is null || four is null ? null : false;
-        };
+        }
     }
 
     /// <summary>Whether a row of the sequence has a bent note over a bar line.</summary>

@@ -9,7 +9,7 @@ namespace Ample.Serendipity;
 public class HistoryDialog : Window
 {
     private readonly StackPanel body = new();
-    private readonly TextBlock problem = new() { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
+    private readonly Controls.PathTextBlock problem = new() { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
 
     private protected HistoryDialog(string title, string intro, params string[] notes)

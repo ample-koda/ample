@@ -2,6 +2,7 @@
 
 import { initPanelSwipe } from './panel-swipe.js';
 import { $ } from './ui.js';
+import { lowerWindows, windowOverPanel } from './window-chrome.js';
 import { resizedByKey } from '../lib/keyboard-resize.mjs';
 import { frame } from './phone-frame.js';
 import { LOW_TABLET, TABLET } from '../lib/screens.mjs';
@@ -76,7 +77,7 @@ export function initLayout() {
   const drawer = (name) => {
     const open = work.classList.contains(name);
     work.classList.remove('dr-L', 'dr-R');
-    if (!open) work.classList.add(name);
+    if (!open) { work.classList.add(name); lowerWindows(); }
     const l = work.classList.contains('dr-L'), r = work.classList.contains('dr-R');
     setOn('#tg-left', l);
     setOn('#tg-right', r);
@@ -88,7 +89,7 @@ export function initLayout() {
   };
   back.hidden = true;
   back.onclick = () => { work.classList.remove('dr-L', 'dr-R'); back.hidden = true; apply(); };
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !back.hidden) back.click(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !back.hidden && !windowOverPanel()) back.click(); });
   for (const query of [narrow, tablet]) query.addEventListener('change', () => { if (!drawersOn()) back.click(); apply(); });
   document.addEventListener('ample:frame', () => { if (!drawersOn()) back.click(); else apply(); });
   reload = () => {

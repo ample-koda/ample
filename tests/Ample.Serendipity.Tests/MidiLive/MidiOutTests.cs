@@ -270,6 +270,29 @@ public sealed class MidiOutTests
         Assert.Equal([new SungNote(16, 17, 60, 100), new SungNote(23, 24, 62, 90)], notes);   // bar 5 is beat 16, bar 7 is beat 24
     }
 
+    // up to ample 3 the bars between two clips play as well, as in the build
+    [Theory]
+    [InlineData(3, "", "0-1:60 7-8:61 16-17:62")]
+    [InlineData(4, "", "0-1:60 16-17:62")]
+    [InlineData(3, "  loop on\n", "0-1:60 7-8:61 16-17:62")]
+    [InlineData(4, "  loop on\n", "0-1:60 16-17:62")]
+    [InlineData(4, "  gap-notes ample-legacy-v0.3.2\n", "0-1:60 7-8:61 16-17:62")]
+    [InlineData(3, "  gap-notes silent\n", "0-1:60 16-17:62")]
+    [InlineData(4, "  placements restart\n", "0-1:60 16-17:60")]
+    [InlineData(3, "  offset -1bars\n", "3-4:61 12-13:62")]
+    [InlineData(4, "  offset -1bars\n", "3-4:61")]
+    [InlineData(4, "  offset -1bars\n  placements restart\n  loop on\n", "3-4:61 19-20:61")]
+    public void The_second_clip_goes_on_in_the_notes_or_begins_again_as_the_word_says(int version, string words, string sent)
+    {
+        string song = $"composition \"t\" {{ ample {version} tempo 120 master-seed 1 }}\n\nmidi-clip lead at 1 for 1, 5 for 1 {{\n{words}"
+            + "  notes \"1:0:1:60:100 2:3:1:61:100 5:0:1:62:100\"\n}\n";
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
+        ParseOptions options = new() { RequireProjectLine = false };
+        IReadOnlyDictionary<string, string> made = ClipOutNotes.Evaluate(song, spec, options).Notes;
+        string got = string.Join(' ', ClipOutNotes.Of(Parser.Parse(song, spec, options), "lead", made).Notes.Select(n => $"{n.From:0}-{n.To:0}:{n.Pitch}"));
+        Assert.Equal(sent, got);
+    }
+
     [Fact]
     public void The_notes_of_a_clip_stand_in_the_bars_of_a_later_meter()
     {

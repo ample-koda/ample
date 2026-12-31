@@ -106,6 +106,7 @@ public static partial class TrackerLanguage
         bool quoted = false;
         for (int i = 0; i < before.Length; i++)
         {
+            // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
             if (before[i] == '"') quoted = !quoted;
             else if (!quoted && before[i] is ' ' or '\t' or '+' or '=') from = i + 1;
         }
@@ -224,6 +225,7 @@ public static partial class TrackerLanguage
         bool quoted = false;
         for (int i = 0; i < text.Length; i++)
         {
+            // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
             if (text[i] == '"') quoted = !quoted;
             else if (!quoted && text[i] is ' ' or '\t') found = i;
         }

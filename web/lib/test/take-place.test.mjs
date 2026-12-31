@@ -1,6 +1,7 @@
 // The clip a kept take goes into (take-place.mjs), the rule of the Studio.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setBarBeats } from '../meter.mjs';
 import { clipFor, followsAll, keepText, offsetOf } from '../take-place.mjs';
 
 const clip = (id, more = {}) => ({ id, tpl: 'midi-clip', flags: [], parts: [], params: { notes: '"1:0:1:60:100"' }, ...more });
@@ -13,6 +14,14 @@ test('the chosen clip takes the notes when it plays the same kind of sound', () 
   assert.equal(clipFor(graph, { ...keys, drums: true }, { chosen: 'tune', ...bar }), null);
   assert.equal(clipFor(graph, { ...keys, drums: true }, { chosen: 'beat', ...bar })?.id, 'beat');
   assert.equal(clipFor(graph, keys, { chosen: 'tune', taken: ['tune'], ...bar }), null);
+});
+
+test('a clip that hides bars is left alone in a song that changes its meter', (t) => {
+  t.after(() => setBarBeats(4));
+  const graph = { nodes: [clip('tune', { params: { notes: '"3:0:1:60:100"', offset: '-2bars' } })], links: [] };
+  assert.equal(clipFor(graph, keys, { chosen: 'tune', ...bar })?.id, 'tune');
+  setBarBeats(4, false);
+  assert.equal(clipFor(graph, keys, { chosen: 'tune', ...bar }), null);
 });
 
 test('a clip that is locked, in ticks, a formula or a melody is left alone', () => {

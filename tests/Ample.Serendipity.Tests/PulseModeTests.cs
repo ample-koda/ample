@@ -79,7 +79,7 @@ public sealed class PulseModeTests : IAsyncLifetime
     public Task DisposeAsync()
     {
         session?.Dispose();
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        TestFolders.DeleteWhenFree(folder);
         return Task.CompletedTask;
     }
 
@@ -282,6 +282,49 @@ public sealed class PulseModeTests : IAsyncLifetime
         Assert.Equal(jobs, gated.Most);   // never more at once than the budget has places for
         Assert.All(gated.Shares, s => Assert.Equal(Math.Max(1, PulseProject.BackgroundParallelism / PulseProject.BackgroundJobs), s));
         Assert.True(gated.Shares.Sum() / 3 * jobs <= Math.Max(jobs, PulseProject.BackgroundParallelism), "the shares together are over the budget");
+    }
+
+    [Fact]
+    public async Task A_build_of_an_older_text_that_still_runs_keeps_its_place_in_the_budget()
+    {
+        // review of #3630: the build of the newer text took the entry of the older one, so the older one was not counted while it ran
+        const string song = """
+            composition "older" { ample 1  tempo 120  master-seed 7 }
+            midi-clip notes1 at 1 for 4 {
+              notes 1:0:1:60:110
+            }
+            synth one {
+              from notes1.notes -> notes
+            }
+            reverse r1 {
+              from one.audio -> audio
+            }
+            reverse r2 {
+              from one.audio -> audio
+            }
+            """;
+        SideBySide gated = new(session!) { Deaf = true };
+        PulseProject pulse = new(gated);
+        int budget = PulseProject.BackgroundParallelism;
+        PulseProject.BackgroundParallelism = 4;   // two builds at once
+        try
+        {
+            _ = await pulse.BuildBlockAsync(songPath, song, "r1");
+            Assert.True(SpinWait.SpinUntil(() => gated.Running == 1, 10_000), "the first build did not start");
+            string newer = song + "\n";
+            foreach (string block in new[] { "r1", "r2" }) _ = await pulse.BuildBlockAsync(songPath, newer, block);
+            Assert.True(SpinWait.SpinUntil(() => gated.Running == 2, 10_000), $"{gated.Running} builds ran, 2 were expected");
+            gated.Go();
+            Assert.True(SpinWait.SpinUntil(() => pulse.Waiting == 0 && gated.Running == 0, 10_000), "the queue did not empty");
+        }
+        finally
+        {
+            gated.Go();
+            PulseProject.BackgroundParallelism = budget;
+        }
+
+        Assert.Equal(3, gated.Builds);
+        Assert.Equal(2, gated.Most);
     }
 
     [Fact]
@@ -994,6 +1037,9 @@ public sealed class PulseModeTests : IAsyncLifetime
             }
         }
 
+        /// <summary>Gets or sets a value indicating whether a build goes on after it was told to stop, as a long one does for a while.</summary>
+        public bool Deaf { get; set; }
+
         public void Go() => go.TrySetResult();
 
         public override async Task<(WaveSource? Sound, string Message)> BuildBlockAsync(
@@ -1009,7 +1055,7 @@ public sealed class PulseModeTests : IAsyncLifetime
 
             try
             {
-                await go.Task.WaitAsync(cancellationToken);
+                await (Deaf ? go.Task : go.Task.WaitAsync(cancellationToken));
                 return (null, "gated");
             }
             finally

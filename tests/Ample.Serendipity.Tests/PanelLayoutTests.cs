@@ -12,6 +12,8 @@ public sealed class PanelLayoutTests
         Assert.Equal("Project", PanelLayout.TitleOf("explorer", "Solution Explorer"));
         Assert.Equal("Project", PanelLayout.TitleOf("explorer", "Project"));
         Assert.Equal("Toolbox", PanelLayout.TitleOf("toolbox", "Toolbox"));
+        Assert.Equal("Source Control", PanelLayout.TitleOf("source-control", "Flux"));   // review of #3672: the saved title won, so an older layout kept the old name
+        Assert.Equal("Source Control", PanelLayout.TitleOf("source-control", null));
         Assert.Equal("Own title", PanelLayout.TitleOf("other", "Own title"));
         Assert.Contains(PanelLayout.LaterPanels, p => p.NextTo == "explorer");   // the panels that sit beside it still name it by the old id
     }

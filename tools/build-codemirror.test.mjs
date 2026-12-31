@@ -3,7 +3,7 @@
 // `node tools/build-codemirror.mjs --check` (check-all, where node_modules is installed).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOptions, firstDifference, packageOf, pinProblems } from './build-codemirror.mjs';
+import { buildOptions, bundleMessage, firstDifference, OUTPUT, packageOf, packagesMessage, pinProblems, sourcesAfterBundle } from './build-codemirror.mjs';
 
 const lock = { packages: {
   'node_modules/esbuild': { version: '0.28.2' },
@@ -56,4 +56,28 @@ test('the first difference of two bundles, or -1 when they are the same bytes', 
   assert.equal(firstDifference(Buffer.from('abc'), Buffer.from('abc')), -1);
   assert.equal(firstDifference(Buffer.from('abc'), Buffer.from('abd')), 2);
   assert.equal(firstDifference(Buffer.from('abc'), Buffer.from('abcd')), 3);
+});
+
+test('the sources that changed after the bundle: asked of git from the commit of the bundle, packages and files outside the repository left out', () => {
+  const asked = [];
+  const git = (args) => { asked.push(args); return args[0] === 'log' ? 'abc123\n' : 'web/codemirror/ample-lexer.mjs\n'; };
+  const all = ['web/codemirror/ample-lexer.mjs', 'web\\lib\\quotes.mjs', 'node_modules/crelt/index.js', '../other/node_modules/crelt/index.js', 'C:/x/y.js', '/tmp/x.js'];
+  assert.deepEqual(sourcesAfterBundle(all, git), ['web/codemirror/ample-lexer.mjs']);
+  assert.deepEqual(asked, [['log', '-1', '--format=%H', '--', OUTPUT], ['diff', '--name-only', 'abc123', '--', 'web/codemirror/ample-lexer.mjs', 'web/lib/quotes.mjs']]);
+  assert.equal(sourcesAfterBundle(all, () => { throw new Error('no git'); }), null);
+  assert.equal(sourcesAfterBundle(all, () => ''), null);
+});
+
+test('an old bundle is never called a thing of this machine, and other packages do not hide an old bundle', () => {
+  const old = bundleMessage(['web/codemirror/ample-lexer.mjs'], 4, 371078, 371132);
+  assert.match(old, /THE BUNDLE IS OLD/);
+  assert.match(old, /it is not this machine/);
+  assert.match(old, /web\/codemirror\/ample-lexer\.mjs/);
+  assert.match(bundleMessage([], 4, 1, 2), /package-lock\.json/);
+
+  const both = packagesMessage(['crelt 1.0.6, package-lock.json has 1.0.7'], ['web/codemirror/ample-lexer.mjs']);
+  assert.match(both, /THE PACKAGES of this machine/);
+  assert.match(both, /Not only the packages[\s\S]*web\/codemirror\/ample-lexer\.mjs/);
+  assert.match(packagesMessage(['x'], []), /No source changed after the bundle was built/);
+  assert.match(packagesMessage(['x'], null), /not known here/);
 });

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
 using Ample.Plugins.Standard;
@@ -117,6 +118,77 @@ public sealed class PluginLiveSessionTests
         Assert.Equal("size", (string?)seen[1]!["id"]);
         Assert.Equal("note.on", (string?)seen[2]!["type"]);
         Assert.Empty(fake.Events[1]);   // taken once: a change is never sent twice
+    }
+
+    // Pins: a plugin that started again after a crash got the preset of its window and then the older values of the song over it.
+    // A knob that says nothing, one that still says its value and one that still waits keep theirs
+    [Fact]
+    public async Task A_plugin_that_starts_again_gets_no_value_that_is_older_than_its_preset()
+    {
+        FakePluginEffectBlocks first = new(0) { State = [1, 2, 3], Says = new() { ["mix"] = 0.9, ["size"] = 0.5, ["late"] = 0.1 } }, second = new(0);
+        using PluginLiveSession session = new(KeyOf(), first, () => second);
+        foreach ((string key, double value) in new[] { ("mix", 0.2), ("size", 0.5), ("quiet", 0.3) }) session.SetParam(key, value);
+        await session.ProcessAsync(8, [], new float[16], null, CancellationToken.None);
+        session.SetParam("late", 0.7);
+        await session.GetStateAsync(CancellationToken.None);
+        first.ThrowNext = new IOException("gone");
+        await Assert.ThrowsAnyAsync<Exception>(() => session.ProcessAsync(8, [], new float[16], null, CancellationToken.None));
+        Assert.True(await session.TryRestartAsync(CancellationToken.None));
+        await session.ProcessAsync(8, [], new float[16], null, CancellationToken.None);
+        Assert.Equal([1, 2, 3], second.LoadedState);
+        Assert.Equal(["late 0.7", "quiet 0.3", "size 0.5"], second.Events[0].Select(e => string.Create(CultureInfo.InvariantCulture, $"{(string?)e!["id"]} {(double)e["value"]!}")).Order());
+    }
+
+    // Pins: as above, with a state that came from the song (an Undo of a preset)
+    [Fact]
+    public async Task A_plugin_that_starts_again_gets_no_value_that_is_older_than_the_state_of_the_song()
+    {
+        FakePluginEffectBlocks first = new(0), second = new(0);
+        using PluginLiveSession session = new(KeyOf(), first, () => second);
+        session.SetParam("mix", 0.2);
+        await session.ProcessAsync(8, [], new float[16], null, CancellationToken.None);
+        await session.TakeAsync(new PluginTaken([4, 5], new Dictionary<string, double> { ["size"] = 0.8 }), CancellationToken.None);
+        first.ThrowNext = new IOException("gone");
+        await Assert.ThrowsAnyAsync<Exception>(() => session.ProcessAsync(8, [], new float[16], null, CancellationToken.None));
+        Assert.True(await session.TryRestartAsync(CancellationToken.None));
+        await session.ProcessAsync(8, [], new float[16], null, CancellationToken.None);
+        Assert.Equal([4, 5], second.LoadedState);
+        Assert.Equal(["size"], second.Events[0].Select(e => (string?)e!["id"]));
+    }
+
+    // Pins: a knob that the state of the plugin does not carry was forgotten when a state came from the song, and was at its default after a restart
+    [Fact]
+    public async Task A_plugin_that_starts_again_keeps_a_knob_its_state_does_not_carry()
+    {
+        FakePluginEffectBlocks first = new(0) { State = [4, 5], Says = new() { ["mix"] = 0.9, ["azimuth"] = 0.8 } }, second = new(0);
+        using PluginLiveSession session = new(KeyOf(), first, () => second);
+        session.SetParam("mix", 0.2);
+        session.SetParam("azimuth", 0.8);
+        await session.ProcessAsync(8, [], new float[16], null, CancellationToken.None);
+        await session.LoadStateAsync([4, 5], CancellationToken.None);
+        Assert.Equal(["azimuth 0.8"], await RestartedAsync(session, first, second));
+    }
+
+    // Pins: a value that went to the plugin without a block was taken for one it had already, and was lost when a state was read before the next block
+    [Fact]
+    public async Task A_plugin_that_starts_again_keeps_a_value_that_no_block_had_taken()
+    {
+        FakePluginEffectBlocks first = new(0) { State = [1, 2, 3], Says = new() { ["mix"] = 0.2 }, TakesParams = true }, second = new(0);
+        using PluginLiveSession session = new(KeyOf(), first, () => second);
+        await session.TakeAsync(new PluginTaken(null, new Dictionary<string, double> { ["mix"] = 0.7 }), CancellationToken.None);
+        Assert.Equal([("mix", 0.7)], first.Taken);
+        await session.GetStateAsync(CancellationToken.None);
+        Assert.Equal(["mix 0.7"], await RestartedAsync(session, first, second));
+    }
+
+    // the plugin stops and starts again: what it gets before its first block
+    private static async Task<string[]> RestartedAsync(PluginLiveSession session, FakePluginEffectBlocks first, FakePluginEffectBlocks second)
+    {
+        first.ThrowNext = new IOException("gone");
+        await Assert.ThrowsAnyAsync<Exception>(() => session.ProcessAsync(8, [], new float[16], null, CancellationToken.None));
+        Assert.True(await session.TryRestartAsync(CancellationToken.None));
+        await session.ProcessAsync(8, [], new float[16], null, CancellationToken.None);
+        return [.. second.Events[0].Select(e => string.Create(CultureInfo.InvariantCulture, $"{(string?)e!["id"]} {(double)e["value"]!}")).Order()];
     }
 
     [Fact]

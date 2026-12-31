@@ -8,7 +8,7 @@ import { selectPreviewVoice } from './clientside-note-preview.mjs';
 import { clipControllers, clipLevels } from './preview-note-sources.mjs';
 import { sequencePreviewPlan } from './clientside-sequencer.mjs';
 import { renderLinksAsAudio } from './loop-place.mjs';
-import { looksLikeExpression } from './control-expression.mjs';
+import { bareExpression, looksLikeExpression } from './control-expression.mjs';
 import { isAutomation } from './automation-model.mjs';
 import { blockVersion } from './drum-grid.mjs';
 import { playedParams } from './ample-steps.mjs';
@@ -73,7 +73,7 @@ export function windowGate(span, { firstBar, barSeconds, loopSeconds, sampleRate
 export function movingMixFader(node, id, links) {
   if (SUM_TYPES.has(node.tpl) && channelSteered(node.params, links, id)) return true;
   if (node.tpl !== 'bus' && node.tpl !== 'mixer') return false;
-  const text = String(node.params?.fader ?? '').trim().replace(/^"|"$/g, '');
+  const text = bareExpression(node.params?.fader);
   return Array.isArray(node.params?.fader) || /^fade(in|out)\s*\(/.test(text) || looksLikeExpression(text)
     || links.some((l) => l.to === id && l.type === 'control' && !l.disabled && l.inName === 'fader');
 }
@@ -168,10 +168,11 @@ const laneOf = (name) => { if (name === 'body') return 0; if (name === 'region')
 /**
  * planChain({ nodes, links, target, takeOf, songVersion, mapped })
  *  nodes: [{ id, tpl, params }], links: flat().links, takeOf(id): the built take of a block or a falsy value.
+ *  onFirstFrames(id): whether the build lays the sounds of a block on their first frames and not on the bars they lie in (laysOnFirstFrames): it plays its built take.
  * Returns { ok: true, items, output, sources } or { ok: false, reason }.
  *  items (dependencies first): { id, kind: 'source' | 'effect' | 'sum', tpl, take?, inputs: [{ from, lane }] } with lane = the mixer lane, or 0 for an effect.
  */
-export function planChain({ nodes, links, target: requested, takeOf, songVersion, mapped = false }) {
+export function planChain({ nodes, links, target: requested, takeOf, songVersion, mapped = false, onFirstFrames = () => false }) {
   // mapped: the song has later tempos or meters. Instruments, patterns and what counts bars play their built sound, which follows them (tempo-map-play.mjs); a tracker
   // follows them itself (tracker-host/tempo-map.mjs)
   const onMap = new Set(mapped ? nodes.filter((node) => playsOnTempoMap(node) && !links.some((l) => l.to === node.id && l.type === 'control' && !l.disabled)).map((node) => node.id) : []);
@@ -331,7 +332,8 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
   };
   const visit = (requested) => {
     const id = byId.get(baseId(requested))?.tpl === 'send' ? baseId(requested) : requested;   // both outputs of a send come from the one block
-    if (seen.has(id)) return null;
+    // a send that plays its take is a source for each of its outputs; one that is summed live is there once
+    if (seen.has(requested) || (seen.has(id) && items.some((item) => item.id === id && item.kind !== 'source'))) return null;
     if (visiting.has(id)) return 'The blocks are connected in a loop.';
     const node = byId.get(baseId(id));
     if (!node) return `Unknown block ${id}.`;
@@ -345,17 +347,18 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
     // the StereoEnsemble and the Freeverb, kCyberCity and AlienSpaceship rooms: a chorus and reverbs with their own worklet
     const chained = CHAIN_EFFECTS.has(node.tpl) || liveRePsycho(node) || node.tpl === 'chorus ensemble' || node.tpl === 'reverb freeverb'
       || node.tpl === 'reverb kcybercity' || node.tpl === 'reverb alien';
-    const effect = chained && !crushCurve && (!mapped || onMap.has(baseId(id)));
+    const loose = onFirstFrames(baseId(id));
+    const effect = chained && !crushCurve && !loose && (!mapped || onMap.has(baseId(id)));
     // in a song with later tempos a curve counts bars that are not all as long: the built take plays there, as for an effect with a curve
     const curved = SUM_TYPES.has(node.tpl) && (channelsMove(node.params) || isAutomation(node.params?.fader) || (node.tpl === 'bus' && isAutomation(node.params?.gain)));
-    const sum = SUM_TYPES.has(node.tpl) && !movingMixFader(node, id, links) && !(mapped && curved);
+    const sum = SUM_TYPES.has(node.tpl) && !loose && !movingMixFader(node, id, links) && !(mapped && curved);
     // a window on an effect the browser plays from its built take: that take holds only the window's bars and would loop from the start, not at its bar
     if (span && !effect) return `${baseId(id)} has at/for after a mixer: from ample 3 it plays only its own bars, which the browser preview plays only for an effect it runs live.`;
     if (!effect && !sum) {
       // a song with later tempos or meters: the synth and the bass the browser plays on the clock of the song (tempo-map-play.mjs) are made here; the rest plays its built take
       const onClock = mapped && (playsOnClockChain(node, id, links, byId) || playsOnClockSourceChain(node, id, links) || playsOnClockEffectChain(node, id, links)
         || playsOnClockFileChain(node, id, links));
-      const local = mapped && !['splitter', 'tracker'].includes(node.tpl) && !onClock ? null : localItem(node, id);
+      const local = loose || (mapped && !['splitter', 'tracker'].includes(node.tpl) && !onClock) ? null : localItem(node, id);
       if (local) {
         const problem = local();
         if (!problem && onClock) { const item = items.find((i) => i.id === id && i.kind === 'local'); if (item) item.onClock = true; }
@@ -366,7 +369,9 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
       if (!take) return `Build ${baseId(id)} first.`;   // the Fuse chain loops built takes and never builds by itself
       // a lane of a sequencer or a tracker is its own audio of the take (role lane2); the plain take is the mix of all lanes
       const lane = (node.tpl === 'sequencer' || node.tpl === 'tracker') && /^lane\d+$/.test(id.split(':')[1] || '') ? id.split(':')[1] : '';
-      seen.add(id); items.push({ id, kind: 'source', tpl: node.tpl, take, ...(lane ? { role: lane } : {}), inputs: [] });
+      // each output of a send is a sound of its own in the take
+      const own = node.tpl === 'send' ? requested : id, role = lane || (node.tpl !== 'send' ? '' : own.endsWith(':send') ? 'send' : 'through');
+      seen.add(own); items.push({ id: own, kind: 'source', tpl: node.tpl, take, ...(role ? { role } : {}), inputs: [] });
       return null;
     }
     visiting.add(id);
@@ -389,7 +394,7 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
     }
     // a fader steered by a control or an expression is the server's (Fader.cs reads ctl:fader); the live graph plays its written value
     if (node.tpl === 'volume' && (links.some((l) => l.to === id && l.type === 'control' && !l.disabled && l.inName === 'fader')
-      || looksLikeExpression(String(node.params?.fader ?? '').trim().replace(/^"|"$/g, '')))) notes.push(`${id}: the control on fader is not heard in the Fuse chain`);
+      || looksLikeExpression(bareExpression(node.params?.fader)))) notes.push(`${id}: the control on fader is not heard in the Fuse chain`);
     visiting.delete(id);
     if (!inputs.length) return `${id} has no sound coming in: connect a block to its audio input first.`;
     seen.add(id); items.push({ id, kind: effect ? 'effect' : 'sum', tpl: node.tpl, inputs, ...(key ? { key } : {}), ...(span ? { span } : {}) });

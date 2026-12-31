@@ -201,7 +201,7 @@ public sealed partial class SongDocument
             }
 
             // a step that fails (the program of the plugin is gone) says so and ends there: the next ones, and the end of the window, still come
-            Task InTurn(Func<Task> what) => turn = AfterAsync(turn, async () =>
+            Task InTurn(Func<Task> what, bool writes = false) => turn = AfterAsync(turn, async () =>
             {
                 try
                 {
@@ -209,14 +209,14 @@ public sealed partial class SongDocument
                 }
                 catch (Exception ex) when (ex is AmpleException or IOException or TimeoutException or InvalidOperationException or OperationCanceledException)
                 {
-                    StatusChanged?.Invoke($"{plugin.Name} did not take what the song says: {ex.Message}");
+                    StatusChanged?.Invoke(writes ? $"{named}: the changes of the plugin window are not in the song. {ex.Message}" : $"{plugin.Name} did not take what the song says: {ex.Message}");
                 }
             });
             rest.Tick += (_, _) =>
             {
                 rest.Stop();
                 if (text.Held) Wait(KnobRest);
-                else _ = InTurn(() => KeepAsync(atEnd: false));
+                else _ = InTurn(() => KeepAsync(atEnd: false), writes: true);
             };
             session.Edited += (key, value, gesture) => Dispatcher.BeginInvoke(() =>
             {
@@ -292,7 +292,7 @@ public sealed partial class SongDocument
                 BlockRenamed -= Renamed;
                 try
                 {
-                    await InTurn(() => KeepAsync(atEnd: true)).ConfigureAwait(true);
+                    await InTurn(() => KeepAsync(atEnd: true), writes: true).ConfigureAwait(true);
                 }
                 finally
                 {
@@ -374,7 +374,8 @@ public sealed partial class SongDocument
     // the block as the text says it now: a check can be behind the last edit
     private BlockNode? BlockNow(string block) => ParsedNow().Blocks.FirstOrDefault(b => b.Name == block);
 
-    // the knobs that moved and the state in one change; a state that is too big for the song goes to a file of the project, named by the same id
+    // the knobs that moved and the state in one change; a state that is too big for the song goes to a file of the project, named by the same id. False when a knob is held for
+    // a recording; what cannot be written throws, so the window keeps it and tries again
     internal bool WriteWindow(string block, InstalledPlugin plugin, IReadOnlyList<(string Name, string Value)> lines, byte[]? state)
     {
         if (lines.Count == 0) return true;
@@ -395,21 +396,25 @@ public sealed partial class SongDocument
             }
             catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
             {
-                StatusChanged?.Invoke("The state of the plugin was not kept: " + ex.Message);
-                return false;
+                throw new IOException(ex.Message, ex);
             }
 
             done = "Kept the state of the plugin window (in bin/, it is too big for the song).";
             named = false;
         }
 
+        const string no = "The change of the plugin window was refused.";
+        bool refused = false;
         EditIsWhole = true;
         try
         {
             ApplyEdit(
-                (doc, text) => Edits.WithParameters(doc, text, block, lines, session.Parse, session.Spec) is ({ } changed, null)
-                    ? (named ? PluginBlobs.Put(changed, state!) : changed, null)
-                    : (null, "The change of the plugin window was refused."),
+                (doc, text) =>
+                {
+                    if (Edits.WithParameters(doc, text, block, lines, session.Parse, session.Spec) is ({ } changed, null)) return (named ? PluginBlobs.Put(changed, state!) : changed, null);
+                    refused = true;
+                    return (null, no);
+                },
                 done);
         }
         finally
@@ -417,7 +422,7 @@ public sealed partial class SongDocument
             EditIsWhole = false;
         }
 
-        return true;
+        return refused ? throw new InvalidOperationException(no) : true;
     }
 
     /// <summary>Moves the state of a block out of the song into <c>bin/&lt;id&gt;.amplebin</c>; the block keeps naming it.</summary>

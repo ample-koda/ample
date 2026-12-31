@@ -202,7 +202,7 @@ public static partial class NotePipeline
 
     internal sealed record ConstDeclNode(string Name, string? Type, Node Value, int Start, int End, int NameStart, int NameEnd) : Node(Start, End);
 
-    [GeneratedRegex(@"^(?:\(|[A-Za-z_][\w-]*\s*\(|[A-Za-z_][\w-]*\.[A-Za-z_][\w-]*(?:$|\s*[*/+%)-])|[A-Za-z_][\w-]*\s+[*/+%-]\s+)", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"^(?:\(|[A-Za-z_][\w-]*\s*\(|(?:[A-Za-z_][\w-]*|""[^""]*"")\.[A-Za-z_][\w-]*(?:$|\s*[*/+%)-])|[A-Za-z_][\w-]*\s+[*/+%-]\s+)", RegexOptions.None, 1000)]
     private static partial Regex PropertyExpressionStart();
 
     [GeneratedRegex(@"^(?:auto|lfo|env|fadein|fadeout)\s*\(", RegexOptions.None, 1000)]
@@ -350,6 +350,7 @@ public static partial class NotePipeline
             bool inString = false;
             foreach (char ch in s)
             {
+                // quotes-ok: the note language has no escape: a text ends at the next quote
                 if (ch == '"') inString = !inString;
                 else if (!inString && ch is '(' or '[' or '{') depth++;
                 else if (!inString && ch is ')' or ']' or '}' && --depth < 0) return false;
@@ -406,6 +407,26 @@ public static partial class NotePipeline
 
     /// <summary>The built-in note steps and generators (the operators and the typed catalogue), compared ignoring case: a helper with one of these names hides it (AMP2112).</summary>
     internal static IReadOnlySet<string> BuiltinStepNames => builtinSteps ??= BuiltinSteps();
+
+    /// <summary>The word of the note language that a constant with this name hides, with the place that reads it (names are compared ignoring case), or null (AMP2121).</summary>
+    internal static string? HiddenWord(string name)
+    {
+        if (NoteName().IsMatch(name)) return $"a note name: set(pitch={name}) in this song reads the constant";
+        foreach (NoteSignature step in NoteCatalog.Signatures.Values)
+        {
+            foreach (NoteParam p in step.Params)
+            {
+                IReadOnlyList<string>? words = p.Options is { Count: > 0 } ? p.Options : NoteCatalog.Types.GetValueOrDefault(p.Type)?.Values;
+                if (words?.FirstOrDefault(w => w.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } word) continue;
+                return $"the word {word} of {step.Id}: {step.Id}(... {p.Name}={word}) in this song reads the constant";
+            }
+        }
+
+        return null;
+    }
+
+    [GeneratedRegex("^[A-G][#b]?-?[0-9]\\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NoteName();
 
     private static HashSet<string>? builtinSteps;
 
@@ -629,7 +650,7 @@ public static partial class NotePipeline
         }
     }
 
-    private static string Collapse(string text) => Regex.Replace(StripComments(text), @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(1)).Trim();
+    internal static string Collapse(string text) => Regex.Replace(StripComments(text), @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(1)).Trim();
 
     // ---------- the helpers of a file
 
@@ -771,6 +792,8 @@ public static partial class NotePipeline
                     string hides = $"The helper \"{name}\" hides the built-in step {name.ToLowerInvariant()}: {name}(...) in this song calls the helper";
                     issues.Add(new HelperIssue(line, new PipeIssue("helper-shadows-step", hides, nameStart, nameEnd)));
                 }
+                if (node is ConstDeclNode && HiddenWord(name) is { } hidden)
+                    issues.Add(new HelperIssue(line, new PipeIssue("constant-shadows-word", $"The constant \"{name}\" hides {hidden}", nameStart, nameEnd)));
                 if (dup) { issues.Add(new HelperIssue(line, new PipeIssue("duplicate-helper", $"\"{name}\" is declared twice (names are compared ignoring case)", nameStart, nameEnd))); continue; }
                 string full = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("ample-helper/1\n" + Collapse(text))));
                 string? blanked = BlankObservation(node, clean);
@@ -1179,7 +1202,7 @@ public static partial class NotePipeline
                 Dependencies = [.. deps[d.Name].Order(StringComparer.Ordinal)],
                 Baked = d.Node is HelperDeclNode { Baked: not null },
                 MayBend = d.Text.Contains("bend", StringComparison.OrdinalIgnoreCase),
-                MayTie = d.Text.Contains("tie", StringComparison.OrdinalIgnoreCase),
+                MayTie = TiedNotes.MayTie(d.Text),
             })];
         }
 

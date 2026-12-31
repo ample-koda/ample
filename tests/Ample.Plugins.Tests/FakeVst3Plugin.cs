@@ -50,11 +50,15 @@ internal static unsafe class FakeVst3Plugin
             (9, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&Process), (10, (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&Zero));
         Controller = made(
             15, nothing, (2, letGo), (4, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Fine0), (6, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&LoadPage),
-            (7, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&SavePage), (8, unknown), (9, (nint)(delegate* unmanaged[Cdecl]<nint, int, byte*, int>)&ParamInfo),
+            (7, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&SavePage), (8, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&KnobCount),
+            (9, (nint)(delegate* unmanaged[Cdecl]<nint, int, byte*, int>)&ParamInfo),
             (14, (nint)(delegate* unmanaged[Cdecl]<nint, uint, double>)&GetValue), (15, (nint)(delegate* unmanaged[Cdecl]<nint, uint, double, int>)&SetValue),
             (16, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&SetHandler), (17, (nint)(delegate* unmanaged[Cdecl]<nint, byte*, nint>)&CreateView));
         View = made(12, nothing, (5, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Removed), (9, (nint)(delegate* unmanaged[Cdecl]<nint, int*, int>)&ViewSize));
     }
+
+    /// <summary>Gets or sets how many knobs the plugin has: 7, and then 8.</summary>
+    public static int Knobs { get; set; } = 1;
 
     /// <summary>Gets the threads that did what VST3 asks of the main thread, by what they did (-1: more than one).</summary>
     public static ConcurrentDictionary<string, int> Mains { get; } = new();
@@ -67,6 +71,9 @@ internal static unsafe class FakeVst3Plugin
 
     /// <summary>Gets every value that reached the plugin in a block, in order: the parameter, the frame and the value.</summary>
     public static ConcurrentQueue<(int Id, int Frame, double Value)> Points { get; } = new();
+
+    /// <summary>Gets every queue of values of every block, in order: parameter:frame=value,frame=value.</summary>
+    public static ConcurrentQueue<string> Queues { get; } = new();
 
     /// <summary>Gets the mode the plugin was set up in, then the mode of every block (0: live, 2: offline).</summary>
     public static ConcurrentQueue<int> Modes { get; } = new();
@@ -89,11 +96,20 @@ internal static unsafe class FakeVst3Plugin
     /// <summary>Gets or sets the page the window shows, which is a state of the controller.</summary>
     public static byte[] Page { get; set; } = [];
 
+    /// <summary>Gets or sets the value the controller shows once a state is loaded; null: the state does not carry it.</summary>
+    public static double? Carried { get; set; }
+
     /// <summary>Gets the value the controller shows.</summary>
     public static double Shown => Volatile.Read(ref shown);
 
     /// <summary>Gets or sets where the plugin forgets what it sounds: "processing" (the sound stops), "activate" (it is switched off), or empty.</summary>
     public static string Forgets { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether the call that lets the sound go on after it was stopped fails: the plugin is silent from then on.</summary>
+    public static bool RefusesToGoOn { get; set; }
+
+    /// <summary>Gets or sets what the plugin answers when the sound stops or goes on: many have no use for it and say "not implemented".</summary>
+    public static int ProcessingAnswer { get; set; }
 
     /// <summary>Gets how often the plugin was switched on.</summary>
     public static int Started => Volatile.Read(ref started);
@@ -129,14 +145,19 @@ internal static unsafe class FakeVst3Plugin
         Renderers.Clear();
         Blocks.Clear();
         Points.Clear();
+        Queues.Clear();
         Modes.Clear();
         Own.Clear();
         InputWidths = [];
         InputsOn.Clear();
         Heard.Clear();
         AtState = null;
+        Carried = null;
         Menu = null;
         Forgets = string.Empty;
+        RefusesToGoOn = false;
+        ProcessingAnswer = 0;
+        Knobs = 1;
         Late = 0;
         Sound = [1, 2, 3];
         Page = [9];
@@ -259,7 +280,7 @@ internal static unsafe class FakeVst3Plugin
         Interlocked.Increment(ref references);
         if (cid[0] == 1)
         {
-            Interlocked.Increment(ref FakeVst3Plugin.made);
+            if (Interlocked.Increment(ref FakeVst3Plugin.made) > 1) Sound = [];   // made again it has nothing of before
             Voice.Made();
         }
 
@@ -339,7 +360,7 @@ internal static unsafe class FakeVst3Plugin
     private static int SetProcessing(nint self, byte on)
     {
         if (on == 0 && Forgets == "processing") Voice.Drones = false;
-        return 0;
+        return RefusesToGoOn && on != 0 && started > 0 && !Blocks.IsEmpty ? 1 : ProcessingAnswer;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -347,6 +368,7 @@ internal static unsafe class FakeVst3Plugin
     {
         ByMain("state");
         Sound = Take(stream);
+        if (Carried is { } value) Volatile.Write(ref shown, value);
         return 0;
     }
 
@@ -410,16 +432,26 @@ internal static unsafe class FakeVst3Plugin
         for (int i = 0; i < count; i++)
         {
             nint queue = ((delegate* unmanaged[Cdecl]<nint, int, nint>)(*(nint**)changes)[4])(changes, i);
+            if (queue is 0 or 1)
+            {
+                Queues.Enqueue("none");   // the old host answers with a number of the notes there, which is no queue
+                continue;
+            }
+
             int at;
             double value;
             ((delegate* unmanaged[Cdecl]<nint, int, int*, double*, int>)(*(nint**)queue)[5])(queue, 0, &at, &value);
             got[i] = (((delegate* unmanaged[Cdecl]<nint, uint>)(*(nint**)queue)[3])(queue), value);
             int points = ((delegate* unmanaged[Cdecl]<nint, int>)(*(nint**)queue)[4])(queue);
+            List<string> told = [];
             for (int p = 0; p < points; p++)
             {
                 ((delegate* unmanaged[Cdecl]<nint, int, int*, double*, int>)(*(nint**)queue)[5])(queue, p, &at, &value);
                 Points.Enqueue(((int)got[i].Item1, at, value));
+                told.Add(FormattableString.Invariant($"{at}={value}"));
             }
+
+            Queues.Enqueue(got[i].Item1 + ":" + string.Join(',', told));
         }
 
         Blocks.Enqueue(got);
@@ -453,11 +485,14 @@ internal static unsafe class FakeVst3Plugin
     private static int ParamInfo(nint self, int index, byte* info)
     {
         new Span<byte>(info, 792).Clear();
-        *(uint*)info = 7;
+        *(uint*)info = (uint)(7 + index);
         "Tone".CopyTo(new Span<char>(info + 4, 128));
         *(int*)(info + 788) = 1;   // it can be automated
         return 0;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int KnobCount(nint self) => Knobs;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static double GetValue(nint self, uint id) => Shown;

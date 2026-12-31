@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sourcesOf, songBlocks, sectionsOf, neededFiles, synthRequests, isSynthAtNote } from '../drum-sources.mjs';
 import { renderKitChannels, missingKit } from '../drum-kits.mjs';
+import { explicitKit } from '../drum-kit-names.mjs';
 
 const song = (...blocks) => 'composition "s" { ample 1 }\n\n' + blocks.join('\n\n') + '\n';
 const voiceBlock = (name, ...lines) => `drum-voice ${name} {\n${lines.map((l) => '  ' + l).join('\n')}\n}`;
@@ -13,7 +14,7 @@ const take = (kit, text, voices = [], extra = {}) => renderKitChannels({
 
 test('a block that starts from a built-in kit and changes nothing plays as that kit, with the gain of the kit', () => {
   for (const kit of ['ample-circuit', '808', '909', 'chip']) {
-    const direct = take(kit, '')[0], text = song(voiceBlock('base', `kit ${kit}`)), viaBlock = take('synth:base', text)[0];
+    const direct = take(explicitKit(kit, 1), '')[0], text = song(voiceBlock('base', `kit ${kit}`)), viaBlock = take('synth:base', text)[0];
     const chain = take('synth:next', song(voiceBlock('base', `kit ${kit}`), voiceBlock('next', 'kit synth:base')))[0];
     assert.ok(direct.some((x) => x !== 0));
     assert.deepEqual(viaBlock, direct, kit);

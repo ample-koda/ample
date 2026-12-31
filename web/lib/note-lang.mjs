@@ -2,7 +2,7 @@
 // fuel, dynamic helpers and the clock, `bake EXPR as VALUE`. The twin of src/Ample.Language/NoteLang*.cs: both run spec-tests/note-lang/core.json and must give the same notes. The operators themselves are
 // the ones of note-pipeline.mjs (this layer evaluates arguments and control flow and hands every operator to it). No recipes or hashes here: the server is authoritative for those. @ample:note-lang
 
-import { blankBlocks } from './doc-comments.mjs';
+import { blankBlocks, DECLARATION, inNoteLanguage, NOTE_WORD } from './doc-comments.mjs';
 import { NOTE_SIGNATURES, NOTE_TYPES } from './note-catalog.mjs';
 import { noteNameToPitch, typedValue } from './note-typed.mjs';
 import { tryChord, tryRoot } from './note-random.mjs';
@@ -251,6 +251,9 @@ function unusedHelpers(text, table, sources) {
  */
 const RESERVED_WORDS = new Set(['log', 'debug', 'trace', 'warn', 'assert', 'require', 'throw', 'fail', 'try', 'catch', 'finally', 'error']);
 
+// the name of a helper that could not be read, with every letter that .NET takes as a word character (NoteLang.cs reads it with \w)
+const BROKEN_HELPER = new RegExp(`^\\s*(?:dynamic\\s+)?helper\\s+([A-Za-z_][${NOTE_WORD}-]*)`, 'u');
+
 export function buildHelperTable(sources, parse) {
   const helpers = new Map(), constants = new Map(), types = new Map(), errorTypes = new Map(), issues = [], failed = new Set();
   const all = [];
@@ -259,7 +262,7 @@ export function buildHelperTable(sources, parse) {
     if (!ast) {
       for (const e of errors) issues.push({ line, issue: e });
       // a helper whose declaration cannot be read: a call of it says so (AMP2087) instead of 'unknown operator'
-      const broken = /^\s*(?:dynamic\s+)?helper\s+([A-Za-z_][\w-]*)/.exec(text);
+      const broken = BROKEN_HELPER.exec(text);
       if (broken) failed.add(broken[1].toLowerCase());
       continue;
     }
@@ -1625,12 +1628,15 @@ export function runLang(ast, kit) {
 
 /** The helper, type and constant declarations of a song text, in the order they stand: [{ text, line }] (a declaration starts at the first column and runs while its braces and parentheses are open, or the next line continues the pipeline). */
 export function helperSourcesOf(songText) {
-  const lines = blankBlocks(String(songText).replace(/\r\n/g, '\n')).text.split('\n');   // a block comment is blanks, like the parser of the server reads it
-  const start = /^(?:dynamic\s+helper|helper)\s+\S|^type\s+[A-Za-z][\w-]*\s*=|^error\s+[A-Za-z]|^let\s+\S/;
+  const song = String(songText).replace(/\r\n/g, '\n');
+  const lines = blankBlocks(song).text.split('\n');   // a block comment is blanks, like the parser of the server reads it
+  const note = inNoteLanguage(song);   // a word like let at the first column inside a block is a setting there, as the parser reads it
+  const start = DECLARATION;   // the one pattern, as Parser.HelperStart
   const depthOf = (line, depth) => {
     let inString = false;
     for (let k = 0; k < line.length; k++) {
       const c = line[k];
+      // quotes-ok: the note language has no escape: a text ends at the next quote
       if (c === '"') inString = !inString;
       else if (!inString && c === '#' && !(k > 0 && /[A-Za-z0-9]/.test(line[k - 1]))) break;
       else if (!inString && (c === '{' || c === '(')) depth++;
@@ -1640,7 +1646,7 @@ export function helperSourcesOf(songText) {
   };
   const found = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!start.test(lines[i])) continue;
+    if (!note[i] || !start.test(lines[i])) continue;
     const first = i;
     let text = lines[i], depth = depthOf(lines[i], 0);
     while (i + 1 < lines.length && (depth > 0 || lines[i + 1].trimStart().startsWith('|>'))) { i++; text += '\n' + lines[i]; depth = depthOf(lines[i], depth); }

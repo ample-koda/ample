@@ -486,6 +486,66 @@ internal static class ProjectFilesApi
         return Ok(new { path = rel, saved = true, version = TrackerApi.Sha(text) });
     }
 
+    /// <summary>
+    /// Makes a text file of the project that is not there, empty. A file that is there is not touched, also an empty one, and neither is a path that has
+    /// unsaved text: both mean that somebody else has it (AMP5280). The check and the write are one step under the gate of the path. (POST /api/file/new)
+    /// </summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The path and the word that shows who made it.</returns>
+    internal static async Task<IResult> NewFile(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        string rel = Str(b, "path");
+        if (!TextFile(rel))
+        {
+            throw new AmpleException("AMP5285", "Only text files of the project (lyrics, chords, notes, data) can be made this way; songs go through the document API.");
+        }
+
+        string full = ProjectPath.Resolve(s.Fs, s.Root, rel);
+        using KeyedGates.Held gate = await UploadGates.EnterAsync(full, c.RequestAborted).ConfigureAwait(false);
+        if (File.Exists(full) || s.Texts.Read(rel) is not null)
+        {
+            throw new AmpleException("AMP5280", $"{rel} is there already; nothing was written. Read the files again.");
+        }
+
+        NewFileCommand make = new(rel);   // it refuses once more, in one step with the making: a writer that does not wait for this gate is not written over
+        await s.Bus.ExecuteAsync(make, c.RequestAborted).ConfigureAwait(false);
+        return Ok(new { path = rel, created = make.Created, version = TrackerApi.Sha(string.Empty) });
+    }
+
+    /// <summary>
+    /// Takes a file away that POST /api/file/new made, for the caller that made it and only while it is as it was made: the word fits, the file is empty, it has
+    /// no unsaved text and nobody wrote it through the server since. Anything else leaves the file, and the answer says why. (POST /api/file/remove-new)
+    /// </summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>Whether the file went, and why not.</returns>
+    internal static async Task<IResult> RemoveNewFile(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        string rel = Str(b, "path"), created = Str(b, "created");
+        if (!TextFile(rel))
+        {
+            throw new AmpleException("AMP5285", "Only text files of the project (lyrics, chords, notes, data) can be taken away this way.");
+        }
+
+        string full = ProjectPath.Resolve(s.Fs, s.Root, rel);
+        using KeyedGates.Held gate = await UploadGates.EnterAsync(full, c.RequestAborted).ConfigureAwait(false);
+        if (s.Texts.Read(rel) is not null) return Ok(new { path = rel, removed = false, why = "it has unsaved text" });
+        try
+        {
+            // the word, the empty file and the removal are one step under the lock that every command that writes a file takes (NewFiles)
+            await s.Bus.ExecuteAsync(new RemoveNewFileCommand(rel, created), c.RequestAborted).ConfigureAwait(false);
+        }
+        catch (AmpleException refused) when (refused.DiagnosticCode == "AMP5280")
+        {
+            return Ok(new { path = rel, removed = false, why = refused.Message });
+        }
+
+        return Ok(new { path = rel, removed = true });
+    }
+
     /// <summary>Makes a new song. (POST /api/songs)</summary>
     /// <param name="s">The project.</param>
     /// <param name="c">The request.</param>

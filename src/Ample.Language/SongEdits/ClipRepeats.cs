@@ -18,6 +18,7 @@ public static partial class ClipRepeats
 {
     private static readonly HashSet<string> NoteSettings = new(StringComparer.Ordinal)
     {
+        ClipWindow.Parameter,
         "notes", "melody", "chords", "melody-lengths", "loop", LoopCount.Parameter, HelperBars.Parameter, "bars", ClipPlaces.Parameter,
     };
 
@@ -33,7 +34,16 @@ public static partial class ClipRepeats
     /// <param name="restart">True to write <c>placements restart</c> in the notes where that can be, so that every clip follows a change of the pattern; the summary says why when it cannot.</param>
     /// <returns>The result; the new clip is chosen (kind <c>clip</c>, its block and its place among the parts).</returns>
     public static SongEditResult Repeat(
-        string text, SongEditContext context, string block, int at, int? bars = null, int part = 0, bool shared = false, int? into = null, bool restart = false)
+        string text, SongEditContext context, string block, int at, int? bars = null, int part = 0, bool shared = false, int? into = null, bool restart = false) =>
+        Write(text, context, block, at, bars, part, shared, into, restart, null);
+
+    // a clip that was cut: the bars of the notes it played (from 0, in the block's own time) are written on the bars of the paste
+    internal static SongEditResult Again(string text, SongEditContext context, string block, int at, int from, int length, bool restart) =>
+        Write(text, context, block, at, length, 0, false, null, restart, from);
+
+    // cut: the bar of the notes that a clip played which is not in the song any more; null for a clip that is there
+    private static SongEditResult Write(
+        string text, SongEditContext context, string block, int at, int? bars, int part, bool shared, int? into, bool restart, int? cut)
     {
         EditSteps steps = new(text, context);
         if (steps.Doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return ClipEdits.NoBlock(block);
@@ -71,7 +81,7 @@ public static partial class ClipRepeats
 
         int origin = parts.Min(p => p.At), first = Math.Min(origin, at);
         int last = parts.Max(p => p.At + p.Length) - first;
-        Copy copy = new(parts[part].At - origin, parts[part].Length, at - first, length, origin - first, last);
+        Copy copy = new(cut ?? parts[part].At - origin, cut is null ? parts[part].Length : length, at - first, length, origin - first, last, cut is not null);
         if (line.Clip is null) return Sound(steps, node, at, copy, parts, restart);
         if (copy.Before > 0 && line.Blocks.FirstOrDefault(Counts) is { } counts)
         {
@@ -102,9 +112,15 @@ public static partial class ClipRepeats
         };
     }
 
+    // the block whose parts Repeat counts for a clip of this one: the first of its line that has parts, the instrument before the notes
+    internal static BlockNode Counted(EditSteps steps, BlockNode node) => Line.Of(steps, node, out _)?.Blocks.FirstOrDefault(b => b.Parts.Count > 0) ?? node;
+
+    // the notes a block plays: the midi-clip at the start of its line, or null for a block that makes its own
+    internal static BlockNode? NotesOf(EditSteps steps, BlockNode node) => Line.Of(steps, node, out _)?.Clip;
+
     // the bars of the block's own time (from 0): where the pattern is and how long, where the copy comes and how long, how far everything moves for a copy in front of the first part, and where the
     // last clip that is there ends
-    private sealed record Copy(int From, int Length, int To, int Bars, int Before, int Last)
+    private sealed record Copy(int From, int Length, int To, int Bars, int Before, int Last, bool Cut)
     {
         // the bar of the pattern that a bar of the copy plays
         public int Of(int bar) => From + ((bar - To) % Length);
@@ -112,6 +128,9 @@ public static partial class ClipRepeats
         public bool Holds(int bar) => bar >= To && bar < To + Bars;
 
         public int End => To + Bars;
+
+        // how long the notes are: a copy in front of the first clip moves the clips that are there back
+        public int Needs => Before > 0 ? Math.Max(End, Last) : End;
     }
 
     // a line from the notes to the sound: the clip (null for a block that makes its own notes), and the blocks that play it, the instrument last
@@ -236,16 +255,24 @@ public static partial class ClipRepeats
     private static bool Own(EditSteps steps, Line line, Copy copy)
     {
         BlockNode clip = line.Clip!;
-        if (Others(steps.Doc, line).Count > 0 || ClipPlaces.Of(clip) is not null) return false;
+        if (Others(steps.Doc, line).Count > 0 || (clip.Parts.Count > 1 && ClipPlaces.Restarts(clip))) return false;
+        int hidden = ClipWindow.Hidden(clip);
+        // bars behind the end of the clip were silent and stay so; a longer clip would play its chords there
+        int bars = ClipEdits.OwnBars(clip) ?? clip.AutoBars ?? 8;
+        if (copy.Cut && Math.Max(copy.From + copy.Length, copy.Last - copy.Before) > bars) return false;
         string? Value(string name) => clip.Parameters.LastOrDefault(p => p.Name == name)?.Value;
         if (Value("loop") is { Length: > 0 } loop && loop.Trim() != "off") return false;
         ClipBars meter = ClipBars.Of(steps.Doc.Project, clip);
         if (clip.Parameters.LastOrDefault(p => p.Name == "notes") is { } notes)
         {
             // notes one to a line come as compact text and are written back one to a line (Edits.SetParameter)
-            return !NotePipeline.IsExpression(notes.Value) && Again(notes.Source, copy, meter, Value("ppq")) is { } written && steps.Do(d => Edits.SetParameter(d, clip.Name, "notes", written));
+            // the bars that the clip hides are in front of those of the copy, and stay where they are
+            Copy there = hidden == 0 ? copy : copy with { From = copy.From + hidden, To = copy.To + hidden };
+            bool can = (hidden == 0 || (copy.Before == 0 && meter.Same)) && !NotePipeline.IsExpression(notes.Value);
+            return can && Again(notes.Source, there, meter, Value("ppq")) is { } written && steps.Do(d => Edits.SetParameter(d, clip.Name, "notes", written));
         }
 
+        if (hidden > 0) return false;
         if (Value("melody") is { } melody && Bare(melody).Length > 0)
         {
             return meter.Same && Sung(Bare(melody), copy, meter.FirstBeats, ClipShorthand.IsLegacyLengths(Value("melody-lengths"))) is { } sung
@@ -258,6 +285,32 @@ public static partial class ClipRepeats
         return all.Length == 0 || steps.Do(d => Edits.SetParameter(d, clip.Name, "chords", string.Join(' ', all)));
     }
 
+    // whether every note that a pipeline takes to another bar comes on a bar as long as its own. From ample 4 on a pipeline follows the bars of the song; before that
+    // (NoteSteps) it takes every bar as long as the first one, so there all of them must be
+    private static bool Lands(AmpleDocument doc, Line line, Copy copy)
+    {
+        BlockNode clip = line.Clip!;
+        // a clip without a placement counts its bars from bar 1; the instrument plays them from its first clip
+        int own = Start(clip, 1), heard = line.Blocks.Where(b => b.Parts.Count > 0).Select(b => b.Parts.Min(p => p.At)).DefaultIfEmpty(1).First();
+        ClipBars read = ClipBars.Of(doc.Project, own), written = ClipBars.Of(doc.Project, clip.Parts.Count > 0 ? own - copy.Before : 1);
+        ClipBars song = ClipBars.Of(doc.Project, 1);
+        if (!NoteSteps.Word.IsNew(clip, AmpleVersions.Of(doc.Project)))
+        {
+            return Enumerable.Range(1, copy.Needs).All(k => written.Length(k) == written.First);
+        }
+
+        // the part is taken to bar 1, played as often as asked and then moved to its bars
+        bool copies = Enumerable.Range(0, copy.Bars).All(k =>
+        {
+            int from = copy.Of(copy.To + k), to = copy.To + k;
+            long length = read.Length(from + 1);
+            return written.Length(k + 1) == length && written.Length(to + 1) == length && song.Length(heard - copy.Before + to) == length;
+        });
+        // a copy in front of the first clip moves the clips that are there back
+        return copies && (copy.Before == 0 || Enumerable.Range(1, copy.Last - copy.Before).All(k =>
+            written.Length(k) == read.Length(k) && written.Length(k + copy.Before) == read.Length(k)));
+    }
+
     // a clip of the line's own that reads the notes of the clip twice, once in their place and once on the bars of the copy; gives its name
     private static string Shared(EditSteps steps, Line line, Copy copy)
     {
@@ -265,6 +318,12 @@ public static partial class ClipRepeats
         if (clip.Parameters.LastOrDefault(p => p.Name == "ppq") is { } ppq && ppq.Value.Trim() != "1000000")
         {
             steps.Do(_ => EditResult.Refuse($"{clip.Name} counts in ticks, so another clip cannot read it. Write its notes in beats first."));
+            return clip.Name;
+        }
+
+        if (!Lands(steps.Doc, line, copy))
+        {
+            steps.Do(_ => EditResult.Refuse($"The bars there are not as long as the bars of {clip.Name} that are played again (another meter), so it would not sound the same."));
             return clip.Name;
         }
 
@@ -279,7 +338,7 @@ public static partial class ClipRepeats
         // notes that went on in those bars without a clip to play them
         string gone = $" |> remove(bars({Number(copy.To + 1)}..={Number(copy.End)}))";
         // a clip that reads another one twice already gets one more line, not a clip around it
-        bool longer = copy.Before == 0 && copy.From == 0 && Others(steps.Doc, line).Count == 0
+        bool longer = copy.Before == 0 && copy.From == 0 && ClipWindow.Hidden(clip) == 0 && Others(steps.Doc, line).Count == 0
             && clip.Parameters.LastOrDefault(p => p.Name == "notes") is { } own && own.Line == own.EndLine && Twice().IsMatch(own.Value);
         if (longer)
         {
@@ -302,7 +361,7 @@ public static partial class ClipRepeats
         List<string> made = [$"midi-clip {Edits.Quote(name)}{placement} {{", $"  notes {rest} |> merge({again})"];
         // the bends and controllers of the clip are not notes: they go along as they are written
         made.AddRange(clip.Parameters.Where(p => !NoteSettings.Contains(p.Name) && p.Line == p.EndLine).Select(p => $"  {p.Name} {p.Value}"));
-        if (clip.Parts.Count == 0) made.Add($"  bars {Number(Math.Max(Length(line), copy.End))}");
+        if (clip.Parts.Count == 0) made.Add($"  bars {Number(Math.Max(Length(line), copy.Needs))}");
         made.Add("}");
         steps.Do(d => Edits.InsertBlocks(d, string.Join('\n', made)));
         ClipEdits.Reread(steps, line.Players[0].Name, clip.Name, name);
@@ -416,7 +475,7 @@ public static partial class ClipRepeats
         if (Double(steps, head, own.At, own.Length, "-own", out List<string> copies) is { } refused) return refused;
         string notes = copies[0], root = copies[^1];
         // the copy has one clip, so there is nothing to begin again in it
-        if (steps.Doc.Blocks.FirstOrDefault(b => b.Name == notes) is { } made && made.Type != "tracker") steps.Do(d => Edits.RemoveParameter(d, notes, ClipPlaces.Parameter));
+        if (steps.Doc.Blocks.FirstOrDefault(b => b.Name == notes) is { } made && made.Type != "tracker") steps.Do(d => WithItsLine(d, Edits.RemoveParameter(d, notes, ClipPlaces.Parameter)));
         foreach (BlockNode step in head.Where(b => b.Parts.Count > 1))
         {
             int bar = step == line.Clip ? there : own.At;
@@ -498,9 +557,10 @@ public static partial class ClipRepeats
     // the notes of a list with those of the pattern once more; a note cut at a bar line has one tie number for its pieces, so every copy gets numbers of its own
     private static string? Again(string value, Copy copy, ClipBars meter, string? ppq)
     {
+        int ticks = int.TryParse(ppq, NumberStyles.None, CultureInfo.InvariantCulture, out int own) ? own : StructuredMidiNotes.MicrobeatsPerBeat;
+        value = OverBarNotes.Tied(value, ticks, meter) ?? value;   // a note over its bar is copied as its tied pieces (only a song that may have one gets here)
         string[] entries = Bare(value).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (entries.Any(e => e.Contains('{', StringComparison.Ordinal) || e[0] == '#')) return null;
-        int ticks = int.TryParse(ppq, NumberStyles.None, CultureInfo.InvariantCulture, out int own) ? own : StructuredMidiNotes.MicrobeatsPerBeat;
         if (!StructuredMidiNotes.TryParse(string.Join(' ', entries), ticks, out IReadOnlyList<StructuredMidiNote> read, meter)) return null;
         int ties = read.Select(n => n.TieId).Append(-1).Max();
         List<string> made = [];
@@ -600,7 +660,7 @@ public static partial class ClipRepeats
 
         int own = ClipEdits.OwnBars(node) ?? node.AutoBars ?? 0;
         bool says = ClipEdits.OwnBars(node) is not null;
-        return own >= copy.End || (!says && node.Type != "midi-clip") ? EditResult.Of() : Edits.SetParameter(d, name, "bars", Number(copy.End));
+        return own >= copy.Needs || (!says && node.Type != "midi-clip") ? EditResult.Of() : Edits.SetParameter(d, name, "bars", Number(copy.Needs));
     });
 
     // who else reads the notes of the clip: a block outside the line, or a clip that names it in its pipeline
@@ -613,6 +673,8 @@ public static partial class ClipRepeats
             .. doc.Blocks.Where(b => b.Name != clip && b.Froms.Any(f => f.Block == clip) && line.Players.All(p => p.Name != b.Name)).Select(b => b.Name),
             .. doc.Uses.Where(u => u.Froms.Any(f => f.Block == clip)).Select(u => u.Instance),
             .. doc.Blocks.Where(b => b.Name != clip && b.Parameters.Any(p => named.IsMatch(p.Value))).Select(b => b.Name),
+            // a helper or a constant that names it: who calls that is not looked up
+            .. ClipEdits.Outside(doc).Any(line => named.IsMatch(line)) ? ["a helper"] : Array.Empty<string>(),
         ];
     }
 

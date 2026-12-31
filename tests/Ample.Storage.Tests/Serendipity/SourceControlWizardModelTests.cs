@@ -42,7 +42,7 @@ public sealed class SourceControlWizardModelTests
         await model.NextAsync();
         Assert.Equal(SourceControlStep.Summary, model.Step);
         IReadOnlyList<string> summary = model.Summary();
-        Assert.Contains(summary, l => l.Contains("AMPLE history, for the project \"one\"", StringComparison.Ordinal));
+        Assert.Contains(summary, l => l.Contains("AMPLE Flux, for the project \"one\"", StringComparison.Ordinal));
         Assert.Contains("Name of the first checkpoint: Before the mix", summary);
         Assert.Contains("Backup folder: " + backups, summary);
         Assert.Contains("New projects start with source control on.", summary);

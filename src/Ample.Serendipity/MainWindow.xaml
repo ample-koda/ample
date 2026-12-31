@@ -161,9 +161,9 @@
             <MenuItem x:Name="ShowRightItem" Header="_Properties" IsCheckable="True" IsChecked="True" Click="TogglePropertiesClick"
                       Tag="keys:view-properties" local:Hint.Text="The settings of the chosen block" />
             <Separator />
-            <MenuItem Header="Source _Control" Click="SourceControlPanelClick" Tag="keys:source-control"
+            <MenuItem x:Name="ViewFluxItem" Header="Source _Control" Click="SourceControlPanelClick" Tag="keys:source-control"
                       local:Hint.Text="Changes and checkpoints of this project" />
-            <MenuItem Header="AMPLE _Redux" Click="ViewReduxClick" Tag="keys:redux"
+            <MenuItem x:Name="ViewReduxItem" Header="AMPLE _Redux" Click="ViewReduxClick" Tag="keys:redux"
                       local:Hint.Text="Every change in the project, to look at or bring back" />
             <Separator />
             <MenuItem x:Name="ShowBottomItem" Header="_Error List" IsCheckable="True" IsChecked="True" Click="ToggleErrorListClick"
@@ -701,8 +701,18 @@
             </ControlTemplate>
           </Button.Template>
           <StackPanel Orientation="Horizontal">
-            <!-- a branch: two dots with a line, and one that leaves it -->
-            <Path Data="M 3,3 L 3,11 M 3,8 C 3,6 9,7 9,4" Stroke="White" StrokeThickness="1.4" Width="12" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" />
+            <!-- a branch: two dots with a line, and one that leaves it; for a system that is not AMPLE's own, and while it is off -->
+            <Path x:Name="SourceControlNeutralMark" Data="M 3,3 L 3,11 M 3,8 C 3,6 9,7 9,4" Stroke="White" StrokeThickness="1.4" Width="12" Height="13" Margin="0,0,5,0"
+                  VerticalAlignment="Center" />
+            <!-- the small mark of AMPLE Flux (FluxMark.SmallLines; docs/brand/flux): only while AMPLE Flux itself is on (ShowSourceControlMark) -->
+            <Viewbox x:Name="SourceControlFluxMark" Visibility="Collapsed" Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" IsHitTestVisible="False">
+              <!-- one colour, that of the text of the bar: the colours of the mark cannot be told from a blue or a neon bar (contrast under 3) -->
+              <Canvas Width="64" Height="64">
+                <Path Data="M18 50 V26 C18 17 23 14 31 14 H48 M18 42 C18 35 22 32 29 32 H40" StrokeThickness="7" Stroke="White"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                <Ellipse Canvas.Left="12" Canvas.Top="44" Width="12" Height="12" Fill="White" />
+              </Canvas>
+            </Viewbox>
             <TextBlock x:Name="SourceControlStatusText" FontWeight="Normal" Foreground="White" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
@@ -716,7 +726,7 @@
         <TextBlock x:Name="SeekNote" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="White" VerticalAlignment="Center" Visibility="Collapsed" />
         <!-- shown when the sample check of the project checks less (MainWindow.SampleCheck.cs) -->
         <Border x:Name="SampleCheckBox" DockPanel.Dock="Right" Margin="12,0,0,0" />
-        <TextBlock x:Name="Status" Text="Starting…" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <controls:PathTextBlock x:Name="Status" Text="Starting…" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       </DockPanel>
     </Border>
 

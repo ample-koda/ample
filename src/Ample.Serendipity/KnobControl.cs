@@ -199,20 +199,36 @@ public sealed class KnobControl : FrameworkElement
             return;
         }
 
-        dragging = true;
-        dragStartY = e.GetPosition(this).Y;
-        dragStartPosition = position;
+        Press(e.GetPosition(this).Y);
         CaptureMouse();
         e.Handled = true;
+    }
+
+    /// <summary>A press begins a drag (the mouse, or a test).</summary>
+    /// <param name="y">The height of the pointer.</param>
+    internal void Press(double y)
+    {
+        dragging = true;
+        dragStartY = y;
+        dragStartPosition = position;
+        moved = false;
     }
 
     /// <inheritdoc />
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!dragging) return;
-        bool fine = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        double at = Drag(dragStartPosition, dragStartY - e.GetPosition(this).Y, fine);
+        DragTo(e.GetPosition(this).Y, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+    }
+
+    /// <summary>The knob that is held follows the pointer.</summary>
+    /// <param name="y">The height of the pointer.</param>
+    /// <param name="fine">Whether Shift is held.</param>
+    internal void DragTo(double y, bool fine)
+    {
+        if (!dragging || (!moved && y == dragStartY)) return;   // the capture of the mouse tells of a move that is none
+        moved = true;
+        double at = Drag(dragStartPosition, dragStartY - y, fine);
         position = fine ? at : AtMark(at, Mark);
         InvalidateVisual();
         Moving?.Invoke(position);
@@ -222,10 +238,30 @@ public sealed class KnobControl : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        LetGo();
+    }
+
+    /// <summary>The knob is let go.</summary>
+    internal void LetGo()
+    {
         if (!dragging) return;
         dragging = false;
         ReleaseMouseCapture();
-        Committed?.Invoke(position);
+        Ended(dragStartPosition);
+    }
+
+    /// <summary>Raised when a turn ends where it began: nothing is written, and what was heard of it is taken back.</summary>
+    public event Action? Returned;
+
+    /// <summary>Gets or sets a value indicating whether the place that is shown is not the written value (outside the range): any move is then a change.</summary>
+    public bool Differs { get; set; }
+
+    // the end of a turn: written only when the place is another one; a recording keeps a movement that came back
+    private void Ended(double start)
+    {
+        if (position != start || (moved && (Differs || KnobTape.IsOpen))) Committed?.Invoke(position);
+        else if (moved) Returned?.Invoke();
+        moved = false;
     }
 
     /// <summary>Something else took the mouse (a menu, another window): the turn ends here, and what was turned is written.</summary>
@@ -235,7 +271,7 @@ public sealed class KnobControl : FrameworkElement
         base.OnLostMouseCapture(e);
         if (!dragging) return;
         dragging = false;
-        if (position != dragStartPosition) Committed?.Invoke(position);
+        Ended(dragStartPosition);
     }
 
     /// <summary>
@@ -257,10 +293,12 @@ public sealed class KnobControl : FrameworkElement
             wheelRest.Tick += (_, _) =>
             {
                 wheelRest.Stop();
-                Committed?.Invoke(position);
+                Ended(wheelStart);
             };
         }
 
+        if (!wheelRest.IsEnabled) wheelStart = position;
+        moved = true;
         wheelRest.Stop();
         wheelRest.Start();
         position = next;
@@ -269,6 +307,8 @@ public sealed class KnobControl : FrameworkElement
     }
 
     private System.Windows.Threading.DispatcherTimer? wheelRest;
+    private double wheelStart;
+    private bool moved;
 
     /// <inheritdoc />
     protected override void OnKeyDown(KeyEventArgs e)
@@ -276,7 +316,10 @@ public sealed class KnobControl : FrameworkElement
         base.OnKeyDown(e);
         double step = e.Key is Key.Up or Key.Right ? 0.02 : e.Key is Key.Down or Key.Left ? -0.02 : 0;
         if (step == 0) return;
-        position = Math.Clamp(position + step, 0, 1);
+        e.Handled = true;
+        double next = Math.Clamp(position + step, 0, 1);
+        if (next == position && !Differs) return;   // at an end
+        position = next;
         InvalidateVisual();
         Moving?.Invoke(position);
         Committed?.Invoke(position);

@@ -278,6 +278,7 @@ public static partial class DrumPreflight
     private static List<Diagnostic> KitChoices(BlockNode block, IReadOnlyList<string> lines)
     {
         List<Diagnostic> found = [];
+        int ample = AmpleVersions.OfBlock(block, AmpleVersions.OfLines(lines)) < KitDefaults.BalancedFrom ? DrumKitCatalog.AsWrittenUpTo : AmpleVersions.Current;   // what it plays instead
         foreach (Parameter parameter in block.Parameters.Where(p => p.Name == "kit" || (block.Type == "drums" && p.Name is "fallback" or "map")))
         {
             string value = parameter.Value.Trim().Trim('"');
@@ -298,7 +299,7 @@ public static partial class DrumPreflight
             {
                 string raw = parameter.Line < lines.Count ? lines[parameter.Line] : string.Empty;
                 int at = Math.Max(0, raw.IndexOf(kit, StringComparison.Ordinal));
-                foreach (string warning in DrumKitCatalog.Reference(kit)!.Warnings)
+                foreach (string warning in DrumKitCatalog.Reference(kit, ample)!.Warnings)
                 {
                     found.Add(new Diagnostic(DrumKitCatalog.UnknownChoiceCode, Severity.Warning, parameter.Line + 1, at + 1, at + 1 + kit.Length,
                         warning[(DrumKitCatalog.UnknownChoiceCode.Length + 2)..], "Write a name and a version the kit has, or leave them out.", null, null));

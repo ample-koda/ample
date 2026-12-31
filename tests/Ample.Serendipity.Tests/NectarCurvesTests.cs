@@ -122,7 +122,7 @@ public sealed class NectarCurvesTests
     public void A_new_curve_is_flat_at_the_value_that_holds_also_a_default()
     {
         const string text = "composition \"t\" { ample 1  tempo 120  master-seed 5 }\n\nsynth s {\n  cutoff 1.5 kHz\n}\n";
-        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec));
+        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
         SongEditResult written = CurveEdits.Set(text, context, "s", "cutoff", []);
         Assert.True(written.Ok, written.Error);
         Assert.Contains("auto(1:1500", written.Text!.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);

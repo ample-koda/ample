@@ -192,7 +192,7 @@ public sealed class SourceControlWizard : Window
     private void ShowProject()
     {
         if (model.Planned is not { } plan) return;
-        body.Children.Add(Line("Folder: " + model.Root));
+        body.Children.Add(Line("Folder: " + UserFolderText.Shown(model.Root)));
         body.Children.Add(Line(model.AboutHistory()));
         if (!plan.HasHistory)
         {
@@ -254,14 +254,14 @@ public sealed class SourceControlPreferencesPanel : StackPanel
     {
         saveAll = Check("Make a checkpoint on Save all", now.CheckpointOnSaveAll);
         newProjects = Check("Also turn source control on for projects I make from now on", now.NewProjects);
-        folder = new TextBox { Text = now.BackupFolder ?? string.Empty, Padding = new Thickness(4) };
+        folder = new TextBox { Text = UserFolderText.Shown(now.BackupFolder), Padding = new Thickness(4) };
         AutomationProperties.SetName(folder, "Backup folder");
         Button browse = new() { Content = "Browse…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
         AutomationProperties.SetName(browse, "Browse for the backup folder");
         browse.Click += (_, _) =>
         {
             Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Choose the folder that holds the backups" };
-            if (dialog.ShowDialog(Window.GetWindow(this)) == true) folder.Text = dialog.FolderName;
+            if (dialog.ShowDialog(Window.GetWindow(this)) == true) folder.Text = UserFolderText.Shown(dialog.FolderName);
         };
         DockPanel row = new() { Margin = new Thickness(0, 4, 0, 0) };
         DockPanel.SetDock(browse, Dock.Right);
@@ -275,7 +275,7 @@ public sealed class SourceControlPreferencesPanel : StackPanel
 
     /// <summary>Gets what the fields say now.</summary>
     /// <returns>The preferences.</returns>
-    internal SourceControlPreferences Read() => new(saveAll.IsChecked == true, string.IsNullOrWhiteSpace(folder.Text) ? null : folder.Text.Trim(), newProjects.IsChecked == true);
+    internal SourceControlPreferences Read() => new(saveAll.IsChecked == true, string.IsNullOrWhiteSpace(folder.Text) ? null : UserFolderText.Real(folder.Text), newProjects.IsChecked == true);
 
     private static CheckBox Check(string text, bool on)
     {

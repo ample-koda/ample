@@ -1,6 +1,7 @@
 // Tab-local listening volume (left and right, optionally linked), downstream of audio processing. Never saved in the song.
 // Every output goes through playbackOutput(), so this is also the one place that can meter whatever is audible.
 import { getContext, hasAudio } from '../lib/audio-engine.mjs';
+import { outputDevice } from '../lib/output-device.mjs';
 import { safetyCurve, PRESCALE } from '../lib/safety-curve.mjs';
 let left = 1, right = 1, linked = true, mediaContext = null;
 const chains = new Set(), outputs = new WeakMap(), listeners = new Set(), registered = new WeakSet();
@@ -32,20 +33,19 @@ export function setVolumeLinked(on) { linked = !!on; if (linked) left = right = 
 export const outputRate = () => [...chains].map((ref) => ref.deref()?.context).find((c) => c && c.state !== 'closed')?.sampleRate ?? 0;
 
 const DEVICE_KEY = 'ample.audio.output';
-let deviceId = '';
-try { deviceId = localStorage.getItem(DEVICE_KEY) ?? ''; } catch { /* storage may be blocked */ }
-/** The output device that was chosen in Audio setup; '' is the one of the system. */
-export const outputDeviceId = () => deviceId;
-// a device that cannot be opened leaves the context on the output of the system
-const toDevice = (context) => context.setSinkId?.(deviceId)?.catch?.(() => {});
-
-/** Sends every sound of the page to the device, where the browser can; a refusal of the browser is thrown and the choice stays as it was. */
-export async function setOutputDevice(id) {
-  const open = [...chains].map((ref) => ref.deref()?.context).filter((c) => c && c.state !== 'closed' && c.setSinkId);
-  await Promise.all(open.map((context) => context.setSinkId(id)));
-  deviceId = id;
-  try { localStorage.setItem(DEVICE_KEY, id); } catch { /* as above */ }
-}
+const output = outputDevice({
+  contexts: () => [...chains].map((ref) => ref.deref()?.context).filter((c) => c && c.state !== 'closed' && c.setSinkId),
+  read: () => { try { return localStorage.getItem(DEVICE_KEY) ?? ''; } catch { return ''; } },   // storage may be blocked
+  write: (id) => { try { localStorage.setItem(DEVICE_KEY, id); } catch { /* as above */ } },
+});
+/** The output device that is heard, chosen in Audio setup; '' is the one of the system. */
+export const outputDeviceId = () => output.id;
+/** Sends every sound of the page to the device, where the browser can; a refusal of the browser is thrown and the choice stays as it was. False: a newer choice came first. */
+export const setOutputDevice = (id) => output.choose(id);
+/** Goes back to the output of the system when the device was pulled out; true when it did. */
+export const leaveGoneDevice = (devices) => output.check(devices);
+/** Tells of another output device; gives what ends that. */
+export const onOutputDevice = (listener) => output.onChange(listener);
 /** The context that files and test sounds play in. */
 export const playbackContext = () => (mediaContext ||= getContext());
 
@@ -59,7 +59,6 @@ export function outputWave() {
 
 export function playbackOutput(context) {
   if (outputs.has(context)) return outputs.get(context).input;
-  if (deviceId) toDevice(context);
   const input = context.createGain();
   input.channelCount = 2; input.channelCountMode = 'explicit'; input.channelInterpretation = 'speakers';   // mono sources are spread over both channels
   const split = context.createChannelSplitter(2), merge = context.createChannelMerger(2);
@@ -72,6 +71,7 @@ export function playbackOutput(context) {
   l.gain.connect(merge, 0, 0); r.gain.connect(merge, 0, 1); merge.connect(context.destination);
   const chain = { context, input, safety, left: l.gain, right: r.gain, analysers: [l.analyser, r.analyser], buffer: new Float32Array(1024) };
   outputs.set(context, chain); chains.add(new WeakRef(chain));
+  output.open(context);
   return input;
 }
 /** Where the sound of a context can be listened in on (the recorder of a performance): `sum`, the sum of everything before the safety stage, and `heard`, what leaves the safety stage (before the listening volume). */

@@ -12,7 +12,8 @@ export default {
       lines: p.lines.map((l) => ({
         id: l.id, name: l.name, custom: l.customName, terminal: l.terminal, port: l.port, chain: l.chain, sources: l.sources, noteSides: l.noteSides, lanes: l.lanes,
         group: l.group, shared: l.sharedNotes,
-        clips: l.clips.map((c) => ({ block: c.block, index: c.index, at: c.at, length: c.length, name: c.name, implicit: !!c.implicit })),
+        clips: l.clips.map((c) => ({ block: c.block, index: c.index, at: c.at, length: c.length, name: c.name, implicit: !!c.implicit,
+          ...(c.silent.length ? { silent: c.silent } : {}) })),
       })),
       tail: p.tail.map((t) => t.block),
       terminals: p.terminals,

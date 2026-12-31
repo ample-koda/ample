@@ -10,6 +10,7 @@ import { noteSwing, noteValue } from './swing.mjs';
 import { chordDrop, chordInversion, chordVoicing } from './chord-voicings.mjs';
 import { buildHelperTable, limitsFrom, needsLang, runLang } from './note-lang.mjs';
 import { SCALES, UNIT_DENOMINATOR, below, chanceHit, drawBits, snapDelta, stepPitch, explicitKey, forkKey, hex, stableKey, chordTones, tryRoot, unitNumerator } from './note-random.mjs';
+import { unquoteLiteral } from './string-literal.mjs';
 
 export const BEAT = 1_000_000, MAX_EVENTS = 1_000_000;
 
@@ -270,6 +271,7 @@ export function stripComments(text) {
   let out = '', inString = false, inComment = false;
   for (const c of String(text)) {
     if (inComment) { if (c === '\n') { inComment = false; out += c; } else out += ' '; continue; }
+    // quotes-ok: the note language has no escape: a text ends at the next quote
     if (c === '"') inString = !inString;
     if (c === '#' && !inString && !(out.length && /[A-Za-z0-9]/.test(out[out.length - 1]))) { inComment = true; out += ' '; continue; }
     out += c;
@@ -278,7 +280,7 @@ export function stripComments(text) {
 }
 
 /** Whether the value of a notes parameter is an expression (it starts with a word or a parenthesis) and not a plain note literal. */
-export const isExpression = (value) => { const v = stripComments(value).trim().replace(/^"|"$/g, '').trim(); return /^([A-Za-z(]|__c_)/.test(v); };
+export const isExpression = (value) => { const v = stripComments(value).trim().replace(/^"|"$/g, '').trim(); return /^([A-Za-z(]|__c_|[^"]*"\.[A-Za-z_])/.test(v); };
 
 const ENTRY = /\d+:\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+:\d+(?::\d+){0,4}(?:;[a-z]+=(?:-?\d+|auto\([-0-9.:,]{1,250}\)))*/y;
 const NUMBER = /[+-]?\d+(?:\.\d+)?/y;
@@ -295,6 +297,7 @@ function tokenize(text, errors) {
     if (text.startsWith('|>', i)) { tokens.push({ t: '|>', start: i, end: i + 2 }); i += 2; continue; }
     if (text.startsWith('..=', i)) { tokens.push({ t: '..=', start: i, end: i + 3 }); i += 3; continue; }
     if (text.startsWith('..', i)) { tokens.push({ t: '..', start: i, end: i + 2 }); i += 2; continue; }
+    // quotes-ok: the note language has no escape: a text ends at the next quote
     if (c === '"') { const close = text.indexOf('"', i + 1); if (close < 0) { errors.push({ id: 'syntax', message: 'A string is not closed', start: i, end: text.length }); return null; } tokens.push({ t: 'string', v: text.slice(i + 1, close), start: i, end: close + 1 }); i = close + 1; continue; }
     const two = text.slice(i, i + 2);
     if (['->', '==', '!=', '<=', '>=', '&&', '||'].includes(two)) { tokens.push({ t: two, start: i, end: i + 2 }); i += 2; continue; }
@@ -340,6 +343,7 @@ export function parseExpression(source, options = {}) {
   const peek = (k = 0) => tokens[p + k];
   const fail = (message, token = peek() || tokens[tokens.length - 1], id = 'syntax') => { errors.push({ id, message, start: token?.start ?? 0, end: token?.end ?? text.length }); throw errors; };
   const expect = (t) => { const k = peek(); if (!k || k.t !== t) fail(`Expected "${t}"`, k); p++; return k; };
+  const quotedReference = () => peek()?.t === 'string' && peek(1)?.t === '.' && peek(2)?.t === 'ident' && peek(3)?.t !== '(';   // "my riff".notes
 
   const quantity = () => {
     const k = expect('number');
@@ -371,7 +375,7 @@ export function parseExpression(source, options = {}) {
   const arg = () => {
     const k = peek();
     if (k?.t === 'ident' && peek(1)?.t === '=') { p += 2; const value = link(arg); return { kind: 'named', name: k.v, value, start: k.start, end: value.end }; }
-    if (k?.t === 'string') { p++; return argTail({ kind: 'string', value: k.v, start: k.start, end: k.end }); }
+    if (k?.t === 'string' && !quotedReference()) { p++; return argTail({ kind: 'string', value: k.v, start: k.start, end: k.end }); }
     if (k?.t === 'ident' && !['true', 'false', 'bake'].includes(k.v) && peek(1)?.t !== '.' && peek(1)?.t !== '(' && peek(1)?.t !== '{') { p++; return argTail({ kind: 'word', text: k.v, start: k.start, end: k.end }); }
     if (k?.t === 'number') {
       const after = peek(1);
@@ -467,6 +471,12 @@ export function parseExpression(source, options = {}) {
       return { kind: 'literal', entries, start: first.start, end: last.end };
     }
     if (k.t === 'number') return quantity();
+    if (quotedReference()) {
+      // "my riff".notes: a name with a space or another mark, in quotes as in a cable; never a variable
+      const port = peek(2);
+      p += 3;
+      return postfix({ kind: 'reference', block: unquoteLiteral(text.slice(k.start, k.end)), port: port.v, start: k.start, end: port.end, escaped: true });
+    }
     if (k.t === 'string') { p++; return { kind: 'string', value: k.v, start: k.start, end: k.end }; }
     if (k.t === '[') return listLiteral();
     if (k.t === '{' && isRecordStart()) return postfix(recordLiteral());

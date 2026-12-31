@@ -61,6 +61,7 @@ internal static class ServeCommands
             {
                 if (p.GetValue(openapi) is string file)
                 {
+                    // security-ok: the OpenAPI text, to the file the person names
                     await File.WriteAllTextAsync(file, OpenApi.Build(), t);
                     output.WriteLine($"Wrote {file}");
                     return 0;

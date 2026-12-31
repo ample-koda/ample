@@ -182,6 +182,23 @@ public sealed class PatternPlaceTests
     }
 
     [Theory]
+    [InlineData("loop off", 1, "0 7")]   // bar 3 of the notes, and the second beat of bar 4
+    [InlineData("loop on", 3, "3 4")]    // the notes go round after bar 4: from bar 3 of the clip they begin again
+    [InlineData("loop on\n  bars 4\n  placements restart", 1, "0 7")]
+    [InlineData("loop on\n  placements restart", 9, "0 7")]      // the second clip begins again at the third bar of the notes
+    [InlineData("loop on\n  placements restart", 11, "3 4")]     // and goes round in it
+    [InlineData("loop off\n  placements restart", 9, "0 7")]
+    public void The_drawing_of_a_clip_begins_behind_the_bars_that_it_hides(string loop, double bar, string expected)
+    {
+        string song = "composition \"t\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4, 9 for 4 {\n  offset -2bars\n  " + loop
+            + "\n  notes 1:3:1:60:96 2:0:1:61:96 3:0:1:62:96 4:3:1:63:96\n}\n";
+        AmpleDocument doc = Parser.Parse(song, SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData());
+        NoteArt art = SongDocument.MakeNoteArt(doc, () => new Dictionary<string, string>(), null, "riff").Art!;
+        double skip = bar - (art.First ?? doc.Blocks[0].Parts.Where(p => p.At <= bar).Max(p => p.At));
+        Assert.Equal(expected, string.Join(' ', art.Over(2, skip: skip).Select(m => (int)m.At)));
+    }
+
+    [Theory]
     [InlineData(StudioTheme.Metal)]
     [InlineData(StudioTheme.Dark)]
     public Task The_line_goes_over_the_notes_of_an_instrument(string theme) => Run(doc =>

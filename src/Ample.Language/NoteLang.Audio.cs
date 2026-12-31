@@ -210,6 +210,7 @@ public static partial class NotePipeline
         private Val PropertyValue(string raw)
         {
             string text = raw.Trim();
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (text.Length >= 2 && text[0] == '"' && text[^1] == '"' && text.IndexOf('"', 1) == text.Length - 1) return new StrV(text[1..^1]);
             try
             {

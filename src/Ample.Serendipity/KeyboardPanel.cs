@@ -69,6 +69,8 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
     private string scaleName = "off";
     private int root;
     private int transpose;
+    private string? drums;   // the drum block that plays
+    private (int First, int Last)? beforeDrums;   // the view before it went to the drums
 
     /// <summary>Initializes a new instance of the <see cref="KeyboardPanel"/> class.</summary>
     /// <param name="host">What it needs from the Studio.</param>
@@ -387,7 +389,10 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
         way.Text = source;
         way.SetResourceReference(TextBlock.ForegroundProperty, live ? "Muted" : "Warning");
         way.ToolTip = source;
-        string about = host.Says?.Invoke() ?? string.Empty;
+        KeysDrums? kit = host.Drums?.Invoke();
+        keys.Voices = kit?.Keys?.Names;
+        LookAtDrums(kit?.Block);
+        string about = string.Join(' ', new[] { host.Says?.Invoke() ?? string.Empty, DrumWords.NoKey(kit?.Keys) }.Where(s => s.Length > 0));
         if (says.Text != about) says.Text = about;
         says.Visibility = about.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LiveEffectsReport? report = host.EffectsReport?.Invoke();
@@ -408,6 +413,32 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
         }
 
         if (host.MidiIsOn is { } isOn) midi.IsChecked = isOn();
+    }
+
+    /// <summary>Gets the voice on each key, or null when no drum-voice block plays.</summary>
+    internal IReadOnlyList<string?>? Voices => keys.Voices;
+
+    // a drum block that is chosen shows its drums, from the first pad on; another sound gives the view back. Never under a hand that plays, in a take, or over a view that was chosen
+    private void LookAtDrums(string? block)
+    {
+        if (block == drums) return;
+        bool first = drums is null, last = block is null;
+        drums = block;
+        (int First, int Last)? back = last ? beforeDrums : null;
+        if (last) beforeDrums = null;
+        if (custom || sounding.Count > 0 || takes.IsOn) return;
+        int octaves = Math.Max(1, (keys.Last - keys.First) / 12);
+        if (first && !last && keys.First != Ample.Audio.Live.DrumKeys.FirstPad)
+        {
+            beforeDrums = (keys.First, keys.Last);
+            (int a, int b) = VirtualKeys.WithOctaves(Ample.Audio.Live.DrumKeys.FirstPad, octaves);
+            SetRange(a, b, false);
+        }
+        else if (back is { } was && keys.First == Ample.Audio.Live.DrumKeys.FirstPad)
+        {
+            (int a, int b) = VirtualKeys.WithOctaves(was.First, octaves);
+            SetRange(a, b, false);
+        }
     }
 
     /// <summary>Gets a value indicating whether the choice "Plugins on the keys" is offered.</summary>
@@ -682,6 +713,7 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
         menu.Items.Add(new Separator());
         Add("MIDI Devices", null, () => open("midi-devices"));
         Add("MIDI Mappings", null, () => open("midi-mappings"));
+        Add("Sound packs", null, () => open("sound-packs"));
         return menu;
     }
 
@@ -790,6 +822,7 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
         }
 
         if (host.LiveSound?.Invoke() is { Sound.Length: > 0 } sounds) return (sounds.Sound, sounds.Instead.Length > 0 ? sounds.Instead : "plays live", sounds.Instead.Length == 0);
+        if (host.LiveSound?.Invoke() is { Instead.Length: > 0 } silent) return (doc?.ChosenBlock ?? "No sound", silent.Instead, false);
         if (FuseChainHost.Shared is { Plan: not null }) return (doc?.ChosenBlock ?? "Fuse", "plays live in Fuse", true);
         GmVoice voice = OwnVoice(doc);
         string name = voice.Drum ? "drum kit" : GmPrograms.NameOf(voice.Program);

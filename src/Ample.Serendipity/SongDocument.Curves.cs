@@ -12,6 +12,30 @@ public sealed partial class SongDocument
     public bool FollowsCurve(string block, string parameter) =>
         AutomationModel.IsAutomation(CurveCalls.Canonical(CurveTargets.Written(Parsed?.Blocks.FirstOrDefault(b => b.Name == block), parameter) ?? string.Empty));
 
+    /// <summary>
+    /// Why a reset of a value writes nothing (a double click, "Reset to default"): a curve or a control moves it, and a number written over it takes that away.
+    /// Null when neither does. One rule for every control that resets.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="parameter">The parameter.</param>
+    /// <param name="label">The name of the control, for the line.</param>
+    /// <returns>The line for the person.</returns>
+    public string? WhyNoReset(string block, string parameter, string label) =>
+        FollowsCurve(block, parameter) ? $"{label} has automation"
+        : Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is { } node && MixChannels.Steered(node, parameter) ? $"{label} is moved by a control" : null;
+
+    /// <summary>Says on the status line why a reset writes nothing (<see cref="WhyNoReset"/>).</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="parameter">The parameter.</param>
+    /// <param name="label">The name of the control.</param>
+    /// <returns>True when nothing has to be written.</returns>
+    public bool RefusesReset(string block, string parameter, string label)
+    {
+        if (WhyNoReset(block, parameter, label) is not { } why) return false;
+        StatusChanged?.Invoke(why);
+        return true;
+    }
+
     /// <summary>Why a parameter can get no curve, or null when it can.</summary>
     /// <param name="block">The block.</param>
     /// <param name="parameter">The parameter.</param>

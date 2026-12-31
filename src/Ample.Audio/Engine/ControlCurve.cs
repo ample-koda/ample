@@ -141,7 +141,7 @@ public static class ControlBinding
         long end = start + ((long)barCount * samplesPerBar);
         foreach (TemplateParameterSpec spec in template.ParameterSpecs.Values.Where(p => p.Automatable))
         {
-            string? text = block.Parameters.FirstOrDefault(p => p.Name == spec.Name)?.Value.Trim().Trim('"');
+            string? text = block.Parameters.FirstOrDefault(p => p.Name == spec.Name)?.Value is { } value ? ControlExpression.Bare(value) : null;
             List<(long Sample, int Value)>? curve = null;
             if (text is not null && !(block.Type == "width" && WidthControl.Word.IsLegacy(block)) && ControlExpression.LooksLike(text) && ControlExpression.TryParse(text, out _) is { } expression)
             {

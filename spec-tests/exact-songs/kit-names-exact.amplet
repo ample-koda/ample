@@ -1,0 +1,77 @@
+composition "Old song kit-names a3" { ample 3  takes 16  tempo 120  master-seed 2516 }
+
+# exact-songs (#2519): kit-names-a3.amplet of spec-tests/old-songs, every math word exact. Frozen: never edit; a new reading gets a new file.
+
+# The 909 without a name wherever a song can name it: kit, the kit of one voice, fallback, map, the source of a voice, and a drum-voice block that is a kit (KitDefaults).
+
+midi-clip tune at 1 for 1 {
+  notes 1:0:1:36:127 1:1:1:39:110 1:2:1:38:127 1:3:1:42:100
+}
+
+drum-voice pad at 1 for 1 {
+  math exact
+  kit 909
+  from tune.notes -> notes
+}
+
+drum-voice small at 1 for 1 {
+  math exact
+  voice kick { preset 808-kick }
+  pattern "kick:x..............."
+}
+
+drums plain at 1 for 1 {
+  math exact
+  kit 909
+  pattern "kick:x...x...x...x... clap:....x.......x... hat:x.x.x.x.x.x.x.x. crash:x..............."
+}
+
+drums one at 1 for 1 {
+  math exact
+  kit 909 { crash classic }
+  pattern "crash:x....... snare:....x..."
+}
+
+drums rest at 1 for 1 {
+  math exact
+  kit synth:small
+  fallback 909
+  pattern "kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x."
+}
+
+drums mapped at 1 for 1 {
+  math exact
+  kit 808
+  map kick:909/kick;snare:909/snare
+  pattern "kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x."
+}
+
+drums sources at 1 for 1 {
+  math exact
+  kit 808
+  voice snare { source 909 }
+  voice clap { source 909.clap  gain -2 dB }
+  pattern "kick:x...x...x...x... snare:....x.......x... clap:......x.......x."
+}
+
+drums viapad at 1 for 1 {
+  math exact
+  kit synth:pad
+  pattern "kick:x...x...x...x... hat:x.x.x.x.x.x.x.x. crash:x..............."
+}
+
+mixer mix {
+  from pad.audio -> audio1
+  from plain.audio -> audio2
+  from one.audio -> audio3
+  from rest.audio -> audio4
+  from mapped.audio -> audio5
+  from sources.audio -> audio6
+  from viapad.audio -> audio7
+  gains -12 -12 -12 -12 -12 -12 -12
+}
+
+master master {
+  tail off
+  from mix.audio -> audio
+}

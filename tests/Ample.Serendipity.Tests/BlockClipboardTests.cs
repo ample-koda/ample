@@ -1,5 +1,5 @@
-using Ample.Audio.Engine;
 using System.IO;
+using Ample.Audio.Engine;
 using Ample.Docs;
 using Ample.Language;
 
@@ -11,7 +11,7 @@ public sealed class BlockClipboardTests
     private const string Project = @"C:\none\one", SongPath = @"C:\none\one\a.amplet";
 
     private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
-    private static readonly SongEditContext Context = new(Spec, Parse);
+    private static readonly SongEditContext Context = new(Spec, Parse, () => new ParseOptions());
 
     private static readonly string Song = File.ReadAllText(
         Path.Combine(global::Ample.Testing.RepoRoot.Folder, "docs", "clientside-preview", "demo", "advanced", "sequencer.amplet")).Replace("\r\n", "\n", StringComparison.Ordinal)

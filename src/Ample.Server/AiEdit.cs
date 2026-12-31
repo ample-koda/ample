@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
 using Ample.Language;
@@ -132,9 +133,10 @@ internal static class AiEdit
         return Edits.Apply(text, shaped.Edits);
     }
 
-    // the ops that change a block work with its lines: a block on one line is written over several lines when it changes
+    // the ops that change a block work with its lines: a block on one line is written over several lines when it changes; notes are changed in their place
     private static string RunOp(string op, string text, JsonObject e, SpecData spec, List<string> summary) =>
-        op is "replace" or "insert" or "delete_lines" or "add_block" or "remove_block" || SpreadText.Of(text, spec) is not { } spread
+        op is "replace" or "insert" or "delete_lines" or "add_block" or "remove_block"
+            || (op is "note_add" or "note_remove" or "note_transform" && NotesHavePlace(text, Str(e, "block"), spec)) || SpreadText.Of(text, spec) is not { } spread
             ? RunOnLines(op, text, e, spec, summary)
             : spread.Back(RunOnLines(op, spread.Text, e, spec, summary));
 
@@ -481,105 +483,232 @@ internal static class AiEdit
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>What an assistant must know about a clip that hides bars at its start (<see cref="ClipWindow"/>): the bars of its notes are not those that are heard.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>A sentence, or null when it hides none.</returns>
+    internal static string? HiddenBars(BlockNode block) => ClipWindow.Hidden(block) is not (> 0 and int hidden) ? null
+        : $"{block.Name} hides the first {hidden} bar(s) of its notes ({ClipWindow.Parameter}): they are not heard, and bar {hidden + 1} of the notes sounds where the clip begins.";
+
     private static string TransformNotes(string text, JsonObject e, SpecData spec, List<string> summary)
     {
         string name = Str(e, "block"), action = Str(e, "action");
-        BlockNode block = FindBlock(text, name, spec);
-        if (block.Type != "midi-clip") throw new AmpleException("AMP5460", $"'{name}' is not a midi-clip block.");
-        Parameter? parameter = block.Parameters.FirstOrDefault(p => p.Name == "notes");
-        if (parameter is null)
-            throw new AmpleException("AMP5460", $"'{name}' needs valid compact structured notes; expanded notes bodies are not supported by note_transform yet.");
-        int ppq = int.TryParse(block.Parameters.FirstOrDefault(p => p.Name == "ppq")?.Value, out int parsedPpq) ? parsedPpq : StructuredMidiNotes.MicrobeatsPerBeat;
-        if (!StructuredMidiNotes.TryParse(parameter.Value, ppq, out IReadOnlyList<StructuredMidiNote> parsed))
-            throw new AmpleException("AMP5460", $"'{name}' needs valid compact structured notes; expanded notes bodies are not supported by note_transform yet.");
+        ClipNotes clip = CompactNotes(text, name, spec);
+        int ppq = clip.Ppq;
         int amount = int.TryParse(Str(e, "amount"), out int parsedAmount) ? parsedAmount : 0;
-        int grid = double.TryParse(Str(e, "grid"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double beats) ? (int)Math.Round(beats * ppq) : 0;
-        if (action == "quantize" ? grid < 1 || grid > 4 * ppq : amount == 0)
-            throw new AmpleException("AMP5460", "note_transform needs a nonzero integer 'amount' for transpose (semitones) or velocity (delta), or a positive 'grid' in beats for quantize.");
-        int? bar = int.TryParse(Str(e, "bar"), out int selectedBar) ? selectedBar : null;
-        int? pitch = int.TryParse(Str(e, "pitch"), out int selectedPitch) ? selectedPitch : null;
-        if (!parsed.Any(n => (!bar.HasValue || n.Bar == bar) && (!pitch.HasValue || n.Pitch == pitch)))
-            throw new AmpleException("AMP5460", "the bar/pitch filter did not match any notes in this clip.");
-        List<string> entries = parameter.Value.Trim().Trim('"').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList();
-        IReadOnlyList<StructuredMidiNote> updated = parsed.Select(n =>
+        int grid = double.TryParse(Str(e, "grid"), NumberStyles.Float, CultureInfo.InvariantCulture, out double beats) ? (int)Math.Round(beats * ppq) : 0;
+        if (action is not ("transpose" or "velocity" or "quantize")) throw new AmpleException("AMP5460", "action must be transpose, velocity or quantize.");
+        if (action == "quantize" ? grid < 1 || grid > Math.Round(clip.Bars.FirstBeats * ppq) : amount == 0)
         {
-            if ((bar.HasValue && n.Bar != bar) || (pitch.HasValue && n.Pitch != pitch)) return n;
-            return action switch
+            throw new AmpleException("AMP5460", "note_transform needs a nonzero integer 'amount' for transpose (semitones) or velocity (delta), "
+                + "or a positive 'grid' in beats for quantize.");
+        }
+
+        List<int[]> chosen = clip.Chosen(e, false);
+        if (chosen.Count == 0) throw new AmpleException("AMP5460", "the bar/pitch filter did not match any notes in this clip." + clip.GoesOnInto(e));
+        string?[] entries = [.. clip.Entries];
+        foreach (int[] note in chosen)
+        {
+            if (action == "quantize")
             {
-                "transpose" => n with { Pitch = Math.Clamp(n.Pitch + amount, 0, 127) },
-                "velocity" => n with { Velocity = Math.Clamp(n.Velocity + amount, 1, 127) },
-                "quantize" => n with { BeatTicks = Math.Clamp(((n.BeatTicks + grid / 2L) / grid) * grid, 0, 4L * n.TicksPerQuarter - n.LengthTicks) },
-                _ => throw new AmpleException("AMP5460", "action must be transpose, velocity or quantize.")
-            };
-        }).ToArray();
-        entries = updated.Select(n =>
-        {
-            string beat = ppq == StructuredMidiNotes.MicrobeatsPerBeat ? DecimalBeat(n.BeatTicks) : n.BeatTicks.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            string length = ppq == StructuredMidiNotes.MicrobeatsPerBeat ? DecimalBeat(n.LengthTicks) : n.LengthTicks.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            string entry = $"{n.Bar}:{beat}:{length}:{n.Pitch}:{n.Velocity}";
-            return n.Channel < 0 ? entry : $"{entry}:{n.Channel}:{n.Bank}:{n.Program}{(n.TieId < 0 ? string.Empty : $":{n.TieId}")}";
-        }).ToList();
-        string written = WriteNotes([.. text.Split('\n')], parameter, entries);
-        summary.Add($"note_transform: {action} {(action == "quantize" ? $"{beats} beat grid" : amount)} on {updated.Count(n => (!bar.HasValue || n.Bar == bar) && (!pitch.HasValue || n.Pitch == pitch))} note(s) in {name}");
+                StructuredMidiNote first = clip.Notes[note[0]].First;
+                long bar = (long)Math.Round(clip.Bars.Beats(first.Bar) * ppq), length = note.Sum(i => clip.Notes[i].Ticks);
+                bool goesOn = note.Length > 1 || clip.Notes[note[0]].IsLong;
+                long at = (first.BeatTicks + (grid / 2L)) / grid * grid;
+                // a note stays in its bar; one that goes on over the bar line keeps its length and still begins in its bar
+                at = !goesOn ? Math.Clamp(at, 0, Math.Max(0, bar - length)) : Math.Min(at, (bar - 1) / grid * grid);
+                string moved = WithField(WithField(entries[note[0]]!, 1, Ticks(at, ppq)), 2, Ticks(length, ppq));
+                // a note the song has as one entry stays one entry, a note tied by hand is written in tied pieces again
+                entries[note[0]] = note.Length == 1 || StructuredMidiNotes.TryParse(moved, ppq, out _, clip.Bars) ? moved
+                    : OverBarNotes.Tied(moved, ppq, clip.Bars) ?? throw new AmpleException("AMP5460", $"the note {moved} does not fit in the clip.");
+                foreach (int piece in note.Skip(1)) entries[piece] = null;
+                continue;
+            }
+
+            foreach (int piece in note)
+            {
+                StructuredMidiNote n = clip.Notes[piece].First;
+                int value = action == "transpose" ? Math.Clamp(n.Pitch + amount, 0, 127) : Math.Clamp(n.Velocity + amount, 1, 127);
+                entries[piece] = WithField(entries[piece]!, action == "transpose" ? 3 : 4, value.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        string written = WriteNotes(clip.Lines, clip.Parameter, [.. entries.OfType<string>().SelectMany(x => x.Split(' '))]);
+        summary.Add($"note_transform: {action} {(action == "quantize" ? $"{beats} beat grid" : amount)} on {chosen.Count} note(s) in {name}");
+        if (HiddenBars(FindBlock(text, Str(e, "block"), spec)) is { } hidden) summary.Add(hidden);
         return written;
     }
 
-    private static string DecimalBeat(long ticks) => (ticks / 1_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture) + (ticks % 1_000_000 == 0 ? string.Empty : "." + (ticks % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture).TrimEnd('0'));
-
-    private static (List<string> Lines, Parameter Parameter, int Ppq, List<string> Entries) CompactNotes(string text, JsonObject e, SpecData spec)
+    // one field of an entry (bar:beat:length:pitch:velocity); every mark behind it (pan, bend, curves, tie) stays
+    private static string WithField(string entry, int field, string value)
     {
-        string name = Str(e, "block");
+        int marks = entry.IndexOf(';', StringComparison.Ordinal);
+        string[] fields = (marks < 0 ? entry : entry[..marks]).Split(':');
+        fields[field] = value;
+        return string.Join(':', fields) + (marks < 0 ? string.Empty : entry[marks..]);
+    }
+
+    private static string Ticks(long ticks, int ppq) => ppq == StructuredMidiNotes.MicrobeatsPerBeat ? DecimalBeat(ticks) : ticks.ToString(CultureInfo.InvariantCulture);
+
+    private static string DecimalBeat(long ticks) => (ticks / 1_000_000).ToString(CultureInfo.InvariantCulture)
+        + (ticks % 1_000_000 == 0 ? string.Empty : "." + (ticks % 1_000_000).ToString("D6", CultureInfo.InvariantCulture).TrimEnd('0'));
+
+    // what one entry says: its first piece, and its whole length (an entry over a bar line has more pieces)
+    private readonly record struct EntryNote(StructuredMidiNote First, long Ticks, long Micro, bool IsLong);
+
+    // the notes of a clip as the song writes them: Notes[i] is Entries[i], in the bars of the clip
+    private sealed record ClipNotes(List<string> Lines, Parameter Parameter, int Ppq, ClipBars Bars, bool OverBars, List<string> Entries, IReadOnlyList<EntryNote> Notes)
+    {
+        /// <summary>For a filter on a bar that found nothing: the note that sounds in that bar and begins before it, or nothing.</summary>
+        internal string GoesOnInto(JsonObject e)
+        {
+            if (!int.TryParse(Str(e, "bar"), out int bar) || bar < 1) return string.Empty;
+            int? pitch = int.TryParse(Str(e, "pitch"), out int p) ? p : null;
+            foreach (int[] note in Chosen([], false))
+            {
+                StructuredMidiNote first = Notes[note[0]].First;
+                long end = Bars.Start(first.Bar) + first.BeatMicrobeats + note.Sum(i => Notes[i].Micro);
+                if (first.Bar >= bar || end <= Bars.Start(bar) || (pitch is not null && first.Pitch != pitch)) continue;
+                return $" The note {Entries[note[0]]} sounds in bar {bar}, but it begins in bar {first.Bar}: use that bar.";
+            }
+
+            return string.Empty;
+        }
+
+        /// <summary>The notes the edit asks for by bar, pitch and (note_remove) beat: the places of the pieces of each, one for a note that is not cut.
+        /// A note that goes on over a bar line is one note, in the bar where it begins.</summary>
+        internal List<int[]> Chosen(JsonObject e, bool withBeat)
+        {
+            int? bar = int.TryParse(Str(e, "bar"), out int b) ? b : null, pitch = int.TryParse(Str(e, "pitch"), out int p) ? p : null;
+            int? beat = withBeat && double.TryParse(Str(e, "beat"), NumberStyles.Float, CultureInfo.InvariantCulture, out double x) ? (int)Math.Round(x * Ppq) : null;
+            List<List<int>> chains = [];
+            Dictionary<(int Tie, int Pitch, int Channel), (long End, List<int> Chain)> open = [];
+            foreach (int i in Enumerable.Range(0, Notes.Count).OrderBy(i => Notes[i].First.Bar).ThenBy(i => Notes[i].First.BeatTicks))
+            {
+                StructuredMidiNote n = Notes[i].First;
+                long start = Bars.Start(n.Bar) + n.BeatMicrobeats;
+                (int, int, int) key = (n.TieId, n.Pitch, n.Channel);
+                // a rounded tick can be one millionth of a beat off
+                List<int> chain = n.TieId >= 0 && open.TryGetValue(key, out (long End, List<int> Chain) before) && Math.Abs(before.End - start) <= 1 ? before.Chain : [];
+                if (chain.Count == 0) chains.Add(chain);
+                chain.Add(i);
+                if (n.TieId >= 0) open[key] = (start + Notes[i].Micro, chain);
+            }
+
+            return [.. chains.Where(c => Notes[c[0]].First is var n && (bar is null || n.Bar == bar) && (pitch is null || n.Pitch == pitch) && (beat is null || n.BeatTicks == beat))
+                .Select(c => c.ToArray())];
+        }
+    }
+
+    private static ClipNotes CompactNotes(string text, string name, SpecData spec)
+    {
+        AmpleDocument doc = Parser.Parse(text, spec);
         BlockNode block = FindBlock(text, name, spec);
-        Parameter? parameter = block.Type == "midi-clip" ? block.Parameters.FirstOrDefault(p => p.Name == "notes") : null;
+        if (block.Type != "midi-clip") throw new AmpleException("AMP5460", $"'{name}' is not a midi-clip block.");
+        Parameter? parameter = block.Parameters.FirstOrDefault(p => p.Name == "notes");
         int ppq = int.TryParse(block.Parameters.FirstOrDefault(p => p.Name == "ppq")?.Value, out int value) ? value : StructuredMidiNotes.MicrobeatsPerBeat;
-        if (parameter is null || !StructuredMidiNotes.TryParse(parameter.Value, ppq, out _))
+        ClipBars bars = ClipBars.Of(doc.Project, block);
+        if (parameter is null || !StructuredMidiNotes.TryParse(parameter.Value, ppq, out IReadOnlyList<StructuredMidiNote> notes, bars))
             throw new AmpleException("AMP5460", $"'{name}' needs valid compact structured notes; expanded notes bodies are not supported by note edits yet.");
-        return ([.. text.Split('\n')], parameter, ppq, parameter.Value.Trim().Trim('"').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList());
+        // the notes as the song has them: a note over a bar line is one entry, also when the parser reads it as its pieces
+        List<string> entries = [.. (parameter.Untied ?? parameter.Value).Trim().Trim('"').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)];
+        List<EntryNote> read = parameter.Untied is null
+            ? [.. notes.Select(n => new EntryNote(n, n.LengthTicks, n.LengthMicrobeats, false))]
+            : [.. OverBarNotes.Pieces(parameter.Untied, ppq, bars).Zip(notes).GroupBy(x => x.First.Index, x => x.Second)
+                .Select(g => new EntryNote(g.First(), g.Sum(n => n.LengthTicks), g.Sum(n => (long)n.LengthMicrobeats), g.Skip(1).Any()))];
+        bool overBars = AmpleVersions.OfBlock(block, AmpleVersions.Of(doc)) >= OverBarNotes.From;
+        return new ClipNotes([.. text.Split('\n')], parameter, ppq, bars, overBars, entries, read);
     }
 
     // the notes line gets the new entries; notes one to a line stay one to a line (the lines of unchanged notes are kept), and a body of note { } blocks
     // is refused, because one line written there would leave its blocks behind
+    // and notes on a line change in their own columns: what stands before and behind them on that line (a header, a comment, another setting) stays
     private static string WriteNotes(List<string> lines, Parameter parameter, List<string> entries)
     {
         if (parameter.EndLine > parameter.Line)
         {
             List<string> block = lines.GetRange(parameter.Line, parameter.EndLine - parameter.Line + 1);
-            if (NoteLines.Rewrite(block, string.Join(' ', entries)) is not { } rewritten)
-                throw new AmpleException("AMP5460", "These notes are written as note { } blocks: edit them as text.");
+            IReadOnlyList<string>? rewritten = entries.Count > 0 ? NoteLines.Rewrite(block, string.Join(' ', entries))
+                : NoteLines.Collapse(block) is null ? null : [block[0][..(block[0].Length - block[0].TrimStart().Length)] + "notes \"\""];   // the last note goes
+            if (rewritten is null)
+            {
+                throw new AmpleException("AMP5460", block.Exists(l => Comments.WithoutTrailing(l).Trim() == "note {")
+                    ? "These notes are written as note { } blocks: edit them as text." : "a comment stands between these notes: edit them as text.");
+            }
+
             lines.RemoveRange(parameter.Line, block.Count);
             lines.InsertRange(parameter.Line, rewritten);
             return string.Join('\n', lines);
         }
 
-        return string.Join('\n', lines.Select((line, index) => index == parameter.Line ? $"{new string([.. line.TakeWhile(char.IsWhiteSpace)])}notes {string.Join(' ', entries)}" : line));
+        string line = lines[parameter.Line], notes = string.Join(' ', entries);
+        if (PlaceOf(lines, parameter) is not { } at) throw new AmpleException("AMP5460", "a comment stands between these notes: edit them as text.");
+        bool quoted = parameter.Source.StartsWith('"') || notes.Length == 0;   // no notes left: "" (without it the word notes has no value)
+        lines[parameter.Line] = line[..at] + (quoted ? $"\"{notes}\"" : notes) + line[(at + parameter.Source.Length)..];
+        return string.Join('\n', lines);
     }
+
+    // the column where the notes stand on their line as the parser read them, or null (a comment /* */ between them); the parser gives the column only
+    // where it split the line, else the line begins with the word notes
+    private static int? PlaceOf(IReadOnlyList<string> lines, Parameter notes)
+    {
+        string line = lines[notes.Line];
+        int at = notes.ValueColumn;
+        if (at <= 0)
+        {
+            string code = Comments.BlankBlocks(string.Join('\n', lines), out _).Split('\n')[notes.Line];   // a comment /* */ before the word is spaces
+            at = code.Length - code.TrimStart().Length;
+            if (!code.AsSpan(at).StartsWith("notes", StringComparison.Ordinal)) return null;
+            at += "notes".Length;
+            while (at < code.Length && char.IsWhiteSpace(code[at])) at++;
+        }
+
+        return at <= line.Length && line.AsSpan(at).StartsWith(notes.Source, StringComparison.Ordinal) ? at : null;
+    }
+
+    private static bool NotesHavePlace(string text, string name, SpecData spec) =>
+        Parser.Parse(text, spec).Blocks.FirstOrDefault(b => b.Name == name)?.Parameters.FirstOrDefault(p => p.Name == "notes") is { } notes
+        && notes.EndLine <= notes.Line && PlaceOf(text.Split('\n'), notes) is not null;
 
     private static string AddNote(string text, JsonObject e, SpecData spec, List<string> summary)
     {
-        (List<string> lines, Parameter parameter, int ppq, List<string> entries) = CompactNotes(text, e, spec);
+        ClipNotes clip = CompactNotes(text, Str(e, "block"), spec);
         string note = Str(e, "note").Trim().Trim('"');
-        if (!StructuredMidiNotes.TryParse(note, ppq, out IReadOnlyList<StructuredMidiNote> parsed) || parsed.Count != 1)
-            throw new AmpleException("AMP5460", "note_add needs one valid note entry in bar:beat:length:pitch:velocity form (optional MIDI metadata may follow).");
-        entries.Add(note);
+        List<string> entries = [.. clip.Entries, note];
+        if (!StructuredMidiNotes.TryParse(note, clip.Ppq, out IReadOnlyList<StructuredMidiNote> parsed, clip.Bars) || parsed.Count != 1)
+        {
+            // from ample 4 a note may go on over a bar line
+            if (!clip.OverBars || note.Any(char.IsWhiteSpace) || !OverBarNotes.Is(note, clip.Ppq, clip.Bars))
+            {
+                throw new AmpleException("AMP5460", "note_add needs one valid note entry in bar:beat:length:pitch:velocity form (optional MIDI metadata may follow).");
+            }
+        }
+
         summary.Add($"note_add: added one note to {Str(e, "block")}");
-        return WriteNotes(lines, parameter, entries);
+        if (HiddenBars(FindBlock(text, Str(e, "block"), spec)) is { } hidden) summary.Add(hidden);
+        return WriteNotes(clip.Lines, clip.Parameter, entries);
     }
 
     private static string RemoveNote(string text, JsonObject e, SpecData spec, List<string> summary)
     {
-        (List<string> lines, Parameter parameter, int ppq, List<string> entries) = CompactNotes(text, e, spec);
-        if (!int.TryParse(Str(e, "bar"), out int bar) && !int.TryParse(Str(e, "pitch"), out _))
-            throw new AmpleException("AMP5460", "note_remove needs at least a 'bar' or 'pitch' selector; optionally narrow it with 'beat' (in beats) and use 'all': true to remove every match.");
-        int? pitch = int.TryParse(Str(e, "pitch"), out int p) ? p : null;
-        int? beat = double.TryParse(Str(e, "beat"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double b) ? (int)Math.Round(b * ppq) : null;
-        IReadOnlyList<StructuredMidiNote> parsed = StructuredMidiNotes.TryParse(string.Join(' ', entries), ppq, out IReadOnlyList<StructuredMidiNote> notes) ? notes : [];
-        int[] matches = [.. parsed.Select((n, i) => (n, i)).Where(x => (!int.TryParse(Str(e, "bar"), out int selectedBar) || x.n.Bar == selectedBar) && (!pitch.HasValue || x.n.Pitch == pitch) && (!beat.HasValue || x.n.BeatTicks == beat)).Select(x => x.i)];
+        ClipNotes clip = CompactNotes(text, Str(e, "block"), spec);
+        if (!int.TryParse(Str(e, "bar"), out _) && !int.TryParse(Str(e, "pitch"), out _))
+        {
+            throw new AmpleException("AMP5460", "note_remove needs at least a 'bar' or 'pitch' selector; optionally narrow it with 'beat' (in beats) "
+                + "and use 'all': true to remove every match.");
+        }
+
+        List<int[]> matches = clip.Chosen(e, true);
         bool all = e["all"] is JsonValue allValue && allValue.ToString().Equals("true", StringComparison.OrdinalIgnoreCase);
-        if (matches.Length == 0 || matches.Length > 1 && !all)
-            throw new AmpleException("AMP5460", matches.Length == 0 ? "no note matched those selectors." : $"{matches.Length} notes matched; add a more specific selector or set 'all': true.");
-        foreach (int index in matches.OrderDescending()) entries.RemoveAt(index);
-        summary.Add($"note_remove: removed {matches.Length} note(s) from {Str(e, "block")}");
-        return WriteNotes(lines, parameter, entries);
+        if (matches.Count == 0 || (matches.Count > 1 && !all))
+        {
+            throw new AmpleException("AMP5460", matches.Count == 0 ? "no note matched those selectors." + clip.GoesOnInto(e)
+                : $"{matches.Count} notes matched; add a more specific selector or set 'all': true.");
+        }
+
+        foreach (int index in matches.SelectMany(m => m).OrderDescending()) clip.Entries.RemoveAt(index);
+        summary.Add($"note_remove: removed {matches.Count} note(s) from {Str(e, "block")}");
+        if (HiddenBars(FindBlock(text, Str(e, "block"), spec)) is { } hidden) summary.Add(hidden);
+        return WriteNotes(clip.Lines, clip.Parameter, clip.Entries);
     }
 
     /// <summary>Puts a header flag on a block or takes it off: <c>disabled</c> (the block stays visible but returns no take), <c>lock</c>, <c>bake</c> or <c>refresh</c>.</summary>

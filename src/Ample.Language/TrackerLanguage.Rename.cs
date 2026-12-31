@@ -199,6 +199,7 @@ public static partial class TrackerLanguage
         bool quoted = false, first = true;
         for (int i = 0; i < raw.Length; i++)
         {
+            if (Quotes.EscapeFrom4(raw, ref i, quoted)) continue;
             char c = raw[i];
             if (c == '"') quoted = !quoted;
             if (quoted) continue;

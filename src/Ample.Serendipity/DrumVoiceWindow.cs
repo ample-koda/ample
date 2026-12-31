@@ -183,6 +183,10 @@ public sealed class DrumVoiceWindow : Window
             {
                 (string option, string text) = MidiLive.DrumVoiceKnobs.Write(spec, knob, v);
                 Write(name, option, text);
+            }, v =>
+            {
+                (string option, string text) = MidiLive.DrumVoiceKnobs.Write(spec, knob, v);
+                FuseChainHost.Preview(block, "voice." + name + "." + option, text);
             });
             body.Children.Add(knob.Layer is { } of ? Dim(row, of(spec)) : row);
         }
@@ -297,7 +301,8 @@ public sealed class DrumVoiceWindow : Window
             {
                 string path = nested.Path + "." + knob.Option;
                 double now = MidiLive.DrumVoiceKnobs.NumberOf(nested, knob.Option, fallback);
-                inner.Children.Add(SlideTo(knob, voice + " " + title, path, now, v => WritePath(path, (Fmt(v) + " " + knob.Unit).TrimEnd())));
+                string Text(double v) => (Fmt(v) + " " + knob.Unit).TrimEnd();
+                inner.Children.Add(SlideTo(knob, voice + " " + title, path, now, v => WritePath(path, Text(v)), v => FuseChainHost.Preview(block, path, Text(v))));
             }
 
             cards.Children.Add(card);
@@ -316,14 +321,18 @@ public sealed class DrumVoiceWindow : Window
         return cards;
     }
 
-    // a slider that calls what it is given when it is let go (a drag is one change, not one per pixel); a MIDI control can turn it
-    private DockPanel SlideTo(MidiLive.DrumVoiceKnob knob, string voice, string path, double value, Action<double> write)
+    // a slider that writes when it is let go (a drag is one change, not one per pixel) and is heard while it moves, when the block plays live; a MIDI control can turn it
+    private DockPanel SlideTo(MidiLive.DrumVoiceKnob knob, string voice, string path, double value, Action<double> write, Action<double> hear)
     {
         string label = knob.Label;
         Slider slider = new() { Minimum = knob.Min, Maximum = knob.Max, Value = Math.Clamp(value, knob.Min, knob.Max), MinWidth = 70 };
         TextBlock shown = new() { Text = Fmt(value), Width = 60, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(slider, $"{label} of {voice}");
-        slider.ValueChanged += (_, _) => shown.Text = Fmt(slider.Value);
+        slider.ValueChanged += (_, _) =>
+        {
+            shown.Text = Fmt(slider.Value);
+            hear(slider.Value);
+        };
         void Commit() { if (Math.Abs(slider.Value - value) > 1e-9) write(slider.Value); }
         slider.LostMouseCapture += (_, _) => Commit();
         slider.KeyUp += (_, _) => Commit();

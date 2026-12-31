@@ -15,6 +15,7 @@ import { liveDestination } from './keys-chain.js';
 import { activeReceiver } from './keys-router.js';
 import { midiActive, onMidiNote, onMidiState } from './midi-hub.js';
 import { resolveRollInstrument } from '../lib/roll-instrument.mjs';
+import { playedNode } from '../lib/ample-steps.mjs';
 import { snapToScale } from '../lib/virtual-keys.mjs';
 import { ownSound } from './keys-sound.js';
 import { drums } from './keys-drums.js';
@@ -23,17 +24,18 @@ import { DRUM_CHANNEL } from '../lib/midi-input.mjs';
 
 const INSTRUMENTS = new Set(['gm', 'synth', 'piano', 'bass', 'guitar', 'sampler', 'sequencer', 'drums', 'delay-llama', 'tracker']);   // modal and the mda instruments: live-instruments.js
 
-/** What the selected block means for the keyboard: { kind: 'clip', clip, choose } | { kind: 'llama' | 'physical', node } | null. */
+/** What the selected block means for the keyboard: { kind: 'clip', clip, choose } | { kind: 'llama' | 'physical' | 'live', node (as the build plays it) } | null. */
 export function keysTarget() {
   const graph = flat();
   return targetOf(graph.nodes.find((candidate) => candidate.id === S.sel), graph);
 }
 function targetOf(node, graph) {
   if (!node) return null;
+  const played = () => playedNode(node, S.doc?.project);
   if (node.tpl === 'midi-clip') return { kind: 'clip', clip: node.id, title: node.title || node.id };
-  if (node.tpl === 'delay-llama') return { kind: 'llama', node, title: node.title || node.id };
-  if (node.tpl === 'physical' && node.params?.enabled !== 'off') return { kind: 'physical', node, title: node.title || node.id };
-  if (liveInstrumentOf(node.tpl)) return { kind: 'live', node, title: node.title || node.id };   // played live by the engine of the build, with or without a clip
+  if (node.tpl === 'delay-llama') return { kind: 'llama', node: played(), title: node.title || node.id };
+  if (node.tpl === 'physical' && node.params?.enabled !== 'off') return { kind: 'physical', node: played(), title: node.title || node.id };
+  if (liveInstrumentOf(node.tpl)) return { kind: 'live', node: played(), title: node.title || node.id };   // played live by the engine of the build, with or without a clip
   if (!INSTRUMENTS.has(node.tpl)) return null;
   const feed = graph.links.find((link) => !link.disabled && link.to === node.id && link.inName === 'notes');
   const clip = feed && graph.nodes.find((candidate) => candidate.id === feed.from && candidate.tpl === 'midi-clip');

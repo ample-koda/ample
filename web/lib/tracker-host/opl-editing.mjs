@@ -43,7 +43,7 @@ export function setOplOptions(lines, header, kind, label, values) {
   let now = lines;
   for (const [name, value] of values) {
     const section = blockSections(now, header).find((s) => s.kind === kind && (label === null || s.label === label));
-    if (section) { now = setOption(now, section, name, value); continue; }
+    if (section) { now = setOption(now, section, name, value, undefined, header); continue; }
     const close = closeOf(now, header);
     if (close < 0) return { error: NO_LINES };
     const line = `${' '.repeat(indentOf(now[header]) + 2)}${kind}${label === null ? '' : ` ${label}`} { ${name} ${value} }`;

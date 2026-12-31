@@ -188,6 +188,7 @@ public static partial class FileReferences
         bool quoted = false;
         for (int i = 0; i < line.Length; i++)
         {
+            if (Quotes.EscapeFrom4(line, ref i, quoted)) continue;
             if (line[i] == '"') quoted = !quoted;
             if (quoted || line[i] is not ('{' or '}' or ';')) continue;
             yield return (start, i, line[i]);

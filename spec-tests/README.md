@@ -11,6 +11,7 @@ Implementation-independent test cases for the AMPLE language. Any parser, format
 | `roundtrip/` | `NAME.amplet` | canonical files: parse then print gives the same bytes |
 | `parity/` | scenario files | UI parity (chunk 05), not language |
 | `block-paste/` | `cases.json` | copy and paste of blocks: what belongs to the chosen blocks, the new text, the names and the notes; read by C# (`BlockPasteTests`), the web has no paste of blocks yet |
+| `played-blocks/` | `cases.json` | the values a block of `ample` 1 to 4 is played with; read by C# (`PlayedBlocksTests`) and the web (`previews-as-played.test.mjs`) |
 | `twins/` | `TOPIC.json` | rules that AMPLE Serendipity (C#) and the web Studio (JavaScript) both have, not language; see [its README](twins/README.md) |
 
 Messages are compared too, but a message change is a deliberate, reviewed change ([maintenance](../docs/language/99-maintenance.md)).

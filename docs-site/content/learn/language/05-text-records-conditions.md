@@ -8,9 +8,9 @@ lead: Inside a helper you can make text from values, keep a few values together 
 Three ways make text, and all three read a value the same way.
 
 ```ample
-let a = "Bar " + 4                                  # "Bar 4"
-let b = "Gain: " + String(-6dB)                     # "Gain: -6dB"
-let c = sprintf("Bar %03d at %.1f%%", 4, 75.55)     # "Bar 004 at 75.6%"
+let barText = "Bar " + 4                                  # "Bar 4"
+let gainText = "Gain: " + String(-6dB)                     # "Gain: -6dB"
+let filled = sprintf("Bar %03d at %.1f%%", 4, 75.55)     # "Bar 004 at 75.6%"
 ```
 
 - `+` joins a text with a text or a number, in either order. It only joins when one side is a text: `4 + 5` is still `9`, and `1 + 2 + "a"` is `"3a"`, because `+` works from left to right. Any other value next to a text (a quantity, a list, notes) is an error that tells you to write `String(...)`.

@@ -113,6 +113,7 @@ export function patternParserBrace(text) {
   for (let i = 0; i < text.length; i++) {
     let c = text[i];
     if (quoted && c === '\\') i++;
+    // quotes-ok: the pattern text has its own escape, read on the line above
     else if (c === '"') quoted = !quoted;
     else if (c === '{' && !quoted) return i;
   }

@@ -75,6 +75,9 @@ internal interface IPluginEffectBlocks : IPluginBlocks
     /// <summary>Gets what every knob said with the last state, by its key; none from a plugin that does not say.</summary>
     IReadOnlyDictionary<string, double> LastValues => new Dictionary<string, double>();
 
+    /// <summary>Gets the keys whose value the plugin had not taken when it gave its last state: it was given a newer one than it said.</summary>
+    IReadOnlyCollection<string> LastUntaken => [];
+
     /// <summary>Gives the plugin a value outside a block: an open window shows it also while nobody asks for sound.</summary>
     /// <param name="key">The key the plugin knows the parameter by.</param>
     /// <param name="value">The value.</param>
@@ -85,7 +88,10 @@ internal interface IPluginEffectBlocks : IPluginBlocks
     /// <summary>Gets a value indicating whether the last question for the state found the plugin busy (a menu of it is open): it has a state, ask again later.</summary>
     bool StateBusy => false;
 
-    /// <summary>Loads a state into the plugin (a restarted plugin gets the state its window made).</summary>
+    /// <summary>
+    /// Loads a state into the plugin (a restarted plugin gets the state its window made). It has to be the state of now: every value that was set before this call counts as older,
+    /// whatever the moment at which the state was made.
+    /// </summary>
     /// <param name="state">The state a <see cref="GetStateAsync"/> gave.</param>
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>False when this plugin cannot take it.</returns>
@@ -150,6 +156,9 @@ internal sealed record ProcessBlocks(PluginProcess Running) : IPluginEffectBlock
 
     /// <inheritdoc/>
     public IReadOnlyDictionary<string, double> LastValues => Running.LastValues;
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<string> LastUntaken => Running.LastUntaken;
 
     /// <inheritdoc/>
     public async Task<bool> SetParamAsync(string key, double value, CancellationToken cancellationToken)

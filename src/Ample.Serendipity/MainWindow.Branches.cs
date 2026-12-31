@@ -1,7 +1,6 @@
 using System.IO;
 using System.Windows;
 using Ample.Core.Abstractions;
-using Ample.Storage.History;
 using AvalonDock.Layout;
 
 namespace Ample.Serendipity;
@@ -134,7 +133,7 @@ public partial class MainWindow
         [.. read.Tags.Select(t => new OutlineTag(t.Name, t.NodeId, t.Reason))],
         [.. read.Nodes.Select(n => new OutlineNode(
             n.NodeId, n.ParentId, n.Message, n.At.ToString("o", System.Globalization.CultureInfo.InvariantCulture), n.Kind, n.Files.Count, n.ReduxSequence, n.Reclaimed)
-            { OtherId = n.OtherId, Undone = n.Undone })]);
+            { OtherId = n.OtherId, Undone = n.Undone, HeldBy = n.HeldBy })]);
 
     private Task<IReadOnlyDictionary<string, string>> FilesOfRevisionAsync(string nodeId) =>
         Task.FromResult(historyNow?.Nodes.FirstOrDefault(n => n.NodeId == nodeId)?.Files ?? new Dictionary<string, string>());

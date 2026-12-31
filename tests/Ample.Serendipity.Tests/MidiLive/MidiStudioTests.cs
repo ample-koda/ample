@@ -225,6 +225,10 @@ public sealed class MidiStudioTests
         Assert.Equal(["boom", "snare", "hat"], KitPads.Of(Block("own")).Take(3).Select(v => v.Name));
         Assert.Contains(new KitVoice("clang", 60), KitPads.Of(Block("own")));
         Assert.Contains(new KitVoice("kick", 35), KitPads.Of(Block("own")));   // the note General MIDI also has for it
+        Ample.Audio.Live.DrumKeys keys = Ample.Audio.Live.DrumKeys.Of(["tick", "kick"], new Dictionary<int, string>());
+        // only the voices it has, in the order they are written and not that of the keys, each on a key that plays it
+        Assert.Equal([new KitVoice("tick", 38), new KitVoice("kick", 36)], KitPads.Of(Block("own"), keys));
+        Assert.Equal("tick", KitPads.NameOf(Block("own"), 37, keys));
         Assert.Equal("Crash Cymbal 1", KitPads.NameOf(Block("font"), 49));   // a SoundFont has no voices of its own
         Assert.Equal("crash", KitPads.NameOf(Block("beat"), 49));
 

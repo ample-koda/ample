@@ -17,7 +17,7 @@ public sealed class SamplesWindow : Window
     private readonly StackPanel setFiles = new() { Margin = new Thickness(10, 0, 0, 0) };
     private readonly ListBox packs = new() { MinHeight = 240 };
     private readonly TextBox packSearch = new() { MinWidth = 220, Margin = new Thickness(0, 0, 6, 6) };
-    private readonly TextBlock status = new() { Margin = new Thickness(10, 4, 10, 8), TextWrapping = TextWrapping.Wrap, Opacity = 0.85 };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(10, 4, 10, 8), TextWrapping = TextWrapping.Wrap, Opacity = 0.85 };
     private IReadOnlyList<string> allPacks = [];
 
     /// <summary>Initializes a new instance of the <see cref="SamplesWindow"/> class.</summary>
@@ -88,6 +88,7 @@ public sealed class SamplesWindow : Window
         setFiles.Children.Clear();
         if (item is null) return;
         SampleSetInfo s = item.Set;
+        // path-ok: a folder of the project, written from its root
         setFiles.Children.Add(new TextBlock { Text = s.Folder, FontWeight = FontWeights.Bold, FontSize = 14 });
         setFiles.Children.Add(new TextBlock
         {

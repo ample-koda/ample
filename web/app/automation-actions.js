@@ -6,12 +6,20 @@ import { toast } from './ui.js';
 import { openAutomationEditor } from './automation-editor.js';
 import { CURVE_DECIMALS, isAutomation, valueNow, whyNoCurve } from '../lib/automation-model.mjs';
 import { channelOf, channelText } from '../lib/mix-channels.mjs';
+import { keptWhy } from '../lib/kept-values.mjs';
 
 const nodeOf = (block) => flat().nodes.find((n) => n.id === block);
 const lastBar = () => Math.max(0, ...flat().nodes.flatMap((node) => (node.parts || []).map((part) => part.at + part.length)));
 
 /** Why this parameter can get no curve, or null when it can. */
 export const noCurveReason = ({ block, name }) => { const node = nodeOf(block); return node ? whyNoCurve(tplOf(node), name) : 'This control has no block, so nothing can follow a curve.'; };
+/** Why a reset of this value writes nothing, or '' (the Studio's SongDocument.WhyNoReset). */
+export const keptReason = ({ block, name }) => { const node = nodeOf(block); return keptWhy(node, flat().links, name, paramsWith(node, name)); };
+/** The line for the person, or ''. */
+export const keptValue = (target, label) => {
+  const why = target ? keptReason(target) : '';
+  return !why ? '' : why === 'automation' ? `${label} has automation` : `${label} is moved by a control`;
+};
 /** Whether the parameter follows a curve now. */
 export const hasCurve = ({ block, name }) => isAutomation(paramsWith(nodeOf(block), name)?.[name]);
 

@@ -158,7 +158,8 @@ public sealed partial class Takebank
             string hex = Convert.ToHexStringLower(hash.GetHashAndReset());
             string dataId = "sha256:" + hex;
             using DataHolds.Commit own = new(pendingKey, locks, LockWaitMs);
-            (commit ?? Kept() ?? own).Hold(dataId);
+            DataHolds.Commit holder = commit ?? Kept() ?? own;
+            if (!holder.Hold(dataId)) own.Hold(dataId);   // the hold of the flow ended meanwhile: this put holds for itself
             bool exists = fs.FileExists(DataPath(dataId));
             if (!exists && store == TakeStore.AsConfigured && size >= TakeCodec.MinimumLength && StorageSettings.Load(root).Intermediates == "compressed")
             {
@@ -221,7 +222,8 @@ public sealed partial class Takebank
         cancellationToken.ThrowIfCancellationRequested();
         string dataId = knownId ?? IdOf(data.Span);
         using DataHolds.Commit own = new(pendingKey, locks, LockWaitMs);
-        (commit ?? Kept() ?? own).Hold(dataId);
+        DataHolds.Commit holder = commit ?? Kept() ?? own;
+        if (!holder.Hold(dataId)) own.Hold(dataId);   // the hold of the flow ended meanwhile: this put holds for itself
         bool exists = fs.FileExists(DataPath(dataId));
         string temp = TempFor(into);
         try
@@ -711,6 +713,97 @@ public sealed partial class Takebank
         tx.Commit();
     });
 
+    /// <summary>Whether a query failed because its table was never made (nothing was ever chosen, no history yet). One place: the plan and the drop both ask it.</summary>
+    internal static bool IsMissingTable(SqliteException ex) => ex.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Makes sure that a take that is about to be chosen is a take with its sound. One that was dropped (a clean-up that runs can do that a moment before) comes
+    /// back when every file of it is still there; decided under the gate that a removal of a file has, so a file cannot go in between in this process.
+    /// </summary>
+    /// <param name="takeId">The take.</param>
+    /// <returns>False when the take is dropped and a file of it is gone: it stays dropped.</returns>
+    public bool ReviveIfWhole(string takeId) => Run(c =>
+    {
+        lock (DataHolds.GateOf(pendingKey))
+        {
+            // dropped is the flag alone: the reason and the time of a drop can be empty
+            if (Scalar(c, "SELECT 1 FROM takes WHERE take_id = $id AND tombstoned = 1", ("$id", takeId)) is null) return true;   // a take that does not exist: the caller's
+            EnsureWritable();
+            // one transaction: the take counts again only together with the answer that all its files are there, also when the program ends in between
+            using SqliteTransaction tx = c.BeginTransaction();
+            Exec(c, tx, "UPDATE takes SET tombstoned = 0, tombstone_reason = NULL, tombstone_at = NULL WHERE take_id = $id", ("$id", takeId));
+            List<string> files = [];
+            using (SqliteCommand cmd = c.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = "SELECT data_id FROM take_data WHERE take_id = $id";
+                cmd.Parameters.AddWithValue("$id", takeId);
+                using SqliteDataReader r = cmd.ExecuteReader();
+                while (r.Read()) files.Add(r.GetString(0));
+            }
+
+            if (!files.All(DataExists))
+            {
+                tx.Rollback();   // it stays dropped, with the reason and the time it had
+                return false;
+            }
+
+            tx.Commit();
+            return true;
+        }
+    });
+
+    /// <summary>
+    /// Tombstones many takes in one transaction, but for those that one of the given queries names at that moment: asking and dropping are one step, so a take that
+    /// is chosen while a clean-up runs is not dropped by it.
+    /// </summary>
+    /// <param name="takeIds">The takes.</param>
+    /// <param name="reason">Why they are dropped.</param>
+    /// <param name="keptBy">Queries that each give take ids to leave alone; one whose table does not exist names none.</param>
+    /// <returns>The takes that were left alone.</returns>
+    public IReadOnlyList<string> TombstoneManyUnless(IReadOnlyList<string> takeIds, string reason, IReadOnlyList<string> keptBy) => Run(c =>
+    {
+        EnsureWritable();
+        ArgumentNullException.ThrowIfNull(keptBy);
+        string at = Now();
+        using SqliteTransaction tx = c.BeginTransaction();   // immediate: who chooses a take now waits, or was first and is seen below
+        HashSet<string> kept = new(StringComparer.Ordinal);
+        foreach (string sql in keptBy)
+        {
+            try
+            {
+                using SqliteCommand cmd = c.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = sql;
+                using SqliteDataReader r = cmd.ExecuteReader();
+                while (r.Read()) kept.Add(r.GetString(0));
+            }
+            catch (SqliteException ex) when (IsMissingTable(ex))
+            {
+                // nothing was ever chosen that way
+            }
+        }
+
+        List<string> skipped = [];
+        foreach (string id in takeIds)
+        {
+            if (kept.Contains(id))
+            {
+                skipped.Add(id);
+                continue;
+            }
+
+            const string Sql = "UPDATE takes SET tombstoned = 1, tombstone_reason = $r, tombstone_at = $at WHERE take_id = $id";
+            if (Exec(c, tx, Sql, ("$r", reason), ("$at", at), ("$id", id)) == 0)
+            {
+                throw new AmpleException("AMP5223", $"There is no take {id}.");
+            }
+        }
+
+        tx.Commit();
+        return (IReadOnlyList<string>)skipped;
+    });
+
     /// <summary>
     /// Takes a drop back without writing the take again, for a cache that finds it has the take it dropped. A take that is written again is taken back by the write
     /// itself (<c>WriteTakeAsync</c>).
@@ -835,11 +928,19 @@ public sealed partial class Takebank
     /// <summary>Determines whether a take uses the blob.</summary>
     public bool IsUsedByTake(string dataId) => Run(c => Scalar(c, "SELECT 1 FROM take_data WHERE data_id = $id", ("$id", dataId)) is not null);
 
-    /// <summary>Removes a blob from disk and flags it removed. Only the cleanup dangerous act calls this; blobs used by a take are refused (AMP5226).</summary>
-    public void RemoveData(string dataId)
+    /// <summary>
+    /// Removes a blob from disk and flags it removed. Only the cleanup dangerous act calls this; blobs used by a take are refused (AMP5226). What a segment, a
+    /// commit on its way or a checkpoint of the history uses stays.
+    /// </summary>
+    /// <param name="dataId">The data.</param>
+    /// <param name="cleanedCheckpoints">
+    /// For the clean-up of the history: the checkpoints it removes. Data stays when a checkpoint that is not among them and is not reclaimed names it. Null: every
+    /// checkpoint that is not reclaimed counts.
+    /// </param>
+    public void RemoveData(string dataId, IReadOnlySet<string>? cleanedCheckpoints = null)
     {
         EnsureWritable();
-        if (Run(c => Remove(c, dataId, DataUse.AnyTake, null, ofHistory: true)) == Removal.Used)
+        if (Run(c => Remove(c, dataId, DataUse.AnyTake, null, cleaned: cleanedCheckpoints)) == Removal.Used)
         {
             throw new AmpleException("AMP5226", $"The data {dataId} belongs to a take and is not removed here.");
         }
@@ -913,53 +1014,90 @@ public sealed partial class Takebank
         }
     }
 
-    // the checkpoints of the history, read again when a checkpoint was added: (how many, the last one) and the content they name
-    private (string Stamp, HashSet<string> Blobs) history = (string.Empty, []);
+    /// <summary>How long the removal of a data file waits for a write or a clean-up of the history, before it leaves the file for the next clean-up.</summary>
+    internal const int HistoryWaitMs = 2000;
+
+    private const int HistoryMissedMs = 30000;
+    private long historyMissedAt = -HistoryMissedMs;
+
+    // What the checkpoints own, read again when a checkpoint came or went or when the history says that ownership changed (its counter 'owners', which the
+    // history raises under its lock before it reclaims a checkpoint or takes one back): for the content they name, the checkpoints that name it.
+    private (string Stamp, Dictionary<string, List<string>> Owners) history = (string.Empty, []);
 
     /// <summary>
-    /// Gets the data that the checkpoints of the history name. Content is stored once, so a file of a checkpoint with the bytes of a take's data is the same blob:
-    /// the history owns it too, and only the history's own clean-up frees it. Read again only when a checkpoint came or went.
+    /// Gets the data that the checkpoints of the history own. Content is stored once, so a file of a checkpoint with the bytes of a take's data is the same blob.
+    /// A checkpoint owns its content exactly while it is not reclaimed: after a clean-up of the history its content is in the history archive or gone, and a copy
+    /// that is still in the store is somebody else's. Bring back makes it the owner again.
     /// </summary>
     /// <returns>The data ids; empty for a project without history.</returns>
     /// <exception cref="AmpleException">AMP5606 when a checkpoint cannot be read: nothing is removed on a guess.</exception>
-    public IReadOnlySet<string> HistoryData() => Run(HistoryData);
+    public IReadOnlySet<string> HistoryData() => Run(c => new HashSet<string>(HistoryOwners(c).Keys, StringComparer.Ordinal));
 
-    private HashSet<string> HistoryData(SqliteConnection c)
+    // whether a checkpoint owns the data; the checkpoints in <cleaned> (those a clean-up of the history removes) do not count
+    private bool HistoryOwns(SqliteConnection c, string dataId, IReadOnlySet<string>? cleaned) =>
+        HistoryOwners(c).TryGetValue(dataId, out List<string>? nodes) && (cleaned is null || nodes.Exists(n => !cleaned.Contains(n)));
+
+    // the counter the history raises before a checkpoint is reclaimed or taken back; a history that never did has none
+    private static string OwnersChanged(SqliteConnection c)
     {
         try
         {
-            string stamp = Scalar(c, "SELECT COUNT(*) || ':' || COALESCE(MAX(rowid), 0) FROM h_nodes") as string ?? string.Empty;
+            return Scalar(c, "SELECT value FROM h_state WHERE key = 'owners'") as string ?? "0";
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("no such table", StringComparison.Ordinal))
+        {
+            return "0";
+        }
+    }
+
+    private Dictionary<string, List<string>> HistoryOwners(SqliteConnection c)
+    {
+        bool reading = false;
+        try
+        {
+            // the stamp and the rows in one read: the history changes both in one transaction, so a picture is never kept under a stamp it does not belong to.
+            // BEGIN fails on a connection that has a transaction open already: no caller may wrap Remove (or this) in one
+            Exec(c, null, "BEGIN");
+            reading = true;
+            string stamp = (Scalar(c, "SELECT COUNT(*) || ':' || COALESCE(MAX(rowid), 0) FROM h_nodes") as string) + ":" + OwnersChanged(c);
             lock (PutScope)
             {
-                if (history.Stamp == stamp) return history.Blobs;
+                if (history.Stamp == stamp) return history.Owners;
             }
 
-            HashSet<string> blobs = new(StringComparer.Ordinal);
+            Dictionary<string, List<string>> owners = new(StringComparer.Ordinal);
             using SqliteCommand cmd = c.CreateCommand();
-            cmd.CommandText = "SELECT node_id, files_json FROM h_nodes";
+            cmd.CommandText = "SELECT node_id, files_json FROM h_nodes WHERE reclaimed = 0";
             using SqliteDataReader r = cmd.ExecuteReader();
             while (r.Read())
             {
+                string node = r.GetString(0);
                 try
                 {
                     using JsonDocument files = JsonDocument.Parse(r.GetString(1));
                     foreach (JsonProperty p in files.RootElement.EnumerateObject())
                     {
-                        if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { Length: > 0 } id) blobs.Add(id);
+                        if (p.Value.ValueKind != JsonValueKind.String || p.Value.GetString() is not { Length: > 0 } id) continue;
+                        if (!owners.TryGetValue(id, out List<string>? nodes)) owners[id] = nodes = [];
+                        nodes.Add(node);
                     }
                 }
                 catch (Exception ex) when (ex is JsonException or InvalidOperationException)
                 {
-                    throw new AmpleException("AMP5606", $"The history revision {r.GetString(0)} cannot be read, so the clean-up cannot tell which data it uses. Nothing was removed.");
+                    throw new AmpleException("AMP5606", $"The history revision {node} cannot be read, so the clean-up cannot tell which data it uses. Nothing was removed.");
                 }
             }
 
-            lock (PutScope) history = (stamp, blobs);
-            return blobs;
+            lock (PutScope) history = (stamp, owners);
+            return owners;
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("no such table", StringComparison.Ordinal))
         {
             return [];   // no history yet
+        }
+        finally
+        {
+            if (reading) Exec(c, null, "COMMIT");
         }
     }
 
@@ -980,8 +1118,21 @@ public sealed partial class Takebank
 
     // The one place that decides whether a data file may go, and that removes and marks it. All of it is under the gate, for one file: a commit that starts now waits
     // here and then writes the file again, and the mark cannot land after the one of that commit.
-    private Removal Remove(SqliteConnection c, string dataId, DataUse use, string? archiveFolder, ICollection<string>? removed = null, bool ofHistory = false)
+    private Removal Remove(SqliteConnection c, string dataId, DataUse use, string? archiveFolder, ICollection<string>? removed = null, IReadOnlySet<string>? cleaned = null,
+        int historyWaitMs = HistoryWaitMs)
     {
+        // the order in every path: the lock of the history, the gate, the lock file of the data. A flow that has the first one (the history's own clean-up) keeps it
+        // after a wait in vain the files that follow do not wait again: a clean-up of a thousand files beside a long clean-up of the history is done at once,
+        // with its files left, and not after a thousand waits
+        bool justMissed = Environment.TickCount64 - Volatile.Read(ref historyMissedAt) < HistoryMissedMs;
+        using IDisposable? history = locks is null ? new MemoryStream(0) : global::Ample.Storage.History.HistoryLock.TryTake(root, justMissed ? 0 : historyWaitMs);
+        if (history is null)
+        {
+            // only a wait that was really waited in vain: the segment cache never waits, and its miss says nothing about how long the history is busy
+            if (!justMissed && historyWaitMs > 0) Volatile.Write(ref historyMissedAt, Environment.TickCount64);
+            return Removal.Kept;   // a write or a clean-up of the history is going on: the file waits for the next clean-up
+        }
+
         const string Any = "SELECT 1 FROM take_data WHERE data_id = $id LIMIT 1";
         const string Live = "SELECT 1 FROM take_data td JOIN takes t ON t.take_id = td.take_id WHERE td.data_id = $id AND t.tombstoned = 0 LIMIT 1";
         lock (DataHolds.GateOf(pendingKey))
@@ -989,8 +1140,9 @@ public sealed partial class Takebank
             using IDisposable? alone = DataHolds.TryAlone(pendingKey, locks, dataId);
             if (alone is null || PendingTakes.HasData(pendingKey, dataId)) return Removal.Kept;
             if (Scalar(c, "SELECT 1 FROM segment_blobs WHERE data_id = $id LIMIT 1", ("$id", dataId)) is not null) return Removal.Kept;   // the segment cache frees it
-            // asked now, under the hold, and not from what was read before the clean-up: a checkpoint can land while it runs. The history's own clean-up frees it
-            if (!ofHistory && HistoryData(c).Contains(dataId)) return Removal.Kept;
+            // asked now, under the lock of the history, and not from what was read before the clean-up. Only the history's own clean-up frees what a checkpoint
+            // names, and then only when no checkpoint outside that clean-up names it too
+            if (HistoryOwns(c, dataId, cleaned)) return Removal.Kept;
             if (use != DataUse.None && Scalar(c, use == DataUse.AnyTake ? Any : Live, ("$id", dataId)) is not null) return Removal.Used;
             MoveOrDelete(dataId, archiveFolder);
             removed?.Add(dataId);

@@ -54,7 +54,7 @@ export const DRUM_KITS = ['ample-circuit', '808', '909', 'chip'];
 
 /**
  * One case per feature of a drums block played with a kit made of voices (web/lib/drum-kit-play.mjs): the block's lines besides the kit and the bars. The browser plays
- * each of them sample for sample as the server does. The keys are `drumkit:<kit>:<feature>`.
+ * each of them sample for sample as the server does. The keys are `drumkit:<kit>:<feature>`. ample: the version of the song, when it is not the current one.
  */
 export const DRUM_KIT_FEATURES = {
   grid: { kit: 'ample-circuit', bars: 1, lines: ['pattern "kick:x...x...x..oX... snare:....x.......x..5 hat:xoxoxoxoxoxoxoxo clap:..1.....3......."'] },
@@ -133,6 +133,10 @@ export const DRUM_KIT_FEATURES = {
     blocks: ['drum-voice mid {\n  kit chip\n  voice bell { preset 808-cowbell }\n}', 'drum-voice top {\n  kit synth:mid\n  voice kick { preset 909-kick }\n}'] },
   'kit-inherit-file': { kit: 'synth:base', bars: 1, lines: ['pattern "kick:x...x... snare:....x... cowbell:..x. hat:x.x.x.x."'],
     blocks: ['drum-voice base {\n  kit drums/mine.ampledrum\n  voice hat { preset 808-hat }\n}'] },
+  // a song of ample 3 that names the 909 without a name: the kit of its own version (KitDefaults), wherever it names it
+  'before-balanced': { ample: 3, kit: '909', bars: 1, lines: ['map rim:909/rim', 'pattern "kick:x...x... snare:....x... clap:..x..... hat:x.x.x.x. rim:.x.....x bell:...x..x."'],
+    blocks: ['drum-voice mine {\n  kit 909\n  voice bell { preset 808-cowbell }\n}'],
+    sections: ['voice clap { source 909.clap  gain -2 dB }', 'voice bell { source synth:mine.bell }', 'voice hat { source synth:mine.hat }'] },
   'choke-across-sources': { kit: 'ample-circuit', bars: 1, lines: ['choke open:hat,kick', 'pattern "open:..x...x...x...x. hat:x.x.x.x.x.x.x.x. kick:x......."'],
     sections: ['voice open { source 808.open }', 'voice hat { source chip.hat }'] },
   'kit-inherit-missing': { kit: 'synth:base', bars: 1, lines: ['pattern "kick:x...x...x...x..."'],
@@ -205,7 +209,7 @@ async function render(cli, type, params, signal, work, context = null, ample = C
 
 const base64 = (ch) => Buffer.from(ch.buffer, ch.byteOffset, ch.byteLength).toString('base64');
 
-const drumsSong = (body) => `composition "vec" { ample ${CURRENT_AMPLE}${takes16(CURRENT_AMPLE)}  tempo ${CONFORMANCE_TEMPO}  master-seed 17 }
+const drumsSong = (body, ample = CURRENT_AMPLE) => `composition "vec" { ample ${ample}${takes16(ample)}  tempo ${CONFORMANCE_TEMPO}  master-seed 17 }
 
 ${body}
 master master {
@@ -275,10 +279,10 @@ function jobs(only) {
   }
   // the drums: the built-in patterns, the kits made of voices (the browser renders the song of beat-A and beat-B with them, sample for sample,
   // web/lib/drum-kits.mjs) and one case per feature of a drums block (node tools/gen-dsp-vectors.mjs drumkit:kit-inherit makes that feature only)
-  const drumsCase = (key, picked, body, extra, setup) => ({
+  const drumsCase = (key, picked, body, extra, setup, ample = CURRENT_AMPLE) => ({
     key, store: 'sources', picked,
     async make({ cli, seedOf }, work) {
-      writeFileSync(join(work, 'drums.amplet'), drumsSong(body));
+      writeFileSync(join(work, 'drums.amplet'), drumsSong(body, ample));
       if (setup) cpSync(join(root, 'spec-tests/drum-kit-folders/project'), work, { recursive: true });
       const out = join(work, 'drums.wav');
       await cli(['build', 'drums.amplet', '--block', 'fx', '--out', out, '--spec', join(root, 'spec'), '--docs', join(root, 'docs')], work);
@@ -308,9 +312,9 @@ function jobs(only) {
       const seed = c.lines.find((l) => /^seed [0-9]+$/.test(l))?.slice(5) ?? printed;   // a typed whole seed is the seed of the block
       const params = { tempo: CONFORMANCE_TEMPO };
       for (const line of c.lines) { const at = line.indexOf(' '); params[line.slice(0, at)] = line.slice(at + 1); }
-      return { seed, entry: { kit: c.kit, feature, params, blocks: c.blocks, sections: c.sections, bars: c.bars, seed, sampleRate: wav.sampleRate,
+      return { seed, entry: { kit: c.kit, feature, ...(c.ample ? { ample: c.ample } : {}), params, blocks: c.blocks, sections: c.sections, bars: c.bars, seed, sampleRate: wav.sampleRate,
         frames: wav.channels[0].length, channels: wav.channels.map(base64) } };
-    }, true));
+    }, true, c.ample));
   }
   return list;
 }

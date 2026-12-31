@@ -74,7 +74,7 @@ internal static class CheckCommands
 
             if (!same)
             {
-                File.WriteAllText(path, formatted);
+                Ample.Audio.IO.ProjectText.Write(path, formatted);
             }
 
             output.WriteLine(same ? $"{path}: already formatted" : $"{path}: formatted");
@@ -128,6 +128,13 @@ internal static class CheckCommands
             SpecData migrateSpec = Load(parse.GetValue(root));
             string migrateText = File.ReadAllText(path);
             if (Ample.Language.ComponentRegistry.IsComponentFile(path)) return MigrateComponentFile(output, path, migrateText, migrateSpec, parse.GetValue(write));
+            // also a module file whose module line has a mistake
+            if (Path.GetExtension(path).Equals(Ample.Engine.Modules.ModuleService.Extension, StringComparison.OrdinalIgnoreCase) || ModuleDefinition.Is(migrateText))
+            {
+                output.WriteLine($"{path}: {AmpleMigration.ModuleRefusal}");
+                return 1;
+            }
+
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(ProjectFolderOf(path), new Ample.Audio.IO.SystemClock());
             (IReadOnlyList<ComponentDefinition> imported, _) = modules.ComponentsForEditors(migrateText.Replace("\r\n", "\n", StringComparison.Ordinal), migrateSpec);
             SongMigrationPlan plan;
@@ -192,7 +199,7 @@ internal static class CheckCommands
             }
 
             // a file with CRLF line ends keeps them (the plan works on LF)
-            File.WriteAllText(path, migrateText.Contains("\r\n", StringComparison.Ordinal) ? plan.Text.Replace("\n", "\r\n", StringComparison.Ordinal) : plan.Text);
+            Ample.Audio.IO.ProjectText.Write(path, migrateText.Contains("\r\n", StringComparison.Ordinal) ? plan.Text.Replace("\n", "\r\n", StringComparison.Ordinal) : plan.Text);
             output.WriteLine("Written.");
             return 0;
         });
@@ -233,7 +240,7 @@ internal static class CheckCommands
             return 0;
         }
 
-        File.WriteAllText(path, text.Contains("\r\n", StringComparison.Ordinal) ? plan.Text.Replace("\n", "\r\n", StringComparison.Ordinal) : plan.Text);
+        Ample.Audio.IO.ProjectText.Write(path, text.Contains("\r\n", StringComparison.Ordinal) ? plan.Text.Replace("\n", "\r\n", StringComparison.Ordinal) : plan.Text);
         output.WriteLine("Written.");
         return 0;
     }

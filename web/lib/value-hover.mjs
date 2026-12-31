@@ -11,6 +11,7 @@ import { splitShape } from './automation-shapes.mjs';
 import { callContext } from './note-typed.mjs';
 import { NOTE_SIGNATURES, NOTE_TYPES } from './note-catalog.mjs';
 import { hundredths } from './fixed-math.mjs';
+import { escapesFrom4 } from './quotes.mjs';
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const SPACE = /\s/;
@@ -54,6 +55,7 @@ export function instrumentOf(blocks, templateOf, block) {
 function commentStart(raw) {
   let inString = false;
   for (let k = 0; k < raw.length; k++) {
+    if (escapesFrom4(raw, k, inString)) { k++; continue; }
     if (raw[k] === '"') inString = !inString;
     else if (!inString && raw[k] === '#' && !(k > 0 && LETTER_OR_DIGIT.test(raw[k - 1]))) return k;
   }

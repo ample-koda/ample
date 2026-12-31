@@ -1,0 +1,45 @@
+composition "Old song voice-peaks a3" { ample 3  takes 16  tempo 120  master-seed 2515 }
+
+# Drum voices louder than full scale: in a drum-voice block, in a kit of a drums block, in a kit made of that block, and struck by notes (VoicePeaks).
+
+midi-clip tune at 1 for 1 {
+  notes 1:0:1:36:127 1:1:1:39:110 1:2:1:38:127
+}
+
+drum-voice loud at 1 for 1 {
+  math exact
+  voice kick { preset 909-kick  level 6 dB }
+  voice clap { preset 909-clap  level 12 dB }
+  pattern "kick:x...x...x...x... clap:....x.......x..."
+}
+
+drums kit at 1 for 1 {
+  math exact
+  kit 909 modern
+  pattern "kick:x...x...x...x... snare:....x.......x..."
+}
+
+drums other at 1 for 1 {
+  math exact
+  kit synth:loud
+  pattern "kick:x.......x....... clap:....x.......x..."
+}
+
+drum-voice played at 1 for 1 {
+  math exact
+  kit 909 modern
+  from tune.notes -> notes
+}
+
+mixer mix {
+  from loud.audio -> audio1
+  from kit.audio -> audio2
+  from other.audio -> audio3
+  from played.audio -> audio4
+  gains -9 -9 -9 -9
+}
+
+master master {
+  tail off
+  from mix.audio -> audio
+}

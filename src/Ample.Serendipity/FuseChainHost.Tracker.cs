@@ -215,7 +215,9 @@ public sealed partial class FuseChainHost
     // UI thread: a module, a tracker text or a sample changed on the disk (the editor of a file saves it too): the blocks that play it take it as an edit
     private void TrackerFilesChanged(IReadOnlyCollection<string>? paths)
     {
-        if (!TrackerPlays || voice is not { } v || lastRead is not { } read || session() is not { } current) return;
+        if (voice is not { } v || lastRead is not { } read || session() is not { } current) return;
+        KnowLate(current, v);
+        if (!TrackerPlays) return;
         foreach (string name in liveInstruments)
         {
             if (read.Doc.Blocks.FirstOrDefault(b => b.Name == name) is not { Type: "tracker" } node) continue;

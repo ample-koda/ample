@@ -150,6 +150,7 @@ internal sealed class ModalStream : IRetunableInstrument, IFloatInstrument
         if (playing is not ModalStream old || old == this || old.rate != rate || old.length != length || old.silent != silent || old.floats != floats) return false;
         if (!old.core.Module.SameShape(knobs)) return false;
         core = old.core;
+        while (old.live.TryDequeue(out (int Pitch, int Velocity) note)) core.Module.Live(note.Pitch, note.Velocity);   // keys since its last buffer
         core.Module.Retune(knobs);
         Position = old.Position;
         return true;

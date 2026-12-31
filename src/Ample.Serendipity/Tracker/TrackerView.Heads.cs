@@ -254,6 +254,7 @@ public sealed partial class TrackerView
         int from = 0;
         for (int i = 0; i <= text.Length; i++)
         {
+            // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
             if (i < text.Length && text[i] == '"') quoted = !quoted;
             if (i < text.Length && (quoted || text[i] != sign)) continue;
             string part = text[from..i].Trim();

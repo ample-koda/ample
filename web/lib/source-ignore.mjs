@@ -1,5 +1,6 @@
 // "Ignore this here" of the source editor, what `ample check` prints for a text, and the key of a problem that is hidden for this session. Pure rules, no DOM.
 // The twin of src/Ample.Serendipity/SourceDiagnostics.cs; both are held to spec-tests/twins/source-ignore.json. Lines count from 0 here, as in the language server's answers.
+import { escapesFrom4 } from './quotes.mjs';
 
 const HEADER = /^\S.*\{\s*$/, IGNORE = /^\s*#\s*ample-ignore\s+/;
 
@@ -7,6 +8,7 @@ const HEADER = /^\S.*\{\s*$/, IGNORE = /^\s*#\s*ample-ignore\s+/;
 function commentStart(line) {
   let inString = false;
   for (let k = 0; k < line.length; k++) {
+    if (escapesFrom4(line, k, inString)) { k++; continue; }
     if (line[k] === '"') inString = !inString;
     else if (!inString && line[k] === '#' && !(k > 0 && /[\p{L}\p{Nd}]/u.test(line[k - 1]))) return k;
   }

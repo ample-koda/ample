@@ -22,7 +22,8 @@ export function partsProblem(parts, flows = false) {
 }
 
 const finish = (parts, flows) => { const problem = partsProblem(parts, flows); return problem ? { problem } : { parts: [...parts].sort((a, b) => a.at - b.at) }; };
-const copy = (parts) => parts.map((p) => ({ at: p.at, length: p.length, name: p.name || '' }));
+// `clip` (which clip of the block it is) goes along where the parts have one
+const copy = (parts) => parts.map((p) => ({ at: p.at, length: p.length, name: p.name || '', ...(p.clip === undefined ? {} : { clip: p.clip }) }));
 
 /** { parts } or { problem }. The new place of part `index` (the first bar). */
 export function movePart(parts, index, at, flows = false) { const next = copy(parts); next[index].at = at; return finish(next, flows); }
@@ -56,3 +57,10 @@ export function removePart(parts, index, flows = false) { return parts.length <=
 
 /** The first bar of the grid at a pixel position, for a timeline with `bw` pixels per bar. */
 export const barAt = (x, bw) => Math.floor(x / bw) + 1;
+
+/**
+ * A part as clip.arrange wants it. A clip on another bar was moved and takes its notes along; one whose left edge was dragged (`edge`) only hides or shows bars.
+ * @param {{clip: number, at: number, length: number}} p the part, with which clip it is
+ * @param {{at: number}[]} before the parts as they were
+ */
+export const clipWish = (p, before, edge = false) => ({ clip: p.clip, at: p.at, bars: Number(p.length), ...(!edge && before[p.clip]?.at !== p.at ? { moved: true } : {}) });

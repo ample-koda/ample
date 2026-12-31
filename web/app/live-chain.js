@@ -9,6 +9,7 @@ import { failedAlready } from '../lib/chain-start-guard.mjs';
 import { liveAudioContext } from './live-play.js';
 import { playbackOutput } from './playback-volume.js';
 import { flat, S, subscribe, subscribeSelection } from './store.js';
+import { placedBlocks } from './placed-blocks.js';
 import { blockSectionsAsRead } from '../lib/synth-editing.mjs';
 import { readReverb } from '../lib/effect-sections.mjs';
 import { setExternalPlayer, stop as stopPlayer } from './player.js';
@@ -19,7 +20,7 @@ import { mixerGraph, regionMergeGraph, sendGraph } from '../lib/live-mixer.mjs';
 import { getToken } from './api.js';
 import { padChannels } from '../lib/live-pad.mjs';
 import { matchGain, voiceOf } from '../lib/talkbox-stream.mjs';
-import { localInfo, renderLocal, toAudio, toBuffer, drumVoicePlan, notesOf, liveFirstBar, liveBars, songBars, setLiveWindow } from './live-local.js';
+import { localInfo, renderLocal, toAudio, toBuffer, drumVoicePlan, notesOf, liveFirstBar, liveBars, songBars, setLiveWindow, liveWindow } from './live-local.js';
 import { barAt, songSeconds } from '../lib/live-bars.mjs';
 import { createDrumVoice } from './live-drums.js';
 import { LiveTrackers } from './live-tracker.js';
@@ -27,7 +28,7 @@ import { notesAreElsewhere, sourceOfBlock, trackerState } from './tracker-source
 import { latencyReport } from '../lib/chain-latency.mjs';
 import { outputLatency, getContext } from '../lib/audio-engine.mjs';
 import { barBeats } from '../lib/meter.mjs';
-import { blockOrigin, isArranged } from '../lib/range-take.mjs';
+import { blockOrigin, isArranged, laysOnFirstFrames, readsKeyElsewhere } from '../lib/range-take.mjs';
 import { songChanges, songPlaces } from './song-time.js';
 import { playedParams } from '../lib/ample-steps.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
@@ -92,11 +93,22 @@ const paramsOf = (id) => withFreeverb(id, withEnsemble(id, withNectar(id, played
 /** A volume gain written as auto(...) / fadein(...) / fadeout(...) is a number at the loop position (the server applies the curve per sample; the live graph follows it every 40 ms). */
 const withAuto = (id, params, s = session) => {
   if (!s || flat().nodes.find((n) => n.id === id)?.tpl !== 'volume' || !isAutomation(params.gain)) return params;
-  const db = gainAtSeconds(params.gain, s.t0 === undefined ? 0 : songSecondsAt(s, Math.max(0, loopPosition(s, s.context.currentTime))), barSeconds(s));
+  const at = s.t0 === undefined ? 0 : songSecondsAt(s, Math.max(0, loopPosition(s, s.context.currentTime)));
+  const db = gainAtSeconds(params.gain, Math.max(0, at - secondsBefore(s, id)), barSeconds(s));
   return db === null ? params : { ...params, gain: `${Math.round(Math.max(-60, db) * 10) / 10} dB` };
 };
 const takeOf = (id) => S.build?.takes?.[id];
-const planNow = (target) => planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf, songVersion: songVersion(S.doc?.project), mapped: songChanges() });
+/** The bar of the song a block counts its own time from: 1 behind a mixer, a bus or the master. */
+const originNow = (id) => { const blocks = placedBlocks(); return isArranged(blocks, id) ? 1 : blockOrigin(blocks, id); };
+/** The seconds of the song before a block begins to count its own time. */
+const secondsBefore = (s, id) => (songChanges() ? songPlaces().secondsAt(originNow(id)) : (originNow(id) - 1) * barSeconds(s));
+// an instrument is made here from the first frame of its key, and a crossfade or a vocoder from the first frames of both: one that hears a sound that begins elsewhere plays its built take.
+// An effect hears the key at its place in the chain
+const onFirstFrames = (id) => laysOnFirstFrames(placedBlocks(), id, flat().links)
+  || (['synth', 'modal', 'macro', 'crossfade', 'vocoder'].includes(nodeOf(id)?.tpl) && readsKeyElsewhere(placedBlocks(), id, flat().links));
+const planNow = (target) => planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf,
+  songVersion: songVersion(S.doc?.project), mapped: songChanges(), onFirstFrames,
+});
 // the take of a local block (a synth 2.0 plays it only when its twin refuses) is not part of it: a rebuild of that block does not restart the chain
 // the level each talkbox gives its whole voice (TalkBox.MatchGain), when its modulator is a take the chain has whole; a voice that is made live is estimated
 function voiceGains(plan, buffers) {
@@ -110,7 +122,9 @@ function voiceGains(plan, buffers) {
   return gains;
 }
 
-const signatureOf = (plan) => JSON.stringify([plan.items.map((i) => [i.id, i.kind, i.kind === 'local' ? '' : i.take || '', i.role || '', i.inputs, i.midi || null, i.key || null]), songOf(plan)]);
+// a built sound has its place in the song from its block: a clip that moves keeps the take
+const signatureOf = (plan) => JSON.stringify([plan.items.map((i) => [i.id, i.kind, i.kind === 'local' ? '' : i.take || '', i.role || '', i.inputs, i.midi || null, i.key || null,
+  i.kind === 'source' ? liveWindow(baseId(i.id)).lead : 0]), songOf(plan)]);
 // a built sound is another take when a later tempo or meter moves; what is made here says it itself, because the loop then has another length
 const songOf = (plan) => {
   if (!songChanges() || !plan.items.some((i) => i.kind === 'local')) return null;
@@ -388,6 +402,7 @@ const effective = (id, s = session) => withFreeverb(baseId(id),
 /** What a local block depends on: its parameters, the notes and transforms feeding it, and the blocks it works on. */
 const localKey = (item, s = session) => JSON.stringify([
   liveFirstBar(),
+  liveWindow(baseId(item.id)), nodeOf(baseId(item.id))?.parts ?? null,
   effective(item.id, s),
   item.midi ? [effective(item.midi.clip, s), item.midi.transforms.map((t) => effective(t.id, s))] : null,
   item.inputs.map((i) => s?.localKeys.get(i.from) || ''),
@@ -431,17 +446,19 @@ const rawSource = (item) => decodedInput(`chain:${item.take}${item.role ? `:${it
 function windowBuffer(context, buffer, block) {
   const first = liveFirstBar();
   if (songChanges()) return mappedWindow(context, buffer, block, first);
-  if (first <= 1) return buffer;
-  const per = Math.floor(barBeats() * 60 * buffer.sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000)), from = (first - 1) * per, length = Math.min(liveBars() * per, buffer.length - from);
-  const out = context.createBuffer(buffer.numberOfChannels, Math.max(1, length), buffer.sampleRate);
-  if (length > 0) for (let c = 0; c < buffer.numberOfChannels; c++) out.copyToChannel(buffer.getChannelData(c).subarray(from, from + length), c);
+  // a take begins at the bar of its block: a block that begins later is put there, as the mixer of the build does
+  const own = liveWindow(block);
+  if (first <= 1 && !own.lead) return buffer;
+  const per = Math.floor(barBeats() * 60 * buffer.sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000)), from = (own.firstBar - 1) * per, before = own.lead * per;
+  const length = Math.min(own.bars * per, buffer.length - from), out = context.createBuffer(buffer.numberOfChannels, Math.max(1, before + Math.max(0, length)), buffer.sampleRate);
+  if (length > 0) for (let c = 0; c < buffer.numberOfChannels; c++) out.copyToChannel(buffer.getChannelData(c).subarray(from, from + length), c, before);
   return out;
 }
 
 // in a song with later tempos a take is placed by the clock: it starts at the bar of its block, and the window at its own
 function mappedWindow(context, buffer, block, first) {
   const places = songPlaces(), rate = buffer.sampleRate, window = places.secondsAt(first), end = places.secondsAt(first + liveBars());
-  const origin = isArranged(S.doc?.blocks || [], block) ? 1 : blockOrigin(S.doc?.blocks || [], block);
+  const origin = originNow(block);
   const from = Math.round((window - places.secondsAt(origin)) * rate);   // below 0: the block starts after the window does
   const length = Math.max(1, Math.min(Math.round((end - window) * rate), buffer.length - from));
   if (from === 0 && length >= buffer.length) return buffer;
@@ -490,6 +507,12 @@ export function stepWindow(direction) {
   if (setLiveWindow(liveFirstBar() + direction * (loopBars() || Math.max(1, Math.floor(liveBars() / 2))))) moveWindow(s);
 }
 
+/** The clock of an effect: behind a block that begins later its curves and its sweep count from the first bar of that block, as in the build (ownWindow). */
+function clockOf(clock, id) {
+  const { origin } = liveWindow(id);
+  return origin > 1 ? { ...clock, firstBar: () => liveFirstBar() - origin + 1 } : clock;
+}
+
 /**
  * The sound of the chain up to an effect or a mixer, rendered once (offline, from the start of the loop, after a lead-in so tails and smoothing have settled): what a buffer block that
  * comes after it works on. The knobs of those blocks are read as they are now (issue 73).
@@ -528,12 +551,12 @@ async function renderUpstream(s, id) {
         input.connect(gates.into); gates.from.connect(out); into = gates.into; from = gates.from;
         gates.node.start(0, (seconds - (lead % seconds)) % seconds);
       }
-      const graph = liveEffectGraph(offline, into, from, item.tpl, params, s.tempo, s.impulses.get(item.id), clock, versionOf(item.id));
+      const graph = liveEffectGraph(offline, into, from, item.tpl, params, s.tempo, s.impulses.get(item.id), clockOf(clock, item.id), versionOf(item.id));
       if (item.key && graph.keyInput) { outs.get(item.key)?.connect(graph.keyInput); graph.setKey(true); }
       if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
     } else {
       const lanes = Math.max(4, ...item.inputs.map((i) => i.lane + 1));
-      const mixer = item.tpl === 'region-merge' ? regionMergeGraph(offline) : item.tpl === 'send' ? sendGraph(offline, lanes, curves)
+      const mixer = item.tpl === 'region-merge' ? regionMergeGraph(offline) : item.tpl === 'send' ? sendGraph(offline, lanes, { ...curves, clock: clockOf(clock, item.id) })
         : mixerGraph(offline, lanes, { bus: item.tpl === 'bus', ...curves });
       for (const link of item.inputs) outs.get(link.from)?.connect(mixer.lanes[link.lane]);
       mixer.output.connect(out);
@@ -570,7 +593,7 @@ export async function chainClipBuffer(target) {
 
 /** The blocks a Fuse chain starts from that have no built take yet (empty when it can play), or null when the chain cannot be planned for another reason. */
 export function chainMissingSources(target) {
-  const plan = planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf: (id) => takeOf(id) || 'unbuilt', songVersion: songVersion(S.doc?.project) });
+  const plan = planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf: (id) => takeOf(id) || 'unbuilt', songVersion: songVersion(S.doc?.project), onFirstFrames });
   if (!plan.ok) return null;
   return [...new Set(plan.items.filter((i) => i.kind === 'source' && i.take === 'unbuilt').map((i) => baseId(i.id)))];
 }
@@ -588,7 +611,7 @@ async function makeLocal(s, item) {
   return synth2OrTake({
     block: item.id, take: takeOf(item.id) || item.take, signal,
     render: () => renderLocal(item, { paramsOf, inputs, context: s.context, signal }),
-    loadTake: async (take) => toAudio(windowBuffer(s.context, await rawSource({ take }))),
+    loadTake: async (take) => toAudio(windowBuffer(s.context, await rawSource({ take }), baseId(item.id))),
   });
 }
 
@@ -623,7 +646,7 @@ async function addTracker(s, item, buffers) {
   } catch (error) {
     if (s.stop?.signal.aborted || !item.take) throw error;
     toast(`${item.base} plays its built sound: ${error.message}`);
-    buffers.set(item.id, windowBuffer(context, await rawSource({ take: item.take, ...(item.port === 'mix' ? {} : { role: item.port }) })));
+    buffers.set(item.id, windowBuffer(context, await rawSource({ take: item.take, ...(item.port === 'mix' ? {} : { role: item.port }) }), item.base));
     (s.trackerTakes ||= new Set()).add(item.id);
   }
   if (s.trackers.has(item.base)) buffers.set(item.id, context.createBuffer(1, Math.max(1, Math.round(windowSeconds(s) * context.sampleRate)), context.sampleRate));   // only its length
@@ -638,7 +661,7 @@ function playTrackerTake(s, item) {
   if (!take) return;   // it changed and is not built yet: the old build plays on
   rawSource({ take, ...(item.port === 'mix' ? {} : { role: item.port }) }).then((sound) => {
     if (session !== s || takeOf(item.base) !== take) return;
-    s.buffers.set(item.id, padded(s.context, windowBuffer(s.context, sound), s.loop)); s.localKeys.set(item.id, key);
+    s.buffers.set(item.id, padded(s.context, windowBuffer(s.context, sound, item.base), s.loop)); s.localKeys.set(item.id, key);
     swap(s, item.id, s.buffers.get(item.id));
   }).catch((error) => { if (session === s) toast(error.message); });
 }
@@ -792,13 +815,13 @@ function build(s) {
         input.connect(gates.into); gates.from.connect(out); into = gates.into; from = gates.from;
         s.sources.push(gates.node); s.tracked.add(gates.node); s.disposables.push(gates.node, gates.into, gates.from);
       }
-      const graph = liveEffectGraph(context, into, from, item.tpl, paramsOf(item.id), s.tempo, s.impulses.get(item.id), clock, versionOf(item.id));
+      const graph = liveEffectGraph(context, into, from, item.tpl, paramsOf(item.id), s.tempo, s.impulses.get(item.id), clockOf(clock, item.id), versionOf(item.id));
       if (item.key && graph.keyInput) { outs.get(item.key).connect(graph.keyInput); graph.setKey(true); }   // sidechain: the key take drives the detector
       if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
       s.built.set(item.id, { kind: 'effect', graph });
     } else {
       const lanes = Math.max(4, ...item.inputs.map((i) => i.lane + 1)), mixer = item.tpl === 'region-merge' ? regionMergeGraph(context) : item.tpl === 'send'
-        ? sendGraph(context, lanes, curves) : mixerGraph(context, lanes, { bus: item.tpl === 'bus', ...curves });
+        ? sendGraph(context, lanes, { ...curves, clock: clockOf(clock, item.id) }) : mixerGraph(context, lanes, { bus: item.tpl === 'bus', ...curves });
       for (const link of item.inputs) outs.get(link.from).connect(mixer.lanes[link.lane]);
       mixer.output.connect(out);
       if (mixer.sendOutput) { const sendOut = context.createGain(); s.disposables.push(sendOut); mixer.sendOutput.connect(sendOut); outs.set(`${item.id}:send`, sendOut); }   // the second output of a send
@@ -965,10 +988,12 @@ function startControls(s) {
   const tick = () => {
     if (session !== s || s.starting) return;
     const byId = new Map(flat().nodes.map((n) => [n.id, { id: n.id, tpl: n.tpl, params: effective(n.id) }]));
-    const bar = songBarAt(s, loopPosition(s, s.context.currentTime));   // the window of a long song starts at its first bar
+    const position = loopPosition(s, s.context.currentTime), bar = songBarAt(s, position), seconds = songSecondsAt(s, position);   // the window of a long song starts at its first bar
     let changed = false;
     for (const control of s.controls) {
-      const level = chainLevel(control.chain, byId, bar, followAt, control.out, songSecondsAt(s, loopPosition(s, s.context.currentTime)));
+      // a control steers a block from its own first bar on, as in the build: for one that begins later that is where it begins
+      const own = Math.max(1, bar - originNow(control.target) + 1), after = Math.max(0, seconds - secondsBefore(s, control.target));
+      const level = chainLevel(control.chain, byId, own, followAt, control.out, after);
       const text = level === null ? null : controlledValue(byId.get(control.target)?.tpl, control.param, level, chainTyped(control.chain, byId));
       if (text === null || s.override.get(control.target)?.[control.param] === text) continue;
       s.override.set(control.target, { ...(s.override.get(control.target) || {}), [control.param]: text }); changed = true;

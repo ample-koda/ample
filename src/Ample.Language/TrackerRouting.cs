@@ -497,6 +497,7 @@ public sealed class TrackerRouting
             bool quoted = false;
             for (int i = 0; i <= text.Length; i++)
             {
+                // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
                 if (i < text.Length && text[i] == '"') quoted = !quoted;
                 if (i < text.Length && (quoted || (text[i] != at && !(at == ' ' && text[i] == '\t')))) continue;
                 pieces.Add(text[start..i].Trim());

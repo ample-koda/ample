@@ -35,6 +35,23 @@ public sealed class RollBakeTests
     }
 
     [Theory]
+    [InlineData("melody \"c4:4 e4:4 g4:4\"", 3)]
+    [InlineData("chords C Am F", 9)]
+    public void A_clip_that_hides_bars_shows_what_is_heard_and_writes_out_all_of_its_notes(string line, int all)
+    {
+        string song = "composition \"t\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip tune at 1 for 2 {\n  offset -1bars\n  " + line + "\n}\n";
+        string[] shown = RollTarget.Resolve(Parse(song), "tune", null).WrittenNotes!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(all / 3 * 2, shown.Length);
+        (string? text, string? error) = RollBake.WriteOut(song, Spec, "tune", out int count);
+        Assert.Null(error);
+        Assert.Equal(all, count);
+        AmpleDocument after = Parse(text!);
+        Assert.DoesNotContain(after.Diagnostics, d => d.Severity == Severity.Error);
+        Assert.Equal(1, ClipWindow.Hidden(Block(after, "tune")));   // the word stays, so the hidden bar can come back
+        Assert.Equal(shown, ClipWindow.Seen(after.Project, Block(after, "tune"))!.Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Theory]
     [InlineData("tune", "melody")]
     [InlineData("harmony", "chords")]
     public void A_written_clip_is_written_out_as_the_notes_the_roll_shows_and_its_line_goes(string clip, string line)

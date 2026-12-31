@@ -384,7 +384,7 @@ public sealed class OneLineBlockTests
             Assert.True(done(after), after.Text);
         }
 
-        Check(d => Edits.RenameBlock(d, "lead", "top"), d => d.Blocks[0].Name == "top" && d.Blocks[1].Froms[0].Block == "top");
+        Check(d => Edits.RenameBlock(d, "lead", "top", Corpus.Spec), d => d.Blocks[0].Name == "top" && d.Blocks[1].Froms[0].Block == "top");
         Check(d => Edits.SetParts(d, "lead", [new Part(2, 4, string.Empty)]), d => d.Blocks[0].Parts.Single().At == 2);
         Check(d => Edits.AddFlag(d, "lead", "disabled"), d => d.Blocks[0].Flags.Contains("disabled"));
         Check(d => Edits.Disconnect(d, "out", d.Blocks[1].Froms[0].Input), d => d.Blocks[1].Froms.Count == 0 && d.Blocks[1].Parameters.Count == 1);

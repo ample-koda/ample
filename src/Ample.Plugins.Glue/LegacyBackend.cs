@@ -133,6 +133,8 @@ internal sealed unsafe class LegacyBackend : IBackend
 
     public void SetParam(string key, double value) => pending.Set(key, value);
 
+    public void DropWaiting() => pending.Take();
+
     public IReadOnlyList<(string Key, double Value)> Values()
     {
         var get = (delegate* unmanaged[Cdecl]<Effect*, int, float>)effect->GetParameter;

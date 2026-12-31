@@ -10,7 +10,7 @@ namespace Ample.Serendipity.Tests;
 /// The blocks that play their input in another order (reverse, rewind, chop, trim, a cut that loops) in the live tree, against the take of the build: from the start, after a
 /// jump, in the second lap, with live effects before them, and with a knob that is turned under them while they play.
 /// </summary>
-public sealed class TimeSourceTests : IAsyncLifetime
+public sealed class TimeSourceTests(Xunit.Abstractions.ITestOutputHelper output) : IAsyncLifetime
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "ample-time-" + Guid.NewGuid().ToString("N"));
     private StudioSession? session;
@@ -302,29 +302,139 @@ public sealed class TimeSourceTests : IAsyncLifetime
         Assert.True(FuseBranch.Heavy(bare));
     }
 
-    [Fact]
-    public void What_a_late_worker_left_silent_is_played_again_and_not_kept_for_the_next_lap()
+    // Pins: a page that was late twice was kept for good. Nothing asked it again, so nothing counted it either: it was silent in every lap, also when the worker was in time by then
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_a_late_worker_left_silent_is_played_again_and_not_kept_for_the_next_lap(bool wholeLap)
     {
         // the ring under the block gives silence when its worker is too late; the pages are kept, so that gap would be heard in every lap
-        Level late = new(500) { Asleep = TimeSpan.FromMilliseconds(600) };
+        Level late = new(500) { Asleep = TimeSpan.FromDays(1) };   // until a gap was counted, or for the whole first lap
         AheadInput ring = new(PulseProject.Outer("late", new SwapInput(new FuseChainVoice(late, [])), mono: false), FuseWorkers.ForStudio!);
         TimeSource source = Turned(new FuseChainVoice(ring, []));
-        bool waiting = FuseWorkers.BeginWait(patienceMs: 100);
+        bool waiting = FuseWorkers.BeginWait(patienceMs: 20);
         try
         {
             int[] got = new int[2 * 512];
-            for (int lap = 0; lap < 2; lap++)
+            for (int lap = 0; lap < 3; lap++)
             {
                 for (int at = 0; at < 200_000;)
                 {
                     int n = source.Pull(got, 512);
                     Assert.True(n > 0);
-                    if (lap == 1) Assert.All(got[..(n * 2)], s => Assert.Equal(500, s));
+                    bool silent = got.AsSpan(0, n * 2).Contains(0);
+                    if (silent) Assert.True(Gaps() > 0, $"a silence that nothing counted, lap {lap}, frame {at}");
+                    if (lap > (wholeLap ? 1 : 0)) Assert.True(!got.AsSpan(0, n * 2).ContainsAnyExcept(500), $"silent, or the edge of a silence, in lap {lap} at frame {at}; {Gaps()} counted");
+                    if (Gaps() > 0 && !wholeLap) InTimeAgain();
                     at += n;
                 }
+
+                InTimeAgain();
             }
 
-            Assert.True(ring.Rings[0]!.Underruns > 0, "the worker was not late, so nothing was tried");
+            Assert.True(Gaps() > 0, "the worker was not late, so nothing was tried");
+        }
+        finally
+        {
+            FuseWorkers.EndWait(waiting);
+            source.RetireAll();
+        }
+
+        // the worker plays, and from here on this thread waits long enough for a busy machine
+        void InTimeAgain()
+        {
+            if (late.Asleep == TimeSpan.Zero) return;
+            late.Asleep = TimeSpan.Zero;
+            FuseWorkers.EndWait(waiting);
+            waiting = FuseWorkers.BeginWait(patienceMs: 5000);
+        }
+
+        long Gaps() => ring.Rings[0]!.Underruns + ring.Rings[0]!.SeekGaps;
+    }
+
+    // One place of the sound is late every time the chain comes there. Only that page may be heard wrong, and it is asked a few times in a lap and not all the time
+    [Fact]
+    public void A_page_that_is_late_in_every_lap_leaves_the_others_whole()
+    {
+        const int Page = PagedChain.PageFrames, Late = 5;
+        LateAt late = new(Late * Page, (Late + 1) * Page);
+        AheadInput ring = new(PulseProject.Outer("late", new SwapInput(new FuseChainVoice(late, [])), mono: false), FuseWorkers.ForStudio!);
+        late.Gaps = () => ring.Rings[0]!.Underruns + ring.Rings[0]!.SeekGaps;
+        TimeSource source = Turned(new FuseChainVoice(ring, []));
+        bool waiting = FuseWorkers.BeginWait(patienceMs: 250);
+        try
+        {
+            int[] got = new int[2 * 512];
+            for (int lap = 0; lap < 4; lap++)
+            {
+                (long before, int silent) = (late.Gaps(), 0);
+                for (int at = 0; at < 200_000;)
+                {
+                    int n = source.Pull(got, 512);
+                    Assert.True(n > 0);
+                    for (int f = 0; f < n; f++)
+                    {
+                        long place = 199_999 - (at + f);   // backwards
+                        if (place / Page == Late) silent += got[2 * f] == 0 ? 1 : 0;
+                        else Assert.True(got[2 * f] == 500, $"lap {lap}, frame {place} of the sound is {got[2 * f]}; {late.Gaps()} counted");
+                    }
+
+                    at += n;
+                }
+
+                long counted = late.Gaps() - before;
+                output.WriteLine($"lap {lap}: {silent} silent frames, {counted} counted");
+                Assert.InRange(counted, lap == 0 ? 1 : 0, 24);   // the page, and the ones beside it whose first or last frames lie in it, each a few times
+            }
+        }
+        finally
+        {
+            FuseWorkers.EndWait(waiting);
+            source.RetireAll();
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, true, 0, 1, true)]   // marked for a gap before its first frame, whole itself
+    [InlineData(true, false, true, 1, 1, false)]
+    [InlineData(true, false, true, 2, 1, false)]
+    [InlineData(true, false, false, 0, 0, true)]   // no gap at all, and it was made again in the run of another page
+    [InlineData(false, false, true, 0, 1, false)]   // an edit came between them
+    [InlineData(true, true, true, 0, 1, false)]   // a count was behind: kept, it would be asked again at every look
+    [InlineData(true, true, false, 0, 1, false)]
+    public void Which_page_stays_after_a_try_with_a_gap(bool sameValues, bool loose, bool gap, long missed, long missedNow, bool stays) =>
+        Assert.Equal(stays, PagedChain.Stays(sameValues, loose, gap, missed, missedNow));
+
+    // Pins: a page that was marked for a gap before its first frame, and is whole itself, was replaced by a later try with a real silence in it.
+    // No pool: this thread plays all of it, so the order is the same every time. The page before is late twice and kept, its run goes on and marks the last page, which is whole;
+    // every later try of the last page is late inside it
+    [Fact]
+    public void A_whole_page_is_not_replaced_by_a_try_with_a_silence()
+    {
+        const int Last = 12 * PagedChain.PageFrames;
+        using FuseWorkers none = new(0);
+        LateTries late = new(before: Last - 8000, inside: Last + 2000);
+        AheadInput ring = new(PulseProject.Outer("late", new SwapInput(new FuseChainVoice(late, [])), mono: false), none);
+        late.Gaps = () => ring.Rings[0]!.Underruns + ring.Rings[0]!.SeekGaps;
+        TimeSource source = Turned(new FuseChainVoice(ring, []));
+        bool waiting = FuseWorkers.BeginWait(patienceMs: 20);
+        try
+        {
+            int[] got = new int[2 * 512];
+            for (int at = 0; at < 600_000;)
+            {
+                int n = source.Pull(got, 512);
+                Assert.True(n > 0);
+                for (int f = 0; f < n; f++)
+                {
+                    int place = 199_999 - ((at + f) % 200_000);   // backwards
+                    if (place >= Last) Assert.True(got[2 * f] == 500, $"frame {place} is {got[2 * f]} in lap {at / 200_000}; {late.Gaps()} counted, late in the page {late.Inside} times");
+                }
+
+                at += n;
+            }
+
+            Assert.True(late.Inside > 0, $"no try was late inside the page, so nothing was tried; {late.Gaps()} counted");
         }
         finally
         {
@@ -387,6 +497,51 @@ public sealed class TimeSourceTests : IAsyncLifetime
     }
 
     private static (string, IStreamingEffect, BlockMeter) Nothing() => ("nothing", new Remembers(() => { }), new BlockMeter());
+
+    // Pins: the silence of a chain that threw is no miss of the machine, and the page kept it for every lap; it is made once more
+    [Fact]
+    public void A_page_in_which_the_chain_threw_is_made_once_more()
+    {
+        ThrowsOnce effect = new();
+        AheadInput ring = new(new FuseChainVoice(new Level(500), [("throws once", effect, new BlockMeter())]), FuseWorkers.ForStudio!);
+        PagedChain pages = new(new FuseChainVoice(ring, []), 200_000, 0, floats: false);
+        bool waiting = FuseWorkers.BeginWait(patienceMs: 5000);
+        try
+        {
+            for (int i = 0; i < 100 && !pages.Fresh(0); i++) pages.Work(0, 2 * PagedChain.PageFrames);
+            Assert.True(pages.Fresh(0), "the page was never made");
+            Assert.True(effect.Threw);
+            for (long frame = 0; frame < PagedChain.PageFrames; frame += 64) Assert.NotEqual(0, pages.At(0, frame));
+            Assert.Equal(0, ring.Rings.Sum(r => r!.Underruns));   // and the digits stay as they are
+        }
+        finally
+        {
+            FuseWorkers.EndWait(waiting);
+            ring.RetireAll();
+        }
+    }
+
+    private sealed class ThrowsOnce : IStreamingEffect
+    {
+        private int calls;
+
+        public string BlockType => "throws once";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public bool Threw => Volatile.Read(ref calls) >= 2;
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            if (Interlocked.Increment(ref calls) == 2) throw new InvalidOperationException("this effect fails once");
+        }
+
+        public void Reset()
+        {
+        }
+    }
 
     // Pins: after a turn of a knob the reader went over to the page that was made again, also when that one had a gap and was to be made once more
     [Fact]
@@ -666,7 +821,8 @@ public sealed class TimeSourceTests : IAsyncLifetime
                 {
                     sounds |= got[2 * f] != StandIn;
                     if (!sounds && at + f < silentUntil) continue;
-                    Assert.True(got[2 * f] == SlowToMove.ValueAt(place(at + f)), $"frame {at + f} is {got[2 * f]}, not {SlowToMove.ValueAt(place(at + f))}");
+                    int want = SlowToMove.ValueAt(place(at + f));
+                    if (got[2 * f] != want) Wrong($"frame {at + f} is {got[2 * f]}, not {want}");
                 }
 
                 at += n;
@@ -676,6 +832,15 @@ public sealed class TimeSourceTests : IAsyncLifetime
         {
             FuseWorkers.EndWait(waiting);
             source.RetireAll();
+        }
+
+        // what the rings counted, to read a red by. Underruns alone do not say that the machine was late: a ring that is read while one under it is still being moved counts the
+        // same. So nothing is tried again here: that made this test green on the fault it is for. HeldRingTests shows what a late worker does
+        void Wrong(string what)
+        {
+            IReadOnlyList<FuseBranch> rings = new FuseChainVoice(source, []).Branches(throughSwaps: true);
+            (long late, long gaps, long faults) = (rings.Sum(r => r.Underruns), rings.Sum(r => r.SeekGaps), rings.Sum(r => r.Faults));
+            Assert.Fail($"{what}; {rings.Count} rings, {late} underruns, {gaps} gaps after a seek, {faults} faults");
         }
     }
 
@@ -894,6 +1059,108 @@ public sealed class TimeSourceTests : IAsyncLifetime
         }
 
         return result;
+    }
+
+    // it has nothing each time it comes to a place, until whoever reads it has counted a gap: late by the count and not by a clock
+    private sealed class LateAt(long from, long to) : IFuseInput
+    {
+        private long frame;
+        private long since = -1;   // the gaps at the moment it came there
+
+        public Func<long> Gaps { get; set; } = () => 0;
+
+        public int Channels => 2;
+
+        public TakeStream? FirstTake => null;
+
+        public int SampleRate => 44100;
+
+        public int Contiguous()
+        {
+            if (frame < from) return (int)Math.Min(4096, from - frame);
+            if (frame >= to) return 4096;
+            if (since < 0) since = Gaps();
+            return Gaps() > since ? 4096 : 0;
+        }
+
+        public long NextFrame() => frame;
+
+        public int Pull(Span<int> into, int frames)
+        {
+            int n = Math.Min(frames, Contiguous());
+            into[..(n * 2)].Fill(500);
+            frame += n;
+            if (frame >= to) since = -1;
+            return n;
+        }
+
+        public void ReadyNow()
+        {
+        }
+
+        public void RetireAll()
+        {
+        }
+
+        public void SeekTo(long place) => (frame, since) = (place, -1);
+    }
+
+    // late at a place before the page the first two times, and inside the page every time but the first; each time until a gap was counted
+    private sealed class LateTries(long before, long inside) : IFuseInput
+    {
+        private long frame;
+        private long since = -1;   // the gaps when it began to wait, or -1
+        private int early;   // how often it was late before the page
+        private bool passed;   // the first time through the page
+        private bool done;   // it waited at this place already
+        private int insides;
+
+        public int Inside => Volatile.Read(ref insides);
+
+        public Func<long> Gaps { get; set; } = () => 0;
+
+        public int Channels => 2;
+
+        public TakeStream? FirstTake => null;
+
+        public int SampleRate => 44100;
+
+        public int Contiguous()
+        {
+            bool waits = !done && ((frame == before && early < 2) || (frame == inside && passed));
+            if (waits)
+            {
+                if (since < 0) since = Gaps();
+                if (Gaps() <= since) return 0;
+                (since, done) = (-1, true);
+                if (frame == before) early++;
+                else Interlocked.Increment(ref insides);
+            }
+
+            return (int)Math.Min(4096, frame < before ? before - frame : frame < inside ? inside - frame : 4096);
+        }
+
+        public long NextFrame() => frame;
+
+        public int Pull(Span<int> into, int frames)
+        {
+            int n = Math.Min(frames, Contiguous());
+            into[..(n * 2)].Fill(500);
+            if (n > 0 && frame == inside) passed = true;
+            if (n > 0) done = false;
+            frame += n;
+            return n;
+        }
+
+        public void ReadyNow()
+        {
+        }
+
+        public void RetireAll()
+        {
+        }
+
+        public void SeekTo(long place) => (frame, since, done) = (place, -1, false);
     }
 
     private sealed class Level(int value) : IFuseInput

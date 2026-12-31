@@ -80,13 +80,13 @@ public sealed class SourceControlWizardTests
         SourceControlWizard one = new(Model(new AmpleSourceControl()));
         one.Show();
         Assert.Empty(All<RadioButton>(one));
-        Assert.Contains("System: AMPLE history", Texts(one));
+        Assert.Contains("System: AMPLE Flux", Texts(one));
         Assert.DoesNotContain(Texts(one), t => t.Contains("git", StringComparison.OrdinalIgnoreCase));
         one.Close();
         SourceControlWizardModel model = Model(new AmpleSourceControl(), new FakeSourceControl());
         SourceControlWizard two = new(model);
         two.Show();
-        Assert.Equal(["AMPLE history", "Fake system"], All<RadioButton>(two).Select(r => (string)r.Content));
+        Assert.Equal(["AMPLE Flux", "Fake system"], All<RadioButton>(two).Select(r => (string)r.Content));
         Named<RadioButton>(two, "Fake system").IsChecked = true;
         Assert.Equal("fake", model.Provider.Id);
         Assert.True(Named<RadioButton>(two, "Fake system").IsChecked);

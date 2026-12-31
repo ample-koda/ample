@@ -1,0 +1,29 @@
+{
+  "about": "What the encoders of a device turn in a block with sections, and where an old flat option is now.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/MidiLive/LaunchkeySections.cs",
+      "js": "web/lib/launchkey-sections.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"page","name":"synth","rule":"the filter, the envelope, the fine tune of the first oscillator and the gain, at the values that play","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }"},"out":[["filter1.cutoff","400 Hz"],["filter1.resonance","0%"],["amp.attack","220 ms"],["amp.decay","200 ms"],["amp.sustain","100%"],["amp.release","50 ms"],["osc1.fine","0 cents"],["gain","-6 dB"]]},
+    {"fn":"page","name":"synth with unison","rule":"the unison detune has the place of the fine tune; an envelope that is not written is there","in":{"type":"synth","body":"  osc 1 { wave saw  unison { voices 5  detune 15 cents } }\n  filter 1 { cutoff 900 Hz  resonance 20 % }"},"out":[["filter1.cutoff","900 Hz"],["filter1.resonance","20%"],["amp.attack","2 ms"],["amp.decay","200 ms"],["amp.sustain","100%"],["amp.release","50 ms"],["osc1.unison.detune","15 cents"],["gain","-6 dB"]]},
+    {"fn":"page","name":"delay","rule":"the options of the block it still reads, then those of its sections","in":{"type":"delay","body":"  loop { high-cut 4000 Hz }"},"out":[["time","250 ms"],["feedback","35%"],["mix","30%"],["loop.low-cut","0 Hz"],["loop.high-cut","4000 Hz"],["loop.saturation","0%"],["loop.input","100%"],["sync","off"]]},
+    {"fn":"page","name":"reverb","rule":"the room first; the mix is read and the size and decay are not","in":{"type":"reverb","body":"  room { time 2.5 s  damping 40 % }"},"out":[["room.time","2.5 s"],["room.predelay","0 ms"],["room.damping","40%"],["mix","25%"],["room.dry","100%"],["room.diffusion","70%"]]},
+    {"fn":"page","name":"compressor","rule":"the flat options and the parallel mix","in":{"type":"compressor","body":"  output { mix 60 }"},"out":[["threshold","-18 dB"],["ratio","4"],["attack","10 ms"],["release","120 ms"],["makeup","0 dB"],["output.mix","60%"],["knee","0 dB"],["keyFilter","0 Hz"]]},
+    {"fn":"home","name":"synth cutoff","rule":"an old mapping goes to the section, or nowhere","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"cutoff"},"out":"filter1.cutoff"},
+    {"fn":"home","name":"synth attack","rule":"an old mapping goes to the section, or nowhere","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"attack"},"out":"amp.attack"},
+    {"fn":"home","name":"synth detune","rule":"an old mapping goes to the section, or nowhere","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"detune"},"out":null},
+    {"fn":"home","name":"synth gain","rule":"an old mapping goes to the section, or nowhere","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"gain"},"out":"gain"},
+    {"fn":"home","name":"delay mix","rule":"an option the block reads keeps its name","in":{"type":"delay","body":"  loop { high-cut 4000 Hz }","name":"mix"},"out":"mix"},
+    {"fn":"turn","name":"percent","rule":"a turned value is written as the Studio writes it","in":{"type":"delay","body":"  loop { high-cut 4000 Hz }","name":"feedback","norm":0.45},"out":"40.5%"},
+    {"fn":"turn","name":"percent of a section","rule":"a turned value is written as the Studio writes it","in":{"type":"reverb","body":"  room { time 2.5 s  damping 40 % }","name":"room.damping","norm":0.45},"out":"45%"},
+    {"fn":"turn","name":"hertz","rule":"a turned value is written as the Studio writes it","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"filter1.cutoff","norm":0.45},"out":"35.57 Hz"},
+    {"fn":"turn","name":"milliseconds","rule":"a turned value is written as the Studio writes it","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"amp.attack","norm":0.45},"out":"107 ms"},
+    {"fn":"turn","name":"seconds","rule":"a turned value is written as the Studio writes it","in":{"type":"reverb","body":"  room { time 2.5 s  damping 40 % }","name":"room.time","norm":0.45},"out":"0.1 s"},
+    {"fn":"turn","name":"decibels","rule":"a turned value is written as the Studio writes it","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"gain","norm":0.45},"out":"1.8 dB"},
+    {"fn":"turn","name":"cents","rule":"a turned value is written as the Studio writes it","in":{"type":"synth","body":"  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 400 Hz }\n  amp { attack 220 ms }","name":"osc1.fine","norm":0.45},"out":"-10 cents"},
+    {"fn":"turn","name":"no unit","rule":"a turned value is written as the Studio writes it","in":{"type":"compressor","body":"  output { mix 60 }","name":"ratio","norm":0.45},"out":"2.8"}
+  ]
+}

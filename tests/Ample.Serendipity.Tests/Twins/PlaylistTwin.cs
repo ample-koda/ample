@@ -53,8 +53,12 @@ public sealed class PlaylistTwin : TwinAdapter
         ["clips"] = TwinVectors.List(l.Clips, Clip),
     };
 
-    private static JsonObject Clip(PlaylistClip c) =>
-        new() { ["block"] = c.Block, ["index"] = c.Index, ["at"] = c.At, ["length"] = c.Length, ["name"] = c.Name, ["implicit"] = c.Implicit };
+    private static JsonObject Clip(PlaylistClip c)
+    {
+        JsonObject clip = new() { ["block"] = c.Block, ["index"] = c.Index, ["at"] = c.At, ["length"] = c.Length, ["name"] = c.Name, ["implicit"] = c.Implicit };
+        if (c.Silent.Count > 0) clip["silent"] = TwinVectors.List(c.Silent, s => new JsonObject { ["at"] = s.At, ["length"] = s.Length, ["by"] = Names(s.By) });
+        return clip;
+    }
 
     private static JsonArray Names(IEnumerable<string> names) => TwinVectors.List(names, n => n);
 }

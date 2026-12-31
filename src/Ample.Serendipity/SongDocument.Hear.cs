@@ -1,4 +1,3 @@
-using Ample.Language;
 using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity;
@@ -32,7 +31,9 @@ public sealed partial class SongDocument
     {
         if (HeardAlone == block) return;
         HeardAlone = block;
+        // worked out when the block is shown, not the first time something asks: a name that is typed right after it finds what "as it was" is
         if (block is null) besideAlone = NoneSilent;
+        else SilentBeside(block);
         HeardAloneChanged?.Invoke(this, EventArgs.Empty);
         LineMarksChanged?.Invoke(false);   // what plays now takes it over
     }

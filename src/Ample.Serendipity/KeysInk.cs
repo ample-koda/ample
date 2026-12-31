@@ -37,6 +37,7 @@ internal sealed class KeysInk
     private readonly Dictionary<Brush, Pen> lines = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<int, FormattedText> names = [];
     private readonly Dictionary<(KeyCap Cap, bool Black), FormattedText> caps = [];
+    private readonly Dictionary<(string Drum, bool Black), FormattedText> drums = [];
     private readonly Dictionary<bool, (Size For, StreamGeometry Shape)> arrows = [];
     private double namesFor;
     private (int First, int Last)? shown;
@@ -97,12 +98,27 @@ internal sealed class KeysInk
         return names[pitch] = new FormattedText(VirtualKeys.PitchName(pitch), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 10, Name, scale);
     }
 
+    /// <summary>The name of a drum on a key.</summary>
+    /// <param name="drum">The name.</param>
+    /// <param name="black">Whether it stands on a black key.</param>
+    /// <param name="scale">The pixels per unit of the screen it is on.</param>
+    /// <returns>The text.</returns>
+    public FormattedText DrumOf(string drum, bool black, double scale)
+    {
+        ForScale(scale);
+        if (drums.TryGetValue((drum, black), out FormattedText? known)) return known;
+        Made++;
+        if (drums.Count >= 256) drums.Clear();   // kits that were chosen before
+        return drums[(drum, black)] = new FormattedText(drum, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 10, black ? BlackCap : Name, scale);
+    }
+
     private void ForScale(double scale)
     {
         if (namesFor != scale)
         {
             names.Clear();
             caps.Clear();
+            drums.Clear();
             namesFor = scale;
         }
     }

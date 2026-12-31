@@ -345,6 +345,9 @@ body.no-select :is(input,textarea,select,[contenteditable="true"],[contenteditab
 .pl-clip.picked{outline:2px solid var(--acc);outline-offset:1px}
 .pl-clip:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .pl-clip.auto{background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(255,255,255,.12) 6px 12px)}
+/* bars of a clip in which nothing gives it notes: the ground of the page shows through, the outline and the name go on over it */
+.pl-gap{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--bg) 72%,transparent)}
+@media (forced-colors:active){.pl-gap{forced-color-adjust:none;background:repeating-linear-gradient(135deg,GrayText 0 1px,Canvas 1px 6px)}}
 .pl-clip.ghost{opacity:.5;border-style:dashed;pointer-events:none}
 .pl-clip.lane{background:color-mix(in srgb,#d9a441 30%,var(--panel2));border-color:#d9a441}
 .pl-clip.st-failed{border-color:#d95f5f;border-style:dashed}
@@ -464,7 +467,8 @@ body:not([data-frame]) #btn-stop{display:inline-flex;align-items:center;justify-
 #tp-wave{cursor:ew-resize}#tp-wave:active .tp-handle{background:var(--acc)}
 .clip-wave{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .bar:has(>.clip-wave),.pl-clip:has(>.clip-wave){background:var(--clip-hue-ground)}
-.bar:has(>.clip-wave)>span,.pl-clip:has(>.clip-wave)>span{position:relative;color:light-dark(#14181d,#fff);text-shadow:0 1px 2px light-dark(#fff,#000)}
+/* the texts over the wave; not the grips and the veil of the empty bars (aria-hidden), which have a place of their own */
+.bar:has(>.clip-wave)>span:not([aria-hidden]),.pl-clip:has(>.clip-wave)>span:not([aria-hidden]){position:relative;color:light-dark(#14181d,#fff);text-shadow:0 1px 2px light-dark(#fff,#000)}
 .tempo-lane{position:relative;display:block;box-sizing:border-box;height:24px;min-height:24px;background-color:var(--panel2);cursor:copy}
 .arr>.tempo-lane{margin:0 0 4px}.pl-tempo-row .tempo-lane{flex:0 0 auto}
 .tempo-chip{position:absolute;top:2px;height:20px;min-width:0;

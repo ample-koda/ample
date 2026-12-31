@@ -25,9 +25,12 @@ async function synthSound({ block, pitch, frames }, rate, seedOf) {
   });
 }
 
-/** The song as resolveDrums takes it: { text, block, voices, synthSound }. */
-export function drumSong(name, rate, seedOf) {
+/** What the kit of a drums block reads of the song: { text, block, version, voices } (version: the ample N the block is read as). */
+export function drumContext(name) {
   const block = S.doc?.blocks.find((b) => b.name === name), text = String(S.doc?.text ?? '');
   const version = blockVersion({ tpl: block?.type, hasSections: Array.isArray(block?.sections) && block.sections.length > 0, ampleVersion: block?.ampleVersion }, songVersion(S.doc?.project));
-  return { text, block: name, version, voices: block ? blockVoices(text, block.line).voices : [], synthSound: (request) => synthSound(request, rate, seedOf) };
+  return { text, block: name, version, voices: block ? blockVoices(text, block.line).voices : [] };
 }
+
+/** The song as resolveDrums takes it: the context and synthSound. */
+export const drumSong = (name, rate, seedOf) => ({ ...drumContext(name), synthSound: (request) => synthSound(request, rate, seedOf) });

@@ -2,7 +2,7 @@ namespace Ample.Serendipity.Playback;
 
 /// <summary>
 /// Plays a <see cref="TakeStream"/> on the <see cref="StudioAudioOutput"/>: play, pause, seek and a loop region on the audio clock, and the seamless swap of Fuse: a new
-/// take (already read ahead from the boundary) takes over on the exact frame of the boundary with a short equal-power crossfade, so a rebuilt song comes in without a
+/// take (already read ahead from the boundary) takes over on the exact frame of the boundary with a short crossfade, so a rebuilt song comes in without a
 /// gap and at the same place. Every request of the UI is a field the audio thread picks up at the start of its next buffer; the audio thread alone changes which
 /// stream plays.
 /// </summary>
@@ -360,10 +360,9 @@ public sealed class TakeVoice : IAudioVoice, MidiLive.ISongVoice
         run = Math.Min(run, b);
         if (a > 0) run = Math.Min(run, a);
         double t0 = 1.0 - (fadeLeft / (double)fadeTotal), t1 = 1.0 - ((fadeLeft - run) / (double)fadeTotal);
-        float outFrom = (float)Math.Cos(t0 * Math.PI / 2), outTo = (float)Math.Cos(t1 * Math.PI / 2);
-        float inFrom = (float)Math.Sin(t0 * Math.PI / 2), inTo = (float)Math.Sin(t1 * Math.PI / 2);
-        if (a > 0) current.ReadAdd(own, run, outFrom, outTo);
-        int made = incoming.ReadAdd(own, run, inFrom, inTo);
+        // the two are mostly the same music at the same place, made again: gains that add up to 1 leave it as it is (at equal power it was 3 dB louder halfway)
+        if (a > 0) current.ReadAdd(own, run, (float)(1.0 - t0), (float)(1.0 - t1));
+        int made = incoming.ReadAdd(own, run, (float)t0, (float)t1);
         fadeLeft -= run;
         if (fadeLeft <= 0) FinishSwap();
         return Math.Max(1, made);

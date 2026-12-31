@@ -37,7 +37,7 @@ public sealed partial class SongDocument
             (_, text) =>
             {
                 written = Takes.Write(text, parts, chosen ?? ChosenBlock, replace, bendRange, before, sounds);
-                if (knobs is not null) written = knobs.Into(written, text, new SongEditContext(session.Spec, session.Parse), sounds, parts.Count == 0);
+                if (knobs is not null) written = knobs.Into(written, text, new SongEditContext(session.Spec, session.Parse, session.NoteOptions), sounds, parts.Count == 0);
                 if (written is { Text: { } next, Clips.Count: > 0 }) ShowAdded(text, next, written.Clips[0].Clip);
                 return (written.Text, written.Error);
             },
@@ -96,7 +96,7 @@ public sealed partial class SongDocument
     /// <returns>The song, or null when it cannot be read or lies outside the project.</returns>
     internal TakeOrigin? OriginOf(string path) => ProjectFileAccess.ReadText(ProjectRoot, path) is { } text ? new(System.IO.Path.Combine(ProjectRoot, path), text, session.Parse) : null;
 
-    private TakeWriter Takes => new(session.Parse, session.Spec) { ParseWith = session.ParseWith };
+    private TakeWriter Takes => new(session.Parse, session.Spec, session.NoteOptions) { ParseWith = session.ParseWith, ProjectRoot = session.ProjectRoot };
 
     /// <summary>The clip a part of a take would go into, or null when it gets a new one.</summary>
     /// <param name="part">The part.</param>

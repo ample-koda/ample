@@ -1,9 +1,9 @@
-using Ample.Audio.Engine;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Ample.Audio.Engine;
 using static Ample.Serendipity.Tests.DialogParts;
 
 namespace Ample.Serendipity.Tests;
@@ -12,12 +12,12 @@ namespace Ample.Serendipity.Tests;
 [Collection("Paste special (remembered choices)")]
 public sealed class PasteSpecialWindowTests
 {
-    public PasteSpecialWindowTests() => PasteSpecialModel.Forget();
+    public PasteSpecialWindowTests() => SongDocument.PasteChoices.Forget();
 
     [Fact]
     public void The_window_gives_the_paste_it_shows_and_nothing_when_it_is_cancelled() => WpfThread.Run(() =>
     {
-        PasteSpecialModel model = new(global::Ample.Testing.PasteSpecialSongs.Work(), "pad");
+        PasteSpecialModel model = new(global::Ample.Testing.PasteSpecialSongs.Work(), "pad", null);
         PasteSpecialWindow window = new(model, "b Agjpqy ÉÅ.amplet", 5.5);
         window.Show();
         try
@@ -69,8 +69,7 @@ public sealed class PasteSpecialWindowTests
 
     private static void Draw(string dir, string name, string theme, Action<Window> choose)
     {
-        PasteSpecialModel.Forget();
-        PasteSpecialWindow window = new(new PasteSpecialModel(global::Ample.Testing.PasteSpecialSongs.Work(), "pad"), "b Agjpqy ÉÅ.amplet", 5.5);
+        PasteSpecialWindow window = new(new PasteSpecialModel(global::Ample.Testing.PasteSpecialSongs.Work(), "pad", null), "b Agjpqy ÉÅ.amplet", 5.5);
         window.Show();
         try
         {

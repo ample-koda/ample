@@ -64,7 +64,7 @@ The original goal was a clean, standalone tool (C#) for writing songs as text: i
 | [Source and views](source-and-views.md) | One song, three views: node editor, editable arrangement, source editor with validation; Apply versus Save; mock syntax and its checks. |
 | [How a song is made](how-a-song-is-made.md) | How linked blocks become a song: typed values, the shared timeline, where sync is exact and where it is measured, what a build does. |
 | [Project management](project-management.md) | In detail: project folder and `.ample/` layout, lifecycle (create, open, duplicate, archive, delete), templates, settings scopes, health checks, backup and restore, migration, the dangerous-act pattern. |
-| [History management](history-management.md) | In detail: data model, operations and their risk, the History screen, compare, search, scenarios, storage, integrity, CLI twins. |
+| [AMPLE Flux: history management](history-management.md) | The source control of AMPLE ("Try anything, keep everything."), in detail: data model, operations and their risk, the History screen, compare, search, scenarios, storage, integrity, CLI twins. |
 | [History v1](history.md) | Branches and "promote" instead of merges, the archive, sealed releases, the git mirror. |
 | [Serendipity on Ubuntu](serendipity-linux.md) | The package `ample-serendipity` (through Wine), WSL 2 with a list to try, troubleshooting. |
 | [Release](release.md) | Release criteria, measured baselines, packaging, the open items before v1.0. |
@@ -76,17 +76,17 @@ The original goal was a clean, standalone tool (C#) for writing songs as text: i
 | [Tracker](tracker.md) | The tracker block: MOD, S3M, XM, IT and MPTM modules and tracker text, the editor, lanes, effects, edit commands, plugins and saving as a module. |
 | Assistant tools | The tools of the assistant that are not AI: the beats catalogue, audio analysis, arrangement lint, mix hints and pattern generators. |
 | [Samples](samples.md) | Real instruments: sample drum kit and guitar blocks, sample sets, pattern and strum grammar, words from a file. |
-| Drum voice | drums made from oscillators and noise (808, 909, chip), voices as sections, a pattern as in drums, and the .ampledrum file with extract and embed. |
-| Compressor 2.0 | the compressor block with knee types, peak or rms detection, stereo link, look-ahead, hold, auto release, key filters and a parallel mix. |
-| Chorus 2.0 | the chorus block with up to eight voices, speed in Hz or a note value, shapes, spread, feedback and cuts. |
-| Parametric EQ 2.0 | the peq block with eight bands, slopes to 48 dB, band-pass, tilt, mid/side per band, dynamic bands and an output gain. |
-| Limiter 2.0 | the limiter block with gain in, attack, hold, release curves, knee, true-peak, soft clip, key input, parallel mix and a reduction output |
-| Gate 2.0 | the gate block with an expander ratio and knee, range, hysteresis, look-ahead, peak or rms detection, key input and filters, a parallel mix and a reduction output. |
-| Equalizer 2.0 | the eq block with a Q for each band, the centre of the mid band and an output gain. |
-| Distortion 2.0 | The distortion block with four saturations of Airwindows as models (Density3, PurestDrive, Mackity, Tube2), each with the plugin's own knobs. |
-| Bitcrusher 2.0 | The bitcrusher block with Airwindows lo-fi effects as models (BitGlitter), each with the plugin's own knobs. |
+| [Drum voice](drum-voice.md) | drums made from oscillators and noise (808, 909, chip), voices as sections, a pattern as in drums, and the .ampledrum file with extract and embed. |
+| [Compressor 2.0](compressor-2.md) | the compressor block with knee types, peak or rms detection, stereo link, look-ahead, hold, auto release, key filters and a parallel mix. |
+| [Chorus 2.0](chorus-2.md) | the chorus block with up to eight voices, speed in Hz or a note value, shapes, spread, feedback and cuts. |
+| [Parametric EQ 2.0](peq-2.md) | the peq block with eight bands, slopes to 48 dB, band-pass, tilt, mid/side per band, dynamic bands and an output gain. |
+| [Limiter 2.0](limiter-2.md) | the limiter block with gain in, attack, hold, release curves, knee, true-peak, soft clip, key input, parallel mix and a reduction output |
+| [Gate 2.0](gate-2.md) | the gate block with an expander ratio and knee, range, hysteresis, look-ahead, peak or rms detection, key input and filters, a parallel mix and a reduction output. |
+| [Equalizer 2.0](eq-2.md) | the eq block with a Q for each band, the centre of the mid band and an output gain. |
+| [Distortion 2.0](distortion-2.md) | The distortion block with four saturations of Airwindows as models (Density3, PurestDrive, Mackity, Tube2), each with the plugin's own knobs. |
+| [Bitcrusher 2.0](bitcrusher-2.md) | The bitcrusher block with Airwindows lo-fi effects as models (BitGlitter), each with the plugin's own knobs. |
 | [Macro](macro.md) | The macro block (Plaits): the patch of each harmonics value in the six-op engines and the ratio in the fm engine. |
-| Synth 2.0 | the synth block with oscillators and unison, filters, envelopes, LFOs, a modulation matrix, macros and accent, and the converter from the 1.x synth. |
+| [Synth 2.0](synth-2.md) | the synth block with oscillators and unison, filters, envelopes, LFOs, a modulation matrix, macros and accent, and the converter from the 1.x synth. |
 | Instruments and effects 2.0 | FM operators and filter curves of the synth, sampler 2.0, delay 2.0, reverb 2.0 and width 2.0, option by option. |
 | Sound sources | A researched list of sample and sound effect sources and their licences for a commercial streaming release (2026-10-08, not legal advice). |
 | Development setup | Build AMPLE, run the focused tests and use the development tools. |

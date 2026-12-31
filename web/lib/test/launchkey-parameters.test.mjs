@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { PAGE_ORDER, encoderPage } from '../launchkey-pages.mjs';
 import { blockParameters, sends, volumes } from '../launchkey-parameters.mjs';
+import { homeOf } from '../launchkey-sections.mjs';
+import { blockSections } from '../synth-editing.mjs';
 
 const template = (name) => JSON.parse(readFileSync(new URL(`../../../spec/templates/${name}.json`, import.meta.url), 'utf8'));
 const node = (tpl, params = {}, id = 'x') => ({ id, title: id, tpl, params });
@@ -76,4 +78,21 @@ test('the sends go from off to 0 dB', () => {
   assert.deepEqual([list[0].norm, list[0].text], [0, 'Off']);
   assert.deepEqual(list[1].at(0.5), { text: '-30 dB', write: { send: { mixer: 'mix', lane: 1, kind: 'reverb', level: -30 } } });
   assert.equal(list[0].at(1).write.send.level, 0);
+});
+
+// Pins: the encoders listed the flat options of a block with sections, at values the block does not play
+test('a synth with sections has the options of its sections at the values it plays', () => {
+  const lines = ['synth lead {', '  osc 1 { wave saw }', '  filter 1 { type lowpass  cutoff 400 Hz }', '  amp { attack 220 ms }', '}'];
+  const lead = { ...node('synth', {}, 'lead'), hasSections: true, sections: blockSections(lines, 0) };
+  const page = encoderPage('synth', blockParameters(lead, template('synth'))), names = page.map((p) => p.key.split('\n').at(-1));
+  assert.deepEqual(names.slice(0, 8), ['filter1.cutoff', 'filter1.resonance', 'amp.attack', 'amp.decay', 'amp.sustain', 'amp.release', 'osc1.fine', 'gain']);
+  assert.deepEqual([page[0].text, page[2].text, page[3].text, page[4].text], ['400 Hz', '220 ms', '200 ms', '100%']);
+  for (const dead of ['wave', 'attack', 'cutoff', 'detune']) assert.ok(!names.includes(dead), dead);
+  assert.deepEqual(page[0].at(0.5).write, { block: 'lead', name: 'filter1.cutoff', value: page[0].at(0.5).text });
+  assert.equal(homeOf(lead, template('synth'), 'cutoff'), 'filter1.cutoff');
+  assert.equal(homeOf(lead, template('synth'), 'detune'), null);
+  assert.equal(homeOf(lead, template('synth'), 'gain'), 'gain');
+  const echo = { ...node('delay', {}, 'echo'), hasSections: true, sections: blockSections(['delay echo {', '  loop { high-cut 4000 Hz }', '}'], 0) };
+  const heard = blockParameters(echo, template('delay')).map((p) => p.key.split('\n').at(-1));
+  assert.ok(heard.includes('mix') && heard.includes('loop.high-cut'), heard.join(' '));
 });

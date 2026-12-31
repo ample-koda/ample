@@ -259,6 +259,25 @@ public sealed class LiveEngineTests
         public void NoteOff(int pitch) => Notes.Add($"{Position} off {pitch}");
     }
 
+    // a twin can be a whole plugin: two more are made only to try a take-over, so not of one that never takes over
+    [Fact]
+    public void An_instrument_that_cannot_take_over_is_not_made_again_to_find_that_out()
+    {
+        int made = 0;
+        LiveTwin Counted() => new(
+            () =>
+            {
+                made++;
+                return new Told(1000);
+            },
+            Rate, ownThread: false, ticksPerSecond: Rate);
+        using LiveTwin now = Counted(), next = Counted();
+        Assert.Equal(2, made);
+        Assert.False(now.CanBecome(next));
+        Assert.False(now.Become(next));
+        Assert.Equal(2, made);
+    }
+
     // a tick is a frame here too: the notes are made by the test (MakeNotes) before the buffer that plays them
     private static (LiveTwin Twin, Told Told) Twin(long length = 1_000_000)
     {
@@ -480,6 +499,44 @@ public sealed class LiveEngineTests
         Assert.Equal(500 / 32768f, sound[6240 * 2], 6);
         Assert.Equal(500 / 32768f, sound[6719 * 2], 6);
         Assert.Equal(0f, sound[6720 * 2]);
+    }
+
+    // the note that sounds keeps its own take, with the release of the values it was struck with, at the level of now; the next key has the new take
+    [Fact]
+    public void A_note_with_a_take_of_its_own_glides_to_another_level_and_keeps_its_release()
+    {
+        List<string> asked = [];
+        LiveTakes Takes(string name, double level) => new(
+            (_, _, held) =>
+            {
+                asked.Add(name + " " + (held < 0 ? "long" : "release"));
+                return new NoteTake(held);
+            },
+            Rate, mono: true, ownThread: false, ticksPerSecond: Rate, level: level);
+        using LiveTakes takes = Takes("old", 1), next = Takes("new", 0.25), unknown = Takes("unknown", 0);
+        Assert.False(takes.Become(unknown));
+        float[] sound = new float[14400 * 2];
+        for (int at = 0; at < 14400; at += 480)
+        {
+            if (at == 0) takes.NoteOn(1, 60, 100, 0);
+            if (at == 2400) Assert.True(takes.Become(next));
+            if (at == 4800) takes.NoteOff(1, 60, at);
+            if (at == 9600) takes.NoteOn(1, 60, 100, at);
+            takes.MakeNotes(at);
+            takes.Render(sound.AsSpan(at * 2, 960), 480, 2, at + 480);
+        }
+
+        Assert.Equal(["old long", "old release", "new long"], asked);
+        int glide = Rate / 50;
+        for (int f = 0; f < 6240; f++)
+        {
+            double level = 1 - (0.75 * Math.Clamp((f - 2400) / (double)glide, 0, 1));
+            Assert.InRange(sound[f * 2] - ((1000 + (f % 1000)) / 32768.0 * level), -0.0002, 0.0002);   // the level moves a frame early
+        }
+
+        Assert.Equal(125 / 32768f, sound[6400 * 2], 6);   // its release
+        Assert.Equal(0f, sound[9000 * 2]);
+        Assert.Equal(1100 / 32768f, sound[(9600 + 100) * 2], 6);   // the take has its own level already
     }
 
     private sealed class Line : IStreamingInstrument

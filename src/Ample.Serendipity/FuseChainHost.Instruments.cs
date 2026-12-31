@@ -14,6 +14,8 @@ public sealed partial class FuseChainHost
     private readonly Dictionary<string, string> instrumentPrints = new(StringComparer.Ordinal);   // the values each live instrument plays now
     private readonly Dictionary<string, InstrumentDraft> instrumentWanted = new(StringComparer.Ordinal);   // per instrument, the newest values not made yet
     private bool instrumentBusy;
+    private InstrumentDraft? instrumentMaking;   // the one whose twin is made now
+    private readonly Dictionary<string, BlockNode> instrumentDragged = new(StringComparer.Ordinal);   // what a drag made heard and no text has yet
     private readonly Dictionary<string, BlockNode> pluginHeard = new(StringComparer.Ordinal);   // per plugin-instrument that plays live, the block its running plugin has the values of
 
     private sealed record InstrumentDraft(IFuseProject Current, FuseChainVoice Voice, AmpleDocument Song, BlockNode Node, long Version, bool Written);
@@ -23,11 +25,37 @@ public sealed partial class FuseChainHost
     {
         liveInstruments = made.LiveInstruments();
         instrumentPrints.Clear();
+        instrumentDragged.Clear();
         pluginHeard.Clear();
         TrackerPlays = false;
-        nearInstruments = made.NearInstruments();
-        foreach (string name in nearInstruments) Log("warning", $"{name}: {Ample.Audio.Tracker.TrackerLive.ApproximateNote}", name);
-        foreach (string name in liveInstruments)
+        nearInstruments = [];
+        Know(liveInstruments, made, parsed);
+    }
+
+    private volatile bool cameInLate;   // a branch came in after its tree was made (Pulse): it may hold an instrument that the tree did not have then
+
+    // UI thread: an instrument whose notes were not there when the tree was made, or that was not made in time, plays live since it came in. Without this its knobs were
+    // not heard and every edit of it made the tree again. The tree that plays is asked, so nothing is learnt of one that was let go. Its text is the one the tree was
+    // made from: an edit of it before now made the tree again (UpstreamPrint has all its values, those in sections too)
+    private void KnowLate(IFuseProject current, FuseChainVoice v)
+    {
+        if (!cameInLate || plan is not { } plays) return;
+        HashSet<string> late = v.LiveInstruments();
+        late.ExceptWith(liveInstruments);
+        if (late.Count == 0) return;
+        AmpleDocument heard = Heard(current);
+        liveInstruments = new HashSet<string>(liveInstruments.Concat(late), StringComparer.Ordinal);
+        Know(late, v, heard);
+        upstream = UpstreamPrint(heard, plays, liveInstruments);
+        if (late.Overlaps(nearInstruments)) PublishStates(plays, heard);
+    }
+
+    private void Know(HashSet<string> names, FuseChainVoice made, AmpleDocument parsed)
+    {
+        string[] near = [.. made.NearInstruments().Where(names.Contains)];
+        nearInstruments = [.. nearInstruments, .. near];
+        foreach (string name in near) Log("warning", $"{name}: {Ample.Audio.Tracker.TrackerLive.ApproximateNote}", name);
+        foreach (string name in names)
         {
             if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
             instrumentPrints[name] = Fingerprint(node);
@@ -49,8 +77,10 @@ public sealed partial class FuseChainHost
     private void ForgetInstruments()
     {
         pluginHeard.Clear();
+        cameInLate = false;
         liveInstruments = new HashSet<string>(StringComparer.Ordinal);
         instrumentPrints.Clear();
+        instrumentDragged.Clear();
         instrumentWanted.Clear();
         TrackerPlays = false;
         nearInstruments = [];
@@ -61,22 +91,36 @@ public sealed partial class FuseChainHost
     /// The block with some of its values replaced, as the text would have them once written (plan/pulse-live P2): a value that is written is replaced, one that is not
     /// is added, <c>default</c> takes the line away (the template's value plays). An option inside a section (a dotted path) is placed in a copy of the sections
     /// (<see cref="SectionDrafts.With"/>). Null when a flat value is not a parameter the block's template has, or a dotted one names a section the song does not
-    /// write: such a knob is heard once it is written.
+    /// write: such a knob is heard once it is written. The song was carried to the current version already, so the older words and names the new values need are
+    /// added (<see cref="SoundWords.With"/>): the block sounds as it does once the value is written.
     /// </summary>
+    /// <param name="song">The song as it is heard.</param>
     /// <param name="node">The block as the song has it.</param>
     /// <param name="template">Its template.</param>
     /// <param name="values">The parameters and their values.</param>
     /// <returns>The copy, or null.</returns>
-    internal static BlockNode? Drafted(BlockNode node, TemplateSpec template, IReadOnlyList<(string Name, string Value)> values, bool plugin = false)
+    internal static BlockNode? Drafted(
+        AmpleDocument song, BlockNode node, TemplateSpec template, IReadOnlyList<(string Name, string Value)> values, bool plugin = false)
     {
+        ArgumentNullException.ThrowIfNull(song);
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(values);
-        if (!plugin && values.Any(v => !SectionDrafts.IsSection(v.Name) && !template.Parameters.ContainsKey(v.Name) && node.Parameters.All(p => p.Name != v.Name))) return null;
+        // the version of the text: Of(song) is the current one once it was carried
+        return SoundWords.With(node, AmpleVersions.Of(song.Project), b => Replaced(b, template, values, plugin));
+    }
+
+    private static BlockNode? Replaced(BlockNode node, TemplateSpec template, IReadOnlyList<(string Name, string Value)> values, bool plugin)
+    {
+        // a value that cannot be placed is left out, never the others with it; nothing left is nothing to draft
+        (string Name, string Value)[] placed = [.. values.Where(v => SectionDrafts.IsSection(v.Name) ? Placeable(node, template, v.Name, v.Value)
+            : plugin || template.Parameters.ContainsKey(v.Name) || node.Parameters.Any(p => p.Name == v.Name))];
+        if (placed.Length == 0 && values.Count > 0) return null;
+        values = placed;
         List<SectionNode> sections = node.Sections;
         if (values.Any(v => SectionDrafts.IsSection(v.Name)))
         {
-            if (SectionDrafts.With(node.Sections, values) is not { } drafted) return null;
+            if (SectionDrafts.With(WithAdded(node, template, values), values) is not { } drafted) return null;
             sections = drafted;
         }
 
@@ -101,6 +145,47 @@ public sealed partial class FuseChainHost
         return copy;
     }
 
+    /// <summary>The values of a live effect while some are tried, with the older words they need (<see cref="Drafted"/>).</summary>
+    /// <param name="song">The song as it is heard.</param>
+    /// <param name="node">The block as the song has it.</param>
+    /// <param name="spec">The templates.</param>
+    /// <param name="values">The parameters and their values.</param>
+    /// <returns>The reader.</returns>
+    internal static Func<string, string> TriedValues(AmpleDocument song, BlockNode node, SpecData spec, IReadOnlyList<(string Name, string Value)> values)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        BlockNode? tried = spec.Templates.TryGetValue(node.Type, out TemplateSpec? template) ? Drafted(song, node, template, values) : null;
+        IEnumerable<(string, string)> words = tried?.Parameters
+            .Where(p => SoundWords.IsLine(node.Type, p.Name) && !node.Parameters.Contains(p))
+            .Select(p => (p.Name, p.Value)) ?? [];
+        return FuseParameters.Of(node, spec, [.. values, .. words], AmpleVersions.Of(song));
+    }
+
+    // a section the song writes, or one a write of the value would add (Edits.SetParameter)
+    private static bool Placeable(BlockNode node, TemplateSpec template, string name, string value)
+    {
+        int dot = name.LastIndexOf('.');
+        if (dot <= 0 || dot == name.Length - 1) return false;
+        if (Sections.Find(node.Sections, name[..dot]) is not null) return true;
+        return node.Sections.Count > 0 && !IsDefault(value) && Sections.VersionTakes(node.Version, template.SectionsSince) && Edits.SectionFor(template, name[..dot]) is var (section, _, _)
+            && (section.Options is not { Count: > 0 } options || options.Any(o => o.Name == name[(dot + 1)..]));
+    }
+
+    // the sections of the block, with an empty one for each that a value asks for and the song does not write yet
+    private static List<SectionNode> WithAdded(BlockNode node, TemplateSpec template, IReadOnlyList<(string Name, string Value)> values)
+    {
+        List<SectionNode> sections = [.. node.Sections];
+        foreach (string path in values.Where(v => SectionDrafts.IsSection(v.Name)).Select(v => v.Name[..v.Name.LastIndexOf('.')]))
+        {
+            if (node.Sections.Count > 0 && Sections.Find(sections, path) is null && Edits.SectionFor(template, path) is var (_, kind, label))
+            {
+                sections.Add(new SectionNode { Kind = kind, Label = label.Length > 0 ? label : null, Path = path, Line = node.Line });
+            }
+        }
+
+        return sections;
+    }
+
     private static int Last(IReadOnlyList<(string Name, string Value)> values, string name)
     {
         for (int i = values.Count - 1; i >= 0; i--)
@@ -118,20 +203,57 @@ public sealed partial class FuseChainHost
     {
         AmpleDocument song = Heard(current);
         if (song.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || !current.Spec.Templates.TryGetValue(node.Type, out TemplateSpec? template)) return false;
-        if (node.Type == "plugin-instrument" && pluginHeard.TryGetValue(block, out BlockNode? playing))
+        InstrumentDraft? coming = Coming(block);
+        if (node.Type == "plugin-instrument" && (coming?.Node ?? pluginHeard.GetValueOrDefault(block)) is { } playing)
         {
-            // the values are plugin lines, which the template does not list: they are laid over the block the running plugin has the values of
-            if (Drafted(playing, template, values, plugin: true) is { } turned && TurnPlugin(v, block, turned, AmpleVersions.Of(song), current.ProjectRoot))
+            // the values are plugin lines, which the template does not list: they are laid over the block the running plugin has the values of, or the one
+            // that is made now and takes its place
+            BlockNode? turned = Drafted(song, playing, template, values, plugin: true);
+            if (turned is not null && coming is not null)
+            {
+                Want(new InstrumentDraft(current, v, song, turned, version, Written: false));
+                return true;
+            }
+
+            if (turned is not null && TurnPlugin(v, block, turned, AmpleVersions.Of(song), current.ProjectRoot))
             {
                 instrumentPrints[block] = Fingerprint(turned);
+                instrumentDragged[block] = turned;
                 return true;
             }
         }
 
-        if (Drafted(node, template, values) is not { } drafted) return false;
-        instrumentWanted[block] = new InstrumentDraft(current, v, song, drafted, version, Written: false);
-        if (!instrumentBusy) MakeInstrument();
+        if (Drafted(song, node, template, values) is not { } drafted) return false;
+        Want(new InstrumentDraft(current, v, song, drafted, version, Written: false));
         return true;
+    }
+
+    // the values an instrument will play soon: wanted, or being made now
+    private InstrumentDraft? Coming(string block) => instrumentWanted.GetValueOrDefault(block)
+        ?? (instrumentMaking is { } making && making.Node.Name == block && making.Version == version ? making : null);
+
+    /// <summary>How an instrument gets the values of the text.</summary>
+    internal enum InstrumentTurn
+    {
+        /// <summary>It plays them, or will soon.</summary>
+        Nothing,
+
+        /// <summary>The one that plays may take them itself (a plugin); else as <see cref="Again"/>.</summary>
+        Running,
+
+        /// <summary>It is made again: what plays now is about to be replaced, so a value given to it would be lost.</summary>
+        Again,
+    }
+
+    /// <summary>How an instrument gets the values of the text, by what it plays and what is on its way.</summary>
+    /// <param name="text">The print of the values in the text.</param>
+    /// <param name="plays">The print of the values it plays, or null.</param>
+    /// <param name="coming">The print of the values that are on their way, with whether they were written; null when none are.</param>
+    /// <returns>How.</returns>
+    internal static InstrumentTurn HowToTurn(string text, string? plays, (string Print, bool Written)? coming)
+    {
+        if (coming is not { } next) return plays == text ? InstrumentTurn.Nothing : InstrumentTurn.Running;
+        return next.Written && next.Print == text ? InstrumentTurn.Nothing : InstrumentTurn.Again;
     }
 
     // UI thread: an edit was read; a live instrument whose values changed takes them while it plays (one that heard them while dragged has nothing to do)
@@ -141,16 +263,49 @@ public sealed partial class FuseChainHost
         {
             if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
             string print = Fingerprint(node);
-            if (instrumentPrints.GetValueOrDefault(name) == print) continue;
-            if (node.Type == "plugin-instrument" && TurnPlugin(v, name, node, AmpleVersions.Of(parsed), current.ProjectRoot))
+            // what it plays, or will play soon: an edit that is taken back while its twin is made is an edit too, or that twin would stay
+            InstrumentDraft? coming = Coming(name);
+            InstrumentTurn how = HowToTurn(print, instrumentPrints.GetValueOrDefault(name), coming is null ? null : (Fingerprint(coming.Node), coming.Written));
+            bool plugin = how == InstrumentTurn.Running && node.Type == "plugin-instrument"
+                && TurnPlugin(v, name, node, AmpleVersions.Of(parsed), current.ProjectRoot);
+            if (plugin) instrumentPrints[name] = print;   // only plugin parameters changed: the running plugin has them
+            if (plugin || how == InstrumentTurn.Nothing)
             {
-                instrumentPrints[name] = print;   // only plugin parameters changed: the running plugin has them
+                instrumentDragged.Remove(name);   // the text has it now
                 continue;
             }
 
-            instrumentWanted[name] = new InstrumentDraft(current, v, parsed, node, version, Written: true);
-            if (node.Type == "tracker") EndTrackerEdit(name);   // an older one that still walks has no use any more
-            if (!instrumentBusy) MakeInstrument();
+            Want(current, v, parsed, node);
+        }
+    }
+
+    private void Want(IFuseProject current, FuseChainVoice v, AmpleDocument parsed, BlockNode node)
+    {
+        if (node.Type == "tracker") EndTrackerEdit(node.Name);   // an older one that still walks has no use any more
+        Want(new InstrumentDraft(current, v, parsed, node, version, Written: true));
+    }
+
+    private void Want(InstrumentDraft draft)
+    {
+        instrumentWanted[draft.Node.Name] = draft;
+        if (!instrumentBusy) MakeInstrument();
+    }
+
+    // new notes were taken by twins with the values of the text they were edited in: these are what plays now, so an instrument whose values are others by now
+    // (written, dragged, or on their way) gets those again
+    private void TurnAfterNotes(IFuseProject current, FuseChainVoice v, FusePlan plays, AmpleDocument edited, IReadOnlyCollection<string> clips)
+    {
+        AmpleDocument now = lastRead?.Doc ?? edited;
+        foreach (string name in ReadersOf(plays).Where(r => clips.Contains(r.Notes.Block)).Select(r => r.Instrument).Distinct())
+        {
+            if (now.Blocks.FirstOrDefault(b => b.Name == name) is not { } node || edited.Blocks.FirstOrDefault(b => b.Name == name) is not { } had) continue;
+            instrumentPrints[name] = Fingerprint(had);
+            if (had.Type == "plugin-instrument") pluginHeard[name] = had;
+            if (instrumentWanted.ContainsKey(name)) continue;
+            // the one that is made now may have landed before the notes did
+            if (Coming(name) is { } coming) Want(coming);
+            else if (instrumentDragged.TryGetValue(name, out BlockNode? turned)) Want(new InstrumentDraft(current, v, now, turned, version, Written: false));
+            else if (Fingerprint(node) != Fingerprint(had)) Want(current, v, now, node);
         }
     }
 
@@ -170,21 +325,34 @@ public sealed partial class FuseChainHost
             playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : measures, place.Key, place.Cuts, place.Output,
             steered: place.Steered);
 
+    /// <summary>Gets or sets what runs between making a twin and handing it over, on that thread, with whether it was made for new notes (a test holds it there).</summary>
+    internal static Action<bool>? TwinGate { get; set; }
+
     // UI thread: makes the newest draft's twin off the UI thread and hands it to the places the instrument plays; then the next draft
     private void MakeInstrument()
     {
         if (instrumentWanted.Count == 0) return;
         InstrumentDraft want = instrumentWanted.Values.First();
         instrumentWanted.Remove(want.Node.Name);
-        instrumentBusy = true;
+        (instrumentBusy, instrumentMaking) = (true, want);
         System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         string block = want.Node.Name;
         TrackerRetune? stop = want.Node.Type == "tracker" ? NewestTrackerEdit(block) : null;
         Ample.Audio.Tracker.TrackerLiveRacks? racks = liveRacks?.Racks;
         // fire-and-forget-ok: the ContinueWith below reads every outcome (a failure too) and hands it to the UI thread, which makes the tree again
-        _ = Task.Run(() => want.Node.Type == "tracker" ? RetuneTracker(want, stop, racks)
-                : !MovesCuts(want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, want.Voice) && want.Voice.RetuneInstrument(
-                    block, (place, playing) => Retuned(want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place, playing, want.Current.Measures)))
+        _ = Task.Run(() =>
+            {
+                return want.Node.Type == "tracker" ? RetuneTracker(want, stop, racks)
+                    : !MovesCuts(want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, want.Voice) && want.Voice.RetuneInstrument(
+                        block,
+                        (place, playing) =>
+                        {
+                            IStreamingInstrument? twin = Retuned(
+                                want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, place, playing, want.Current.Measures);
+                            TwinGate?.Invoke(false);
+                            return twin;
+                        });
+            })
             .ContinueWith(
                 t =>
                 {
@@ -192,11 +360,14 @@ public sealed partial class FuseChainHost
                     string why = t.Exception?.InnerException?.Message ?? "its twin cannot take these values while it plays";
                     ui.BeginInvoke(() =>
                     {
-                        instrumentBusy = false;
+                        (instrumentBusy, instrumentMaking) = (false, null);
                         bool same = want.Version == version && ReferenceEquals(voice, want.Voice);
                         if (same && done)
                         {
                             instrumentPrints[block] = Fingerprint(want.Node);
+                            if (want.Node.Type == "plugin-instrument") pluginHeard[block] = want.Node;
+                            if (want.Written) instrumentDragged.Remove(block);
+                            else instrumentDragged[block] = want.Node;
                             TrackerRetuned(want, stop);
                             if (want.Node.Type is "gm" or "midi" or "midi-render")
                             {

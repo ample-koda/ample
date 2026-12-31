@@ -42,6 +42,17 @@ internal static partial class SongValues
         }
 
         if (RowOf(node, template, target.Name) is not { } row) return null;
+        return OfRow(node, template, row, at);
+    }
+
+    /// <summary>The value of an option in a section, or null when nobody can turn it.</summary>
+    /// <param name="node">The block.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="row">The option.</param>
+    /// <param name="at">The value that holds now for one with a curve; null for the one it starts with.</param>
+    /// <returns>The value.</returns>
+    public static LaunchkeyParameter? OfRow(BlockNode node, TemplateSpec template, SectionRow row, double? at)
+    {
         // an option with a curve is turned as a parameter with one: heard, and kept by a take
         bool curve = CurveTargets.Find(template, row.Path) is not null && AutomationModel.IsAutomation(CurveCalls.Canonical(row.Value));
         if (!curve) return Option(node.Name, row);
@@ -204,7 +215,26 @@ internal static partial class SongValues
             });
     }
 
-    private static SectionRow? RowOf(BlockNode node, TemplateSpec template, string path) => SectionRows.Of(node, template).SelectMany(g => g.Rows).FirstOrDefault(r => r.Path == path);
+    private static SectionRow? RowOf(BlockNode node, TemplateSpec template, string path) => RowsOf(node, template, absent: true).FirstOrDefault(r => r.Path == path);
+
+    /// <summary>The options in the sections of a block. An envelope that a synth or a sampler does not write is there too: it plays its defaults.</summary>
+    /// <param name="node">The block.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="absent">Whether the bands an equalizer does not write are there.</param>
+    /// <returns>The options; one that can follow a curve has the range of it when the template names none.</returns>
+    public static IEnumerable<SectionRow> RowsOf(BlockNode node, TemplateSpec template, bool absent = false)
+    {
+        BlockNode read = node;
+        if (node.Type is "synth" or "sampler" && node.Sections.Count > 0 && node.Sections.All(s => s.Kind != "amp"))
+        {
+            read = node.CopyHeader([.. node.Sections, new SectionNode { Kind = "amp", Path = "amp" }]);
+            read.Parameters.AddRange(node.Parameters);
+        }
+
+        return SectionRows.Of(read, template).Where(g => absent || !g.Absent).SelectMany(g => g.Rows).Select(r =>
+            r.Min is null && r.Max is null && r.Choices is null && CurveTargets.Find(template, r.Path) is { } range
+                ? r with { Min = range.Min, Max = range.Max, Unit = r.Unit ?? (range.Unit.Length > 0 ? range.Unit : null) } : r);
+    }
 
     // the places of an option are those of its knob on the card, so a mapping means the same with the editor open and closed
     private static LaunchkeyParameter? Option(string block, SectionRow row)
@@ -225,9 +255,11 @@ internal static partial class SongValues
 
         if (OptionCardLogic.KindOf(row) != OptionControlKind.Slider) return null;
         double value = SectionRows.NumberIn(now, row.Unit) is { } written ? OptionValues.Nearest(row.Limits, written) : row.Min ?? 0;
-        return new(Knob(OptionCard.PlaceOf(row, value), OptionCard.Written(row, value)), place =>
+        // an encoder shows and writes "%" right after the number, as ValidWritten does for a flat option and the web's Launchkey does for both
+        string Written(double v) => OptionCard.Written(row, v).Replace(" %", "%", StringComparison.Ordinal);
+        return new(Knob(OptionCard.PlaceOf(row, value), Written(value)), place =>
         {
-            string text = OptionCard.Written(row, OptionCard.ValueAt(row, Math.Clamp(place, 0, 1)));
+            string text = Written(OptionCard.ValueAt(row, Math.Clamp(place, 0, 1)));
             return new(block, row.Path, text, text);
         });
     }
@@ -292,6 +324,7 @@ internal static class DrumVoiceKnobs
         new("decay", "Decay (ms)", 5, 4000, "ms", s => s.DecayMs),
         new("drive", "Drive (%)", 0, 100, "%", s => s.Drive),
         new("level", "Level (dB)", -30, 12, "dB", s => s.LevelDb),
+        new("gain", "Gain (dB)", -60, 24, "dB", s => s.GainDb),
     ];
 
     /// <summary>Gets the layers of a voice: a check box each.</summary>

@@ -2,6 +2,7 @@
 // (src/Ample.Language/OneLineBlock.cs, SpreadText.cs). The readers of the web go through the lines of a block: they get the block over several lines here, with the way
 // back to the text as it is written. Shared corpus: spec-tests/one-line-block/cases.json. Pure. @ample:one-line-block
 import { braceBalance, sectionStart } from './sections.mjs';
+import { escapes } from './quotes.mjs';
 
 // a line that starts with one of these is something else than a block, also with braces on it
 const NO_BLOCK = new Set(['ample', 'blob', 'component', 'composition', 'dynamic', 'embedded', 'error', 'features', 'group', 'helper', 'import', 'layout', 'let', 'lint',
@@ -17,7 +18,7 @@ function opening(line) {
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (quoted) {
-      if (c === '\\') i++;
+      if (escapes(line, i, true)) i++;
       else if (c === '"') quoted = false;
     } else if (c === '"') quoted = true;
     else if (c === '#' || c === '(' || c === '=' || c === '}') return -1;
@@ -44,7 +45,7 @@ export function readOneLine(line) {
   for (let i = open + 1; i < text.length; i++) {
     const c = text[i];
     if (quoted) {
-      if (c === '\\') i++;
+      if (escapes(text, i, true)) i++;
       else if (c === '"') quoted = false;
       last = Math.min(i + 1, text.length);
       continue;
@@ -73,6 +74,7 @@ export function readOneLine(line) {
     }
     spaces = 0;
     last = i + 1;
+    // quotes-ok: the rule is asked at the top of this loop, where the text is walked
     if (c === '"') quoted = true;
     else if (c === '{' || c === '(' || c === '[') depth++;
     else if (c === '}' || c === ')' || c === ']') {

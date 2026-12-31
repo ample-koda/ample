@@ -36,7 +36,8 @@ public sealed class KnobTakeWriterTwin : TwinAdapter
         string? had = a.Text("had");
         string text = $"composition \"t\" {{ ample 4  tempo 120  master-seed 1 }}\n\nsynth pad {{\n{(had is null ? string.Empty : $"  cutoff {had}\n")}}}\n";
         List<WrittenCurve> before = a["before"] is { } b ? [new WrittenCurve("pad", "cutoff", b["before"]?.GetValue<string>(), b.Word("written"))] : [];
-        KnobsWritten made = KnobTakeWriter.Into(text, new SongEditContext(TwinSong.Spec, t => Parser.Parse(t, TwinSong.Spec)), KnobTakeWriter.Lanes(Turns(a), Beat, 0, 1e9), before);
+        SongEditContext context = new(TwinSong.Spec, t => Parser.Parse(t, TwinSong.Spec), () => new ParseOptions());
+        KnobsWritten made = KnobTakeWriter.Into(text, context, KnobTakeWriter.Lanes(Turns(a), Beat, 0, 1e9), before);
         return new JsonObject
         {
             ["value"] = Parser.Parse(made.Text, TwinSong.Spec).Blocks[0].Parameters.LastOrDefault(p => p.Name == "cutoff")?.Value,

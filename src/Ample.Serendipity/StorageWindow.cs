@@ -188,7 +188,7 @@ public sealed class StorageWindow : Window
     private readonly Button clean = new() { Content = "Clean up now…", Padding = new Thickness(12, 3, 12, 3), IsEnabled = false };
     private readonly Button stop = new() { Content = "Stop", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
     private readonly ProgressBar bar = new() { Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(12, 0, 12, 8), Visibility = Visibility.Collapsed };
-    private readonly TextBlock status = new() { Margin = new Thickness(12, 0, 12, 8), TextWrapping = TextWrapping.Wrap };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(12, 0, 12, 8), TextWrapping = TextWrapping.Wrap };
     private readonly Button compress = new() { Content = "Compress takes…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private readonly Button move = new() { Content = "Move take data…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
     private readonly Button folders = new() { Content = "Folders…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
@@ -360,7 +360,7 @@ public sealed class StorageWindow : Window
         {
             writersEntry = entry;
             writersBox.SelectedItem = count.ToString(CultureInfo.InvariantCulture);
-            diskText.Text = text;
+            diskText.Text = UserFolderText.InText(text);
             string? extras = StorageReport.ExtraRootsLine(StorageSettings.Load(session.ProjectRoot).ExtraRoots);
             extraText.Text = extras ?? string.Empty;
             extraText.Visibility = extras is null ? Visibility.Collapsed : Visibility.Visible;
@@ -433,7 +433,7 @@ public sealed class StorageWindow : Window
         }).ToList();
         compress.IsEnabled = read.PlainTakes > 0;
         compress.ToolTip = read.PlainTakes == 0 ? "Every take is already compressed." : $"{read.PlainTakes} plain WAV take(s), {ReduxCleanup.Size(read.PlainBytes)}";
-        move.ToolTip = "The take data is in " + read.DataFolder;
+        move.ToolTip = "The take data is in " + UserFolderText.Shown(read.DataFolder);
     }
 
     private async Task CompressAsync()

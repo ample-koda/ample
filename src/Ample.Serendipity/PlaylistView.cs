@@ -187,7 +187,9 @@ public sealed partial class PlaylistView : FrameworkElement
 
     private string? selectedLine;     // the key of the chosen line
     private (string Block, int Index)? selectedClip;
+    private (string Line, double At)? gap;   // where the chosen clip was that was deleted or cut: nothing is chosen, the arrows begin there
     private Drag? dragging;
+    private long heldRevision;       // the text at the press of a drag or a sweep (TextRevision)
     private bool keyboardUsed;
 
     /// <summary>Initializes a new instance of the <see cref="PlaylistView"/> class.</summary>
@@ -204,8 +206,11 @@ public sealed partial class PlaylistView : FrameworkElement
         IsVisibleChanged += (_, e) => { if (e.NewValue is true) FollowLineHeight(RulerHeight); };
     }
 
-    /// <summary>A part was moved or resized: block, part index, new start bar and new length. Raised once, when the drag ends or a key moved it.</summary>
-    public event Action<string, int, int, int>? PartChanged;
+    /// <summary>
+    /// A part was moved or resized: block, part index, new start bar, new length and whether it was moved (else an edge was dragged).
+    /// Raised once, when the drag ends or a key moved it.
+    /// </summary>
+    public event Action<string, int, int, int, bool>? PartChanged;
 
     /// <summary>Delete on a chosen clip: the block and the index of its part.</summary>
     public event Action<string, int>? PartRemoveRequested;
@@ -321,7 +326,16 @@ public sealed partial class PlaylistView : FrameworkElement
     /// <summary>A clip is made or pasted on a line: the block placed there, the first bar and the bars.</summary>
     public event Action<string, int, int>? ClipAddRequested;
 
-    private (string Block, int Part, double Length)? copiedClip;
+    private CopiedClip? copiedClip;
+
+    // what was copied stays as it was; Last is the clip of the last paste, which is taken only while it is there, so Undo of a paste goes back to the copy itself
+    private sealed record CopiedClip(string Block, int Part, double Length, string Song, double Start, bool Cut, (string Song, int Part, double Start)? Last = null);
+
+    /// <summary>Gets or sets the text of the song as it is now: what a copied clip is taken from.</summary>
+    internal Func<string>? SongText { get; set; }
+
+    /// <summary>Occurs when a copied or cut clip is pasted: the block, the bar, the song at the copy, the part in it, and whether that clip is gone (clip.paste).</summary>
+    public event Action<string, int, string, int, bool>? ClipPasteRequested;
 
     /// <summary>A line is routed into another bus: the id of the line and the bus.</summary>
     public event Action<string, string>? RerouteRequested;
@@ -551,7 +565,8 @@ public sealed partial class PlaylistView : FrameworkElement
         soloed.IntersectWith(keys);
         if (selectedLine is not null && !keys.Contains(selectedLine)) selectedLine = null;
         if (selectedClip is { } c && !layout.Lines.Any(l => l.Clips.Any(x => x.Block == c.Block && x.Index == c.Index && !x.Implicit))) selectedClip = null;
-        if (dragging is { } d && !layout.Lines.Any(l => l.Clips.Any(x => x.Block == d.Block && x.Index == d.Index))) dragging = null;
+        // a clip is held by its block and its number, which can be another clip in the song that was read now
+        if (dragging is { } d && !layout.Lines.Any(l => l.Clips.Any(x => IsHeld(x, d)))) LoseClip();
         FitSongOnce();
         FollowMany(keys);
         BuildRows();
@@ -957,7 +972,11 @@ public sealed partial class PlaylistView : FrameworkElement
             bool metal = StudioMaterials.On, headed = metal && box.Height >= 20;
             if (metal) StudioMaterials.Clip(dc, box, ClipColour(clip, line), chosen ? StudioMaterials.ChosenClip : clip.Implicit ? ImplicitEdge : null, clip.Implicit);
             else dc.DrawRoundedRectangle(clip.Implicit ? ImplicitFill : fill, chosen ? SelectedPen : clip.Implicit ? ImplicitEdge : edge, box, 4, 4);
+            List<Rect> empty = EmptyPlaces(clip, box);
+            foreach (Rect place in empty) dc.DrawRectangle(EmptyVeil, null, place);
+            if (empty.Count > 0) dc.PushClip(WithNotes(box, empty));
             if (headed && NoteArtOf?.Invoke(clip.Block) is { } art) clipNotes.Draw(dc, clip.Block, art, (at, length), box, (HeaderWidth, w), barWidth, BarX, ClipColour(clip, line));
+            if (empty.Count > 0) dc.Pop();   // the wave of its take goes on there: what rings out is heard
             bool waves = !(headed && NoteArtOf?.Invoke(clip.Block) is not null) && showClipWaves && box.Height >= (metal ? 20 : 24);
             bool waved = waves && (DrawFileWave(dc, line, clip, at, length, box, w)
                 || (clipWaves.TryGetValue(clip.Block, out WavePyramid? wave) && DrawClipWave(dc, line, clip, at, length, box, wave, w)));
@@ -1331,6 +1350,7 @@ public sealed partial class PlaylistView : FrameworkElement
         SelectedBlock = block;
         PlaylistLine? line = block is null ? null : layout.Lines.FirstOrDefault(l => l.Blocks.Contains(block));
         chosenDetail = null;
+        gap = null;
         selectedLine = line is null ? null : LineKey(line);
         selectedClip = line?.Clips.FirstOrDefault(c => c.Block == block && !c.Implicit) is { } clip ? (clip.Block, clip.Index) : null;
         UpdateStatus();
@@ -1371,6 +1391,8 @@ public sealed partial class PlaylistView : FrameworkElement
     private void Choose(PlaylistLine? line, PlaylistClip? clip, string? block = null)
     {
         chosenDetail = null;
+        gap = null;
+        refusal = null;
         selectedLine = line is null ? null : LineKey(line);
         selectedClip = clip is { Implicit: false } c ? (c.Block, c.Index) : null;
         SelectedStep = clip is null ? block : null;   // a row of an open chain (a click on its name or its bar)
@@ -1403,6 +1425,7 @@ public sealed partial class PlaylistView : FrameworkElement
                 $"clip {clip.Block} part {clip.Index + 1} at {(clip.Fine ? SaidPlace(clip.Start) + " for " + SaidLength(clip.Span) : $"bar {clip.At} for {clip.Length}")}"));
         }
 
+        if (refusal is not null) parts.Add(refusal);
         if (routing) parts.Add("routing shown");
         if (PreviewOn) parts.Add($"preview: {MutedLines.Count.ToString(CultureInfo.InvariantCulture)} muted, {SoloedLines.Count.ToString(CultureInfo.InvariantCulture)} solo");
         parts.Add($"{layout.Lines.Count.ToString(CultureInfo.InvariantCulture)} lines");
@@ -1529,9 +1552,47 @@ public sealed partial class PlaylistView : FrameworkElement
             return;
         }
 
-        if (hit.Mode == DragMode.None) return;
+        if (HoldClip(at)) CaptureMouse();
+    }
+
+    /// <summary>Raised with a line for the person, for the status line of the window.</summary>
+    public event Action<string>? Said;
+
+    /// <summary>What is said when a drag is not made because the song is another one than at the press (the words of the web Studio).</summary>
+    internal const string SongChanged = "The song changed during the drag, so nothing was changed. Drag again.";
+
+    // the clip under the mouse is held from here on; false where there is none to drag
+    internal bool HoldClip(Point at)
+    {
+        if (ClipAt(at) is not { } hit || hit.Mode == DragMode.None) return false;
+        heldRevision = TextRevision();
         dragging = new Drag(hit.Clip.Block, hit.Clip.Index, hit.Mode, BarAt(at.X), hit.Clip.Start, hit.Clip.Span, hit.Clip.Start, hit.Clip.Span);
-        CaptureMouse();
+        return true;
+    }
+
+    // (a clip that was put a moment ago can be a rounding away from what the text says: far less than a step)
+    private static bool Stands(PlaylistClip clip, double start, double span) => Math.Abs(clip.Start - start) < 0.005 && Math.Abs(clip.Span - span) < 0.005;
+
+    private static bool IsHeld(PlaylistClip clip, Drag d) => clip.Block == d.Block && clip.Index == d.Index && Stands(clip, d.OrigAt, d.OrigLength);
+
+    // the clip that is held is gone, or its number is another clip now: the drag ends
+    private void LoseClip()
+    {
+        dragging = null;
+        ReleaseMouseCapture();
+        Said?.Invoke(SongChanged);
+    }
+
+    /// <summary>Gets or sets what gives the song as its text is now.</summary>
+    internal Func<AmpleDocument?>? SongNow { get; set; }
+
+    // At the release: a text that changed since the press is read first, because the view gets it a moment later. A change somewhere else (a knob that writes
+    // late, another line) leaves the clip that is held as it is, and the drag is made.
+    private void ReadChange()
+    {
+        if (TextRevision() == heldRevision || SongNow?.Invoke() is not { } now) return;
+        pendingDoc = now;
+        Derive();
     }
 
     private void RulerDown(MouseButtonEventArgs e, Point at)
@@ -1668,22 +1729,25 @@ public sealed partial class PlaylistView : FrameworkElement
             return;
         }
 
-        if (dragging is { } d)
+        if (dragging is not null)
         {
-            (double nextAt, double nextLength) = Dragged(d, BarAt(at.X));
-            if (nextAt != d.At || nextLength != d.Length)
-            {
-                dragging = d with { At = nextAt, Length = nextLength };   // only a step of the grid redraws
-                InvalidateVisual();
-            }
-
+            DragClip(at);
             return;
         }
 
-        if (StudioMaterials.On) ToolTip = HeadTip(at);
+        ToolTip = EmptyTip(at) ?? (StudioMaterials.On ? HeadTip(at) : null);
         ToolMove(at);
         Cursor? overClip = ClipAt(at) is not { } hover ? null : hover.Mode switch { DragMode.Start or DragMode.End => Cursors.SizeWE, DragMode.Move => Cursors.SizeAll, _ => null };
         Cursor = OnHead(at) ? Cursors.SizeWE : flags.At(at) >= 0 ? Cursors.Hand : ToolCursor(at) ?? overClip;
+    }
+
+    internal void DragClip(Point at)
+    {
+        if (dragging is not { } d) return;
+        (double nextAt, double nextLength) = Dragged(d, BarAt(at.X));
+        if (nextAt == d.At && nextLength == d.Length) return;
+        dragging = d with { At = nextAt, Length = nextLength };   // only a step of the grid redraws
+        InvalidateVisual();
     }
 
     /// <inheritdoc/>
@@ -1742,6 +1806,12 @@ public sealed partial class PlaylistView : FrameworkElement
             return;
         }
 
+        DropClip(at);
+    }
+
+    internal void DropClip(Point at)
+    {
+        ReadChange();
         if (dragging is { } d)
         {
             dragging = null;
@@ -1760,8 +1830,6 @@ public sealed partial class PlaylistView : FrameworkElement
             }
             else if (d.At != d.OrigAt || d.Length != d.OrigLength) ChangeClip(d.Block, d.Index, d.At, d.Length, d.Mode == DragMode.Start ? d.At - d.OrigAt : 0);
         }
-
-        _ = at;
     }
 
     /// <inheritdoc/>
@@ -1813,6 +1881,7 @@ public sealed partial class PlaylistView : FrameworkElement
         if (key == Key.Escape && sweep is not null) { sweep = null; ReleaseMouseCapture(); return true; }
         if (key == Key.Escape && (flags.Held || grab.Held)) { ReleaseMouseCapture(); return true; }
         if (key == Key.Escape && dragging is not null) { dragging = null; ReleaseMouseCapture(); return true; }
+        if (key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)) ReadBeforeKey();
         if (mods == ModifierKeys.None && key is Key.Up or Key.Down) { StepLine(key == Key.Down ? 1 : -1); return true; }
         if (DetailKey(key, mods)) return true;
         if (StepKey(key, mods)) return true;
@@ -1841,9 +1910,53 @@ public sealed partial class PlaylistView : FrameworkElement
             }
         }
 
-        if (key == Key.Delete && SelectedClip() is { } removed) { RemoveClip(removed.Block, removed.Index); return true; }
-        if (KeyMap.ViewCommandFor(TimelineView.OwnKeys(), "arrangement", chord) is not { } command || SelectedClip() is not { } clip) return false;
-        switch (command.Id)
+        if (key == Key.Delete && DeleteKey()) return true;
+        return KeyMap.ViewCommandFor(TimelineView.OwnKeys(), "arrangement", chord) is { } command && ClipCommand(command.Id);
+    }
+
+    // Delete takes the chosen clip and then nothing is chosen, so a second one does nothing: it is kept here, not to reach the Delete of the window (the block)
+    internal bool DeleteKey()
+    {
+        ReadBeforeKey();
+        if (SelectedClip() is not { } removed) return NothingSinceRemoved();
+        RemoveClip(removed.Block, removed.Index);
+        return true;
+    }
+
+    private bool NothingSinceRemoved() => gap is not null && selectedClip is null && chosenDetail is null && SelectedStep is null;
+
+    // clips of a block were taken out: the chosen one is let go when it was one of them, else it keeps its choice under its new number
+    private void Gone(PlaylistClip? chosen, string block, IReadOnlyCollection<int> parts)
+    {
+        if (chosen is null || chosen.Block != block) return;
+        if (parts.Contains(chosen.Index))
+        {
+            gap = selectedLine is { } line ? (line, chosen.Start) : null;
+            selectedClip = null;
+        }
+        else
+        {
+            selectedClip = (block, chosen.Index - parts.Count(p => p < chosen.Index));
+        }
+
+        UpdateStatus();
+        InvalidateVisual();
+    }
+
+    // A key counts from the song as its text is now. The view gets the song after the check, so a second key soon after the first would ask for the same goal again.
+    private void ReadBeforeKey()
+    {
+        if (SongNow?.Invoke() is not { } now || Has(now)) return;
+        (pendingDoc, pendingSpec) = (now, now.Spec ?? pendingSpec);
+        Derive();
+    }
+
+    // a clip command of the arrangement on the chosen clip
+    internal bool ClipCommand(string id)
+    {
+        ReadBeforeKey();
+        if (SelectedClip() is not { } clip) return false;
+        switch (id)
         {
             case "arr-play-block": ClipPlayRequested?.Invoke(clip.Block); return true;
             case "arr-show-source": BlockOpened?.Invoke(clip.Block); return true;
@@ -1851,28 +1964,28 @@ public sealed partial class PlaylistView : FrameworkElement
             case "arr-move-earlier" or "arr-move-later":
                 if (clip.Fine || GridBars < 1)
                 {
-                    double to = Math.Clamp(Tidy(clip.Start + (command.Id == "arr-move-later" ? GridBars : -GridBars)), 1, Math.Max(1, TimelineEdits.MaxBar + 1 - clip.Span));
+                    double to = Math.Clamp(Tidy(clip.Start + (id == "arr-move-later" ? GridBars : -GridBars)), 1, Math.Max(1, TimelineEdits.MaxBar + 1 - clip.Span));
                     to = Tidy(ClipRoom.Moved(OthersOf(clip.Block, clip.Index), clip.Start, clip.Span, to, Math.Max(TimelineEdits.MaxBar + 1, clip.Start + clip.Span)));
                     if (to != clip.Start) ChangeClip(clip.Block, clip.Index, to, clip.Span, 0);
                     return true;
                 }
 
-                (int movedAt, int movedLength) = ArrangementKeys.Moved(clip.At, clip.Length, command.Id == "arr-move-later" ? 1 : -1);
+                (int movedAt, int movedLength) = ArrangementKeys.Moved(clip.At, clip.Length, id == "arr-move-later" ? 1 : -1);
                 (movedAt, movedLength) = KeyRoom(clip, movedAt, movedLength);
-                if (movedAt != clip.At) PartChanged?.Invoke(clip.Block, clip.Index, movedAt, movedLength);
+                if (movedAt != clip.At) PartChanged?.Invoke(clip.Block, clip.Index, movedAt, movedLength, true);
                 return true;
             case "arr-shorter" or "arr-longer":
                 if (clip.Fine || GridBars < 1)
                 {
-                    double size = Tidy(Math.Clamp(clip.Span + (command.Id == "arr-longer" ? GridBars : -GridBars), FreeBars, TimelineEdits.MaxBar + 1 - clip.Start));
+                    double size = Tidy(Math.Clamp(clip.Span + (id == "arr-longer" ? GridBars : -GridBars), FreeBars, TimelineEdits.MaxBar + 1 - clip.Start));
                     size = Tidy(ClipRoom.End(OthersOf(clip.Block, clip.Index), clip.Start, clip.Start + clip.Span, clip.Start + size) - clip.Start);
                     if (size != clip.Span) ChangeClip(clip.Block, clip.Index, clip.Start, size, 0);
                     return true;
                 }
 
-                (int sizedAt, int sizedLength) = ArrangementKeys.Resized(clip.At, clip.Length, command.Id == "arr-longer" ? 1 : -1);
+                (int sizedAt, int sizedLength) = ArrangementKeys.Resized(clip.At, clip.Length, id == "arr-longer" ? 1 : -1);
                 (sizedAt, sizedLength) = KeyRoom(clip, sizedAt, sizedLength);
-                if (sizedLength != clip.Length) PartChanged?.Invoke(clip.Block, clip.Index, sizedAt, sizedLength);
+                if (sizedLength != clip.Length) PartChanged?.Invoke(clip.Block, clip.Index, sizedAt, sizedLength, false);
                 return true;
             case "arr-split":
                 if (ArrangementKeys.SplitBar(clip.At, clip.Length, playBar) is { } splitAt) CutClip(clip.Block, clip.Index, splitAt);
@@ -1909,9 +2022,12 @@ public sealed partial class PlaylistView : FrameworkElement
     // the keys of a chosen line: Alt+Up and Alt+Down move it, Ctrl+C copies the chosen clip, Ctrl+V pastes it on the line at the play position or after its last clip
     internal bool LineKeys(Key key, ModifierKeys mods)
     {
+        ReadBeforeKey();
         if (SelectedStep is not null || LineByKey(selectedLine) is not { } line) return false;
         if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { LineMoveRequested?.Invoke(line.Id, key == Key.Up); return true; }
-        if (mods == ModifierKeys.Control && key == Key.C && SelectedClip() is { } clip) { copiedClip = (clip.Block, clip.Index, clip.Span); UpdateStatus(); return true; }
+        if (mods == ModifierKeys.Control && key == Key.C && SelectedClip() is { } clip) { CopyClip(clip.Block, clip.Index, clip.Span); return true; }
+        if (mods == ModifierKeys.Control && key == Key.X && SelectedClip() is { } cut) { CutToClipboard(cut.Block, cut.Index, cut.Span); return true; }
+        if (mods == ModifierKeys.Control && key == Key.X && NothingSinceRemoved()) return true;
         if (mods == ModifierKeys.Control && key == Key.V) { Paste(line, null); return true; }
         if ((mods == ModifierKeys.None && key == Key.Apps) || (mods == ModifierKeys.Shift && key == Key.F10)) { LineMenu(line, null, keyboard: true); return true; }
         return false;
@@ -1936,9 +2052,64 @@ public sealed partial class PlaylistView : FrameworkElement
         if (copiedClip is not { } copied || ClipBlock(line) is not { } first) return;
         string block = line.Clips.Any(c => c.Block == copied.Block) ? copied.Block : first;   // a line can have several instruments: the copied one when it is on the line
         int to = Math.Max(1, PasteBar(line, bar));
-        // the pasted clip plays what was copied
-        if (RepeatsOf(block) || !Whole(copied.Length) || line.Clips.Any(c => c.Fine)) RepeatClip(block, block == copied.Block ? copied.Part : 0, to, copied.Length);
+        bool fine = !Whole(copied.Length) || line.Clips.Any(c => c.Fine);
+        // a clip inside a bar is found by its number only, which holds while the song is as it was at the copy
+        string song = SongText?.Invoke() ?? string.Empty;
+        int part = copied.Last is { } last && last.Song == song ? last.Part : copied.Part;
+        if (block == copied.Block && fine && copied.Song != song && copied.Last?.Song != song) { Refused(FineRefusal); return; }
+        // the content travels (clip.paste): the number of the part is one of the song at the copy, not of the song now
+        if (block == copied.Block && !fine) PasteCopied(copied, to);
+        else if (RepeatsOf(block) || fine)
+        {
+            RepeatClip(block, block == copied.Block ? part : 0, to, copied.Length);
+            // the copy lives on across its own paste: the clips are numbered in the order of their places, so one that landed in front moves it up; a refused paste moves nothing
+            if (fine && block == copied.Block && SongText?.Invoke() is { } after && after != song)
+            {
+                copiedClip = copied with { Last = (after, part + (to < copied.Start ? 1 : 0), to) };
+            }
+        }
         else ClipAddRequested?.Invoke(block, to, (int)Math.Round(copied.Length));
+    }
+
+    private void PasteCopied(CopiedClip copied, int to)
+    {
+        IReadOnlyList<PlaylistClip> there = ClipsOf(copied.Block) ?? [];
+        bool gone = copied.Cut || !there.Any(c => c.Start == copied.Start);
+        int before = there.Count(c => c.Start < to);
+        string song = SongText?.Invoke() ?? string.Empty;
+        (string from, int part) = copied.Last is { } last && there.Any(c => c.Start == last.Start && c.Span == copied.Length) ? (last.Song, last.Part) : (copied.Song, copied.Part);
+        ClipPasteRequested?.Invoke(copied.Block, to, from, part, gone);
+        // a clip that was cut is in the song again now: the next paste is of that one
+        if (gone && SongText?.Invoke() is { } pasted && pasted != song) copiedClip = copied with { Last = (pasted, before, to) };
+    }
+
+    private const string FineRefusal = "The song changed since the Copy, and a clip that begins inside a bar cannot be found again: copy it once more.";
+    private string? refusal;
+
+    private void Refused(string why)
+    {
+        refusal = why;
+        UpdateStatus();
+    }
+
+    private void CopyClip(string block, int part, double length)
+    {
+        refusal = null;
+        double start = ClipsOf(block)?.FirstOrDefault(c => c.Index == part)?.Start ?? 1;
+        copiedClip = new CopiedClip(block, part, length, SongText?.Invoke() ?? string.Empty, start, false);
+        UpdateStatus();
+    }
+
+    // not the only clip of a block, and not where a clip begins inside a bar
+    private bool CanCut(PlaylistClip clip) => ClipsOf(clip.Block) is { Count: > 1 } clips && !clips.Any(c => c.Fine);
+
+    // Cut: the content is kept first, then the clip goes. The only clip stays (RemoveClip says why), and clips inside a bar cannot be pasted back yet
+    private void CutToClipboard(string block, int part, double length)
+    {
+        if (ClipsOf(block)?.FirstOrDefault(c => c.Index == part) is not { } clip || !CanCut(clip)) return;
+        CopyClip(block, part, length);
+        if (copiedClip is { } copied) copiedClip = copied with { Cut = true };
+        RemoveClip(block, part);
     }
 
     // "New line" with the source types as a submenu
@@ -2043,12 +2214,21 @@ public sealed partial class PlaylistView : FrameworkElement
         ThingMenu.Open(menu, plan);
     }
 
-    private void StepClip(int step)
+    internal void StepClip(int step)
     {
+        ReadBeforeKey();
         if (LineByKey(selectedLine) is not { } line || line.Clips.Count == 0) return;
         List<PlaylistClip> order = [.. line.Clips.OrderBy(c => c.At)];
         int now = selectedClip is { } c ? order.FindIndex(x => x.Block == c.Block && x.Index == c.Index) : -1;
-        PlaylistClip next = order[now < 0 ? (step > 0 ? 0 : order.Count - 1) : Math.Clamp(now + step, 0, order.Count - 1)];
+        int from = step > 0 ? 0 : order.Count - 1;
+        if (now < 0 && gap is { } left && left.Line == selectedLine)
+        {
+            // from where the removed clip was: the one behind that place, or the one before it
+            from = step > 0 ? order.FindIndex(x => x.Start >= left.At) : order.FindLastIndex(x => x.Start < left.At);
+            if (from < 0) return;
+        }
+
+        PlaylistClip next = order[now < 0 ? from : Math.Clamp(now + step, 0, order.Count - 1)];
         Choose(line, next, next.Block);
         double x1 = BarX(next.At - 1), x2 = BarX(next.At - 1 + next.Length);
         if (x1 < HeaderWidth || x2 > ActualWidth) { scrollBars = Math.Max(0, axis.Measures(next.At - 2)); ClampScroll(); }
@@ -2166,8 +2346,8 @@ public sealed partial class PlaylistView : FrameworkElement
             ("Make unique: notes of its own", string.Empty, parts > 1, () => ClipUniqueRequested?.Invoke(clip.Block, clip.Index)),
             ("Play this block on its own", Keys("arr-play-block"), true, () => ClipPlayRequested?.Invoke(clip.Block)),
             ("Show in the source editor", Keys("arr-show-source"), true, () => BlockOpened?.Invoke(clip.Block)),
-            ("Copy clip", "Ctrl+C", true, () => { copiedClip = (clip.Block, clip.Index, clip.Span); UpdateStatus(); }
-        ),
+            ("Copy clip", "Ctrl+C", true, () => CopyClip(clip.Block, clip.Index, clip.Span)),
+            ("Cut clip", "Ctrl+X", CanCut(clip), () => CutToClipboard(clip.Block, clip.Index, clip.Span)),
             ("Delete clip", "Del", parts > 1, () => RemoveClip(clip.Block, clip.Index)));
     }
 

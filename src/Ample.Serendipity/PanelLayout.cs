@@ -42,7 +42,15 @@ public sealed class PanelLayout
     /// <param name="id">The panel id (content id) of the layout.</param>
     /// <param name="saved">The title the saved layout holds.</param>
     /// <returns>The title to show.</returns>
-    public static string TitleOf(string? id, string? saved) => id == "explorer" ? "Project" : saved ?? string.Empty;
+    public static string TitleOf(string? id, string? saved) => id switch
+    {
+        "explorer" => "Project",
+        "source-control" => SourceControlTitle,   // a layout saved while the tab had another name
+        _ => saved ?? string.Empty,
+    };
+
+    /// <summary>The title of the source control panel: the neutral one, because the panel serves every system.</summary>
+    public const string SourceControlTitle = "Source Control";
 
     /// <summary>The later panels a layout does not have at all (a panel that is there but hidden was closed by the person and is not added again).</summary>
     /// <param name="present">The ids of the panels of the layout, hidden ones too.</param>

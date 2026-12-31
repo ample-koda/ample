@@ -17,6 +17,34 @@ export function mergeTies(rows) {
   return out.sort((a, b) => (a.index ?? a.at) - (b.index ?? b.at));
 }
 
+/**
+ * The rows as the build's notes: each piece of a tied note that goes on with the piece before it says tie true and has the index of the first piece (so a choice of notes
+ * keeps the whole note); every other row has no tie. The rows keep their order, that of the text: a humanize draws per note. The input is not changed.
+ */
+export function tiedPieces(rows) {
+  const open = new Map(), first = new Map();   // first: a row that goes on -> the index of the first piece
+  for (const row of rows.filter((r) => r.tie !== undefined).sort((a, b) => a.at - b.at)) {
+    const key = `${row.tie}:${row.pitch}:${row.channel ?? 0}:${row.bank ?? 0}:${row.program ?? 0}`, last = open.get(key), end = row.at + row.length;
+    if (last && last.end === row.at) { last.end = end; first.set(row, last.index); } else open.set(key, { end, index: row.index });
+  }
+  return rows.map((row) => {
+    const { tie, ...own } = row;
+    return first.has(row) ? { ...own, index: first.get(row), tie: true } : own;
+  });
+}
+
+/** Joins each piece of tiedPieces to the note of its pitch and channel that ends where it starts, as a block that does not strike it again; `within` is the slack in ticks.
+ * The notes keep their order. */
+export function joinPieces(rows, within = 0) {
+  const made = new Map(), open = new Map();
+  for (const row of [...rows].sort((a, b) => a.at - b.at)) {
+    const { tie, ...own } = row, key = `${row.channel ?? 0}:${row.pitch}`, last = open.get(key);
+    if (tie === true && last && Math.abs(last.at + last.length - row.at) <= within) { last.length = Math.max(last.length, row.at + row.length - last.at); continue; }
+    open.set(key, own); made.set(row, own);
+  }
+  return rows.filter((row) => made.has(row)).map((row) => made.get(row));
+}
+
 const DRUMS = new Map([
   [35, 'kick'], [36, 'kick'], [37, 'rim'], [38, 'snare'], [39, 'clap'], [40, 'snare'], [41, 'tom'], [43, 'tom'], [45, 'tom'], [47, 'tom'], [48, 'tom'], [50, 'tom'],
   [42, 'hat'], [44, 'hat'], [46, 'openhat'], [49, 'crash'], [57, 'crash'], [51, 'ride'], [52, 'crash'], [53, 'ride'], [55, 'crash'], [59, 'ride'],

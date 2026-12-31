@@ -38,7 +38,12 @@ internal sealed class HistoryRig : IDisposable
     /// <summary>With a file system the history reads the files of the project through: a test stops it halfway.</summary>
     public static Task<HistoryRig> CreateAsync(Func<IFileSystem, IFileSystem> through, params (string Path, string Text)[] files) => MakeAsync(null, through, files);
 
-    private static async Task<HistoryRig> MakeAsync(IFileSystem? forCommands, Func<IFileSystem, IFileSystem>? through, (string Path, string Text)[] files)
+    /// <summary>With a file system the takebank writes and deletes through: a test stops a clean-up halfway.</summary>
+    public static Task<HistoryRig> CreateWithBankAsync(Func<IFileSystem, IFileSystem> bankThrough, params (string Path, string Text)[] files) =>
+        MakeAsync(null, null, files, bankThrough);
+
+    private static async Task<HistoryRig> MakeAsync(
+        IFileSystem? forCommands, Func<IFileSystem, IFileSystem>? through, (string Path, string Text)[] files, Func<IFileSystem, IFileSystem>? bankThrough = null)
     {
         string folder = Directory.CreateTempSubdirectory("ample-hist-").FullName;
         string root = Path.Combine(folder, "proj");
@@ -53,7 +58,7 @@ internal sealed class HistoryRig : IDisposable
 
         Journal journal = await Journal.OpenAsync(fs, clock, root, "p");
         CommandContext context = new(forCommands ?? fs, root, clock);
-        Takebank bank = Takebank.Open(fs, clock, root);
+        Takebank bank = Takebank.Open(bankThrough?.Invoke(fs) ?? fs, clock, root);
         return new HistoryRig(folder, project, root, bank, journal, context, await HistoryService.OpenAsync(through?.Invoke(fs) ?? fs, clock, root, bank, new CommandBus(journal, context, "test")));
     }
 

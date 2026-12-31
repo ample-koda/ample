@@ -83,7 +83,8 @@ export function applyOps(song, ops) {
 }
 
 /** What the page gets of a song: the blocks with their cables, their places and the control outputs that their values read. */
-export const documentOf = ({ blocks }) => ({
+export const documentOf = ({ blocks, version }) => ({
+  ...(version ? { project: { ample: version } } : {}),
   blocks: blocks.map((b) => ({
     name: b.name,
     type: b.type,

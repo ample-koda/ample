@@ -1,6 +1,8 @@
 // The `file "..."` lines of a song and the files of the project (Remix and the Studio share this): a file that the project does not have is marked in
 // the editor at once, not only after a build (the message
 // of the build is AMP5350), a name that is near one file of the project gets that file as a quick fix, and after `file` the files of the project are offered. Pure, so node --test checks it.
+import { escapes } from './quotes.mjs';
+import { unquoteValue } from './statements.mjs';
 
 /** The error code of a file that is not in the project, found while typing (the build says AMP5350 and, in the list of problems, AMPL920). */
 export const MISSING_FILE_CODE = 'AMPL925';
@@ -62,9 +64,10 @@ export function missingFileDiagnostics(text, paths) {
     if (!t.startsWith('file') || !(t[4] === ' ' || t[4] === String.fromCharCode(9))) continue;
     const rest = t.slice(4).trimStart();
     if (rest[0] !== '"') continue;
-    const end = rest.indexOf('"', 1);
-    if (end < 0) continue;
-    const value = rest.slice(1, end);
+    let end = 1;
+    while (end < rest.length && rest[end] !== '"') end += escapes(rest, end, true) ? 2 : 1;
+    if (end >= rest.length) continue;
+    const value = unquoteValue(rest.slice(0, end + 1));
     if (!value || value.includes(':')) continue;   // a pack (pack:...), an address or another kind of reference is not a file of the project
     let path = value;
     while (path.startsWith('./')) path = path.slice(2);

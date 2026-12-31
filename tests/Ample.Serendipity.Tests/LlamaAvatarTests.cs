@@ -55,6 +55,25 @@ public sealed class LlamaAvatarTests
         Assert.Empty(LlamaSinger.Notes(doc, "line"));   // a block that is not fed by a clip sings nothing
     }
 
+    [Theory]
+    [InlineData("", 64)]                              // the notes go on in the second clip
+    [InlineData("  placements restart\n", 57)]
+    public void The_llama_sings_the_second_clip_as_it_is_heard(string word, int second)
+    {
+        string song = "composition \"t\" { ample 4 tempo 120 master-seed 1 }\n\nmidi-clip line at 1 for 1, 5 for 1 {\n" + word
+            + "  notes \"1:0:1:57:100 5:0:1:64:100\"\n}\n\ndelay-llama llama {\n  from line.notes -> notes\n}\n";
+        AmpleDocument doc = Parser.Parse(song, Spec(), new ParseOptions { RequireProjectLine = false });
+        Assert.Equal([new SungNote(0, 1, 57, 100), new SungNote(16, 17, second, 100)], LlamaSinger.Notes(doc, "llama"));
+    }
+
+    [Fact]
+    public void The_llama_does_not_sing_the_bars_that_its_clip_hides()
+    {
+        const string Hides = "composition \"t\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip line at 3 for 2 {\n  offset -1bars\n  notes 1:0:1:50:96 2:0:1:57:100 3:2:1:64:90\n}\n\n"
+            + "delay-llama llama {\n  from line.notes -> notes\n}\n";
+        Assert.Equal([new SungNote(8, 9, 57, 100), new SungNote(14, 15, 64, 90)], LlamaSinger.Notes(Parser.Parse(Hides, Spec()), "llama"));
+    }
+
     [Fact]
     public void The_mouth_follows_the_vowel_and_the_neck_the_pitch()
     {

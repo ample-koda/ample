@@ -7,7 +7,7 @@ public sealed class BlockSettingsTests
     private const string Riff = "midi-clip riff at 1 for 4 {\n  notes \"1:0:1:60:100\"\n}\n\n";
     private const string Pad = "synth pad at 5 for 4 {\n  wave triangle\n  attack 80 ms   # slow\n  from riff.notes -> notes\n}\n";
 
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Corpus.Spec, new ParseOptions { RequireProjectLine = false });
 

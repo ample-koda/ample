@@ -60,7 +60,7 @@ public static partial class OneLineBlock
             char c = line[i];
             if (quoted)
             {
-                if (c == '\\') i++;
+                if (Quotes.Escape(line, ref i, quoted: true)) { }
                 else if (c == '"') quoted = false;
                 last = Math.Min(i + 1, line.Length);
                 continue;
@@ -113,6 +113,7 @@ public static partial class OneLineBlock
 
             spaces = 0;
             last = i + 1;
+            // quotes-ok: the rule is asked at the top of this loop, where the text is walked
             if (c == '"') quoted = true;
             else if (c is '{' or '(' or '[') depth++;
             else if (c is '}' or ')' or ']')
@@ -155,8 +156,8 @@ public static partial class OneLineBlock
                 char c = item.Text[i];
                 if (quoted)
                 {
-                    if (c == '\\') i++;
-                    else if (c == '"') quoted = false;
+                    if (Quotes.Escape(item.Text, ref i, quoted: true)) continue;
+                    if (c == '"') quoted = false;
                     continue;
                 }
 
@@ -172,6 +173,7 @@ public static partial class OneLineBlock
                     }
                 }
 
+                // quotes-ok: the rule is asked at the top of this loop, where the text is walked
                 if (c == '"') quoted = true;
                 else if (c is '{' or '(' or '[') depth++;
                 else if (c is '}' or ')' or ']') depth = Math.Max(0, depth - 1);
@@ -230,8 +232,8 @@ public static partial class OneLineBlock
         {
             if (quoted)
             {
-                if (line[i] == '\\') i++;
-                else if (line[i] == '"') quoted = false;
+                if (Quotes.Escape(line, ref i, quoted: true)) continue;
+                if (line[i] == '"') quoted = false;
             }
             else if (line[i] == '"') quoted = true;
             else if (line[i] is '#' or '(' or '=' or '}') return -1;

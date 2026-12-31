@@ -15,12 +15,11 @@ public sealed class PulseHooksTests
     public void H1_a_branch_comes_in_on_its_own_line()
     {
         PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10, nextLine: () => 99_999);
-        SwapInput swap = new(Constant(1)) { LineAfter = frame => ((frame / 1000) + 1) * 1000 + 500 };
-        pulse.HandOver("clip", swap, Constant(2));
+        SwapInput swap = new(Constant(Old)) { LineAfter = frame => ((frame / 1000) + 1) * 1000 + 500 };
+        pulse.HandOver("clip", swap, Constant(New));
         int[] got = new int[4000 * 2];
         for (int at = 0; at < 4000; at += 100) Assert.Equal(100, swap.Pull(got.AsSpan(at * 2, 200), 100));
-        Assert.Equal(1, got[1499 * 2]);
-        Assert.Equal(2, got[1500 * 2]);   // the line of the branch (after frame 0: 1500), not the song's
+        AssertComesIn(got, line: 1500);   // the line of the branch (after frame 0: 1500), not the song's
     }
 
     [Fact]
@@ -30,13 +29,12 @@ public sealed class PulseHooksTests
         // frame the swap played; every try was refused and the lead was thrown away without a word
         PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10, nextLine: () => 1000);
         pulse.BranchLine = frame => FuseChainHost.PulseLine(frame, heardLine: 1000, barFrames: 1000, fromStart: false, rate: 44100);
-        SwapInput swap = new(Constant(1));
+        SwapInput swap = new(Constant(Old));
         int[] got = new int[4000 * 2];
         Assert.Equal(1200, swap.Pull(got, 1200));   // the swap played past the heard line
-        pulse.HandOver("lead", swap, Constant(2));
+        pulse.HandOver("lead", swap, Constant(New));
         for (int at = 1200; at < 4000; at += 100) Assert.Equal(100, swap.Pull(got.AsSpan(at * 2, 200), 100));
-        Assert.Equal(1, got[1999 * 2]);
-        Assert.Equal(2, got[2000 * 2]);   // the first bar line after frame 1200
+        AssertComesIn(got, line: 2000);   // the first bar line after frame 1200
         Assert.Null(pulse.LastError);
     }
 
@@ -57,12 +55,11 @@ public sealed class PulseHooksTests
         // a Performance set does not make the swaps inside a clip's branch: the project's BranchLine stands in for their LineAfter
         PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10, nextLine: () => 99_999);
         pulse.BranchLine = frame => ((frame / 1000) + 1) * 1000 + 700;
-        SwapInput swap = new(Constant(1));
-        pulse.HandOver("clip", swap, Constant(2));
+        SwapInput swap = new(Constant(Old));
+        pulse.HandOver("clip", swap, Constant(New));
         int[] got = new int[4000 * 2];
         for (int at = 0; at < 4000; at += 100) Assert.Equal(100, swap.Pull(got.AsSpan(at * 2, 200), 100));
-        Assert.Equal(1, got[1699 * 2]);
-        Assert.Equal(2, got[1700 * 2]);   // the project's line, not the song's (99999)
+        AssertComesIn(got, line: 1700);   // the project's line, not the song's (99999)
     }
 
     [Fact]
@@ -281,6 +278,20 @@ public sealed class PulseHooksTests
     }
 
     // a branch that gives one value in both channels
+    private const int Old = 1000, New = 2000;
+
+    // the old branch alone up to the line, then the two over each other in a straight line for a hundredth of a second, then the new one alone
+    private static void AssertComesIn(int[] got, int line)
+    {
+        const int Fade = 44100 / 100;
+        for (int frame = line - 500; frame < line + Fade + 500; frame++)
+        {
+            double share = Math.Clamp((frame - line) / (double)Fade, 0, 1), want = (Old * (1 - share)) + (New * share);
+            double off = share is 0 or 1 ? 0 : 1;   // a step of rounding on the way
+            Assert.True(Math.Abs(got[frame * 2] - want) <= off, $"frame {frame} is {got[frame * 2]}, not {want:0.0}: the line is {line}");
+        }
+    }
+
     private static FuseChainVoice Constant(int value) => new(new Level(value), []);
 
     // a constant level as float bit patterns (ample 2)

@@ -357,6 +357,112 @@ public sealed class MappingTests
         }
     });
 
+    // Pins: the question stood there with the old number after a mapping was removed, and beside MIDI Learn
+    [Theory]
+    [InlineData("a row is removed")]
+    [InlineData("a global row is removed")]
+    [InlineData("MIDI Learn starts")]
+    [InlineData("a knob is picked")]
+    [InlineData("undo")]
+    [InlineData("another project")]
+    [InlineData("a range")]
+    public void The_question_before_all_mappings_go_closes_when_the_list_changes(string what) => Check(rig =>
+    {
+        const string two = """{"1:21":{"block":"filter","name":"cutoff"},"1:22":{"block":"filter","name":"resonance"}}""";
+        KnobLearn.Use(two);
+        KnobLearn.Global.Put("n:1:36", new MidiMapping(LearnTarget.For("play")!));
+        MappingsPanel panel = new(new MappingsHost());
+        panel.Opened();
+        try
+        {
+            if (what == "undo") KnobLearn.Remove([(LearnScope.Project, "1:22")]);
+            panel.AskRemoveAll(LearnScope.Project);
+            Assert.Equal(what == "undo" ? "Remove 1 mapping of this project?" : "Remove 2 mappings of this project?", panel.Question);
+            KnobLearn.UseDevices(["Mini"]);   // no change of the list: the question stays
+            Assert.NotEmpty(panel.Question);
+            if (what == "a row is removed") KnobLearn.Remove([(LearnScope.Project, "1:22")]);
+            else if (what == "a global row is removed") KnobLearn.Remove([(LearnScope.Global, "n:1:36")]);
+            else if (what == "MIDI Learn starts") KnobLearn.Learn(Mix);
+            else if (what == "a knob is picked") KnobLearn.Pick(true);
+            else if (what == "undo") Assert.True(KnobLearn.Undo());
+            else if (what == "another project") KnobLearn.Use("""{"1:21":{"block":"filter","name":"cutoff"}}""");
+            else KnobLearn.Change(LearnScope.Project, "1:21", KnobLearn.State.Find("1:21")! with { Min = 0.5 });
+            Assert.Empty(panel.Question);
+        }
+        finally
+        {
+            panel.Closed();
+        }
+    });
+
+    [Fact]
+    public void Remove_all_takes_no_more_than_the_number_it_named() => Check(rig =>
+    {
+        KnobLearn.Use("""{"1:21":{"block":"filter","name":"cutoff"},"1:22":{"block":"filter","name":"resonance"}}""");
+        MappingsPanel panel = new(new MappingsHost());
+        panel.AskRemoveAll(LearnScope.Project);
+        Assert.Equal("Remove 2 mappings of this project?", panel.Question);
+        KnobLearn.State.Put("1:23", new MidiMapping(Mix));   // it came without a word
+        KnobLearn.State.Put("1:22", new MidiMapping(Mix));
+        Button yes = Below<Button>(panel).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Remove");
+        yes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(["1:22", "1:23"], KnobLearn.State.Mappings.Keys.Order());
+    });
+
+    // Pins: Presets stood higher than Map an action
+    [Theory]
+    [InlineData(360)]
+    [InlineData(480)]
+    [InlineData(900)]
+    public void The_buttons_above_the_list_are_level(double width) => Check(rig =>
+    {
+        MappingsPanel panel = Placed(width);
+        double Middle(string name)
+        {
+            Button button = Below<Button>(panel).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == name);
+            return button.TranslatePoint(new Point(0, button.ActualHeight / 2), panel).Y;
+        }
+
+        Assert.Equal(Middle("Map an action"), Middle("Presets"), 1.0);
+        Assert.Equal(Middle("Map an action"), Middle("More"), 1.0);
+    });
+
+    // Pins: Knob type and Takeover began left of Works as in a narrow panel
+    [Theory]
+    [InlineData(360)]
+    [InlineData(480)]
+    [InlineData(900)]
+    public void The_fields_of_a_mapping_have_one_left_edge(double width) => Check(rig =>
+    {
+        MappingsPanel panel = Placed(width);
+        List<(double Row, double Edge)> starts = [.. Below<FieldRow>(panel).Where(f => f.TranslatePoint(default, panel).X < 9)
+            .Select(f => (f.TranslatePoint(default, panel).Y, f.Children[^1].TranslatePoint(default, panel).X))];
+        Assert.True(starts.Count >= 3, $"{starts.Count} lines of fields");
+        Assert.All(starts, s => Assert.Equal(starts[0].Edge, s.Edge, 1.0));
+        int laid = 0;
+        panel.LayoutUpdated += (_, _) => laid++;
+        for (int i = 0; i < 20; i++) System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        Assert.InRange(laid, 0, 5);   // the layout comes to rest: it once went on without end
+    });
+
+    private static MappingsPanel Placed(double width)
+    {
+        KnobLearn.Use("""{"1:21":{"block":"filter","name":"cutoff"}}""");
+        MappingsPanel panel = new(new MappingsHost());
+        panel.Choose(Cutoff);
+        for (int i = 0; i < 2; i++)   // the height of the buttons follows the first line once that is placed
+        {
+            panel.Measure(new Size(width, 520));
+            panel.Arrange(new Rect(0, 0, width, 520));
+            panel.UpdateLayout();
+        }
+
+        return panel;
+    }
+
+    private static IEnumerable<T> Below<T>(DependencyObject of) =>
+        LogicalTreeHelper.GetChildren(of).OfType<DependencyObject>().SelectMany(c => Below<T>(c).Concat(c is T found ? [found] : []));
+
     [Fact]
     public void A_switch_of_any_control_is_switched_by_every_press_and_written_at_once() => Check(rig =>
     {

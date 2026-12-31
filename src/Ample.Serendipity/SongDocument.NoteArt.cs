@@ -90,12 +90,16 @@ public sealed partial class SongDocument
         if (block.Type == "drums") return (From(NoteArt.OfDrums(block, doc.Project), block, ClipPlaces.Restarts(block)), had);
         if (NoteArt.ClipOf(doc, block) is not { } clip) return (null, had);
         string own = clip.Parameters.LastOrDefault(p => p.Name == "notes")?.Value.Trim().Trim('"') ?? string.Empty;
-        string? notes = own.Length == 0 ? RollBake.WrittenNotes(doc, clip.Name)?.Text
-            : NotePipeline.IsExpression(own) ? (had ??= pipelines()).GetValueOrDefault(clip.Name) : own;
-        NoteArt? art = NoteArt.OfNotes(notes ?? string.Empty, NoteArt.WrittenBars(clip), SongPlaces.BeatsOf(doc.Project, clip));
         string loop = Comments.WithoutTrailing(clip.Parameters.LastOrDefault(p => p.Name == "loop")?.Value ?? string.Empty).Trim().Trim('"');
         bool plain = own.Length > 0 && !NotePipeline.IsExpression(own);   // the notes of a pipeline, a melody or chords have the repeats and the later clips already
-        art = From(art, clip.Parts.Count > 0 ? clip : block, plain && ClipPlaces.Restarts(clip)) is { } made ? made with { Once = loop is "" or "off" || NotePipeline.IsExpression(own) } : null;
+        // a list that goes round does so first, after its last bar with a note, and then its first bars are hidden: all of it is drawn, turned by that many bars
+        bool round = plain && loop is not ("" or "off"), again = plain && clip.Parts.Count > 1 && ClipPlaces.Restarts(clip);
+        string? notes = round ? own : own.Length == 0 ? RollBake.WrittenNotes(doc, clip.Name)?.Text
+            : NotePipeline.IsExpression(own) ? (had ??= pipelines()).GetValueOrDefault(clip.Name) : ClipWindow.Seen(doc.Project, clip)?.Trim().Trim('"');
+        NoteArt? art = NoteArt.OfNotes(notes ?? string.Empty, round ? 0 : NoteArt.WrittenBars(clip), SongPlaces.BeatsOf(doc.Project, clip));
+        if (round) art = art?.Turned(ClipWindow.Hidden(clip));
+        art = From(art, clip.Parts.Count > 0 ? clip : block, again) is { } made
+            ? made with { Once = loop is "" or "off" || NotePipeline.IsExpression(own) } : null;
         return (art is null || ReferenceEquals(clip, block) ? art : art with { Placed = [.. clip.Parts.Select(p => ((double)p.At, (double)p.Length))] }, had);
     }
 

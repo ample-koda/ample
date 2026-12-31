@@ -65,6 +65,22 @@ public sealed class SongEditRoutesTests : IAsyncLifetime, IDisposable
         Assert.Empty(wrong);
     }
 
+    // the edit writes the notes of the pipeline out, so the route has to hand it the options that read the MIDI file of the project
+    [Fact]
+    public async Task A_clip_edit_that_writes_out_a_pipeline_reads_the_midi_file_of_the_project()
+    {
+        // twelve bars at 96 ticks a beat, one note on the first beat of each, going up from C4
+        byte[] track = [.. Enumerable.Range(0, 12).SelectMany(i => new byte[] { 0, 0x90, (byte)(60 + i), 100, 96, 0x80, (byte)(60 + i), 0, 0x82, 0x20, 0xB0, 1, 0 }), 0, 0xFF, 0x2F, 0];
+        await File.WriteAllBytesAsync(Path.Combine(folder, "tune.mid"), [.. "MThd"u8, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, .. "MTrk"u8, 0, 0, 0, (byte)track.Length, .. track]);
+        string song = "composition \"n\" { ample 4  tempo 120  master-seed 1 }\n\nmidi src {\n  file tune.mid\n}\n\nmidi-clip riff {\n  ppq 480\n"
+            + "  notes src.notes\n    |> transpose(+1)\n}\n\nsynth lead at 1 for 4, 5 for 4, 9 for 4 {\n  from riff.notes -> notes\n}\n\nmaster out {\n  from lead.audio -> audio\n}\n";
+        object op = new { type = "clip.arrange", block = "lead", clips = new[] { new { clip = 1, at = 5, bars = 4 }, new { clip = 2, at = 9, bars = 4 } } };
+
+        JsonElement answer = await Json(HttpStatusCode.OK, HttpMethod.Post, "/api/text/song-edits", new { text = song, ops = new[] { op } });
+
+        Assert.StartsWith("The notes of riff are written out as a list", answer.GetProperty("summary").GetString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task An_edit_for_an_older_version_is_refused_also_when_it_would_change_nothing()
     {

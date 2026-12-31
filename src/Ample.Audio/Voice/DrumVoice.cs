@@ -32,6 +32,7 @@ namespace Ample.Audio.Voice;
 /// <param name="NoiseCutoffDecayMs">How fast the cutoff moves (the time to cover about two thirds of the way).</param>
 /// <param name="Modes">More tones at a ratio of the pitch of the tone (up to <see cref="DrumVoice.MaxModes"/>), or null: the parts of a membrane, the bell of a ride.</param>
 /// <param name="Metal">A bank of detuned squares through a high-pass and a band-pass (hats and cymbals), or null.</param>
+/// <param name="GainDb">A gain in dB on top of the level: the level replaces that of a preset, the gain is added to it.</param>
 public sealed record DrumVoiceSpec(
     string ToneWave = "sine",
     double ToneLevel = 1,
@@ -56,7 +57,8 @@ public sealed record DrumVoiceSpec(
     double? NoiseCutoffEnd = null,
     double NoiseCutoffDecayMs = 60,
     IReadOnlyList<DrumMode>? Modes = null,
-    DrumMetal? Metal = null);
+    DrumMetal? Metal = null,
+    double GainDb = 0);
 
 /// <summary>One more tone of a voice: a sine at <see cref="Ratio"/> times the pitch of the tone (it follows the pitch drop), with its own level and decay.</summary>
 /// <param name="Ratio">The frequency relative to the tone, 0.1..16.</param>
@@ -264,7 +266,7 @@ public static class DrumVoice
             EnvelopeSpec amp = new(Attack: v.AttackMs, Decay: Math.Max(0.1, v.DecayMs), Sustain: 0, DecayCurve: "exponential");
             int bursts = Math.Clamp(v.Bursts, 1, 8);
             long spread = (long)Math.Round(v.SpreadMs * sampleRate / 1000.0);
-            double d = 1 + (Math.Clamp(v.Drive, 0, 100) / 10), gain = EngineMath.Exp10(v.LevelDb / 20) * Math.Clamp(velocity, 1, 127) / 127.0;
+            double d = 1 + (Math.Clamp(v.Drive, 0, 100) / 10), gain = EngineMath.Exp10((v.LevelDb + v.GainDb) / 20) * Math.Clamp(velocity, 1, 127) / 127.0;
             for (int i = 0; i < frames; i++)
             {
                 double x = 0;

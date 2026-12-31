@@ -62,10 +62,86 @@ public sealed class ContinuousRuns : IDisposable
     private readonly Dictionary<string, (string Key, string Why)> stopped = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Key, Task Done)> starting = new(StringComparer.Ordinal);   // the spare runs that are on their way; each ends in `idle`
     private readonly CancellationTokenSource closing = new();
+    private readonly List<Task> leaving = [];
+    private readonly List<Gone> gone = [];   // the programs in `idle` whose block left the song, the oldest first
+    private HashSet<string>? song;   // the blocks of the song now; null while nobody said it
     private bool closed;
+
+    /// <summary>How long the program of a block that left the song waits: an Undo, or a name that is typed, finds it again.</summary>
+    public static readonly TimeSpan KeepsGone = TimeSpan.FromSeconds(30);
+
+    /// <summary>The most programs that wait for a block that left the song: each is a process with the memory of its plugin. The oldest ends at once for a newer one.</summary>
+    public const int MostGone = 4;
 
     /// <summary>Gets how long an edit waits for a spare run that is on its way before it starts one itself: a plugin that hangs at its start is not waited for twice.</summary>
     public TimeSpan SparePatience { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Gets the clock (a test).</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>Gets the waits for programs of blocks that left the song (a test).</summary>
+    internal IReadOnlyList<Task> Leaving
+    {
+        get
+        {
+            lock (gate) return [.. leaving];
+        }
+    }
+
+    /// <summary>Says which blocks the song has now: the programs of the others end after <see cref="KeepsGone"/>.</summary>
+    /// <param name="blocks">The names.</param>
+    public void OfSong(IEnumerable<string> blocks)
+    {
+        lock (gate)
+        {
+            song = new HashSet<string>(blocks, StringComparer.Ordinal);
+            gone.RemoveAll(g => song.Contains(g.Block));
+            foreach (string left in idle.Keys.Where(b => !song.Contains(b)).ToArray()) LeaveLater(left);
+        }
+    }
+
+    // under the gate
+    private void LeaveLater(string block)
+    {
+        if (closed || gone.Exists(g => g.Block == block) || !idle.TryGetValue(block, out (string Key, IContinuousRun Run) there)) return;   // ended for a newer one
+        Gone one = new(block, there.Run);
+        gone.Add(one);
+        leaving.RemoveAll(t => t.IsCompleted);
+        leaving.Add(LeaveAsync(one, closing.Token));
+        if (gone.Count <= MostGone) return;
+        Gone oldest = gone[0];
+        gone.RemoveAt(0);
+        idle.Remove(oldest.Block);
+        leaving.Add(Task.Run(oldest.Run.Dispose));   // not under the gate: a program may take a second to end
+    }
+
+    // under the gate
+    private bool Take(string block, out (string Key, IContinuousRun Run) there)
+    {
+        gone.RemoveAll(g => g.Block == block);
+        return idle.Remove(block, out there);
+    }
+
+    private async Task LeaveAsync(Gone one, CancellationToken stop)
+    {
+        await Task.Delay(KeepsGone, Clock, stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        lock (gate)
+        {
+            // it closed, or the program waits no more: the block is back, a session has it, or it ended for a newer one
+            if (closed || !gone.Remove(one)) return;
+            idle.Remove(one.Block);
+        }
+
+        one.Run.Dispose();
+    }
+
+    // compared by reference: a block that comes back and leaves again waits its whole time again
+    private sealed class Gone(string block, IContinuousRun run)
+    {
+        public string Block { get; } = block;
+
+        public IContinuousRun Run { get; } = run;
+    }
 
     /// <summary>Why a block plays its take although its program is here: it did not start, or it stopped, with these same settings.</summary>
     /// <param name="block">The name of the block.</param>
@@ -93,7 +169,7 @@ public sealed class ContinuousRuns : IDisposable
         CancellationToken stop;
         lock (gate)
         {
-            if (closed || idle.ContainsKey(block) || starting.ContainsKey(block) || idle.Count + starting.Count >= most) return false;
+            if (closed || idle.ContainsKey(block) || starting.ContainsKey(block) || idle.Count - gone.Count + starting.Count >= most) return false;   // one of a block that left is no spare
             starting[block] = (key, done.Task);
             stop = closing.Token;
         }
@@ -129,7 +205,7 @@ public sealed class ContinuousRuns : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(closed, this);
-            found = idle.Remove(block, out there);
+            found = Take(block, out there);
             if (!found && starting.TryGetValue(block, out (string Key, Task Done) spare) && (spare.Key == key || renderer.Retunes)) coming = spare.Done;
         }
 
@@ -140,15 +216,22 @@ public sealed class ContinuousRuns : IDisposable
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(closed, this);
-                found = idle.Remove(block, out there);
+                found = Take(block, out there);
             }
         }
 
         if (found)
         {
-            // outside the lock: the program may be asked something
-            if (there.Run.Retune(request, there.Key == key)) return there.Run;
-            there.Run.Dispose();   // the settings of the block changed
+            bool goesOn = false;
+            try
+            {
+                goesOn = there.Run.Retune(request, there.Key == key);   // outside the lock: the program may be asked something
+                if (goesOn) return there.Run;
+            }
+            finally
+            {
+                if (!goesOn) there.Run.Dispose();   // the settings of the block changed, or it failed: nobody else has it
+            }
         }
 
         return await renderer.StartRunAsync(request, cancellationToken).ConfigureAwait(false);
@@ -163,7 +246,11 @@ public sealed class ContinuousRuns : IDisposable
         ArgumentNullException.ThrowIfNull(run);
         lock (gate)
         {
-            if (!closed && idle.TryAdd(block, (key, run))) return;
+            if (!closed && idle.TryAdd(block, (key, run)))
+            {
+                if (song?.Contains(block) == false) LeaveLater(block);
+                return;
+            }
         }
 
         run.Dispose();
@@ -190,6 +277,7 @@ public sealed class ContinuousRuns : IDisposable
             closed = true;
             all = [.. idle.Values.Select(v => v.Run)];
             idle.Clear();
+            gone.Clear();
         }
 
         foreach (IContinuousRun run in all) _ = Task.Run(run.Dispose);

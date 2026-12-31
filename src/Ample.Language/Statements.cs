@@ -70,8 +70,8 @@ public static class Statements
         if (value.Length < 2 || value[0] != '"') return -1;
         for (int k = 1; k < value.Length; k++)
         {
-            if (value[k] == '\\') k++;
-            else if (value[k] == '"') return k + 1;
+            if (Quotes.Escape(value, ref k, quoted: true)) continue;
+            if (value[k] == '"') return k + 1;
         }
 
         return -1;
@@ -160,8 +160,8 @@ public static class Statements
             char c = line[k];
             if (quoted)
             {
-                if (c == '\\') k++;
-                else if (c == '"') quoted = false;
+                if (Quotes.Escape(line, ref k, quoted: true)) continue;
+                if (c == '"') quoted = false;
                 continue;
             }
 

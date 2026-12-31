@@ -32,6 +32,11 @@ test('a click changes exactly one character and a second click gives the text ba
   assert.equal(withEdit(after, stepEdit(rackOf(after)[0], 2, 5)), before);
 });
 
+test('a brace behind an escaped quote does not end the block', () => {
+  const before = drums('  description "a \\" } b"\n  pattern kick:x.......x.......');
+  assert.deepEqual(rackOf(before).map((r) => r.voices.map((v) => v.name)), [['kick']]);
+});
+
 test('steps of more than one character stay as they are written', () => {
   const before = drums('  pattern kick:x?30%...r3...x7.......@l-2 hat:x.x.x.x.x.x.x.x.');
   const after = withEdit(before, stepEdit(rackOf(before)[0], 0, 1));

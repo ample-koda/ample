@@ -1,4 +1,5 @@
 using Ample.Language;
+using Ample.Serendipity.MidiLive;
 
 namespace Ample.Serendipity;
 
@@ -28,31 +29,21 @@ public static class LlamaSinger
         {
             if (doc.Blocks.FirstOrDefault(b => b.Name == link.Block) is not { Type: "midi-clip" } clip) continue;
             RollBars bars = RollBars.Of(doc.Project, clip);
-            IReadOnlyList<Part> parts = clip.Parts.Count > 0 ? clip.Parts : [new Part(1, 9999, string.Empty)];
             string? written = clip.Parameters.FirstOrDefault(p => p.Name == "notes")?.Value;
             string? melody = clip.Parameters.FirstOrDefault(p => p.Name == "melody")?.Value;
+            double seen = bars.Start(ClipWindow.Hidden(clip) + 1);   // what the clip hides at its start is not sung
             List<(double Beat, double Length, int Pitch, int Velocity)> own = [];
             if (!string.IsNullOrWhiteSpace(written))
             {
-                foreach ((int bar, double beat, double length, int pitch, int velocity) in SequenceReads.NotesOf(written.Trim('"')))
-                    own.Add((bars.Start(bar) + beat, length, pitch, velocity));
+                foreach ((int bar, double beat, double length, int pitch, int velocity) in SequenceReads.NotesOf((ClipWindow.Seen(doc.Project, clip) ?? written).Trim('"')))
+                    own.Add((bars.Start(bar) + beat, Math.Max(0.05, length), pitch, velocity));
             }
             else if (MelodyText.ParseMelody(melody) is { Ok: true } m)
             {
-                foreach (MelodyNote n in m.Notes) own.Add((n.At, n.Length, n.Midi, MelodyText.EffectiveVelocity(n, m.Marks)));
+                foreach (MelodyNote n in m.Notes.Where(n => n.At >= seen - 1e-6)) own.Add((n.At - seen, Math.Max(0.05, n.Length), n.Midi, MelodyText.EffectiveVelocity(n, m.Marks)));
             }
 
-            foreach (Part part in parts)
-            {
-                double start = SongPlaces.QuartersAt(doc.Project, part.At), end = SongPlaces.QuartersAt(doc.Project, part.At + part.Length);
-                foreach ((double beat, double length, int pitch, int velocity) in own)
-                {
-                    double from = start + beat;
-                    if (from >= end) continue;
-                    notes.Add(new SungNote(from, Math.Min(end, from + Math.Max(0.05, length)), pitch, velocity));
-                    if (notes.Count >= 20_000) return notes;
-                }
-            }
+            notes.AddRange(ClipOutNotes.Placed(doc, clip, own, ClipPlaces.Restarts(clip)));
         }
 
         notes.Sort((a, b) => a.From.CompareTo(b.From));

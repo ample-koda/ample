@@ -74,7 +74,7 @@ public partial class MainWindow
             audioStream = outcome.Audio;
             if (audioStream is null) { Say(outcome.Message, ToastKind.Error); return; }
             // a float master exports its float mix (real 24 bit, 32 bit float, limiter and dither as chosen); otherwise the 16-bit master
-            if (outcome.MixTakeId is { } mixId && current.OpenFloatExport(mixId, options, outcome.CeilingCentiDb, ticket.Token) is { } real)
+            if (outcome.MixTakeId is { } mixId && current.OpenFloatExport(mixId, options, outcome.CeilingCentiDb, outcome.TruePeak, ticket.Token) is { } real)
             {
                 audioStream.Dispose();
                 audioStream = real;

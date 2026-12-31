@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using Ample.Language;
 using Ample.Serendipity.Playback;
@@ -115,6 +116,66 @@ public sealed class PulseWarmNotesTests : IAsyncLifetime
         held.ParseForPlay(Song + "\n");   // a new text is parsed again
         Assert.Equal(2, project.Parses);
         Assert.Null(held.KnownParse(Song));
+    }
+
+    // a run that nobody ended stays the build of the status bar for as long as the Studio is open
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_build_beside_the_song_that_an_edit_stops_or_that_fails_ends_its_run(bool fails)
+    {
+        Stuck project = new(session!, fails);
+        ConcurrentQueue<BuildRun> runs = new();
+        PulseProject held = new(project)
+        {
+            OpenRun = block =>
+            {
+                BuildRun made = new BuildLog().Begin(block, "Pulse", DateTimeOffset.UnixEpoch);
+                runs.Enqueue(made);
+                return made;
+            },
+        };
+        await held.BuildBlockAsync(songPath, Song, "lead");
+        await project.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        if (!fails)
+        {
+            Assert.False(runs.First().Ended);
+            await held.BuildBlockAsync(songPath, Song.Replace("tempo 120", "tempo 121", StringComparison.Ordinal), "lead");
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => runs.First().Ended, 30000), "the run of a build that is over stays open");
+        held.Cancel();
+    }
+
+    // a project whose first build beside the song fails, or goes on until it is stopped; the ones after it find no sound
+    private sealed class Stuck(IFuseProject inner, bool fails) : IFuseProject
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string ProjectRoot => inner.ProjectRoot;
+
+        public SpecData Spec => inner.Spec;
+
+        public IReadOnlySet<string> StaleBlocks => inner.StaleBlocks;
+
+        public AmpleDocument Parse(string text) => inner.Parse(text);
+
+        public async Task<(WaveSource? Sound, string Message)> BuildBlockAsync(
+            string songPath, string text, string block, string? port = null, CancellationToken cancellationToken = default, BuildRun? run = null)
+        {
+            if (!Started.TrySetResult()) return (null, "none");
+            if (fails) throw new InvalidOperationException("planted");
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return (null, "none");
+        }
+
+        public Task<WaveSource?> CachedBlockAsync(string songPath, string text, string block, string? port = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult<WaveSource?>(null);
+
+        public Task<(byte[]? Data, int Bars, string Message)> BuildBlockDataAsync(
+            string songPath, string text, string block, string output, CancellationToken cancellationToken = default) => Task.FromResult<(byte[]?, int, string)>((null, 0, "none"));
+
+        public Stream OpenBlockSound(WaveSource source, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     // a project whose notes pass waits until the test opens it (and ends early when it is stopped)

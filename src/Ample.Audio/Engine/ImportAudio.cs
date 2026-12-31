@@ -63,8 +63,8 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
     }
 
     /// <summary>
-    /// The float path (ample 3): a WAV of 24 bits or more, or a float WAV, at the song's rate, played once (no loop, no crossfade) keeps its depth as a float take.
-    /// Other files (16 bit, another rate, a loop) go the 16-bit way, where the reading, the resampling and the loop maths are.
+    /// The float path (ample 3): a WAV of 24 bits or more, or a float WAV, at the song's rate, played once (no loop, no crossfade) keeps its depth as a float take; from ample 4 on a
+    /// WAV at another rate too (<see cref="FileRead"/>). Other files (16 bit, a loop, an mp3) go the 16-bit way, where the loop maths are.
     /// </summary>
     private static IReadOnlyList<RenderOutput>? FloatOf(RenderRequest r)
     {
@@ -87,18 +87,24 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         if (Param("loop") == "on" || (AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.BaseBar, r.BaseBeats) ?? 0) > 0) return null;
         string? path = FileOf(r.ProjectRoot, r.Block);
         if (path is null) return null;
-        (float[] Left, float[]? Right, int Rate, int Bits)? file = FloatWavReader.Read(File.ReadAllBytes(path));
-        if (file is not { } read || read.Rate != r.SampleRate || read.Bits < 24) return null;
-        (int Start, int End) range = AudioCut.Range(read.Left.Length, r.SampleRate, Param("start"), Param("end"), null, null);
+        byte[] bytes = File.ReadAllBytes(path);
+        bool exact = !FileRead.Word.IsLegacy(r.Block);
+        SoundFileReader? file = exact ? SoundFileReader.TryOpen(bytes, r.SampleRate) : null;
+        (float[] Left, float[]? Right, int Rate, int Bits)? whole = exact ? null : FloatWavReader.Read(bytes);
+        // ample 3 kept the depth only of a file at the rate of the song; a file that is taken to another rate has more than 16 bits too; @ample:file-read
+        if (exact ? file is null || (file.AtRate && file.Bits < 24) : whole is not { } old3 || old3.Rate != r.SampleRate || old3.Bits < 24) return null;
+        (int Start, int End) range = AudioCut.Range(file?.Length ?? whole!.Value.Left.Length, r.SampleRate, Param("start"), Param("end"), null, null);
         int length = r.BarCount * r.SamplesPerBar;
         long shift = ShiftOf(r);
         IReadOnlyList<Stretch> stretches = StretchesOf(r, length);
         // ample 3 counted the offset and the place of the first clip the other way on this path only; @ample:file-start
-        bool old = FileStart.IsLegacy(r.Block), again = ClipPlaces.Of(r.Block) is not null;
+        bool old = FileStart.IsLegacy(r.Block) && file?.AtRate != false, again = ClipPlaces.Of(r.Block) is not null;
         AudioCut.FadeCurve curve = AudioCut.CurveOf(Param("crossfade_curve"));
         SampleMath math = SampleMath.Of(r);
 
-        float[] Place(float[] source)
+        if (!old) range = Heard(range, stretches, shift);
+
+        float[] Place(float[] source, int first)
         {
             float[] placed = new float[length];
             for (int k = 0; k < stretches.Count; k++)
@@ -107,7 +113,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
                 for (long i = Math.Max(0, one.From); i < Math.Min(length, one.From + one.Length); i++)
                 {
                     long at = (old ? i + (again ? -one.Begin : one.Begin) + shift : i - one.Begin - shift) + range.Start;
-                    float sound = at >= range.Start && at < range.End ? source[at] : 0;
+                    float sound = at >= range.Start && at < range.End ? source[at - first] : 0;
                     if (i < one.FadeEnd)
                     {
                         // the clip before it is there already
@@ -129,9 +135,16 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             return placed;
         }
 
-        float[] left = Place(read.Left);
-        float[]? right = read.Right is null ? null : Place(read.Right);
-        return (left, right);
+        return file is null
+            ? (Place(whole!.Value.Left, 0), whole.Value.Right is { } other ? Place(other, 0) : null)
+            : (Place(file.Floats(0, range.Start, range.End, stop: r.Stop), range.Start), file.Channels == 2 ? Place(file.Floats(1, range.Start, range.End, stop: r.Stop), range.Start) : null);
+    }
+
+    // the part of a stretch of a file, played once, that the block has room for: the rest is not taken to the rate of the song
+    private static (int Start, int End) Heard((int Start, int End) range, IReadOnlyList<Stretch> stretches, long shift)
+    {
+        long most = stretches.Max(s => s.From + s.Length - s.Begin) - shift;
+        return (range.Start, (int)Math.Clamp(range.Start + most, range.Start, range.End));
     }
 
     /// <summary>The float take of an import-audio block as a function of the place (ample 3): the floats of <see cref="FloatPlaced"/>, read once.</summary>
@@ -231,7 +244,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
 
     /// <summary>The take of an import-audio block as a function of the place (W23): the file read once (as Build reads it), placed per channel.</summary>
     /// <param name="Left">The left (or only) channel.</param>
-    /// <param name="Right">The right channel of a stereo file at the song's rate, or null.</param>
+    /// <param name="Right">The right channel of a stereo file, or null.</param>
     internal sealed record ImportTake(ClipPlacement Left, ClipPlacement? Right) : IFrameSource
     {
         /// <inheritdoc />
@@ -287,6 +300,24 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             math);
         try
         {
+            // ample 4: every file keeps its channels; @ample:file-read
+            if (!FileRead.Word.IsLegacy(r.Block))
+            {
+                SoundFileReader file = SoundFileReader.Open(bytes, r.SampleRate);
+                (int Start, int End) kept = AudioCut.Range(file.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
+                (int From, int To) points = LoopOf(kept);
+                if (!loop) kept = Heard(kept, stretches, shift);
+                SoundFileReader.Loop? join = null;
+                if (loop && kept.End > kept.Start)
+                {
+                    (int from, int to, int used) = AudioCut.LoopOf(kept.End - kept.Start, fade, points.From, points.To);
+                    join = new(kept.Start + from, kept.Start + to, used);
+                }
+
+                ClipPlacement Side(int channel) => Place(file.Shorts(channel, kept.Start, kept.End, join, r.Stop), points);
+                return new ImportTake(Side(0), file.Channels == 2 ? Side(1) : null);
+            }
+
             if (ChannelAudio.IsStereo(bytes) && BitConverter.ToInt32(bytes, 24) == r.SampleRate && BitConverter.ToInt16(bytes, 34) == 16)
             {
                 StereoBuffer source = StereoWav.Decode(bytes).Buffer;

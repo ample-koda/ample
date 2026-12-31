@@ -132,6 +132,7 @@ public sealed partial class SynthWindow
             AutomationProperties.SetName(knob, label);
             knob.Previewed += v => FuseChainHost.Preview(block, name, EffectPanels.ValidWritten(limits, v, decimals));
             knob.Committed += v => song.SetParameter(block, name, EffectPanels.ValidWritten(limits, v, decimals));
+            knob.Cancelled += () => KnobTape.Cancel(block, name);
             double? standard = CurveTargets.PlainNumber(p.Default, p.Unit);
             ControlMenu.Attach(knob, () => new ControlFacts(label, () => knob.Text, () => knob.Value, v => song.SetParameter(block, name, EffectPanels.ValidWritten(limits, v, decimals)))
             {

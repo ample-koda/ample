@@ -52,6 +52,10 @@ The block board has the same keys, rows and window. On a small screen the window
 projects are on this computer and the copy was made in the past day: the clipboard then carries a line with the number of the copy, never a path. They are written when the song
 takes the pasted text, so a paste that is refused leaves nothing behind. Without that number the text counts as text from outside.
 
+**Where a copy is kept, and how long.** For such a paste AMPLE keeps the copy in its own folder, in `block-copies` (one file per copy, readable by you alone). A
+file holds the song as it was at the copy. It lives one day, and at most eight are kept; older ones are removed when AMPLE starts, at the next copy, and when an
+old one is asked for. There is no timer: an AMPLE that is not started and does not copy keeps its last copies until then. Delete the folder to remove them at once.
+
 ## Not yet
 
 - MIDI mappings and pad mappings do not go along.

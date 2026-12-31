@@ -69,6 +69,15 @@ public sealed class ModuleDefinition
     private static readonly Regex InputLine = new("^input\\s+([\\w-]+)$", RegexOptions.None, TimeSpan.FromSeconds(2));
     private static readonly Regex OutputLine = new("^output\\s+([\\w-]+)\\s+(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s.\"]+)\\.(\"(?:[^\"\\\\]|\\\\.)*\"|\\S+)$", RegexOptions.None, TimeSpan.FromSeconds(2));
 
+    /// <summary>Whether a text is a module file: it has the module line and no composition line.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>True for a module file.</returns>
+    public static bool Is(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text.Contains("module", StringComparison.Ordinal) && Parse(text).Name.Length > 0 && !AmpleMigration.HasSongLine(text);
+    }
+
     /// <summary>Parses a module file; it never throws.</summary>
     public static ModuleDefinition Parse(string text)
     {
@@ -238,6 +247,8 @@ public static class ModuleExpander
 {
     private const int MaxDepth = 8;
     private static readonly Regex Plain = new("^[A-Za-z0-9_-]+$", RegexOptions.None, TimeSpan.FromSeconds(2));
+    private static readonly Regex OutputAfter = new("\\G\\.([A-Za-z_]\\w*)", RegexOptions.None, TimeSpan.FromSeconds(2));
+
     private static readonly Regex Placeholder = new("\\$([A-Za-z_][\\w-]*)", RegexOptions.None, TimeSpan.FromSeconds(2));
 
     /// <summary>Expands the modules of a song, then the instances of its components. A song without <c>use</c> statements and without instances of components comes back unchanged.</summary>
@@ -251,7 +262,7 @@ public static class ModuleExpander
     public static ExpandedSong Expand(string songText, SpecData spec, ModuleResolver resolve, IReadOnlyList<ComponentSource>? components = null, ConfigLayerInput? session = null, ConfigLayerInput? project = null)
     {
         // the expanders write a song line by line: a block on one line goes in over several lines, and what they say points at the line as it is written
-        if (SpreadText.Of(songText) is { } spread)
+        if (SpreadText.Of(songText, spec) is { } spread)
         {
             ExpandedSong several = Expand(spread.Text, spec, resolve, components, session, project);
             int Here(int line) => spread.Here(line).Line;
@@ -310,6 +321,10 @@ public static class ModuleExpander
         Dictionary<string, Expansion> done = [];
         HashSet<string> active = [];
 
+        // the name of an instance in a formula of the song; a block of that name goes first, and an output that is not there is left to the check of the song
+        (string Block, string Port)? OfSong(string name, string port) =>
+            !run.SongNames.Contains(name) && Top(name) is { } e && e.Outputs.TryGetValue(port, out (string Block, string Port) t) ? t : null;
+
         Expansion? Top(string instance)
         {
             if (done.TryGetValue(instance, out Expansion? e))
@@ -334,11 +349,20 @@ public static class ModuleExpander
             return result;
         }
 
+        run.Song = new NameScope(OfSong, (_, _) => null);
+        run.SongWords.UnionWith(SongDeclarations(doc));
+        run.SongIsRead();
+        run.SongReads = BlockMentions.Reads(doc, spec);
+        run.SongInstances.UnionWith(topUses.Keys);
+        foreach (ModuleWord w in SongTypes(doc)) run.Definitions.TryAdd(w.Name, NotePipeline.Collapse(w.Text));
+        run.SongNames.UnionWith(doc.Blocks.Select(b => b.Name));
         foreach (UseNode u in doc.Uses)
         {
             Top(u.Instance);
         }
 
+        // a formula of the song that reads an output of an instance (notes intro.tune |> ...) reads what the instance became; the cables are written below
+        AmpleDocument cables = SongFormulas(doc, lines, spec, (name, port) => port.Length == 0 ? null : OfSong(name, port));
         List<string> output = [];
         List<int> origin = [];
         HashSet<int> skip = [];
@@ -351,7 +375,7 @@ public static class ModuleExpander
             }
         }
 
-        ILookup<int, FromLine> songFroms = doc.Blocks.SelectMany(b => b.Froms).Where(f => topUses.ContainsKey(f.Block)).ToLookup(f => f.Line);
+        ILookup<int, FromLine> songFroms = cables.Blocks.SelectMany(b => b.Froms).Where(f => topUses.ContainsKey(f.Block)).ToLookup(f => f.Line);
         for (int i = 0; i < lines.Length; i++)
         {
             foreach (UseNode u in useAt[i])
@@ -396,6 +420,56 @@ public static class ModuleExpander
         return new ExpandedSong(string.Join('\n', output), run.Diagnostics, [.. run.Used.Values.OrderBy(m => m.Name, StringComparer.Ordinal)], origin) { BlockVersions = run.BlockVersions };
     }
 
+    private static IEnumerable<string> SongDeclarations(AmpleDocument doc) =>
+        BlockDeclarations.All(doc).Where(d => d.Kind == DeclarationKind.Helper).Select(d => d.Name);
+
+    private static IEnumerable<ModuleWord> SongTypes(AmpleDocument doc) =>
+        BlockDeclarations.All(doc).Where(d => d.Kind == DeclarationKind.Helper).Select(d => NotePipeline.DeclarationIn(d.Text)).OfType<ModuleWord>().Where(w => w.Kind is "type" or "error");
+
+    // the lines of the song get the new names; the song is read again when there were any, because the places of its cables moved
+    private static AmpleDocument SongFormulas(AmpleDocument doc, string[] lines, SpecData spec, Func<string, string, (string Block, string Port)?> find)
+    {
+        bool any = false;
+
+        // the names in a text that stands from a place in the song on; the last one first, so the places before it stay
+        void Write(int line, int column, string text, IEnumerable<(int Start, int End, string Block, string Output)> names)
+        {
+            foreach ((int start, int end, string block, string output) in names.OrderByDescending(n => n.Start))
+            {
+                if (output.Length == 0 || find(block, output) is not { } to) continue;
+                int before = text.AsSpan(0, start).Count('\n'), from = start - (text[..start].LastIndexOf('\n') + 1) + (before == 0 ? column : 0);
+                string at = lines[line + before];
+                if (from + end - start > at.Length || !at.AsSpan(from, end - start).SequenceEqual(text.AsSpan(start, end - start))) continue;
+                lines[line + before] = at[..from] + Q(to.Block) + "." + to.Port + at[(from + end - start)..];
+                any = true;
+            }
+        }
+
+        // only what the reader of that value takes for a block: "intro.tune" in a spoken text is text, and a parameter of a helper is that parameter
+        foreach (BlockNode b in doc.Blocks)
+        {
+            foreach (Parameter p in b.Parameters.OrderByDescending(p => p.Line).ThenByDescending(p => p.ValueColumn))
+            {
+                string first = lines[p.Line];
+                int column = p.ValueColumn > 0 ? p.ValueColumn : first.IndexOf(p.Value.Split('\n')[0], Math.Max(0, first.IndexOf(p.Name, StringComparison.Ordinal)), StringComparison.Ordinal);
+                if (column < 0 || column > first.Length) continue;
+                string value = p.EndLine > p.Line ? string.Join('\n', [first[column..], .. lines[(p.Line + 1)..(p.EndLine + 1)]]) : p.Value;
+                Write(p.Line, column, value, FormulaNames.In(b, p.Name, value, spec));
+            }
+        }
+
+        foreach (BlockDeclaration d in BlockDeclarations.All(doc).Where(d => d.Kind == DeclarationKind.Helper))
+        {
+            if (NotePipeline.DeclarationIn(d.Text) is not { } word) continue;
+            int skipped = NotePipeline.DeclarationText(d.Text).IndexOf(word.Text, StringComparison.Ordinal);
+            if (skipped < 0) continue;
+            int line = d.Text.AsSpan(0, skipped).Count('\n');
+            Write(d.Start + line, skipped - (d.Text[..skipped].LastIndexOf('\n') + 1), word.Text, NotePipeline.BlocksRead(word.Text));
+        }
+
+        return any ? Parser.Parse(string.Join('\n', lines), spec, new ParseOptions { Outline = true }) : doc;
+    }
+
     internal static string Q(string name) => Plain.IsMatch(name) ? name : "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
     internal sealed record Expansion(List<string> Lines, Dictionary<string, (string Block, string Port)> Outputs);
@@ -406,13 +480,71 @@ public static class ModuleExpander
 
         public Dictionary<string, ModuleUsage> Used { get; } = [];
 
+        /// <summary>Gets or sets what a name in the text of the song stands for.</summary>
+        public NameScope Song { get; set; } = new((_, _) => null, (_, _) => null);
+
+        /// <summary>Gets the names of the helpers, constants, types and errors of the song and of the instances written so far.</summary>
+        public HashSet<string> SongWords { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Gets the names of the blocks of the song.</summary>
+        public HashSet<string> SongNames { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the names of the instances in the song.</summary>
+        public HashSet<string> SongInstances { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets or sets whether a block of the song has an output.</summary>
+        public Func<string, string, bool> SongReads { get; set; } = (_, _) => false;
+
+        /// <summary>Gets the types and errors of the song and of the instances written so far, with their text: an equal one is not written twice.</summary>
+        public Dictionary<string, string> Definitions { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        private readonly HashSet<(string Module, string Name)> namedTwice = [];
+
+        // a module reads the song through its inputs and parameters only (page 07): what to write instead
+        private void OnlyInSong(string module, string written, string what, string wayOut, int line)
+        {
+            if (!namedTwice.Add((module, "song " + written))) return;
+            Diagnostics.Add(new ModuleDiagnostic("AMP2302", $"The module \"{module}\" uses {written} in a formula, but only the song has {what}. {wayOut}", line, module));
+        }
+
+        private void BlockOnlyInSong(string module, string name, string port, int line)
+        {
+            string word = Plain.IsMatch(name) ? name : "tune";
+            string wayOut = port.Length == 0
+                ? "Write that block in the module too."
+                : SongInstances.Contains(name) || SongReads(name, port)
+                    ? $"Give the module an input: write \"input {word}\" and in.{word} in the module, and \"from {Q(name)}.{port} -> {word}\" where the song uses it."
+                    : $"Give the module a parameter: write \"param {port}\" with a value and ${port} in the module, and \"{port} {Q(name)}.{port}\" where the song uses it.";
+            OnlyInSong(module, port.Length == 0 ? "synth:" + name : $"{Q(name)}.{port}", $"a block \"{name}\"", wayOut, line);
+        }
+
+        private static readonly string Advice = $"Write ample {ModuleNames.OwnFrom} in the module file and it reads its own; check the rest of the module then too, "
+            + $"because ample {ModuleNames.OwnFrom} also changes other things in how the file is read.";
+
+        // the names of the song itself, without the copies of the modules
+        private HashSet<string>? wordsOfSong;
+
+        private bool SongHas(string name) => (wordsOfSong ?? SongWords).Contains(name);
+
+        /// <summary>The names in <see cref="SongWords"/> are those of the song; what comes later is a copy.</summary>
+        public void SongIsRead() => wordsOfSong = new(SongWords, StringComparer.OrdinalIgnoreCase);
+
+        // intro/deep: intro_deep; a helper begins with a small letter
+        private static string InstanceWord(string path)
+        {
+            string word = string.Concat(path.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_'));
+            return char.IsAsciiLetter(word[0]) ? char.ToLowerInvariant(word[0]) + word[1..] : "m" + word;
+        }
+
         /// <summary>Gets the ample version of every block written from a module file, by its name in the song.</summary>
         public Dictionary<string, int> BlockVersions { get; } = new(StringComparer.Ordinal);
 
         private readonly Dictionary<string, ModuleDefinition?> definitions = [];
 
         /// <summary>Expands one use. <paramref name="prefix"/> is the path of the enclosing instance; <paramref name="sources"/> finds the outputs of other top-level instances; <paramref name="inner"/> resolves names inside an enclosing module.</summary>
-        public Expansion ExpandUse(UseNode use, string prefix, int reportLine, Func<string, Expansion?> sources, Func<FromLine, (string Block, string Port)?>? inner, int depth, Dictionary<string, string> outerParams)
+        public Expansion ExpandUse(
+            UseNode use, string prefix, int reportLine, Func<string, Expansion?> sources, Func<FromLine, (string Block, string Port)?>? inner, int depth,
+            Dictionary<string, ScopedText> outerParams, NameScope? outer = null)
         {
             string path = prefix.Length == 0 ? use.Instance : prefix + "/" + use.Instance;
             if (depth > MaxDepth)
@@ -428,7 +560,10 @@ public static class ModuleExpander
             }
 
             // Parameters.
-            Dictionary<string, string> values = def.Params.ToDictionary(p => p.Name, p => p.Default);
+            Func<string, string, (string Block, string Port)?> named = (_, _) => null;   // Named, when the body is read
+            Func<string, bool, string?> worded = (_, _) => null;
+            NameScope own = new((name, port) => named(name, port), (name, call) => worded(name, call));
+            Dictionary<string, ScopedText> values = def.Params.ToDictionary(p => p.Name, p => new ScopedText([(p.Default, own)]));
             foreach (Parameter p in use.Parameters)
             {
                 if (!values.ContainsKey(p.Name))
@@ -437,7 +572,7 @@ public static class ModuleExpander
                 }
                 else
                 {
-                    values[p.Name] = Substitute(p.Value, outerParams, reportLine, def.Name, false);
+                    values[p.Name] = Substitute(p.Value, outer ?? Song, outerParams, reportLine, def.Name, false);
                 }
             }
 
@@ -464,7 +599,9 @@ public static class ModuleExpander
             }
 
             // The body.
-            string bodyText = SpreadText.Of(def.Body)?.Text ?? def.Body;   // a block on one line is written over several lines in the song
+            // a block on one line is written over several lines in the song, read as the parser reads it (with the block types): a line it does not guess at
+            // stays as it is and gets its message, in a module as in a song
+            string bodyText = SpreadText.Of(def.Body, spec)?.Text ?? def.Body;
             AmpleDocument body = Parser.Parse(bodyText, spec, new ParseOptions { RequireProjectLine = false });
             string[] bodyLines = bodyText.Split('\n');
             List<string> lines = [];
@@ -494,6 +631,29 @@ public static class ModuleExpander
                 return (path + "/" + f.Block, f.Output);
             }
 
+            // a name in a formula of this module: what a cable with that name reads. The type of the output is not asked: a name that is not there gets the message of the check.
+            string reader = string.Empty;
+            (string Block, string Port)? Named(string name, string port)
+            {
+                // a field of a constant (let r = { steps: 4 }) is no block; a voice of a kit can be one of another module only through a parameter
+                if (body.Helpers.Any(h => h.Kind == "const" && string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase))) return null;
+                bool isOwn = innerBlocks.Contains(name), known = isOwn || (port.Length > 0 && (name == "in" || innerUses.Contains(name)));
+                if (def.Ample >= ModuleNames.OwnFrom && !known && (SongNames.Contains(name) || SongInstances.Contains(name))) BlockOnlyInSong(def.Name, name, port, reportLine);
+                if (def.Ample >= ModuleNames.OwnFrom) return known ? Inside(new FromLine(name, port, string.Empty, 0, name, port, string.Empty)) : (path + "/" + name, port);
+                if (!known) return null;
+                (string Block, string Port)? there = isOwn ? (path + "/" + name, port) : name == "in"
+                    ? (bindings.TryGetValue(port, out (string Block, string Port) b) ? b : null)
+                    : NestedFor(name).Outputs.TryGetValue(port, out (string Block, string Port) t) ? t : null;
+                if (there is { } meant && namedTwice.Add((def.Name, name)))
+                {
+                    string song = SongNames.Contains(name) ? $"is \"{name}\" of the song" : $"is looked for in the song, which has no block \"{name}\"";
+                    Diagnostics.Add(new ModuleDiagnostic("AMP2300", $"The module \"{def.Name}\" says ample {def.Ample}, so \"{name}\" in a formula of its block \"{reader}\" {song}, "
+                        + $"not \"{meant.Block}\" of the module. " + Advice, reportLine, def.Name, Severity.Warning));
+                }
+
+                return null;
+            }
+
             HashSet<string> activeNested = [];
             Expansion NestedFor(string instance)
             {
@@ -513,22 +673,145 @@ public static class ModuleExpander
                 UseNode substituted = new() { Module = u.Module, Version = u.Version, Instance = u.Instance, RawInstance = u.RawInstance, Line = u.Line, CloseLine = u.CloseLine };
                 substituted.Froms.AddRange(u.Froms);
                 substituted.Parameters.AddRange(u.Parameters);
-                Expansion result = ExpandUse(substituted, path, reportLine, sources, Inside, depth + 1, values);
+                Expansion result = ExpandUse(substituted, path, reportLine, sources, Inside, depth + 1, values, own);
                 activeNested.Remove(instance);
                 nested[instance] = result;
                 return result;
             }
 
+            // the helpers, constants, types and errors of the module: each instance has a copy of the ones it uses, because they can read its blocks. A helper or constant gets
+            // the name of the instance in front, always, so its name does not change when the song gets one like it.
+            List<ModuleWord> declared = [.. BlockDeclarations.All(body).Where(d => d.Kind == DeclarationKind.Helper).Select(d => NotePipeline.DeclarationIn(d.Text)).OfType<ModuleWord>()];
+            Dictionary<string, string> copies = new(StringComparer.OrdinalIgnoreCase);
+            Queue<ModuleWord> ahead = new();
+            string? Copy(ModuleWord? word)
+            {
+                if (word is null) return null;
+                if (copies.TryGetValue(word.Name, out string? name)) return name;
+                if (word.Kind is "type" or "error") return CopyType(word);
+                string wanted = InstanceWord(path) + "_" + word.Name.Replace('-', '_');
+                name = wanted;
+                for (int i = 2; !SongWords.Add(name); i++) name = $"{wanted}_{i.ToString(CultureInfo.InvariantCulture)}";
+                copies[word.Name] = name;
+                ahead.Enqueue(word);
+                return name;
+            }
+
+            // a type or an error is the same one for everybody that writes it with the same text, so an error of one instance is caught by its name in another
+            List<string> types = [];
+            ModuleWord? TypeOf(string name) => declared.FirstOrDefault(w => w.Kind is "type" or "error" && string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase));
+
+            HashSet<ModuleWord> TypesReadBy(ModuleWord word)
+            {
+                HashSet<ModuleWord> read = [];
+                Queue<ModuleWord> next = new([word]);
+                while (next.TryDequeue(out ModuleWord? at))
+                {
+                    foreach (ModuleWord to in NotePipeline.TypeNamesIn(at).Skip(1).Select(n => TypeOf(n.Name)).OfType<ModuleWord>().Where(read.Add)) next.Enqueue(to);
+                }
+
+                return read;
+            }
+
+            string CopyType(ModuleWord word)
+            {
+                // types that name each other get their names together: another name for one changes the text of the others, and that can ask for another name there
+                List<ModuleWord> circle = [word, .. TypesReadBy(word).Where(w => w != word && TypesReadBy(w).Contains(word))];
+                Dictionary<ModuleWord, int> tried = circle.ToDictionary(w => w, _ => 1);
+                foreach (ModuleWord w in circle) copies[w.Name] = w.Name;
+                bool Taken(ModuleWord w)
+                {
+                    string name = copies[w.Name];
+                    if (circle.Any(o => o != w && string.Equals(copies[o.Name], name, StringComparison.OrdinalIgnoreCase))) return true;
+                    return Definitions.TryGetValue(name, out string? known) ? known != NotePipeline.Collapse(Declaration(w)) : SongWords.Contains(name);
+                }
+
+                while (circle.Find(Taken) is { } w) copies[w.Name] = $"{w.Name}_{(++tried[w]).ToString(CultureInfo.InvariantCulture)}";
+                foreach (ModuleWord w in circle)
+                {
+                    string name = copies[w.Name], text = Declaration(w);
+                    if (Definitions.TryAdd(name, NotePipeline.Collapse(text)))
+                    {
+                        SongWords.Add(name);
+                        types.AddRange(text.Split('\n'));
+                    }
+
+                    if (tried[w] == 1 || !namedTwice.Add((def.Name, "type " + w.Name))) continue;
+                    string compared = w.Kind == "error" ? $" Code that compares e.type with a text sees \"{name}\" for the one of this module." : string.Empty;
+                    Diagnostics.Add(new ModuleDiagnostic("AMP2301", $"The {w.Kind} \"{w.Name}\" of the module \"{def.Name}\" is not the same as the \"{w.Name}\" that the song or another "
+                        + $"module has, so it is called \"{name}\" in this song.{compared} Give one of the two another name.", reportLine, def.Name, Severity.Warning));
+                }
+
+                return copies[word.Name];
+            }
+
+            string? Worded(string name, bool call)
+            {
+                if (def.Ample >= ModuleNames.OwnFrom && TypeOf(name) is { } type)
+                {
+                    return Copy(type);
+                }
+
+                ModuleWord? word = declared.FirstOrDefault(w => (w.Kind == "helper") == call && w.Kind is "helper" or "const" && string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (def.Ample >= ModuleNames.OwnFrom)
+                {
+                    // one that only the song has is not the module's: its name is written as one of the module, and the check says that it is not there
+                    if (word is not null || !SongHas(name) || NotePipeline.BuiltinStepNames.Contains(name) || (!call && NotePipeline.IsLanguageWord(name))) return Copy(word);
+                    OnlyInSong(def.Name, call ? name + "()" : name, "it", $"Write the {(call ? "helper" : "constant")} in the module.", reportLine);
+                    return InstanceWord(path) + "_" + name;
+                }
+
+                if (word is not null && namedTwice.Add((def.Name, "word " + name)))
+                {
+                    string song = SongHas(name) ? $"is \"{name}\" of the song" : $"is looked for in the song, which has no \"{name}\"";
+                    Diagnostics.Add(new ModuleDiagnostic("AMP2300", $"The module \"{def.Name}\" says ample {def.Ample}, so \"{name}\" in a formula of its block \"{reader}\" {song}, "
+                        + "not the one that the module declares. " + Advice, reportLine, def.Name, Severity.Warning));
+                }
+
+                return null;
+            }
+
+            string Declaration(ModuleWord word)
+            {
+                List<(int Start, int End, string Name)> made = [];
+                void Made(int start, int end, Func<string?> named)
+                {
+                    if (!made.Any(m => start < m.End && end > m.Start) && named() is { } name) made.Add((start, end, name));
+                }
+
+                IReadOnlyList<(int Start, int End, string Name)> names = NotePipeline.TypeNamesIn(word);
+                Made(names[0].Start, names[0].End, () => copies[word.Name]);
+                foreach ((int start, int end, string block, string port) in NotePipeline.BlocksRead(word.Text))
+                {
+                    Made(start, end, () => Named(block, port) is { } to ? $"{Q(to.Block)}.{to.Port}" : null);
+                }
+
+                foreach ((int start, int end, string name) in names.Skip(1))
+                {
+                    Made(start, end, () => Copy(TypeOf(name)));
+                }
+
+                // after the types: the name of an error is written as a call (throw TooHigh("..."))
+                foreach ((int start, int end, string name, bool call) in NotePipeline.WordsRead(word.Text)) Made(start, end, () => Worded(name, call));
+
+                string text = word.Text;
+                foreach ((int start, int end, string name) in made.OrderByDescending(m => m.Start)) text = text[..start] + name + text[end..];
+                return text;
+            }
+
+            named = Named;
+            worded = Worded;
             foreach (BlockNode b in body.Blocks.Where(x => !x.Skipped))
             {
                 string header = bodyLines[b.Line].Trim();
                 int at = header.IndexOf(b.RawName, b.Type.Length, StringComparison.Ordinal);
                 string newName = path + "/" + b.Name;
                 BlockVersions[newName] = def.Ample;
+                reader = b.Name;
                 lines.Add(at < 0 ? header : header[..at] + Q(newName) + header[(at + b.RawName.Length)..]);
                 foreach (Parameter p in b.Parameters)
                 {
-                    string value = Substitute(p.Value, values, reportLine, def.Name, true);
+                    string value = Substitute(p.Value, own, values, reportLine, def.Name, true).Resolved(b, p.Name, spec);
                     if (RawBodies.IsWritten(b.Type, p)) lines.AddRange(RawBodies.Write(p.Name, value, 2));
                     else lines.Add($"  {p.Name} {value}");
                 }
@@ -545,7 +828,7 @@ public static class ModuleExpander
 
                 foreach (SectionNode section in kept ? b.Sections : [])
                 {
-                    foreach (string written in SectionText(bodyLines, section)) lines.Add("  " + Substitute(written, values, reportLine, def.Name, true));
+                    foreach (string written in SectionText(bodyLines, section)) lines.Add("  " + Substitute(written, own, values, reportLine, def.Name, true).Resolved(b, string.Empty, spec));
                 }
 
                 foreach (FromLine f in b.Froms)
@@ -578,6 +861,10 @@ public static class ModuleExpander
             {
                 lines.AddRange(e.Lines);
             }
+
+            // a declaration can use another one, which then stands in the row too
+            while (ahead.TryDequeue(out ModuleWord? word)) lines.AddRange(Declaration(word).Split('\n'));
+            lines.AddRange(types);
 
             Dictionary<string, (string Block, string Port)> outputs = [];
             foreach (ModuleOutput o in def.Outputs)
@@ -676,19 +963,30 @@ public static class ModuleExpander
             }
         }
 
-        private string Substitute(string value, Dictionary<string, string> values, int reportLine, string module, bool inModule) => Placeholder.Replace(value, m =>
+        // the values of the parameters in a text, each with who wrote it
+        private ScopedText Substitute(string value, NameScope scope, Dictionary<string, ScopedText> values, int reportLine, string module, bool inModule)
         {
-            if (values.TryGetValue(m.Groups[1].Value, out string? v))
+            List<(string Text, NameScope Scope)> parts = [];
+            int at = 0;
+            foreach (Match m in Placeholder.Matches(value))
             {
-                return v;
+                if (values.TryGetValue(m.Groups[1].Value, out ScopedText? v))
+                {
+                    parts.Add((value[at..m.Index], scope));
+                    // src "my riff" is read without its quotes, and $src.notes needs them
+                    if (OutputAfter.Match(value, m.Index + m.Length) is { Success: true } port && v.Parts is [var given] && given.Scope == Song
+                        && !Plain.IsMatch(given.Text) && SongNames.Contains(given.Text) && SongReads(given.Text, port.Groups[1].Value)) parts.Add((Q(given.Text), Song));
+                    else parts.AddRange(v.Parts);
+                    at = m.Index + m.Length;
+                }
+                else if (inModule)
+                {
+                    Diagnostics.Add(new ModuleDiagnostic("AMP5324", $"The module \"{module}\" uses ${m.Groups[1].Value}, which it does not declare as a parameter.", reportLine, module));
+                }
             }
 
-            if (inModule)
-            {
-                Diagnostics.Add(new ModuleDiagnostic("AMP5324", $"The module \"{module}\" uses ${m.Groups[1].Value}, which it does not declare as a parameter.", reportLine, module));
-            }
-
-            return m.Value;
-        });
+            parts.Add((value[at..], scope));
+            return new ScopedText(parts);
+        }
     }
 }

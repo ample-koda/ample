@@ -1,5 +1,3 @@
-using Ample.Audio.Engine;
-
 namespace Ample.Serendipity.Playback;
 
 /// <summary>

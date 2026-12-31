@@ -2,10 +2,12 @@
 // level from the velocity, pitch from the note) and idles with a blink between them. Drag it, double-click or double-tap to put it away; where it stands and
 // whether it is out is remembered per block in this browser only. The picture is data (lib/miauw-model.mjs), drawn here on a canvas. @ample:miauw
 
+import { windowRows } from '../lib/clip-window.mjs';
 import { S, flat } from './store.js';
 import { showMenu } from './ui.js';
 import { playerState } from './player.js';
 import { absolute, parse } from '../lib/notes-model.mjs';
+import { barBeats } from '../lib/meter.mjs';
 import { songPlaces } from './song-time.js';
 import { CAT_AVATAR, avatarValues, parseAvatar, readValue, paramById, visibleLayers } from '../lib/miauw-model.mjs';
 
@@ -53,8 +55,8 @@ function notesOf(block) {
   if (!node) return null;
   const link = graph.links.find((l) => l.to === block && l.type === 'midi' && !l.disabled), clip = link && graph.nodes.find((n) => n.id === link.from);
   const text = clean(clip?.params?.notes), ppq = Number(clip?.params?.ppq) > 0 ? Number(clip.params.ppq) : 1_000_000;
-  const signature = JSON.stringify([text, ppq]);
-  const notes = hit?.signature === signature ? hit.notes : (text ? absolute(parse(text, ppq)) : []).sort((x, y) => x.at - y.at);
+  const signature = JSON.stringify([text, ppq, clip?.params?.offset]);
+  const notes = hit?.signature === signature ? hit.notes : (text ? windowRows(absolute(parse(text, ppq)), clip.params, barBeats() * ppq) : []).sort((x, y) => x.at - y.at);
   const made = { version, signature, notes, ppq, node };
   cache.set(block, made);
   return made;

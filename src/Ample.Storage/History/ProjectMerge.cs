@@ -19,7 +19,14 @@ public sealed record MergeSides(
     IReadOnlyDictionary<string, string>? Start,
     IReadOnlyDictionary<string, string> Mine,
     IReadOnlyDictionary<string, string> Theirs,
-    bool Nothing);
+    bool Nothing)
+{
+    /// <summary>
+    /// Gets a value indicating whether the two branches parted at more than one checkpoint (each took an older state of the other): there is no single start
+    /// then, <see cref="Start"/> is null, and everything in which the two differ is shown, as a choice or as something that comes along.
+    /// </summary>
+    public bool SeveralStarts { get; init; }
+}
 
 /// <summary>Something that both branches changed: a part of a song, or a whole file.</summary>
 /// <param name="Path">The project path.</param>

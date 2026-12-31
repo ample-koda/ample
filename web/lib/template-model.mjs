@@ -4,10 +4,10 @@
 
 import { HEADER_TAIL } from './block-header.mjs';
 import { songOverLines } from './one-line-block.mjs';
+import { braceBalance } from './sections.mjs';
 
 const HEADER = new RegExp(String.raw`^([A-Za-z][\w-]*)\s+([A-Za-z][\w-]*)` + HEADER_TAIL);
 const PLACED = new RegExp(String.raw`^[A-Za-z][\w-]*\s+[A-Za-z][\w-]*` + HEADER_TAIL + String.raw`[^{]*?\bat\s+(\d{1,6})`);
-const count = (line, ch) => line.split(ch).length - 1;
 
 const linesOf = (text) => String(text ?? '').replaceAll('\r\n', '\n').split('\n');
 
@@ -18,9 +18,9 @@ export function blockRanges(text) {
   for (let i = 0; i < lines.length; i++) {
     const header = !/^\s/.test(lines[i]) ? HEADER.exec(lines[i]) : null;
     if (!header) continue;
-    let depth = count(lines[i], '{') - count(lines[i], '}');
+    let depth = braceBalance(lines[i]);
     let end = i;
-    while (depth > 0 && end + 1 < lines.length) { end++; depth += count(lines[end], '{') - count(lines[end], '}'); }
+    while (depth > 0 && end + 1 < lines.length) { end++; depth += braceBalance(lines[end]); }
     out.push({ type: header[1], name: header[2], start: i, end });
     i = end;
   }

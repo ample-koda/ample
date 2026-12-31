@@ -9,22 +9,74 @@ namespace Ample.Serendipity.Tests;
 
 /// <summary>Real foreign plugins through the glue. Runs only when AMPLE_PLUGIN_TEST_DIR holds plugins/ and glue/ (x64, x86).</summary>
 [Collection("Foreign plugins (process-wide environment variables)")]
-public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
+public sealed partial class ForeignPluginRealTests
 {
     private static readonly string? Dir = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_TEST_DIR");
 
+    private readonly ITestOutputHelper output;
+
+    /// <summary>Initializes a new instance of the <see cref="ForeignPluginRealTests"/> class. Every log begins with the plugin host that runs: a host of an earlier build gives results too.</summary>
+    /// <param name="output">Gets the lines.</param>
+    public ForeignPluginRealTests(ITestOutputHelper output)
+    {
+        this.output = output;
+        if (Dir is not null) Say("plugin host: " + HostOf("x64") + ", " + HostOf("x86"));
+    }
+
+    private static string HostOf(string bits)
+    {
+        string file = Path.Combine(Dir!, "glue", bits, "ample-plugin-glue.dll");
+        if (!File.Exists(file)) return bits + " is not there";
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+        return FormattableString.Invariant($"{bits} {hash[..12]} of {File.GetLastWriteTime(file):yyyy-MM-dd HH:mm:ss}");
+    }
+
     /// <summary>Skipped with the reason when AMPLE_PLUGIN_TEST_DIR is not set (it was a silent return that counted as passed).</summary>
     [AttributeUsage(AttributeTargets.Method)]
-    private sealed class RealPluginFactAttribute : FactAttribute
+    private sealed class RealPluginFactAttribute(params string[] files) : FactAttribute
     {
         public override string? Skip
         {
-            get => base.Skip ?? (Dir is null ? "AMPLE_PLUGIN_TEST_DIR is not set (plugins/ and glue/ inside)" : null);
+            get => base.Skip ?? Missing(files);
             set => base.Skip = value;
         }
     }
 
-    private static async Task<float> RenderPeakAsync(string idPart, string file, byte[]? previous)
+    // why a test with these plugin files cannot run: red would say that a plugin is broken where it is only not there
+    private static string? Missing(IEnumerable<string> files)
+    {
+        if (Dir is null) return "AMPLE_PLUGIN_TEST_DIR is not set (plugins/ and glue/ inside)";
+        string plugins = Path.Combine(Dir, "plugins");
+        // one that this folder has to have is not left out: its test runs and is red
+        string[] none = [.. files.Except(Required()).Where(f => !Directory.Exists(plugins) || !Directory.EnumerateFileSystemEntries(plugins, f, SearchOption.AllDirectories).Any())];
+        return none.Length == 0 ? null : $"{string.Join(" and ", none)} not found in {plugins}";
+    }
+
+    // The plugin files that this test folder has to have: a line each in required.txt; none without that file
+    private static string[] Required()
+    {
+        string file = Path.Combine(Dir!, "required.txt");
+        return File.Exists(file) ? [.. File.ReadAllLines(file).Select(l => l.Trim()).Where(l => l.Length > 0)] : [];
+    }
+
+    // The plugins of the test folder. A test with real plugins is never green without one, nor beside one that is there and does not load
+    private (IReadOnlyList<InstalledPlugin> Plugins, IReadOnlyList<string> Problems) Loaded()
+    {
+        (IReadOnlyList<InstalledPlugin> plugins, IReadOnlyList<string> problems) = PluginCatalog.Scan();
+        InstalledPlugin[] real = [.. plugins.Where(p => p.Foreign is not null)];
+        Say(FormattableString.Invariant($"{real.Length} real plugins loaded: {string.Join(", ", real.Select(p => p.Id))}"));
+        Assert.True(problems.Count == 0, "there, but unusable: " + string.Join(" | ", problems));
+        Assert.True(real.Length > 0, "no real plugin was loaded from " + Path.Combine(Dir!, "plugins"));
+        string[] none = RealPluginFolder.NotLoaded(Path.Combine(Dir!, "plugins"), Required(), [.. real.Select(p => p.Foreign!.File)]);
+        Assert.True(none.Length == 0, "there or required, and not loaded: " + string.Join(", ", none));
+        return (plugins, problems);
+    }
+
+    // red when something that has to be there is not, also when every other test is skipped
+    [RealPluginFact]
+    public Task The_test_folder_has_the_plugins_it_has_to_have() => WithPluginsAsync((_, _) => Task.CompletedTask);   // Loaded asks it
+
+    private async Task<float> RenderPeakAsync(string idPart, string file, byte[]? previous)
     {
         string? oldFolders = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_SCAN_FOLDERS");
         string? oldGlue = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_GLUE");
@@ -38,15 +90,10 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
             PluginApprovals own = new(Path.Combine(Dir!, "plugin-approvals.json"));
             using IDisposable approvals = PluginApprovals.Use(own);
             foreach ((string format, string path, string hash, int _) in ForeignPlugins.Pending()) own.Approve(format, hash, Path.GetFileName(path));
-            (IReadOnlyList<InstalledPlugin> plugins, IReadOnlyList<string> problems) = PluginCatalog.Scan();
+            (IReadOnlyList<InstalledPlugin> plugins, IReadOnlyList<string> problems) = Loaded();
             Assert.True(plugins.Any(p => p.Id.Contains(idPart, StringComparison.Ordinal)), string.Join(" | ", problems) + " / " + string.Join(",", plugins.Select(p => p.Id)));
             InstalledPlugin plugin = plugins.First(p => p.Kind == "instrument" && p.Id.Contains(idPart, StringComparison.Ordinal));
-            BlockNode block = new() { Type = "plugin-instrument", Name = "p" };
-            block.Parameters.Add(new Parameter("plugin", plugin.Id, 0));
-            byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":2,\"velocity\":100}]}");
-            SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
-            RenderRequest request = new(block, spec.Templates["plugin-instrument"], 44_100, 88_200, 1, 1, new HashSet<int> { 1 },
-                new Dictionary<string, byte[]> { ["notes"] = notes }, 5, NoProject);
+            RenderRequest request = InstrumentOf(plugin);
             byte[] audio = (await new StandardRenderer(plugin).RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data;
             if (previous is not null) Assert.Equal(previous, audio);
             (float[] left, _, _, _) = FloatTake.Decode(audio);
@@ -60,14 +107,24 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         }
     }
 
-    private static Task WithPluginAsync(string idPart, Func<InstalledPlugin, Task> run, string? kind = null, string plays = "instrument") => WithPluginsAsync(async (plugins, problems) =>
+    // two seconds with one note
+    private static RenderRequest InstrumentOf(InstalledPlugin plugin)
+    {
+        BlockNode block = new() { Type = "plugin-instrument", Name = "p" };
+        block.Parameters.Add(new Parameter("plugin", plugin.Id, 0));
+        byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":2,\"velocity\":100}]}");
+        SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
+        return new(block, spec.Templates["plugin-instrument"], 44_100, 88_200, 1, 1, new HashSet<int> { 1 }, new Dictionary<string, byte[]> { ["notes"] = notes }, 5, NoProject);
+    }
+
+    private Task WithPluginAsync(string idPart, Func<InstalledPlugin, Task> run, string? kind = null, string plays = "instrument") => WithPluginsAsync(async (plugins, problems) =>
     {
         Assert.True(plugins.Any(p => p.Id.Contains(idPart, StringComparison.Ordinal)), string.Join(" | ", problems));
         await run(plugins.First(p => p.Kind == plays && p.Id.Contains(idPart, StringComparison.Ordinal) && (kind is null || p.Foreign?.Format == kind)));
     });
 
     // with the plugins of the test folder, approved for this run only
-    private static async Task WithPluginsAsync(Func<IReadOnlyList<InstalledPlugin>, IReadOnlyList<string>, Task> run)
+    private async Task WithPluginsAsync(Func<IReadOnlyList<InstalledPlugin>, IReadOnlyList<string>, Task> run)
     {
         string? oldFolders = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_SCAN_FOLDERS");
         string? oldGlue = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_GLUE");
@@ -80,7 +137,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
             PluginApprovals own = new(Path.Combine(Dir!, "plugin-approvals.json"));
             using IDisposable approvals = PluginApprovals.Use(own);
             foreach ((string format, string path, string hash, int _) in ForeignPlugins.Pending()) own.Approve(format, hash, Path.GetFileName(path));
-            (IReadOnlyList<InstalledPlugin> plugins, IReadOnlyList<string> problems) = PluginCatalog.Scan();
+            (IReadOnlyList<InstalledPlugin> plugins, IReadOnlyList<string> problems) = Loaded();
             await run(plugins, problems);
         }
         finally
@@ -92,7 +149,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
 
     // the real state round trip without the window: the plugin's own state goes into the song as a blob, is read back from the parsed song and
     // plays the same as when it sits in a file of the project (bin/) instead
-    private static async Task StateRoundTripAsync(string idPart, bool sameBytes, string? kind = null)
+    private async Task StateRoundTripAsync(string idPart, bool sameBytes, string? kind = null)
     {
         await WithPluginAsync(idPart, async plugin =>
         {
@@ -158,7 +215,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         return audio;
     }
 
-    [RealPluginFact]
+    [RealPluginFact("Delay Lama.dll")]
     public async Task Delay_Lama_renders_the_same_block_twice_with_the_same_bytes()
     {
         await WithPluginAsync("delay-lama", async plugin =>
@@ -172,7 +229,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
     }
 
     // #3425: Surge XT as VST3 asks the state stream for another interface than IBStream; answering "yes" for every interface crashed the glue (0xC0000005)
-    [RealPluginFact]
+    [RealPluginFact("Surge XT.vst3")]
     public Task Surge_XT_as_VST3_loads_its_own_state_and_renders() => WithPluginAsync(
         "surge-xt",
         async plugin =>
@@ -191,11 +248,11 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         },
         kind: "vst3");
 
-    [RealPluginFact]
+    [RealPluginFact("Surge XT.clap")]
     public Task Surge_XT_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("surge-xt", sameBytes: false);
 
     // #3562: both print at their start, on the output that the answers went over; they were not found
-    [RealPluginFact]
+    [RealPluginFact("Dexed.clap", "Dexed.vst3", "OB-Xf.clap", "OB-Xf.vst3")]
     public async Task Dexed_and_OB_Xf_print_text_and_are_found_play_and_keep_their_state()
     {
         foreach (string plugin in new[] { "dexed", "ob-xf" })
@@ -204,23 +261,23 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         }
     }
 
-    [RealPluginFact]
+    [RealPluginFact("Delay Lama.dll")]
     public Task Delay_Lama_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("delay-lama", sameBytes: true);
 
-    [RealPluginFact]
+    [RealPluginFact("Delay Lama.dll")]
     [Trait("Tracker", "G-09")]
     public Task A_tracker_plays_Delay_Lama_a_VST2_of_32_bits_live() => TrackerPlaysAsync("delay-lama", "legacy");
 
-    [RealPluginFact]
+    [RealPluginFact("Surge XT.vst3")]
     [Trait("Tracker", "G-09")]
     public Task A_tracker_plays_Surge_XT_as_VST3_live() => TrackerPlaysAsync("surge-xt", "vst3");
 
-    [RealPluginFact]
+    [RealPluginFact("Surge XT.clap")]
     [Trait("Tracker", "G-09")]
     public Task A_tracker_plays_Surge_XT_as_CLAP_live() => TrackerPlaysAsync("surge-xt", "clap");
 
     // the slot of a module is given a plugin of this computer; the channels with samples are silent, so what sounds is the plugin
-    private static Task TrackerPlaysAsync(string idPart, string format) => WithPluginAsync(
+    private Task TrackerPlaysAsync(string idPart, string format) => WithPluginAsync(
         idPart,
         async plugin =>
         {
@@ -285,7 +342,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         }
     }
 
-    [RealPluginFact]
+    [RealPluginFact("Surge XT.vst3")]
     public Task Surge_XT_as_VST3_is_an_instrument_with_knobs_that_work() => WithPluginAsync(
         "surge-xt",
         async plugin =>
@@ -308,13 +365,13 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         "vst3");
 
     // PLA-19: the vocoder of Surge XT Effects takes its voice from the sidechain, so it is silent as long as the key is
-    [RealPluginFact]
+    [RealPluginFact("Surge XT Effects.vst3")]
     public Task Surge_XT_Effects_as_VST3_hears_its_sidechain() => SidechainAsync("vst3");
 
-    [RealPluginFact]
+    [RealPluginFact("Surge XT Effects.clap")]
     public Task Surge_XT_Effects_as_CLAP_hears_its_sidechain() => SidechainAsync("clap");
 
-    private static Task SidechainAsync(string format) => WithPluginAsync(
+    private Task SidechainAsync(string format) => WithPluginAsync(
         "surge-xt",
         async plugin =>
         {
@@ -351,13 +408,13 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         format,
         "effect");
 
-    [RealPluginFact]
+    [RealPluginFact("Delay Lama.dll")]
     public async Task Delay_Lama_32_bit_sings()
     {
         Assert.True(await RenderPeakAsync("delay-lama", "legacy", null) > 0.01f);
     }
 
-    [RealPluginFact]
+    [RealPluginFact("Surge XT.clap")]
     public async Task Surge_XT_clap_plays()
     {
         float peak = await RenderPeakAsync("surge-xt", "clap", null);

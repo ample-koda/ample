@@ -51,7 +51,9 @@ internal static class VsConnect
         if (anyConflict)
         {
             Directory.CreateDirectory(conflicts);
+            // security-ok: the report of a conflict, in a folder made for it
             File.WriteAllText(Path.Combine(conflicts, "manifest.json"), JsonSerializer.Serialize(new { id, steps }, Json));
+            // security-ok: the report of a conflict, in a folder made for it
             File.WriteAllText(Path.Combine(conflicts, "README.txt"), Readme(id, steps));
         }
 
@@ -77,6 +79,7 @@ internal static class VsConnect
             }
         }
 
+        // security-ok: a marker file
         if (anyConflict || pending is not null) File.WriteAllText(Path.Combine(conflicts, "done"), DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
         return new Result(anyConflict || pending is not null ? id : null, steps);
     }

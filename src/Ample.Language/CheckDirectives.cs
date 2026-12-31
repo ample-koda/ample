@@ -86,10 +86,11 @@ public static partial class CheckDirectives
         }
 
         IEnumerable<Diagnostic> all = kept.Concat(own);
-        // the ample 1 warning (AMP1133) stays a warning under strict: it never fails a check
+        // the ample 1 warning (AMP1133) stays a warning under strict: it never fails a check; nor does what an older module file reads differently (AMP2294, AMP2300)
+        // nor does AMP2121: a strict song that built with such a constant still builds
         if (strict)
         {
-            all = all.Select(d => d.Severity != Severity.Warning || d.Code is "AMP1133" ? d
+            all = all.Select(d => d.Severity != Severity.Warning || d.Code is "AMP1133" or "AMP2294" or "AMP2300" or "AMP2121" ? d
                 : d with { Severity = Severity.Error, Hint = d.Hint.Length == 0 ? StrictNote : d.Hint + " " + StrictNote });
         }
 
@@ -245,9 +246,9 @@ public static partial class CheckDirectives
         bool inString = false;
         for (int k = 0; k < line.Length; k++)
         {
+            if (Quotes.Escape(line, ref k, inString)) continue;
             char c = line[k];
-            if (inString && c == '\\') k++;
-            else if (c == '"') inString = !inString;
+            if (c == '"') inString = !inString;
             else if (!inString && c == '#' && !(k > 0 && char.IsLetterOrDigit(line[k - 1]))) return k;
         }
 

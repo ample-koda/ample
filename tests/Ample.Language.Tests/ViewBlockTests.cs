@@ -38,7 +38,8 @@ public sealed class ViewBlockTests
     {
         Assert.Contains(Parse(Head + "view {\n  colour red\n}\n").Diagnostics, x => x.Code == "AMP1114" && x.Line == 6);
         Assert.Contains(Parse(Head + "view {\n  pin kick\n").Diagnostics, x => x.Code == "AMP1101");
-        Assert.DoesNotContain(Parse(Head + Block[..Block.IndexOf("\n# not read", StringComparison.Ordinal)] + "\n").Diagnostics, x => x.Code.StartsWith("AMP11", StringComparison.Ordinal));
+        Assert.DoesNotContain(Parse(Head + Block[..Block.IndexOf("\n# not read", StringComparison.Ordinal)] + "\n").Diagnostics,
+            x => x.Code != "AMP1150" && x.Code.StartsWith("AMP11", StringComparison.Ordinal));   // AMP1150: the song is ample 2 with a drums block
     }
 
     [Fact]
@@ -56,7 +57,7 @@ public sealed class ViewBlockTests
     public void Renaming_a_block_renames_it_in_the_view_block_too()
     {
         string song = Head + "\nview {\n  group g1 {\n    member kick\n    member snare\n  }\n  size kick 1.5\n  pin kick\n}\n";
-        string renamed = Edits.Apply(song, Edits.RenameBlock(Parse(song), "kick", "big kick").Edits);
+        string renamed = Edits.Apply(song, Edits.RenameBlock(Parse(song), "kick", "big kick", Corpus.Spec).Edits);
         Assert.Contains("    member \"big kick\"\n", renamed, StringComparison.Ordinal);
         Assert.Contains("  size \"big kick\" 1.5\n", renamed, StringComparison.Ordinal);
         Assert.Contains("  pin \"big kick\"\n", renamed, StringComparison.Ordinal);
@@ -95,7 +96,7 @@ public sealed class ViewBlockTests
     public void Renaming_a_block_renames_it_in_line_and_order_lines()
     {
         string song = Head + "\nview {\n  line kick \"Kick stack\"\n  order snare kick lead\n}\n";
-        string renamed = Edits.Apply(song, Edits.RenameBlock(Parse(song), "kick", "big kick").Edits);
+        string renamed = Edits.Apply(song, Edits.RenameBlock(Parse(song), "kick", "big kick", Corpus.Spec).Edits);
         Assert.Contains("  line \"big kick\" \"Kick stack\"\n", renamed, StringComparison.Ordinal);
         Assert.Contains("  order snare \"big kick\" lead\n", renamed, StringComparison.Ordinal);
     }

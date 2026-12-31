@@ -190,6 +190,7 @@ public sealed class ToastHost : StackPanel
         }
 
         if (Place?.Invoke() is { } margin) Margin = margin;   // inside the document area, above its view tabs and the status bar (Z15)
+        text = UserFolderText.InText(text);
         (Color edgeColour, string glyph, string spoken) = ToastLook.Of(kind);
         Brush edge = new SolidColorBrush(StudioTheme.Map(edgeColour));   // the theme's own error, warning and success colours
         TextBlock label = new()

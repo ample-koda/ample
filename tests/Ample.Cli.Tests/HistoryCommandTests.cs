@@ -116,6 +116,22 @@ public sealed class HistoryCommandTests : IDisposable
         Assert.Contains("error    other.amplet: ", text, StringComparison.Ordinal);   // it is still on the disk: only the merged state lacks it
         Assert.Contains("up.amplec", text[text.IndexOf("error    ", StringComparison.Ordinal)..], StringComparison.Ordinal);
         Assert.True(File.Exists(component));
+
+        // Pins: with --yes alone the merge was made though the merged song had an error that neither branch had, and the command ended with 0
+        (code, text) = Run("merge", "idea", "--yes", "--project", p);
+        Assert.Equal(1, code);
+        Assert.Contains("error    other.amplet: ", text, StringComparison.Ordinal);
+        Assert.Contains("Nothing was merged: the merged song has 1 new error. Repair them on one of the branches, or merge with --with-errors.", text, StringComparison.Ordinal);
+        Assert.True(File.Exists(component));
+        Assert.Equal(0, Run("merge", "idea", "--with-errors", "--project", p).Code);   // without --yes it stays a preview
+        Assert.True(File.Exists(component));
+
+        (code, text) = Run("merge", "idea", "--yes", "--with-errors", "--project", p);
+        Assert.Equal(0, code);
+        Assert.Contains("error    other.amplet: ", text, StringComparison.Ordinal);
+        Assert.Contains("Merged idea into garage: ", text, StringComparison.Ordinal);
+        Assert.False(File.Exists(component));
+        Assert.Contains("import \"components/up.amplec\"", File.ReadAllText(other), StringComparison.Ordinal);   // the song still asks for the file that is gone
     }
 
     private const string Up = """

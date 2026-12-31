@@ -23,7 +23,7 @@ public sealed partial class SongDocument
 
     private async Task PreviewTwinAsync(int pitch, long mine, string? block)
     {
-        AmpleDocument? doc = Parsed;
+        AmpleDocument? doc = AsPlayed;
         SpecData spec = Spec;
         if (doc is null || block is null || RollAudition.RouteOf(doc, block, spec) is not { } route)
         {

@@ -95,7 +95,7 @@ public sealed partial class AssistantTools
             foreach ((string place, string text) in places)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(place)!);
-                File.WriteAllText(place, text, new UTF8Encoding(false));
+                Ample.Audio.IO.ProjectText.Write(place, text);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

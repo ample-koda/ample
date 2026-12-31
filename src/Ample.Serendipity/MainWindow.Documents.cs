@@ -439,7 +439,7 @@ public partial class MainWindow
             };
             reduxView.CleanupRequested += () => _ = CleanupReduxAsync(current);
             LinkRedux(reduxView);   // the revision a step went into, and back (MainWindow.Branches.cs)
-            item = new LayoutDocument { Title = "AMPLE Redux", ToolTip = "The black box of " + current.ProjectRoot, ContentId = "redux", Content = reduxView };
+            item = new LayoutDocument { Title = "AMPLE Redux", ToolTip = ReduxTip(current.ProjectRoot), ContentId = "redux", Content = reduxView };
             PlaceItem(item);
         }
 
@@ -586,7 +586,7 @@ public partial class MainWindow
 
     private LayoutDocument NewItem(IStudioDocument doc)
     {
-        LayoutDocument item = new() { Title = TabTitle(doc), ToolTip = doc.Path, ContentId = "doc:" + Guid.NewGuid().ToString("N"), Content = doc };
+        LayoutDocument item = new() { Title = TabTitle(doc), ToolTip = UserFolderText.Shown(doc.Path), ContentId = "doc:" + Guid.NewGuid().ToString("N"), Content = doc };
         // the docking library asks before it closes a document: the question (and a save) can take time, so it is answered afterwards
         item.IconSource = settings.Appearance.TabIcons ? TabIconOf(doc.Path) : null;
         item.Closing += (_, e) =>
@@ -660,6 +660,7 @@ public partial class MainWindow
 
         previewItem = null;
         activeDocument = null;
+        CurveTurns.Closed(null);
     }
 
     /// <summary>Closes a document in the background; a failure is shown in the status bar and written to the log instead of being lost with the task.</summary>
@@ -710,6 +711,7 @@ public partial class MainWindow
         if (ItemOf(doc) is null) return true;   // closed meanwhile (a second click while the question was open)
         if (remember) NoteClosed(doc);   // Ctrl+Shift+T brings it back (MainWindow.Tabs.cs); a replaced preview tab does not come back
         doc.Close();
+        CurveTurns.Closed(doc.Path);
         ForgetSoundOf(doc);
         documentCloseConfirmed.Add(item);
         item.Close();

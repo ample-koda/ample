@@ -28,6 +28,13 @@ test('an audio clip of the arrangement shows its waveform in the colour of its b
   const wave = page.locator('#arr .bar[data-block="drums"] .clip-wave');
   await expect(wave.first()).toBeAttached();
   await expect.poll(() => inked(page, '#arr .bar[data-block="drums"] .clip-wave')).toBeGreaterThan(50);
+  // the grips of its edges keep their place and their width
+  const [bar, left, right] = await page.locator('#arr .bar[data-block="drums"]').first().evaluate((b) =>
+    [b, b.querySelector('.h.l')!, b.querySelector('.h.r')!].map((e) => { const r = e.getBoundingClientRect(); return { from: r.left, to: r.right }; }));
+  expect(left.to - left.from).toBeGreaterThan(3);
+  expect(right.to - right.from).toBeGreaterThan(3);
+  expect(left.from - bar.from).toBeLessThan(6);
+  expect(bar.to - right.to).toBeLessThan(6);
   // a clip without audio (the chords) keeps its plain colour, and the drums clip gets the dark ground of its own colour
   await expect(page.locator('#arr .bar[data-block="chords"] .clip-wave')).toHaveCount(0);
   const ground = await page.locator('#arr .bar[data-block="drums"]').first().evaluate((b) => getComputedStyle(b).backgroundColor);

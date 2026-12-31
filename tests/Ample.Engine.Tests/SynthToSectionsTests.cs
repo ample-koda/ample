@@ -42,7 +42,7 @@ public sealed class SynthToSectionsTests(ITestOutputHelper output)
             {
                 string plain = Song($"  wave {wave}\n{more}");
                 SongEditResult made = SongEdits.Run(plain, System.Text.Json.JsonSerializer.SerializeToElement(new { type = "synth.sections", block = "lead" }),
-                    new SongEditContext(EngineRig.Spec, EngineRig.Parse));
+                    new SongEditContext(EngineRig.Spec, EngineRig.Parse, () => new ParseOptions()));
                 Assert.Null(made.Error);
                 double[] before = await Heard(plain), after = await Heard(made.Text!);
                 Assert.Equal(before.Length, after.Length);

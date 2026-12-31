@@ -3,6 +3,7 @@
 // spaced form was no curve (it gave no error); from ample 4 a block reads it as the call without the space. A block of an older song keeps its text.
 // @ample:curve-calls
 import { isCurveOption, isCurveParameter } from './curve-parameters.mjs';
+import { escapes, escapesFrom4 } from './quotes.mjs';
 
 /** The first AMPLE version that reads the spaced call as the call (AmpleVersions.CurveCallSpaceFrom). */
 export const CURVE_CALL_SPACE_FROM = 4;
@@ -26,6 +27,7 @@ const isWordChar = (c) => /[\p{L}\p{N}]/u.test(c);
 export function withoutTrailingComment(text) {
   let inString = false;
   for (let k = 0; k < text.length; k++) {
+    if (escapesFrom4(text, k, inString)) { k++; continue; }
     if (text[k] === '"') inString = !inString;
     else if (!inString && text[k] === '#' && !(k > 0 && isWordChar(text[k - 1]))) return text.slice(0, k).trimEnd();
   }
@@ -62,12 +64,13 @@ export function curveCallsValue(lines, header) {
     for (let k = 0; k < line.length; k++) {
       const c = line[k];
       if (inString) {
-        if (c === '\\' && k + 1 < line.length) { statement += c + line[++k]; continue; }
+        if (escapes(line, k, true)) { statement += c + line[++k]; continue; }
         if (c === '"') inString = false;
         statement += c;
         continue;
       }
 
+      // quotes-ok: the rule is asked a few lines above, where the text is walked
       if (c === '"') { inString = true; statement += c; continue; }
       if (c === '#' && !(k > 0 && isWordChar(line[k - 1]))) break;   // a comment: the rest of the line
       if (c === '{') { end(); depth++; continue; }

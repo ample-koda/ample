@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
+using Ample.Plugins.Glue;
 
 namespace Ample.Plugins.Standard;
 
@@ -57,7 +58,7 @@ internal sealed class PluginLiveSession : IDisposable
 
     private readonly SemaphoreSlim turn = new(1, 1);
     private readonly Func<IPluginEffectBlocks>? restart;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> lastValues = new(StringComparer.Ordinal);
+    private readonly KeptValues lastValues = new();
     private IPluginEffectBlocks blocks;
     private int state;
     private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(1);
@@ -70,6 +71,7 @@ internal sealed class PluginLiveSession : IDisposable
     private long driverClaim;
     private int stateIsNew;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> turnedAt = new(StringComparer.Ordinal);
+    private readonly object sending = new();   // a value takes its place and goes to the plugin and to the copy for the keys in one go, so the last one there is the newest
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> setHere = new(StringComparer.Ordinal);   // the last value came from the Studio, not from the window
 
     /// <summary>Gets the notes that go to the plugin: those of the song and of the keys.</summary>
@@ -96,7 +98,20 @@ internal sealed class PluginLiveSession : IDisposable
         try
         {
             if (State is PluginSessionState.Failed or PluginSessionState.Disposed) return;
-            if (await blocks.SetStateAsync(state, cancellationToken).ConfigureAwait(false)) Volatile.Write(ref lastState, state);
+            long before = lastValues.Mark();
+            if (!await blocks.SetStateAsync(state, cancellationToken).ConfigureAwait(false)) return;   // not sent, or an exception: all stays as it was
+            Volatile.Write(ref lastState, state);
+            lastValues.StateGiven(before);
+            Changes.DropBefore(before);
+            try
+            {
+                // a value of before stays when the plugin still says it: its state does not carry that one. A plugin that is busy says it with the next state
+                if (await blocks.GetStateAsync(cancellationToken).ConfigureAwait(false) is { Length: > 0 }) Heard(Changes.Waiting());
+            }
+            catch (Exception ex) when (ex is AmpleException or IOException or ObjectDisposedException)
+            {
+                // it stopped right after the state was sent: made again it gets that state. The next block says that it stopped
+            }
         }
         finally
         {
@@ -130,7 +145,7 @@ internal sealed class PluginLiveSession : IDisposable
     // the plugin has the value: it is kept for a restart, and a copy for the keys hears of it
     private void Follow(string key, double value)
     {
-        lastValues[key] = value;
+        lastValues.Set(key, value);
         PluginFollow.Turned(Key.Document, Key.Block, key, value);
     }
 
@@ -253,6 +268,14 @@ internal sealed class PluginLiveSession : IDisposable
     /// <summary>How long after a busy answer a plugin is asked for its state again.</summary>
     internal static readonly TimeSpan StateAgain = TimeSpan.FromSeconds(1);
 
+    // the plugin gave its state and its values; what waits here or there is newer
+    private void Heard(HashSet<string> untaken)
+    {
+        untaken.UnionWith(blocks.LastUntaken);
+        IReadOnlyDictionary<string, double> said = blocks.LastValues;
+        lastValues.Said(key => said.TryGetValue(key, out double value) ? value : null, untaken.Contains);
+    }
+
     // null when the plugin is busy (a menu of it is open)
     private async Task<PluginAnswer?> StateOnceAsync(CancellationToken cancellationToken)
     {
@@ -261,6 +284,7 @@ internal sealed class PluginLiveSession : IDisposable
         {
             Volatile.Write(ref stateIsNew, 0);   // before the question: a change while it is answered counts again
             HashSet<string> waiting = Changes.Waiting();
+            HashSet<string> untaken = [.. waiting];
             waiting.IntersectWith(setHere.Keys);   // a turn of its own window that waits is older than the preset the window chose
             byte[]? read = await blocks.GetStateAsync(cancellationToken).ConfigureAwait(false);
             if (blocks.StateBusy)
@@ -269,7 +293,13 @@ internal sealed class PluginLiveSession : IDisposable
                 return null;
             }
 
-            if (read is { Length: > 0 }) Volatile.Write(ref lastState, read);   // kept for a restart: the state the window made comes back with the plugin
+            if (read is { Length: > 0 })
+            {
+                Volatile.Write(ref lastState, read);   // kept for a restart: the state the window made comes back with the plugin
+                untaken.UnionWith(Changes.Waiting());   // also what came while the plugin answered
+                Heard(untaken);
+            }
+
             return new PluginAnswer(read, blocks.LastValues, waiting);
         }
         finally
@@ -447,11 +477,43 @@ internal sealed class PluginLiveSession : IDisposable
     /// <returns>True: the newest value of a parameter is never dropped.</returns>
     public bool SetParam(string key, double value)
     {
-        lastValues[key] = value;
+        lock (sending) Send(key, value, lastValues.Set(key, value));
+        return true;
+    }
+
+    /// <summary>Takes the next place in the order of values and states, for a value that waits until its session is known.</summary>
+    /// <returns>The place.</returns>
+    internal static long NextPlace() => Glue.KeptValues.Next();
+
+    /// <summary>As the one above, for a value that was set before this session was known: it goes in at the place it had, so not over a newer value or a newer state.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="place">What <see cref="NextPlace"/> gave when it was set.</param>
+    internal void SetEarlier(string key, double value, long place)
+    {
+        lock (sending)
+        {
+            if (lastValues.SetEarlier(key, value, place)) Send(key, value, place);
+        }
+    }
+
+    /// <summary>The plugin was started from the text of the song as it was at a place in the order: what was set before that is in it, or older.</summary>
+    /// <param name="place">What <see cref="NextPlace"/> gave before the text was read.</param>
+    internal void StartedFrom(long place)
+    {
+        lastValues.StateGiven(place);
+        Changes.DropBefore(place);
+    }
+
+    /// <summary>Gets or sets what runs between the place of a value and its way to the plugin (for the tests).</summary>
+    internal Action? BeforeSend { get; set; }
+
+    private void Send(string key, double value, long place)
+    {
+        BeforeSend?.Invoke();
         setHere[key] = 0;
         PluginFollow.Turned(Key.Document, Key.Block, key, value);
-        Changes.Write(key, value);
-        return true;
+        Changes.Write(key, value, place);
     }
 
     /// <summary>
@@ -467,11 +529,15 @@ internal sealed class PluginLiveSession : IDisposable
         if (State is PluginSessionState.Disposed) return;
         if (value is { } place)
         {
-            lastValues[key] = place;
-            setHere.TryRemove(key, out _);
-            turnedAt[key] = System.Diagnostics.Stopwatch.GetTimestamp();
-            PluginFollow.Turned(Key.Document, Key.Block, key, place);
-            if (!EditorInProcess) Changes.Write(key, place);
+            lock (sending)
+            {
+                long at = lastValues.Set(key, place, taken: EditorInProcess);
+                BeforeSend?.Invoke();
+                setHere.TryRemove(key, out _);
+                turnedAt[key] = System.Diagnostics.Stopwatch.GetTimestamp();
+                PluginFollow.Turned(Key.Document, Key.Block, key, place);
+                if (!EditorInProcess) Changes.Write(key, place, at);
+            }
         }
 
         Edited?.Invoke(key, value, gesture);
@@ -528,6 +594,7 @@ internal sealed class PluginLiveSession : IDisposable
         TellTurns(events);
         if (who is { } driver) events = Notes.Merge(events, driver, frames);
         int at = 0;
+        long begun = lastValues.Mark();
         while (Changes.TryRead(out string id, out double value)) events.Insert(at++, new JsonObject { ["at"] = 0, ["type"] = "param", ["id"] = id, ["value"] = value });
         Volatile.Write(ref state, (int)PluginSessionState.Running);
         float[] audio;
@@ -537,6 +604,7 @@ internal sealed class PluginLiveSession : IDisposable
             Task<float[]> work = blocks.ProcessAsync(frames, events, input, key, limit.Token);
             if (!await AnsweredAsync(work, HangAfter).ConfigureAwait(false)) await limit.CancelAsync().ConfigureAwait(false);
             audio = await work.ConfigureAwait(false);
+            lastValues.BlockRan(begun);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && limit.IsCancellationRequested)
         {
@@ -649,7 +717,8 @@ internal sealed class PluginLiveSession : IDisposable
                 }
             }
 
-            foreach ((string id, double value) in lastValues) Changes.Write(id, value);
+            lastValues.Again();
+            foreach ((string id, double value) in lastValues.Now) Changes.Write(id, value, lastValues.Mark());
             if (Interlocked.CompareExchange(ref state, (int)PluginSessionState.Ready, (int)PluginSessionState.Failed) != (int)PluginSessionState.Failed)
             {
                 fresh.Dispose();   // the session was closed while the plugin started

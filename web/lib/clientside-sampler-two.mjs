@@ -98,8 +98,8 @@ function renderSamplerBars({ plain = false, wide = false, readBpm = null, readBe
   const maths = mathOf(blockParameters(lines, header), version);   // the block's maths (#2515): the voice, its filters and its gains
   const patch = plain ? null : readSampler(block, sections, specs, readBpm ?? bpm, readBeats ?? Math.trunc(beatsPerBar), maths);
   const out = renderSampler({ wide, params, patch, notes, chokeNotes, files, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed, block, controls, ctlPoints,
-    ampleVersion: version, maths, freeBar: freePhaseBar(blockParameters(lines, header), songVersionOf(lines), origin),
-    sfzKeys: sfzKeyReading(blockParameters(lines, header), songVersionOf(lines)) });
+    ampleVersion: version, maths, freeBar: freePhaseBar(blockParameters(lines, header), version, origin),
+    sfzKeys: sfzKeyReading(blockParameters(lines, header), version) });
   if (!gain.curve) return out;
   const [left, right] = gain.apply([out.left, out.right]);
   return { ...out, left, right };

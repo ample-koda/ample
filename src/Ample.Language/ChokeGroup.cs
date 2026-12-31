@@ -194,6 +194,19 @@ public static class ChokeGroup
         return end < 0 ? null : input[6..end];
     }
 
+    /// <summary>The block whose notes or hits come in through a link input (<c>choke~&lt;group&gt;~&lt;block&gt;</c>), or null for the written <c>choke</c> and any other input.</summary>
+    /// <param name="input">The name of the input.</param>
+    /// <param name="blocks">The blocks of the song.</param>
+    public static BlockNode? PeerOf(string input, IEnumerable<BlockNode> blocks)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        if (GroupOfInput(input) is not { } group) return null;
+        string name = input[(group.Length + 7)..];
+        int more = name.IndexOf('~', StringComparison.Ordinal);
+        if (more >= 0) name = name[..more];
+        return blocks.FirstOrDefault(b => b.Name == name);
+    }
+
     /// <summary>Whether an input of a sampler is a cut: the written <c>choke</c> or a link of its group.</summary>
     /// <param name="input">The name of the input.</param>
     public static bool IsChokeInput(string input) => input == "choke" || input.StartsWith("choke~", StringComparison.Ordinal);

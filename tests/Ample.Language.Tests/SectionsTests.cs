@@ -29,6 +29,7 @@ public sealed class SectionsTests
     [Fact]
     public void Every_text_of_the_corpus_reads_to_the_same_tree_and_problems()
     {
+        using Quotes.Scope ample4 = Quotes.For(4);   // the texts are pieces of a song, read by the rule of ample 4 (the web test says the same)
         using JsonDocument doc = Read();
         foreach (JsonElement c in doc.RootElement.GetProperty("cases").EnumerateArray())
         {
@@ -45,16 +46,19 @@ public sealed class SectionsTests
     [Fact]
     public void The_one_edit_function_writes_what_the_corpus_says()
     {
+        using Quotes.Scope ample4 = Quotes.For(4);
         using JsonDocument doc = Read();
         foreach (JsonElement e in doc.RootElement.GetProperty("edits").EnumerateArray())
         {
-            string[] lines = Lines(e.GetProperty("lines"));
-            (SectionNode section, _) = Sections.Read(lines, 0, Indent(lines), []);
+            // the sections of the corpus stand in a block, as in a song, and as web/lib/test/sections.test.mjs gives them to the twin
+            string[] bare = Lines(e.GetProperty("lines"));
+            string[] lines = ["synth s {", .. bare, "}"];
+            (SectionNode section, _) = Sections.Read(lines, 1, Indent(bare), []);
             SectionNode target = Sections.Find([section], e.GetProperty("path").GetString()!)!;
             int max = e.TryGetProperty("maxLine", out JsonElement m) ? m.GetInt32() : 140;
             IReadOnlyList<TextEdit> edits = Sections.SetOption(lines, target, e.GetProperty("name").GetString()!, e.GetProperty("value").GetString()!, max);
             string after = Edits.Apply(string.Join('\n', lines), edits);
-            Assert.Equal(string.Join('\n', Lines(e.GetProperty("expected"))), after);
+            Assert.Equal(string.Join('\n', ["synth s {", .. Lines(e.GetProperty("expected")), "}"]), after);
         }
     }
 

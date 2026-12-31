@@ -240,6 +240,43 @@
     "f": 0,
     "later": 0
    }
+  },
+  {
+   "name": "a clip that hides two bars at its start hides them in its curves too",
+   "text": "composition \"t\" { ample 4  tempo 120  master-seed 5 }\n\nmidi-clip riff at 5 for 2 {\n  offset -2bars\n  volume auto(1:0, 3:-6)\n  notes 1:0:1:60:96 3:0:1:62:96\n}\n",
+   "blocks": [
+    {
+     "name": "riff",
+     "type": "midi-clip",
+     "parts": [
+      {
+       "at": 5,
+       "length": 2
+      }
+     ],
+     "froms": [],
+     "parameters": [
+      {
+       "name": "offset",
+       "value": "-2bars"
+      },
+      {
+       "name": "volume",
+       "value": "auto(1:0, 3:-6)"
+      },
+      {
+       "name": "notes",
+       "value": "1:0:1:60:96 3:0:1:62:96"
+      }
+     ]
+    }
+   ],
+   "origins": {
+    "riff": 5
+   },
+   "late": {
+    "riff": -2
+   }
   }
  ]
 }

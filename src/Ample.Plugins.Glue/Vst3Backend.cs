@@ -79,6 +79,9 @@ internal sealed unsafe class Vst3Backend : IBackend
     private static Vst3Backend? active;
     private static System.IO.MemoryStream? streamData;
     private static readonly List<(uint Id, double Value, int At)> ChangesIn = [];
+    private static readonly List<(uint Id, List<(int At, double Value)> Points)> QueuesIn = [];   // the same changes, by parameter; the lists of points are used again
+    private static readonly Dictionary<uint, int> QueueOf = [];   // the queue of each parameter that changes in this block
+    private static int queueCount;
     private static readonly List<(int At, bool On, int Note, float Velocity, int Channel)> EventsIn = [];
     private static readonly List<(uint Id, double? Value)> ChangesOut = [];   // what the plugin changed itself in this block: the last value of each parameter
     private static nint changesOut;
@@ -218,7 +221,7 @@ internal sealed unsafe class Vst3Backend : IBackend
     public static IBackend Open(string path, int index, bool old) => new Vst3Backend(FactoryOf(path), index, old);
 
     /// <summary>Makes the plugin of a factory that is in memory already: the tests bring a plugin of their own (<c>FakeVst3Plugin</c>).</summary>
-    internal static Vst3Backend OpenFactory(nint factory) => new(factory, 0, old: false);
+    internal static Vst3Backend OpenFactory(nint factory, bool old = false) => new(factory, 0, old);
 
     private static nint FactoryOf(string path)
     {
@@ -284,7 +287,7 @@ internal sealed unsafe class Vst3Backend : IBackend
         }
 
         ((delegate* unmanaged[Cdecl]<nint, byte, int>)c[11])(component, 1);
-        ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 1);
+        startAnswer = ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 1);
         inputChannels = [Marshal.AllocHGlobal(maxFrames * 4), Marshal.AllocHGlobal(maxFrames * 4)];
         outputChannels = [Marshal.AllocHGlobal(maxFrames * 4), Marshal.AllocHGlobal(maxFrames * 4)];
         if (keyed) MakeKeyChannels();
@@ -432,21 +435,13 @@ internal sealed unsafe class Vst3Backend : IBackend
         if (old || !running) return false;
         nint* p = *(nint**)processor;
         ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 0);
-        ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 1);
-        return true;
+        int answer = ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 1);
+        return answer == 0 || answer == startAnswer;
     }
 
-    public bool ResetsHarder => !old;
+    private int startAnswer;   // what the plugin said when its sound was started first: many say "not implemented", which is no failure
 
-    // Switched off and on: what a plugin has to forget its echoes at. Not the first choice: CHOW Tape Model starts without the sound of its azimuth then, while it still shows the value.
-    // A latency it asked for meanwhile is still told at the next block
-    public bool ResetHarder()
-    {
-        if (old || !running) return false;
-        OffAndOn();
-        return true;
-    }
-
+    // Switched off and on, only for a plugin that asks for a restart itself: CHOW Tape Model starts without the sound of its azimuth then, while it still shows the value
     private void OffAndOn()
     {
         nint* c = *(nint**)component;
@@ -558,6 +553,7 @@ internal sealed unsafe class Vst3Backend : IBackend
             }
         }
 
+        FillQueues();
         ShowValues();
 
         for (int c = 0; c < 2; c++)
@@ -601,6 +597,30 @@ internal sealed unsafe class Vst3Backend : IBackend
         {
             output[i * 2] = ((float*)outputChannels[0])[i];
             output[(i * 2) + 1] = ((float*)outputChannels[1])[i];
+        }
+    }
+
+    // VST3 gives the changes of a block as one queue for each parameter that changes, its points in the order of their frames. Of two at one frame the later one counts, as in the
+    // host of the SDK (ParameterValueQueue::addPoint). The old host tells only how many changes there are and gives no queue; it stays as it was
+    private void FillQueues()
+    {
+        QueueOf.Clear();
+        queueCount = 0;
+        foreach ((uint id, double value, int at) in ChangesIn)
+        {
+            if (old || !QueueOf.TryGetValue(id, out int queue))
+            {
+                QueueOf[id] = queue = queueCount++;
+                if (queue == QueuesIn.Count) QueuesIn.Add((id, []));
+                QueuesIn[queue] = (id, QueuesIn[queue].Points);
+                QueuesIn[queue].Points.Clear();
+            }
+
+            List<(int At, double Value)> points = QueuesIn[queue].Points;
+            int place = points.Count;
+            while (place > 0 && points[place - 1].At > at) place--;
+            if (place > 0 && points[place - 1].At == at) points[place - 1] = (at, value);
+            else points.Insert(place, (at, value));
         }
     }
 
@@ -1035,7 +1055,7 @@ internal sealed unsafe class Vst3Backend : IBackend
 
     // the lists share one table shape: which of the two a call is for is told by the pointer it is made on
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static int ListCount(nint self) => self == active?.hostEvents ? EventsIn.Count : ChangesIn.Count;
+    private static int ListCount(nint self) => self == active?.hostEvents ? EventsIn.Count : queueCount;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static int ListGet(nint self, int index, nint target)
@@ -1058,11 +1078,11 @@ internal sealed unsafe class Vst3Backend : IBackend
         return 1;
     }
 
-    // IParameterChanges::getParameterData: a queue with one point for each change. The queues are made once and live as long as the process
+    // IParameterChanges::getParameterData: the queue of one parameter. The queues are made once and live as long as the process
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static nint ChangeAt(nint self, int index)
     {
-        if (index < 0 || index >= ChangesIn.Count) return 0;
+        if (index < 0 || index >= queueCount) return 0;
         while (Queues.Count <= index)
         {
             nint queue = Marshal.AllocHGlobal(2 * nint.Size), table = Marshal.AllocHGlobal(7 * nint.Size);
@@ -1084,16 +1104,17 @@ internal sealed unsafe class Vst3Backend : IBackend
     private static readonly List<nint> Queues = [];
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static uint QueueId(nint self) => ChangesIn[(int)((nint*)self)[1]].Id;
+    private static uint QueueId(nint self) => QueuesIn[(int)((nint*)self)[1]].Id;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static int QueuePoints(nint self) => 1;
+    private static int QueuePoints(nint self) => QueuesIn[(int)((nint*)self)[1]].Points.Count;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static int QueuePoint(nint self, int index, int* at, double* value)
     {
-        if (index != 0) return 1;
-        (_, *value, *at) = ChangesIn[(int)((nint*)self)[1]];
+        List<(int At, double Value)> points = QueuesIn[(int)((nint*)self)[1]].Points;
+        if (index < 0 || index >= points.Count) return 1;
+        (*at, *value) = points[index];
         return 0;
     }
 

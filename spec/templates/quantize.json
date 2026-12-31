@@ -82,6 +82,18 @@
         "ample-legacy-v0.1.32"
       ],
       "doc": "How far a moved note may go: song keeps its start inside the bar of the song (a 3/4 song has three beats); ample-legacy-v0.1.32 keeps it inside four beats whatever the meter, as AMPLE 0.1.32 did."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "A bar between two clips of this block in which it has no clip. silent: it gives no notes there, so nothing that reads them plays (the default from ample 4). ample-legacy-v0.3.2: the notes of that bar are given, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

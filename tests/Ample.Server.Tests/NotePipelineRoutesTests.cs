@@ -53,6 +53,20 @@ public sealed class NotePipelineRoutesTests : IAsyncLifetime, IDisposable
         return await r.Content.ReadFromJsonAsync<JsonElement>(CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData("melody \"c4:4 e4:4 g4:4\"", 3)]
+    [InlineData("bars 2\n  chords C Am F", 9)]
+    public async Task A_clip_that_hides_bars_gives_what_is_heard_and_on_request_all_of_it(string line, int all)
+    {
+        await File.WriteAllTextAsync(Path.Combine(folder, "hides.amplet"),
+            "composition \"h\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip tune at 1 for 2 {\n  offset -1bars\n  " + line + "\n}\n");
+        string[] heard = (await Post("/api/midi/clip-notes", new { path = "hides.amplet", block = "tune" })).GetProperty("text").GetString()!.Split(' ');
+        string[] whole = (await Post("/api/midi/clip-notes", new { path = "hides.amplet", block = "tune", whole = true })).GetProperty("text").GetString()!.Split(' ');
+        Assert.Equal((all / 3 * 2, all), (heard.Length, whole.Length));
+        Assert.Equal("1 2 3", string.Join(' ', whole.Select(n => n.Split(':')[0]).Distinct()));
+        Assert.Equal("1 2", string.Join(' ', heard.Select(n => n.Split(':')[0]).Distinct()));
+    }
+
     // review 3 of #2021: the browser preview, the live chain, the Listen marks and the roll read a clip's notes from this route, so an ample 1 melody
     // (docs/clientside-preview/demo/effects/bitcrusher.amplet) gives the notes the build plays: c4:1/8 is one beat there (the melody-lengths step)
     [Theory]

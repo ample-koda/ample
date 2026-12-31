@@ -88,6 +88,7 @@ public sealed partial class ProjectSession : IAsyncDisposable
 
     /// <summary>The working copies of the text files that are not songs (components, lyrics, sequences, text).</summary>
     internal WorkingTexts Texts => texts ??= new WorkingTexts(this);
+
     private readonly ConcurrentDictionary<string, ModuleDocState> moduleDocs = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, PendingAct> acts = new();
     private readonly PhysicalFileSystem fs = new();
@@ -167,6 +168,37 @@ public sealed partial class ProjectSession : IAsyncDisposable
 
     internal Journal Journal { get; }
 
+    private readonly Lock cutOffGate = new();
+    private readonly HashSet<long> cutOffSeen = [];
+    private Task<IReadOnlyList<CutOffChange>> cutOff = Task.FromResult<IReadOnlyList<CutOffChange>>([]);
+
+    /// <summary>
+    /// The merges and promotes that an earlier run of the program stopped in the middle of. AMPLE Redux is read once for it, from the open on and only up to the record
+    /// that was the newest then, so a change that this run begins is never among them.
+    /// </summary>
+    internal async Task<IReadOnlyList<CutOffChange>> CutOffAsync()
+    {
+        IReadOnlyList<CutOffChange> read = await cutOff.ConfigureAwait(false);
+        lock (cutOffGate) return [.. read.Where(c => !cutOffSeen.Contains(c.Seq))];
+    }
+
+    /// <summary>The person has seen one, here or in another window or program: it is not said again.</summary>
+    internal void CutOffSeen(long seq)
+    {
+        lock (cutOffGate) cutOffSeen.Add(seq);
+    }
+
+    private async Task<IReadOnlyList<CutOffChange>> ReadCutOffAsync(long through)
+    {
+        await Task.Yield();   // the open does not wait for AMPLE Redux; what is read ends at the record that was the newest at the open
+        return await HistoryCutOff.ReadOrNoneAsync(
+            Journal,
+            through,
+            History.HasCheckpointOf,
+            ex => Console.Error.WriteLine($"[AMPLE] what was cut off could not be read from AMPLE Redux: {ex.Message}"),
+            () => History.TryHoldStill()).ConfigureAwait(false);
+    }
+
     internal CommandContext Context { get; }
 
     internal CommandBus Bus { get; }
@@ -214,6 +246,7 @@ public sealed partial class ProjectSession : IAsyncDisposable
             ControlService control = new(clock, project.Root, bank, engine, bus, project.Manifest.MasterSeed);
             ProjectSession session = new(project, journal, context, bus, bank, spec, history, engine, control, options.AmpleRoot, events, Ample.Storage.Library.Library.Open(options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome(), clock), VaultSecretProvider.FromEnvironment(options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome()));
             session.InstallBackupHook();
+            session.cutOff = session.ReadCutOffAsync(journal.LastSequence);   // the newest record is taken here, before anything of this run can begin
             session.AutoCheckpoint = new AutoCheckpoint(session);
             session.ExperimentalAllowed = options.ExperimentalAllowed;
             return session;
@@ -305,6 +338,14 @@ public sealed partial class ProjectSession : IAsyncDisposable
     }
 
     internal AmpleDocument Parse(DocSession session) => Parse(session, CancellationToken.None);
+
+    /// <summary>The options that work out the notes of a pipeline of this project (a song edit that writes them out).</summary>
+    /// <returns>New options.</returns>
+    internal ParseOptions NoteOptions()
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return modules.NoteOptions();
+    }
 
     /// <summary>The same for a request: the check of the files ends when the page does not wait for the answer any more.</summary>
     internal AmpleDocument Parse(DocSession session, CancellationToken token)

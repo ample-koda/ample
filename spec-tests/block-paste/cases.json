@@ -2387,6 +2387,45 @@
       }
     },
     {
+      "name": "in another meter the bars that a clip hides stay as many beats",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  offset -3bars",
+        "  notes \"1:0:1:60:100 4:1:1:64:80\"",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "riff"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  meter 3/4  master-seed 1 }",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff"
+        },
+        "notes": [
+          "meter: The meter differs. The notes of riff keep their beats, in the bars of this song."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  meter 3/4  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  offset -4bars",
+          "  notes \"1:0:1:60:100 5:1:1:64:80\"",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
       "name": "all parts move together to the chosen bar",
       "source": [
         "composition \"a\" { ample 4  tempo 120  master-seed 1 }",

@@ -288,4 +288,69 @@ public sealed class ComponentServiceTests : IDisposable
         Assert.Equal("How many", p["copies"].Title);
         Assert.Equal(string.Empty, p["gap"].Title);
     }
+
+    // a file that is there and cannot be read is not called absent: the song says which of the reasons it was
+    [Fact]
+    public void A_component_file_that_is_too_large_says_so()
+    {
+        using ModuleService service = Service(Comp() + "\n# " + new string('x', 4 * 1024 * 1024) + "\n");
+        Diagnostic said = Assert.Single(service.ComponentsForEditors(Song(), EngineRig.Spec).Issues);
+        Assert.Equal(("AMP2216", 3), (said.Code, said.Line));
+        Assert.Contains("more than 4 MB", said.Message, StringComparison.Ordinal);
+    }
+
+    [UnixUserFact]
+    public void A_component_file_without_the_right_to_read_it_says_so()
+    {
+        using ModuleService service = Service(Comp());
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(folder, "components", "fx.amplec"), UnixFileMode.None);
+        Diagnostic said = Assert.Single(service.ComponentsForEditors(Song(), EngineRig.Spec).Issues);
+        Assert.Equal(("AMP2216", 3), (said.Code, said.Line));
+        Assert.Contains("no right to read", said.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(folder, said.Message, StringComparison.Ordinal);
+    }
+
+    [WindowsFact("a file that another program holds")]
+    public void A_component_file_that_another_program_holds_says_so()
+    {
+        using ModuleService service = Service(Comp());
+        using FileStream held = new(Path.Combine(folder, "components", "fx.amplec"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Diagnostic said = Assert.Single(service.ComponentsForEditors(Song(), EngineRig.Spec).Issues);
+        Assert.Equal(("AMP2216", 3), (said.Code, said.Line));
+        Assert.Contains("does not give it", said.Message, StringComparison.Ordinal);
+    }
+
+    // the library has the same bound as the project: it was read whole, whatever its size
+    [Fact]
+    public void A_component_file_of_the_library_is_read_and_one_that_is_too_large_says_so()
+    {
+        using LibraryRig rig = new();
+        string shelf = rig.Folder("shelf");
+        LibraryRig.Put(shelf, "small.amplec", Comp());
+        LibraryRig.Put(shelf, "large.amplec", Comp() + "\n# " + new string('x', 4 * 1024 * 1024) + "\n");
+        rig.Lib.Scan(rig.Lib.LinkMount("Shelf", shelf).Id);
+        using ModuleService service = new(folder, rig.Lib);
+        Assert.Empty(service.ComponentsForEditors(Song("import \"small\"\n"), EngineRig.Spec).Issues);
+        Diagnostic said = Assert.Single(service.ComponentsForEditors(Song("import \"large\"\n"), EngineRig.Spec).Issues);
+        Assert.Equal(("AMP2216", 3), (said.Code, said.Line));
+        Assert.Contains("more than 4 MB", said.Message, StringComparison.Ordinal);
+    }
+
+    // a module is looked at before it is opened, as a component is: the open of a named pipe waits for ever and no cancel reaches it
+    [UnixFact]
+    public async Task A_named_pipe_in_place_of_a_module_is_not_found_and_does_not_hang()
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "modules"));
+        string pipe = Path.Combine(folder, "modules", "kit" + ModuleService.Extension);
+        using (System.Diagnostics.Process made = System.Diagnostics.Process.Start("mkfifo", [pipe])) await made.WaitForExitAsync();
+        using ModuleService service = new(folder, (Ample.Storage.Library.Library?)null);
+        Task<ModuleSource?> read = Task.Run(() => service.Find("kit"));
+        if (await Task.WhenAny(read, Task.Delay(8000)) != read)
+        {
+            using FileStream free = new(pipe, FileMode.Open, FileAccess.Write);   // lets the blocked read end
+            Assert.Fail("reading a module hangs on a named pipe");
+        }
+
+        Assert.Null(await read);
+    }
 }

@@ -1,0 +1,32 @@
+{
+  "about": "offset -2bars on a midi-clip (ClipWindow): what the clip plays begins later in its notes. The bars before are hidden and stay in the text. The renderer, the note flow, a clip that reads this one, and the web give the notes that stand here (bar:beat:beats:pitch, counted from the first clip). head: more words of the composition line; a song that changes its meter is read by the server for the web. read false: no other clip can read this one. curves: [sample, value] in bars of 100 samples for places [offset, bars, from].",
+  "cases": [
+    { "name": "the first bars are hidden", "header": "at 3 for 2", "body": ["offset -2bars", "notes 1:0:1:60:96 2:0:1:62:96 3:0:1:64:96 4:0:1:65:96 5:0:1:67:96"], "notes": ["1:0:1:64", "2:0:1:65"] },
+    { "name": "later clips go on in the notes", "header": "at 3 for 2, 5 for 1", "body": ["offset -2bars", "notes 1:0:1:60:96 3:0:1:64:96 4:0:1:65:96 5:0:1:67:96"], "notes": ["1:0:1:64", "2:0:1:65", "3:0:1:67"] },
+    { "name": "a gap stays silent", "header": "at 3 for 1, 5 for 1", "body": ["offset -1bars", "notes 1:0:1:60:96 2:0:1:62:96 3:0:1:64:96 4:0:1:65:96"], "notes": ["1:0:1:62", "3:0:1:65"] },
+    { "name": "a note that is held over the edge is not heard", "header": "at 1 for 2", "body": ["offset -1bars", "notes 1:3:1:60:96;tie=1 2:0:2:60:96;tie=1 2:2:1:64:96 3:0:1:65:96"], "notes": ["1:2:1:64", "2:0:1:65"] },
+    { "name": "a note held inside the window stays whole", "header": "at 1 for 2", "body": ["offset -1bars", "notes 1:0:1:55:96 2:3:1:60:96;tie=1 3:0:2:60:96;tie=1"], "notes": ["1:3:1:60", "2:0:2:60"] },
+    { "name": "a loop goes round first, then the window", "header": "at 1 for 3", "body": ["offset -1bars", "loop on", "notes 1:0:1:60:96 2:0:1:62:96"], "notes": ["1:0:1:62", "2:0:1:60", "3:0:1:62"] },
+    { "name": "a held note of a loop is struck again in the next round", "header": "at 1 for 4", "body": ["offset -1bars", "loop on", "notes 1:0:4:48:96;tie=1 2:0:4:48:96;tie=1"], "notes": ["2:0:4:48", "3:0:4:48", "4:0:4:48"] },
+    { "name": "every clip that begins again begins at the edge", "header": "at 1 for 1, 4 for 2", "body": ["offset -1bars", "placements restart", "notes 1:0:1:60:96 2:0:1:62:96 3:0:1:64:96"], "notes": ["1:0:1:62", "4:0:1:62", "5:0:1:64"] },
+    { "name": "a melody", "header": "at 1 for 2", "body": ["offset -1bars", "melody \"c4:4 d4:4 e4:2 f4:2\""], "notes": ["1:0:4:62", "2:0:2:64", "2:2:2:65"] },
+    { "name": "a long note of a melody over the edge is not heard", "header": "at 1 for 2", "body": ["offset -1bars", "melody \"c4:6 d4:2 e4:4\""], "notes": ["1:2:2:62", "2:0:4:64"] },
+    { "name": "chords", "header": "at 1 for 1", "body": ["offset -1bars", "chords C F"], "notes": ["1:0:4:53", "1:0:4:57", "1:0:4:60"] },
+    { "name": "a pipeline is worked out first", "header": "at 1 for 1", "body": ["offset -1bars", "notes (1:0:1:60:96 2:0:1:62:96) |> transpose(12)"], "notes": ["1:0:1:74"] },
+    { "name": "a space before the unit", "header": "at 1 for 1", "body": ["offset -1 bars", "notes 1:0:1:60:96 2:0:1:62:96"], "notes": ["1:0:1:62"] },
+    { "name": "one bar in the singular", "header": "at 1 for 1", "body": ["offset -1 bar", "notes 1:0:1:60:96 2:0:1:62:96"], "notes": ["1:0:1:62"] },
+    { "name": "nothing hidden", "header": "at 1 for 1", "body": ["offset 0bars", "notes 1:0:1:60:96 2:0:1:62:96"], "notes": ["1:0:1:60"] },
+    { "name": "a clip in ticks", "header": "at 1 for 2", "read": false, "body": ["offset -1bars", "ppq 480", "notes 1:0:480:60:96 2:0:480:62:96 3:240:480:64:96"], "notes": ["1:0:1:62", "2:0.5:1:64"] },
+    { "name": "a note in ticks that is held over the edge", "header": "at 1 for 1", "read": false, "body": ["offset -1bars", "ppq 480", "notes 1:960:960:60:96;tie=3 2:0:480:60:96;tie=3 2:480:480:62:96"], "notes": ["1:1:1:62"] },
+    { "name": "a song in 3/4", "head": "meter 3/4", "header": "at 1 for 1", "body": ["offset -1bars", "notes 1:2:1:60:96;tie=1 2:0:1:60:96;tie=1 2:1:2:62:96"], "notes": ["1:1:2:62"] },
+    { "name": "a bar that is seen in a longer one", "head": "meter 3/4  meter 4/4 at 2  meter 3/4 at 3", "header": "at 2 for 2", "body": ["offset -1bars", "notes 1:0:1:60:96 2:0:1:62:96 2:2:1:64:96"], "notes": ["1:0:1:62", "1:2:1:64"] },
+    { "name": "a bar that is seen in a shorter one is cut at its end", "head": "meter 3/4  meter 4/4 at 2", "header": "at 1 for 2", "body": ["offset -1bars", "notes 1:0:1:60:96 2:0:1:62:96 2:2:2:64:96 2:3:1:65:96 3:0:4:67:96"], "notes": ["1:0:1:62", "1:2:1:64", "2:0:4:67"] }
+  ],
+  "curves": [
+    { "name": "on its way at the edge and at the end", "points": [[0, 0], [400, 100]], "places": [[0, 2, 1]], "again": [[0, 25], [200, 75]] },
+    { "name": "its last point is at the edge", "points": [[0, 0], [100, 100]], "places": [[0, 2, 1]], "again": [[0, 100]] },
+    { "name": "a point before the edge and two after it", "points": [[0, 0], [150, 40], [200, 80]], "places": [[0, 2, 1]], "again": [[0, 26], [50, 40], [100, 80]] },
+    { "name": "its first point is behind the end", "points": [[300, 70]], "places": [[0, 1, 1]], "again": [[0, 70]] },
+    { "name": "every placement begins at the edge", "points": [[0, 0], [200, 100]], "places": [[0, 1, 1], [3, 1, 1]], "again": [[0, 50], [100, 100], [300, 100], [300, 50], [400, 100]] }
+  ]
+}

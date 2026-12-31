@@ -90,6 +90,7 @@ public sealed partial class FuseChainHost
     private async Task ListenAsync(SongDocument song, string block, string? limitReason, long startFrame = 0, int cut = 0, bool soon = false, bool seek = false)
     {
         // from here the new chain is on its way (Pulse first prepares its notes while the old one still plays): a knob turned now is also kept for the new one
+        CutTakes notLanded = cutTakes;
         listening++;
         try
         {
@@ -97,7 +98,11 @@ public sealed partial class FuseChainHost
         }
         finally
         {
-            if (--listening == 0) GiveTurnedMeanwhile();
+            if (--listening == 0)
+            {
+                GiveTurnedMeanwhile();
+                if (ReferenceEquals(cutTakes, notLanded)) turnsAsked.Clear();   // no new tree came: the next move of the knob asks again, not this one
+            }
         }
     }
 
@@ -115,7 +120,8 @@ public sealed partial class FuseChainHost
     {
         SetLineMarks(song, block);
         PulseProject? held = pulse ? Project() as PulseProject : null;
-        int cancels = playCancels;
+        int cancels = playCancels, stopped = stops;
+        bool sounded = voice is not null;   // then a Stop ends what sounds, and no cancel is counted
         if (held is not null)
         {
             string pulseText = song.Text;
@@ -154,7 +160,7 @@ public sealed partial class FuseChainHost
 
         // the first start of Pulse may not wait for a slow branch (a SoundFont, a sample set): what is not made a moment after the pass plays silent
         // and comes in on its own on a bar line (SwapInput), as every branch whose notes or take come later
-        if (cancels != playCancels)
+        if (cancels != playCancels || (sounded && stopped != stops))
         {
             held?.Hold(false);
             return;   // stopped while the notes were prepared
@@ -275,7 +281,10 @@ public sealed partial class FuseChainHost
         ArgumentNullException.ThrowIfNull(plan);
         if (plan.PlacedBar < 1) return 0;
         StreamTiming timing = FusePlan.TimingOf(parsed, rate);
-        long at = FramesOf(timing, 1, plan.PlacedBar - 1);   // the build's range starts at bar 1
+        // the time it is placed on: the song from bar 1, or a send that begins with the earliest of its sounds (InputPlaces)
+        BlockNode? around = plan.PlacedIn is { } name ? parsed.Blocks.FirstOrDefault(b => b.Name == name) : null;
+        int first = around is null ? 1 : Ample.Engine.Engine.BuildEngine.TakeStartBar(parsed, around);
+        long at = FramesOf(timing, first, plan.PlacedBar - first);
         long length = bottom is TailedInput tailed ? tailed.TotalFrames   // Z99: the tail is part of what is placed
             : bottom is JoinSource joined ? joined.TotalFrames   // every part of a join and the gaps
             : bottom is CutSource cut ? cut.TotalFrames   // the bars of the effect that reads it, not those of the sound
@@ -288,7 +297,7 @@ public sealed partial class FuseChainHost
         }
 
         // the lap: the song, and what rings on after it when the build has a tail; Pulse goes round with the song, and the echo rings on into the next lap
-        long song = FramesOf(timing, 1, BuildSongBars(parsed, current));
+        long song = around is null ? FramesOf(timing, 1, BuildSongBars(parsed, current)) : SendFrames(current, parsed, around, timing);
         if (bottom is TakeInput { FirstTake: { } take } && length > song - at && song > at && Ample.Engine.Engine.BuildEngine.EchoEnds(parsed).Any(b => b.Name == plan.Source))
         {
             length = song - at;   // the take of an echo that the song cuts off: it goes round there too
@@ -309,6 +318,11 @@ public sealed partial class FuseChainHost
         bottom = new PlacedInput(bottom, at, length, song);
         return at;
     }
+
+    // the frames of the take of a send: as long as the build makes it, from the bar where it begins
+    private static long SendFrames(IFuseProject current, AmpleDocument parsed, BlockNode send, StreamTiming timing) => FramesOf(
+        timing, Ample.Engine.Engine.BuildEngine.TakeStartBar(parsed, send),
+        Ample.Engine.Engine.BuildEngine.RenderedBars(send, parsed, Ample.Audio.Engine.BuildFiles.Of(current.ProjectRoot, StudioSession.FindAmpleRoot()), current.Spec));
 
     // the bars of the song as the build counts them, once per parsed song: a tracker or a sequencer without a placement takes its bars from its file
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AmpleDocument, object> BuildBars = new();
@@ -466,6 +480,7 @@ public sealed partial class FuseChainHost
             lock (Blocks) Blocks.Add(block);
             pulse.MarkRendering(block);
             SwapInput swap = new(pulse.Silent(rate, channels));
+            TreeTurns? turns = TurnsOfTree.Value;
             CancellationToken run = pulse.Run;   // the run it is made for: a branch that lands after a Cancel never reaches the next run
             pulse.RunAside(
                 async () =>
@@ -480,7 +495,9 @@ public sealed partial class FuseChainHost
                         return;   // its making was stopped: nothing comes in
                     }
 
-                    if (made.Voice is { } voice) pulse.HandOverLate(block, swap, voice, made.Opened, run);
+                    if (made.Voice is not { } voice) return;
+                    turns?.Follow(voice);
+                    pulse.HandOverLate(block, swap, voice, made.Opened, run);
                 },
                 "late branch " + block);
             return PulseProject.Outer(block, swap, mono);
@@ -563,6 +580,7 @@ public sealed partial class FuseChainHost
             pulseProject?.Cancel();
             pulseProject = new PulseProject(current);
             pulseProject.CameIn += PulseCameIn;
+            pulseProject.Landed += _ => pulseDispatcher?.BeginInvoke(SoundLanded);
             pulseProject.OpenRun = b => OpenLog?.Invoke(b, "Pulse");   // every background build shows in the Build Log
         }
 
@@ -679,6 +697,7 @@ public sealed partial class FuseChainHost
     private void PulseCameIn(string block)
     {
         if (!pulse || pulseDispatcher is not { } ui) return;
+        cameInLate = true;   // said before its bar line: the tree has it a moment later (KnowLate)
         // UI-LAG: a burst of branches is one refresh of the states, and the song is not parsed again (that took ~300 ms of the UI thread per branch)
         pulseCameIn ??= new Coalescer<string>(
             flush => ui.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, flush),
@@ -692,6 +711,37 @@ public sealed partial class FuseChainHost
     }
 
     private Coalescer<string>? pulseCameIn;
+
+    // What the sound at the bottom of the whole tree waits for (its take, its notes) while a stand-in plays. Of says which version of it: a name such as "take:x" is the same
+    // for the take after an edit.
+    private sealed record SoundWait(IReadOnlySet<string> Waits, string Of)
+    {
+        public bool Asked { get; set; }   // the tree is being made again for it
+
+        public int Tries { get; set; }
+    }
+
+    private const int SoundTries = 3;   // a tree that cannot be made is not asked for without end
+    private SoundWait? soundWait;       // of the tree that plays; null: it waits for nothing
+    private string? soundCame;          // the version the tree that plays was made again for: once for the same one
+
+    // The sound at the bottom of the tree has no swap, as a branch of a mixer has: when it is there the tree is made again at the place that is heard. Without this a song
+    // whose only sound plays from a take that was not built yet stayed silent. On the UI thread.
+    private void SoundLanded()
+    {
+        if (!pulse || voice is null || soundWait is not { Asked: false, Tries: < SoundTries } wait || soundCame == wait.Of || pulseProject?.IsThere(wait.Waits) != true) return;
+        wait.Asked = true;
+        wait.Tries++;
+        Relisten("the sound of the song is ready", DragRelistenDelay);
+    }
+
+    // the tree was asked for again: when the old one still plays it could not be made, and what it waits for is still wanted
+    private void SoundTried(SoundWait? before)
+    {
+        if (before is null || !ReferenceEquals(soundWait, before)) return;
+        before.Asked = false;
+        SoundLanded();
+    }
 
     /// <summary>
     /// The frame a Pulse branch that is ready comes in at: in the first bar of a play from the start at once (a twentieth of a second ahead), else the

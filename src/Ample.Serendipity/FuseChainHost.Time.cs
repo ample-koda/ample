@@ -122,6 +122,21 @@ public sealed partial class FuseChainHost
         }
     }
 
+    // an instrument was turned, or got new notes, and the tree stays: a normalize after it keeps its gain, as it does when an effect before it is turned (Edited)
+    private void SayMeasuredAfter(IReadOnlyCollection<string> turned, FusePlan plays, FusePlan was, AmpleDocument parsed)
+    {
+        if (turned.Count == 0) return;
+        foreach (string live in plays.AllLive().Distinct(StringComparer.Ordinal))
+        {
+            if (parsed.Blocks.FirstOrDefault(b => b.Name == live) is not { } node || !Ample.Audio.Streaming.StreamingEffects.Measured(node.Type)) continue;
+            if (!KeyReadsOf(parsed, live).Overlaps(turned) || !stale.Add(live)) continue;
+            Log("warning", $"{live}: its input changed live; it keeps what was measured on the take until Listen again (the build measures it again)", live);
+            PublishStates(was, parsed);
+        }
+    }
+
+    private static string? PrintOf(AmpleDocument? song, string block) => song?.Blocks.FirstOrDefault(b => b.Name == block) is { } node ? Fingerprint(node) : null;
+
     // a chain that stands at another place than the rest of the tree (as CutBottomAsync): it shares no branch with it, and a sound that is also read elsewhere has its meters there
     private static async Task<FuseChainVoice?> UnplacedAsync(
         IFuseProject current, string path, string text, AmpleDocument parsed, FusePlan under, int rate, int channels, List<Stream> opened, IDictionary<string, string>? toTake)

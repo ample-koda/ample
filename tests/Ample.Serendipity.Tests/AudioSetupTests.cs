@@ -46,7 +46,8 @@ public sealed class AudioSetupTests
             }
 
             played?.Report(clicks);
-            return new LoopbackCapture(sound, Rate, times) { Output = new LoopbackOutput("device", 3, 6, InputMs) };
+            OpenOutput open = new OpenOutput(1, "device", Rate, true, false, false, new(OutputShare.Shared, 0, 3, 6, 0, 0, 0));
+            return new LoopbackCapture(sound, Rate, times) { Output = new LoopbackOutput(open, 6, InputMs) };
         }
     }
 
@@ -57,7 +58,7 @@ public sealed class AudioSetupTests
         LoopbackResult found = await LoopbackTest.RunAsync(cable);
         Assert.Equal([(-40, 1), (-36, 1), (-32, 1), (-32, 10)], cable.Asked);
         Assert.Equal(20, found.RoundTripMs!.Value, 3);
-        Assert.Equal("device", found.Output.DeviceId);
+        Assert.Equal("device", found.Output.Open!.DeviceId);
     }
 
     [Fact]
@@ -141,6 +142,7 @@ public sealed class AudioSetupTests
     [InlineData(LoopbackProblem.NothingHeard, "No click came back on Line In (Interface). Check the cable and the input, then measure again.")]
     [InlineData(LoopbackProblem.TooLoud, "The input is too loud. Turn it down and measure again.")]
     [InlineData(LoopbackProblem.SongPlays, "The Studio plays something. Stop it, then measure again.")]
+    [InlineData(LoopbackProblem.OutputChanged, "The output changed during the measurement. Measure again.")]
     public async Task A_failure_says_what_to_do_and_can_be_tried_again(LoopbackProblem problem, string text)
     {
         LoopbackGuide guide = new(new Cable(-40) { Problem = problem });
@@ -161,7 +163,7 @@ public sealed class AudioSetupTests
         Assert.Equal(expected, LoopbackGuide.CorrectionOf(trip, input, output));
 
     private static string Said(double trip, double spread, double? input) =>
-        LoopbackGuide.ResultText(new LoopbackResult(trip, spread, 10, 10) { Output = new LoopbackOutput("d", 3, 12, input) });
+        LoopbackGuide.ResultText(new LoopbackResult(trip, spread, 10, 10) { Output = new LoopbackOutput(null, 12, input) });
 
     [Fact]
     public void The_result_says_what_is_measured_and_what_the_driver_only_tells()
@@ -356,15 +358,113 @@ public sealed class AudioSetupTests
         Assert.Contains(All<TextBlock>(window), t => t.Text == "Estimated, without the output. The way from the keyboard to the PC is not in it.");
         Assert.Equal(("40 ms", "set", "Waits"), (window.Path[PathPart.Buffer].Value, window.Path[PathPart.Buffer].How, window.Path[PathPart.Buffer].Note));
         Assert.Equal(("-", "not measured"), (window.Path[PathPart.Output].Value, window.Path[PathPart.Output].How));
-        Assert.Equal(("14.2 ms", "Other settings"), (window.Path[PathPart.RoundTrip].Value, window.Path[PathPart.RoundTrip].Note));
+        Assert.Equal(("14.2 ms", "Not compared"), (window.Path[PathPart.RoundTrip].Value, window.Path[PathPart.RoundTrip].Note));   // a note of before 0.4
         // how each number is known stands in its step; a step without a number shows no word
         string[] Shown(string step) => [.. All<TextBlock>(StepOf(window, step))
             .Where(t => t.Visibility == Visibility.Visible).Select(t => t.Text)];
         Assert.Equal(["Buffer", "40 ms", "set", "Waits"], Shown("Buffer"));
         Assert.Equal(["Output", "-", "Chosen"], Shown("Output"));
-        Assert.Equal(["Round trip", "14.2 ms", "measured", "Other settings"], Shown("Round trip"));
+        Assert.Equal(["Round trip", "14.2 ms", "measured", "Not compared"], Shown("Round trip"));
         output.EndLive();
     });
+
+    // without an open live output the buffer of now is not known: that was shown as the same settings (found in a review under Wine, 2026-12-30)
+    [Fact]
+    public void A_measurement_is_not_called_of_these_settings_while_the_output_of_now_is_not_known() => With((window, settings, output, _) =>
+    {
+        settings.Playback.LastLoopback = new LoopbackNote { Version = LoopbackNote.Newest, RoundTripMs = 14.24, Mode = "small", DeviceId = "elsewhere", BufferMs = 3 };
+        window.Refresh();
+        Assert.Equal(("14.2 ms", "Not compared"), (window.Path[PathPart.RoundTrip].Value, window.Path[PathPart.RoundTrip].Note));
+        Assert.Contains(All<TextBlock>(window), t => t.Text.StartsWith("Last: 14.2 ms", StringComparison.Ordinal)
+            && t.Text.EndsWith(", not compared: the live output is not open", StringComparison.Ordinal));
+        AudioMix mix = new(48000, 2);
+        output.AttachForTests(mix);
+        mix.Add(new Song());
+        Assert.NotNull(output.BeginLive());
+        // A song plays, so the output keeps its buffers until it stops: the mode of the settings is not the one the open output runs in.
+        // Mode and device fit, and the buffer that is open is not the one to compare with (review of #3657)
+        Assert.True(output.BuffersWait);
+        settings.Playback.LastLoopback = Fitting(settings, output);
+        window.Refresh();
+        Assert.Equal("Not compared", window.Path[PathPart.RoundTrip].Note);
+        Assert.Contains(All<TextBlock>(window), t => t.Text.EndsWith(", not compared: the buffers of the settings wait until the song stops", StringComparison.Ordinal));
+        output.EndLive();
+    });
+
+    [Fact]
+    public void A_measurement_with_the_mode_device_and_buffer_of_the_open_output_is_of_these_settings() => With((window, settings, output, _) =>
+    {
+        // the plain buffers are what a song plays with: nothing waits, so the open output is the one of the settings
+        settings.Playback.LiveLatency = LiveLatencyChoices.Safe;
+        output.UseLiveBuffers(LiveLatencyChoices.Safe, 0);
+        AudioMix mix = new(48000, 2);
+        output.AttachForTests(mix);
+        mix.Add(new Song());
+        Assert.NotNull(output.BeginLive());
+        Assert.False(output.BuffersWait);
+        settings.Playback.LastLoopback = Fitting(settings, output);
+        window.Refresh();
+        Assert.Equal("Same settings", window.Path[PathPart.RoundTrip].Note);
+        Assert.Contains("\"round_trip_ms\"", window.MetricsLine(), StringComparison.Ordinal);
+        Assert.DoesNotContain(All<TextBlock>(window), t => t.Text.Contains("not compared", StringComparison.Ordinal) || t.Text.Contains("another", StringComparison.Ordinal));
+        // the step, the line and the metrics say the same of a measurement with another buffer
+        settings.Playback.LastLoopback.QueueMs += 3;
+        window.Refresh();
+        Assert.Equal("Other settings", window.Path[PathPart.RoundTrip].Note);
+        Assert.Contains(All<TextBlock>(window), t => t.Text.EndsWith(", with another buffer", StringComparison.Ordinal));
+        Assert.DoesNotContain("round_trip_ms", window.MetricsLine(), StringComparison.Ordinal);
+        output.EndLive();
+    });
+
+    private static LoopbackNote Fitting(StudioSettings settings, StudioAudioOutput output) => NoteOf(output.Now!, settings.Playback.LiveLatency);
+
+    private static LoopbackNote NoteOf(OpenOutput open, string mode = "small") => new()
+    {
+        Version = LoopbackNote.Newest,
+        RoundTripMs = 14.24,
+        Mode = mode,
+        DeviceId = open.DeviceId,
+        Share = open.Latency.Share,
+        AskedMs = open.Latency.AskedMs,
+        BufferMs = open.Latency.PeriodMs,
+        QueueMs = open.Latency.QueueMs,
+        Rate = open.Rate,
+    };
+
+    [Fact]
+    public void A_measurement_is_compared_with_everything_that_changes_the_way()
+    {
+        OpenOutput open = new(1, "a", 48000, true, false, false, new(OutputShare.Shared, 0, 3, 6, 0, 0, 0));
+        LoopbackNote note = NoteOf(open);
+        (string, string) Of(OpenOutput? now) => LoopbackComparison.Of(note, now) is var c ? (c.Label, c.Suffix) : default;
+        OutputLatencyReport way = open.Latency;
+        Assert.Equal(("Same settings", ""), Of(open));
+        Assert.Equal(("Same settings", ""), Of(open with { Opening = 9, Latency = way with { Missed = 4, MeasuredMs = 7, StepsBack = 1, PeriodMs = 3.004 } }));
+        Assert.Equal(("Other settings", ", with another output"), Of(open with { DeviceId = "b" }));
+        Assert.Equal(("Other settings", ", with another mode"), Of(open with { Latency = way with { Share = OutputShare.Exclusive } }));   // after a step back too
+        Assert.Equal(("Other settings", ", with another buffer"), Of(open with { Latency = way with { AskedMs = 5 } }));
+        Assert.Equal(("Other settings", ", with another buffer"), Of(open with { Latency = way with { PeriodMs = 5 } }));
+        Assert.Equal(("Other settings", ", with another buffer"), Of(open with { Latency = way with { QueueMs = 9 } }));
+        Assert.Equal(("Other settings", ", with another output, sample rate"), Of(open with { DeviceId = "b", Rate = 44100 }));
+        Assert.Equal(("Not compared", ", not compared: the live output is not open"), Of(null));
+        Assert.Equal(("Not compared", ", not compared: the live output is not open"), Of(open with { Live = false }));
+        Assert.Equal(("Not compared", ", not compared: the chosen output waits until the song stops"), Of(open with { DeviceWaits = true }));
+        Assert.Equal(("Not compared", ", not compared: the buffers of the settings wait until the song stops"), Of(open with { BuffersWait = true }));
+        note.Version = 0;
+        Assert.Equal(("Not compared", ", not compared: measured with another version"), Of(open));
+    }
+
+    [Fact]
+    public void A_note_of_before_is_read_and_a_new_one_keeps_how_the_output_was_open()
+    {
+        LoopbackNote old = System.Text.Json.JsonSerializer.Deserialize<LoopbackNote>("""{"RoundTripMs":21.4,"SpreadMs":0.3,"DeviceId":"a","Mode":"small","BufferMs":3}""")!;
+        Assert.Equal((true, 0), (old.IsValid, old.Version));
+        OpenOutput open = new(1, "a", 48000, true, false, false, new(OutputShare.Exclusive, 3, 3, 6, 0, 0, 0));
+        LoopbackNote back = System.Text.Json.JsonSerializer.Deserialize<LoopbackNote>(System.Text.Json.JsonSerializer.Serialize(NoteOf(open)))!;
+        Assert.Equal(LoopbackMatch.Same, LoopbackComparison.Of(back, open).Match);
+        back.QueueMs = double.NaN;
+        Assert.False(back.IsValid);
+    }
 
     [Fact]
     public void Another_step_stops_the_clicks_and_the_guide_opens_its_own() => With(
@@ -533,6 +633,15 @@ public sealed class AudioSetupTests
     });
 
     [Fact]
+    public void The_audio_thread_has_a_line_and_a_closed_output_has_nothing_to_say() => With((window, _, output, _) =>
+    {
+        Assert.Equal("-", window.AudioThread);
+        output.AttachForTests(new AudioMix(48000, 2));   // a device of the test has no thread that was raised
+        window.Refresh();
+        Assert.Equal("-", window.AudioThread);
+    });
+
+    [Fact]
     public void The_guide_keeps_the_round_trip_and_sets_the_correction_with_a_way_back() => With((window, settings, _, _) =>
     {
         settings.Midi.Take.LatencyOffsetMs = 3;
@@ -542,6 +651,8 @@ public sealed class AudioSetupTests
         Press(Named<StateButton>(window, "Next"));
         Wait(window.Guide.NextAsync());
         Assert.Equal((20.0, "device", 3.0), (settings.Playback.LastLoopback!.RoundTripMs, settings.Playback.LastLoopback.DeviceId, settings.Playback.LastLoopback.BufferMs));
+        LoopbackNote kept = settings.Playback.LastLoopback;
+        Assert.Equal((LoopbackNote.Newest, OutputShare.Shared, 0.0, 6.0, Rate), (kept.Version, kept.Share, kept.AskedMs, kept.QueueMs, kept.Rate));
         Press(Named<StateButton>(window, "Set the latency correction to 11 ms"));
         Assert.Equal(11, settings.Midi.Take.LatencyOffsetMs);
         Assert.StartsWith("Latency correction set to 11 ms.", window.Says.Done, StringComparison.Ordinal);

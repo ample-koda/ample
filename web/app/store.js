@@ -7,6 +7,7 @@ import { stop } from './player.js';
 import { abortable } from '../lib/settle.mjs';
 import { containerView, flatGraph, pruneGroups, regionReveal } from './graph.js';
 import { ask, toast } from './ui.js';
+import { cutOffAlreadySeen, cutOffSentence, cutOffToSay } from '../lib/history-cutoff.mjs';
 import { documentTarget, sameTarget, staleTargetMessage } from '../lib/edit-target.mjs';
 import { signatureOf, staleBlocks, staleByFiles } from '../lib/build-stale.mjs';
 import { buildSummary } from '../lib/transport-model.mjs';
@@ -239,26 +240,31 @@ export const viewOf = () => (S.doc ? parseView(S.doc.text) : { sections: [], lin
  * Inside a module the list goes one by one, as `edit` does.
  */
 export function editAll(ops) {
-  const p = chain.then(() => runAll(ops));
+  const target = documentTarget(S);   // as in edit: the document that is open now
+  const p = chain.then(() => runAll(ops, target));
   chain = p.catch(() => {});
   return p;
 }
 
-async function runAll(ops) {
+async function runAll(ops, target) {
   otherEdits++;
+  const stillHere = () => sameTarget(target, documentTarget(S));
+  if (!stillHere()) { toast(staleTargetMessage(target)); return false; }
   if (!S.doc || readOnly()) { toast('The song has errors: it is read-only until they are fixed.'); return false; }
-  if (S.moduleStack.length) return run(ops);
+  if (target.kind === 'module') return run(ops, target);
   stopBuild();
   quiet.edits++;
   const prev = S.doc.text;
   const adopt = adoptFor(ops);
   try {
-    if (adopt.length && !(await songEditsNow(adopt, documentTarget(S), false))) return false;
-    const doc = await api.post('/api/doc/edits', { path: S.path, baseVersion: S.doc.version, ops });
+    if (adopt.length && !(await songEditsNow(adopt, target, false))) return false;
+    const doc = await api.post('/api/doc/edits', { path: target.songPath, baseVersion: S.doc.version, ops });
+    if (!stillHere()) { toast(staleTargetMessage(target)); return false; }
     if (doc.text !== prev) { S.undo.push(prev); editCount++; S.redo.length = 0; }
     setDoc(doc);
     return true;
   } catch (e) {
+    if (!stillHere()) { toast(staleTargetMessage(target)); return false; }
     keepUndo(prev);
     fail(e);
     return false;
@@ -450,8 +456,16 @@ export async function throwAway(path, { song = true, closing = false } = {}) {
   }
   tell('ample:discarded');
   if (closing) return;
-  try { if (song && path === S.path) await reloadDoc(); } finally { thrown.delete(path); }
-  if (song && path === S.path) persistWorkSoon();
+  if (!song || path !== S.path) { thrown.delete(path); return; }
+  // the song as it is saved comes on the page now: an editor that still shows its own copy takes this one (the copy can be the text that was thrown away)
+  const read = () => reloadDoc().then(() => { thrown.delete(path); tell('ample:reverted'); persistWorkSoon(); });
+  try { await read(); } catch (error) {
+    // the server has thrown it away and the page could not read the song: the path stays thrown away, so nothing of the old text is applied or
+    // kept as work, and the song is asked again until it comes
+    const again = () => { if (path === S.path && thrown.has(path)) read().catch(() => setTimeout(again, 2000)); else thrown.delete(path); };
+    setTimeout(again, 1000);
+    throw error;
+  }
 }
 addEventListener('pagehide', () => { for (const [path, route] of unsent) api.postLasting(route, { path }).catch(() => {}); });
 addEventListener('pagehide', () => persistWork());
@@ -821,14 +835,14 @@ async function putText(text) {
  * The text belongs to the document that is open now: when another one is open by its turn, nothing is written. It was made from the text as it is
  * now: when an edit that was on its way changed the song before its turn, writing it would silently take that edit back, so nothing is written then either.
  */
-export function applyText(text, { target = documentTarget(S) } = {}) {
+export function applyText(text, { target = documentTarget(S), paste = null } = {}) {
   if (thrown.has(S.path) && !S.moduleStack.length) return Promise.resolve(null);   // the text of before a revert that is under way
   // target: the document the text was made for, when that was settled before this call (an answer of the server that came later)
   const madeFrom = otherEdits;
   const p = chain.then(() => {
     if (!sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return null; }
     if (otherEdits !== madeFrom && text !== activeText()) { toast(changedOnTheWay); return null; }
-    return applyTextNow(text);
+    return applyTextNow(text, paste);
   });
   chain = p.catch(() => {});
   return p;
@@ -839,7 +853,8 @@ let otherEdits = 0;
 const changedOnTheWay = 'The song changed while this change was on its way, so it was not applied. Try again.';
 const activeText = () => (S.moduleStack.length > 0 && S.modulePath ? S.moduleDoc?.text : S.doc?.text);
 
-async function applyTextNow(text) {
+// paste: the id of a paste that brings files along (the server writes them with this text, into this document at this version, or refuses)
+async function applyTextNow(text, paste = null) {
   if (!S.doc || S.peek) { toast('Read-only: nothing can be applied while a state is only being looked at.'); return null; }
   const inModule = S.moduleStack.length > 0 && S.modulePath;
   const active = inModule ? S.moduleDoc : S.doc;
@@ -847,8 +862,8 @@ async function applyTextNow(text) {
   if (text !== prev && withoutViewText(text) !== withoutViewText(prev)) stopBuild();   // a change of only the view block (sections, names, groups) changes no sound, so a running build goes on
   try {
     const doc = inModule
-      ? await api.put('/api/module/doc', { path: S.modulePath, text, baseVersion: active.version })
-      : await api.put('/api/doc', { path: S.path, text, baseVersion: active.version });
+      ? await api.put('/api/module/doc', { path: S.modulePath, text, baseVersion: active.version, ...(paste ? { paste } : {}) })
+      : await api.put('/api/doc', { path: S.path, text, baseVersion: active.version, ...(paste ? { paste } : {}) });
     if (doc.text !== prev) { S.undo.push(prev); editCount++; S.redo.length = 0; }
     if (inModule) { S.moduleDoc = doc; S.moduleFlat = flatGraph(doc, S.tpl); notify(); }
     else setDoc(doc);
@@ -860,14 +875,23 @@ async function applyTextNow(text) {
  * Makes edits of the song text on the server (docs/song-edits.md: the rules live in src/Ample.Language/SongEdits, the page only says what the person did), all of them
  * or none, as one undo step on the edit chain. Works on the song or on the open module. Returns { doc, selection, summary }, or null when nothing was made.
  * @param {{type: string}[]} ops the edits, each with its type and fields
- * @param {{ madeFrom?: string }} options madeFrom: the text the person looked at, when that is not the text of now (a menu or a question that was open for a while)
+ * A function gives the edits when their turn comes, from the song as it is then (null: they do not fit any more).
+ * @param {{ madeFrom?: string, first?: object[] }} options first (with a function): edits of the older kind that go before them, in the same step of Undo;
+ * madeFrom: the text the person looked at, when that is not the text of now (a menu or a question that was open for a while)
  */
-export function songEdits(ops, { madeFrom = activeText() } = {}) {
+export function songEdits(ops, { madeFrom = activeText(), first = null } = {}) {
   // the edits belong to the document that is open now, not to the one that is open when their turn comes
   const target = documentTarget(S);
-  const p = chain.then(() => {
-    // a place in a list (the second section, the third clip) means another thing once the song changed: a Delete that repeats would take the next one too
-    if (ops.some((op) => op.index !== undefined || op.part !== undefined) && activeText() !== madeFrom) { toast(changedOnTheWay); return null; }
+  const p = chain.then(async () => {
+    if (typeof ops === 'function') {
+      const now = ops();
+      if (!now) { toast(changedOnTheWay); return null; }
+      if (first && !(await run(first, target))) return null;
+      return songEditsNow(now, target, !first);
+    }
+    // a place in a list (the second section, the third clip) means another thing once the song changed: a Delete that repeats would take the next one too;
+    // clip.layout holds the whole list by number (clips)
+    if (ops.some((op) => op.index !== undefined || op.part !== undefined || op.clips !== undefined) && activeText() !== madeFrom) { toast(changedOnTheWay); return null; }
     return songEditsNow(ops, target);
   });
   chain = p.catch(() => {});
@@ -1257,6 +1281,22 @@ export async function loadHistory() {
   if (S.history && JSON.stringify(S.history) === JSON.stringify(graph)) return;   // the same history: nothing to redraw (the players of the blocks would blink)
   S.history = graph;
   notify();
+  tellCutOff(graph.cutOff);
+}
+
+const cutOffSaid = new Set();
+
+/** A merge or a promote that an earlier run stopped in the middle of is said once, at the first history after the open, until the person says it was seen. */
+async function tellCutOff(list) {
+  for (const cut of cutOffToSay(list, cutOffSaid)) {
+    const on = new Date(cut.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const buttons = [{ label: 'Later', value: 'later' }, { label: 'Show History', value: 'history' }, { label: 'I have seen this', value: 'seen', primary: true }];
+    const answer = await ask(`A ${cut.kind} was cut off`, cutOffSentence(cut, on), buttons);
+    if (answer === 'history') document.querySelector('#btabs button[data-t="hist"]')?.click();
+    if (answer !== 'seen') continue;   // it is said again at the next open
+    try { await api.post('/api/health/recover', { seq: cut.seq, action: 'accept' }); } catch (e) { if (!cutOffAlreadySeen(e)) toast(e.message); }
+    await loadHistory().catch(() => {});
+  }
 }
 
 /** Looks at another state: the song of that state is parsed and shown read-only; nothing on the server changes. */

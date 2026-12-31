@@ -20,8 +20,8 @@ export function inDrums(lines, line) {
 export function meterAt(lines, line) {
   let beats = 4;
   for (const raw of lines) {
-    if (!/^\s*composition\b/.test(raw)) continue;
-    const m = /\bmeter\s+(\d+)\/(\d+)/.exec(raw);
+    if (!/^\s*(?:composition|project)\b/.test(raw)) continue;
+    const m = /\bmeter\s+(\d+)\/(\d+)/.exec(withoutComment(raw));
     if (m && Number(m[2]) > 0) beats = (4 * Number(m[1])) / Number(m[2]);
     break;
   }

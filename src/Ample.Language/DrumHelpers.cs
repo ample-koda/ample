@@ -869,6 +869,7 @@ public static class DrumHelpers
         private StrNode Str()
         {
             int at = i++;
+            // quotes-ok: a voice line of a drums block has no escape: a text ends at the next quote
             int close = text.IndexOf('"', i);
             if (close < 0) throw new Failure("a text in quotes is not closed");
             string value = text[i..close];
