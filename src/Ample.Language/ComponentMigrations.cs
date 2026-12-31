@@ -107,7 +107,8 @@ public static partial class ComponentMigrations
         bool inString = false;
         for (int k = 0; k < line.Length; k++)
         {
-            if (line[k] == '"' && (k == 0 || line[k - 1] != '\\')) inString = !inString;
+            if (Quotes.EscapeFrom4(line, ref k, inString)) continue;
+            if (Quotes.Turns(line, k)) inString = !inString;
             else if (!inString && line[k] == '#') return line[..k];
         }
 

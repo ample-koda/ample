@@ -48,6 +48,34 @@ public sealed class PianoRollToolsTests
         roll.LaneUp(to);
     }
 
+    // ---------- the bars that a clip hides at its start (ClipWindow) ----------
+
+    [Fact]
+    public void The_hidden_bars_lie_in_the_shade_and_a_note_there_can_be_moved() => Sta(() =>
+    {
+        PianoRollView roll = Laid("1:1:1:60:96 3:0:1:64:96", out List<string> seen, RollTool.Select);
+        Assert.Equal(roll.GridSpot(0, 60).X, roll.ShadeEnd);   // nothing is hidden: no shade
+        roll.HiddenBars = 2;
+        roll.UpdateLayout();
+        Assert.Equal(roll.GridSpot(8, 60).X, roll.ShadeEnd);   // to the start of bar 3
+        System.Windows.Media.Imaging.RenderTargetBitmap picture = new(900, 420, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        picture.Render(roll);
+        int Light(double beat)
+        {
+            byte[] dot = new byte[4];
+            Point at = roll.GridSpot(beat, 62);
+            picture.CopyPixels(new Int32Rect((int)at.X, (int)at.Y, 1, 1), dot, 4, 0);
+            return dot[0] + dot[1] + dot[2];
+        }
+
+        Assert.True(Light(5.6) < Light(9.6), $"bar 2 {Light(5.6)}, bar 3 {Light(9.6)}");
+        Assert.Equal(Light(1.6), Light(5.6));
+        Assert.Equal(Light(9.6), Light(13.6));
+        Drag(roll, roll.GridSpot(1.5, 60), roll.GridSpot(2.5, 62));
+        Assert.Equal(["1:2:1:62:96 3:0:1:64:96"], seen);
+        Assert.Equal(2, roll.HiddenBars);
+    });
+
     // ---------- Draw ----------
 
     [Fact]

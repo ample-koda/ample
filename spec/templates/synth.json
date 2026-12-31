@@ -188,6 +188,7 @@
       "group": "advanced",
       "type": "text",
       "default": "song",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "song",
@@ -200,12 +201,39 @@
       "group": "advanced",
       "type": "text",
       "default": "none",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "none",
         "ample-legacy-v0.3.2"
       ],
       "doc": "A pulse of the synth (wave pulse) that is not 50 % wide. none: it lies around zero, so its notes begin and end without a low thump, and its peaks are up to 6 dB higher at the same loudness (the default from ample 4). ample-legacy-v0.3.2: it keeps its offset, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "gap-notes",
+      "group": "advanced",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The notes of a bar between two clips of this block in which it has no clip. silent: none begins there, what sounded before rings out, and a note held over the gap begins again in the next bar with a clip (the default from ample 4). ample-legacy-v0.3.2: they play, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "input-place",
+      "group": "advanced",
+      "type": "text",
+      "default": "song",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Where a sound on key lies when it begins at another bar than this block, or comes through a mixer or a bus. song: at its own bars of the song (the default from ample 4). ample-legacy-v0.3.2: from the first bar of the block, as ample 3 played it. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,
@@ -457,9 +485,10 @@
         {
           "name": "fine",
           "kind": "number",
+          "unit": "cents",
           "min": -100,
           "max": 100,
-          "default": "0",
+          "default": "0 cents",
           "doc": "Fine tuning in cents."
         },
         {

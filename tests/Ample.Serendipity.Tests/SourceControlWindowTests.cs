@@ -77,6 +77,26 @@ public sealed class SourceControlWindowTests
         Assert.StartsWith("second", window.SourceControlView.LatestShown[0]);
     });
 
+    // Review of #3672, points 1 and 4: the mark of AMPLE Flux in the status bar and in the menus is there only while AMPLE Flux is the system that is on.
+    [Fact]
+    public void The_mark_of_Flux_shows_only_while_AMPLEs_own_source_control_is_on() => Check(rig =>
+    {
+        MainWindow window = rig.Window;
+        WpfThread.PumpUntil(() => window.SourceControlFluxMark.Visibility == Visibility.Visible, 0);
+        Assert.Equal(Visibility.Collapsed, window.SourceControlNeutralMark.Visibility);
+        Assert.NotNull(window.HistoryMenu.Icon);
+        Assert.NotNull(window.ViewFluxItem.Icon);
+
+        rig.Session.TurnOffSourceControl();
+
+        WpfThread.PumpUntil(() => window.SourceControlFluxMark.Visibility == Visibility.Collapsed, 0);
+        Assert.Equal(Visibility.Visible, window.SourceControlNeutralMark.Visibility);
+        Assert.Null(window.HistoryMenu.Icon);
+        Assert.Null(window.ViewFluxItem.Icon);
+        Assert.DoesNotContain("Flux", CommandPalette.Plain(window.HistoryMenu.Header as string), StringComparison.Ordinal);
+        Assert.DoesNotContain("Flux", CommandPalette.Plain(window.ViewFluxItem.Header as string), StringComparison.Ordinal);
+    });
+
     [Fact]
     public void A_changed_file_is_marked_everywhere_and_an_open_one_before_it_is_saved() => Check(rig =>
     {

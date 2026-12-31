@@ -176,8 +176,9 @@ public static partial class UnitValues
     /// </summary>
     /// <param name="sections">The sections of the block.</param>
     /// <param name="specs">What the template says about them.</param>
+    /// <param name="ofTake">True for the identity of a take: a value that a step wrote out for an older song is said as the song wrote it (<see cref="Parameter.Identity"/>).</param>
     /// <returns>The values.</returns>
-    public static IReadOnlyList<string> SectionValues(IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs)
+    public static IReadOnlyList<string> SectionValues(IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, bool ofTake = false)
     {
         ArgumentNullException.ThrowIfNull(sections);
         List<string> values = [];
@@ -189,7 +190,7 @@ public static partial class UnitValues
                 foreach (Parameter p in s.Parameters)
                 {
                     string? unit = spec?.Options?.FirstOrDefault(o => o.Name == p.Name)?.Unit;
-                    values.Add(s.Path + "." + p.Name + "=" + Bare(Normalize(p.Value, unit), unit));
+                    values.Add(s.Path + "." + p.Name + "=" + Bare(Normalize(ofTake ? p.Identity : p.Value, unit), unit));
                 }
 
                 Walk(s.Sections, spec?.Sections ?? []);

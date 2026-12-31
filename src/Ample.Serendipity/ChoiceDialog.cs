@@ -39,7 +39,8 @@ public sealed class ChoiceDialog : Window
     internal ChoiceDialog(string title, string message, IReadOnlyList<string> answers, (string Caption, string Text)? left, (string Caption, string Text)? right,
         StudioMessageKind? kind = null, int defaultIndex = 0)
     {
-        Title = title;
+        Title = UserFolderText.InText(title);
+        message = UserFolderText.InText(message);
         SizeToContent = left is null ? SizeToContent.WidthAndHeight : SizeToContent.Manual;
         Width = left is null ? double.NaN : 1000;
         Height = left is null ? double.NaN : 620;
@@ -63,8 +64,9 @@ public sealed class ChoiceDialog : Window
         for (int i = 0; i < answers.Count; i++)
         {
             int index = i;
-            Button button = new() { Content = answers[i], Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = i == defaultIndex, IsCancel = i == answers.Count - 1 };
-            System.Windows.Automation.AutomationProperties.SetName(button, answers[i]);
+            string answer = UserFolderText.InText(answers[i]);
+            Button button = new() { Content = answer, Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = i == defaultIndex, IsCancel = i == answers.Count - 1 };
+            System.Windows.Automation.AutomationProperties.SetName(button, answer);
             button.Click += (_, _) =>
             {
                 chosen = index;

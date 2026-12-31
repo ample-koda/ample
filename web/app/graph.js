@@ -56,6 +56,8 @@ export function flatGraph(doc, templates) {
       dyn: !!(t && t.dynamic),
       plugin: t ? t.plugin : null,
       params: withEnvelope(b, Object.fromEntries(b.parameters.map((q) => [q.name, q.value]))),
+      // the notes with a note over a bar line in one piece, for the chains that read the clip; `of` is the notes value it belongs to (pipelineSources)
+      untied: b.untied ? { of: b.parameters.find((q) => q.name === 'notes')?.value, notes: b.untied } : null,
       hasSections: Array.isArray(b.sections) && b.sections.length > 0,   // a synth 2.0: the browser preview of the 1.x synth is not its sound
       hasVoiceOptions: hasVoiceOptions(b.type, b.sections),   // new-note, sustain-loop, tuning and the like: the block reads as ample 4
       ampleVersion: b.ampleVersion ?? null,   // a block written in a module or component file: that file's ample version

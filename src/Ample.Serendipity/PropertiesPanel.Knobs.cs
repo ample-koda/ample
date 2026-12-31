@@ -88,6 +88,7 @@ public sealed partial class PropertiesPanel
             slider.Value = ValueAt(place);
             if (turn.Moved(slider.Value) is { } now) FuseChainHost.Preview(turn.Block, turn.Name, now);   // heard while it turns
         };
+        knob.Returned += () => KnobTape.Back(turn.Block, turn.Name);
         knob.Committed += place =>
         {
             slider.Value = ValueAt(place);

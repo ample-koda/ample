@@ -49,6 +49,21 @@ public sealed class ModuleServiceTests : IDisposable
         Assert.Equal("kit/tape", doc.Blocks.First(b => b.Name == "intro/drums").Parameters.Single(p => p.Name == "kit").Value);
     }
 
+    // strict makes a warning an error, but not one that an old song with an old module did not have before: it still builds, with the warnings
+    [Theory]
+    [InlineData("synth pad at 1 for 1 {\n  osc a {\n    wave saw\n  }\n  from riff.notes -> notes\n}\n", "audio pad.audio", "AMP2294")]
+    [InlineData("midi-clip echo at 1 for 1 {\n  notes riff.notes\n}\nsynth pad at 1 for 1 {\n  from echo.notes -> notes\n}\n", "audio pad.audio", "AMP2300")]
+    public void A_strict_song_with_an_older_module_gets_no_error_for_what_is_read_differently_now(string body, string output, string code)
+    {
+        using ModuleService service = Service();
+        const string riff = "midi-clip riff at 1 for 1 {\n  notes 1:0:1:60:100\n}\n";
+        File.WriteAllText(Path.Combine(folder, "modules", "old.module"), $"module old version 1.0\nample 3\noutput {output}\n{riff}{body}");
+        string song = "composition \"demo\" { ample 3  tempo 120  master-seed 7  strict on }\n" + riff + "use old as intro {\n}\nmaster out {\n  from intro.audio -> audio\n}\n";
+        AmpleDocument read = service.ParseExpanded(song, EngineRig.Spec);
+        Assert.Equal(Severity.Warning, Assert.Single(read.Diagnostics, d => d.Code == code).Severity);
+        Assert.Empty(read.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code + " " + d.Message));
+    }
+
     [Fact]
     public void A_service_of_a_saved_state_finds_only_the_modules_of_that_state()
     {

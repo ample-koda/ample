@@ -450,6 +450,7 @@ async function start() {
     },
     'files.changed': () => { document.dispatchEvent(new CustomEvent('ample:files-changed')); refreshProjectPanel().catch(() => {}); refreshInputs().catch(() => {}); },
     'history.changed': () => { loadHistory().catch(() => {}); },
+    'autosave.refused': (e) => toast(e.message ?? e.Message),
     'library.changed': () => { refreshLibrary().catch(() => {}); refreshMounts(); },
     'plugins.changed': () => { askPluginApprovals(); api.get('/api/plugins').then((p) => { S.plugins = p.plugins || []; notify(); }).catch(() => {}); },
     open: () => { import('./new-version.js').then((m) => m.askNewVersion()).catch(() => {}); if (S.project) { reloadDoc({ ifChanged: true }).catch(() => {}); loadHistory().catch(() => {}); } },

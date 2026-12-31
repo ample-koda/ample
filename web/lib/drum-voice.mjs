@@ -18,7 +18,7 @@ export const DEFAULT_METAL = {
 export const DEFAULT_DRUM_VOICE = {
   toneWave: 'sine', toneLevel: 1, pitchStart: 55, pitchEnd: 45, pitchDecayMs: 60, toneDecayMs: 900, noiseColor: 'white', noiseLevel: 0, noiseFilter: 'bandpass',
   noiseCutoff: 5000, noiseResonance: 0, noiseDecayMs: 150, clickLevel: 0, clickMs: 2, attackMs: 0, decayMs: 900, drive: 0, levelDb: 0, bursts: 1, spreadMs: 10,
-  noiseCutoffEnd: null, noiseCutoffDecayMs: 60, modes: null, metal: null,
+  noiseCutoffEnd: null, noiseCutoffDecayMs: 60, modes: null, metal: null, gainDb: 0,
 };
 // the options a voice writes only when it uses them (the corpus of the options lists a voice without them as before)
 const OPTIONAL_KEYS = ['noiseCutoffEnd', 'modes', 'metal'];
@@ -131,7 +131,7 @@ export function renderDrumVoice(spec, velocity, rate, seed, M) {
   const noiseFilter = noise ? createFilter({ type: v.noiseFilter, cutoff: v.noiseCutoff, resonance: v.noiseResonance, maths: M }, rate) : null;
   const clickFilter = click ? createFilter({ type: 'highpass', cutoff: 3000, maths: M }, rate) : null;
   const amp = { attack: v.attackMs, decay: Math.max(0.1, v.decayMs), sustain: 0, decayCurve: 'exponential' };
-  const spread = Math.round(v.spreadMs * rate / 1000), d = 1 + clamp(v.drive, 0, 100) / 10, gain = M.exp10(v.levelDb / 20) * clamp(velocity, 1, 127) / 127;
+  const spread = Math.round(v.spreadMs * rate / 1000), d = 1 + clamp(v.drive, 0, 100) / 10, gain = M.exp10((v.levelDb + v.gainDb) / 20) * clamp(velocity, 1, 127) / 127;
   for (let i = 0; i < frames; i++) {
     let x = 0;
     if (tone) x += tone[i] * v.toneLevel * decay(v.toneDecayMs, i, rate, M);
@@ -163,7 +163,7 @@ export function renderDrumVoice(spec, velocity, rate, seed, M) {
 /** The units of the options of a voice (twin of DrumVoiceRenderer.Units; the template lists them). */
 export const VOICE_UNITS = {
   tone: '%', 'pitch-decay': 'ms', 'tone-decay': 'ms', noise: '%', cutoff: 'Hz', resonance: '%', 'noise-decay': 'ms',
-  click: '%', 'click-length': 'ms', attack: 'ms', decay: 'ms', drive: '%', level: 'dB', spread: 'ms', 'cutoff-decay': 'ms',
+  click: '%', 'click-length': 'ms', attack: 'ms', decay: 'ms', drive: '%', level: 'dB', gain: 'dB', spread: 'ms', 'cutoff-decay': 'ms',
 };
 /** The units of the options of a mode section and of a metal section (twins of DrumVoiceRenderer.ModeUnits and MetalUnits). */
 export const MODE_UNITS = { level: '%', decay: 'ms' };
@@ -275,10 +275,13 @@ export function drumVoiceOf(options, label = 'voice', sections = []) {
     noiseResonance: n('resonance') === null ? v.noiseResonance : clamp(n('resonance'), 0, 100),
     noiseDecayMs: ms('noise-decay', v.noiseDecayMs), clickLevel: part('click', v.clickLevel), clickMs: ms('click-length', v.clickMs),
     attackMs: ms('attack', v.attackMs), decayMs: ms('decay', v.decayMs), drive: n('drive') === null ? v.drive : clamp(n('drive'), 0, 100),
-    levelDb: n('level') === null ? v.levelDb : clamp(n('level'), -60, 12), bursts: n('bursts') === null ? v.bursts : clamp(Math.round(n('bursts')), 1, 8),
+    levelDb: n('level') === null ? v.levelDb : clamp(n('level'), -60, 12),
+    gainDb: n('gain') === null ? v.gainDb : clamp(n('gain'), -60, 24),
+    bursts: n('bursts') === null ? v.bursts : clamp(Math.round(n('bursts')), 1, 8),
     spreadMs: ms('spread', v.spreadMs), modes: modesOf(label, sections, v.modes), metal: metalOf(label, sections, v.metal),
   };
   for (const key of OPTIONAL_KEYS) if (voice[key] === null || voice[key] === undefined) delete voice[key];
+  if (voice.gainDb === 0) delete voice.gainDb;
   if (voice.noiseCutoffEnd === undefined && voice.noiseCutoffDecayMs === 60) delete voice.noiseCutoffDecayMs;
   return voice;
 }

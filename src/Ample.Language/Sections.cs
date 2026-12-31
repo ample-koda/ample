@@ -115,6 +115,7 @@ public static partial class Sections
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(problems);
+        using Quotes.Scope reading = Quotes.ForLines(lines);   // the lines of a whole song: its own version when the caller did not say one
         Cursor at = new(lines, line, column);
         SectionNode node = ReadSection(at, problems, parent, 1);
         return (node, Math.Min(at.Line, lines.Count - 1));
@@ -221,6 +222,7 @@ public static partial class Sections
             bool quoted = false;
             for (int i = at.Column; i < text.Length; i++)
             {
+                if (Quotes.EscapeFrom4(text, ref i, quoted)) continue;
                 char c = text[i];
                 if (c == '"') quoted = !quoted;
                 else if (quoted) continue;
@@ -287,6 +289,12 @@ public static partial class Sections
         bool quoted = false;
         while (i < text.Length)
         {
+            if (Quotes.EscapeFrom4(text, ref i, quoted))
+            {
+                valueEnd = ++i;
+                continue;
+            }
+
             char c = text[i];
             if (c == '"') quoted = !quoted;
             else if (!quoted && (c is '{' or '}' || (c is ' ' or '\t' && i + 1 < text.Length && text[i + 1] is ' ' or '\t') || (c == '#' && text[i - 1] is ' ' or '\t') || EndsItem(text, i)))
@@ -443,6 +451,7 @@ public static partial class Sections
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(section);
+        using Quotes.Scope reading = Quotes.ForLines(lines);
         value = (value ?? string.Empty).Trim();
         Parameter? existing = section.Parameters.FirstOrDefault(p => p.Name == name);
         string raw = lines[existing?.Line ?? section.CloseLine];

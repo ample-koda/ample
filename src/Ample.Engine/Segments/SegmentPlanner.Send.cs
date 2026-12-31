@@ -144,7 +144,8 @@ internal sealed partial class SegmentPlanner
         int[][] sum = [new int[count], new int[count]];
         for (int k = 0; k < lines.Length; k++)
         {
-            short[][] x = Range(ctx, lines[k].Block, a, b);
+            long at = PlacedShift(block, lines[k]);
+            short[][] x = Range(ctx, lines[k].Block, a - at, b - at);
             if (!through && moving?.LevelMoves(ports[k]) == true)
             {
                 for (int i = 0; i < count; i++)
@@ -175,7 +176,8 @@ internal sealed partial class SegmentPlanner
         float[][] sum = [new float[count], new float[count]];
         for (int k = 0; k < lines.Length; k++)
         {
-            float[][] x = FloatRange(ctx, lines[k].Block, a, b);
+            long at = PlacedShift(block, lines[k]);
+            float[][] x = FloatRange(ctx, lines[k].Block, a - at, b - at);
             if (!through && moving?.LevelMoves(ports[k]) == true)
             {
                 for (int i = 0; i < count; i++)

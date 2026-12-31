@@ -34,6 +34,8 @@
     <Compile Include="../../src/Ample.Serendipity/SourceControlChoices.cs" LinkBase="Serendipity/Linked" />
     <Compile Include="../../src/Ample.Serendipity/AmpleSourceControl.cs" LinkBase="Serendipity/Linked" />
     <Compile Include="../../src/Ample.Serendipity/SourceControlWizardModel.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../../src/Ample.Serendipity/UserFolderText.cs" LinkBase="Serendipity/Linked" />
+    <Compile Include="../Ample.Serendipity.Tests/UserFolderForTests.cs" LinkBase="Serendipity/Linked" />
     <Compile Include="../../src/Ample.Serendipity/HistoryActions.cs" LinkBase="Serendipity/Linked" />
     <Compile Include="../../src/Ample.Serendipity/HistoryFlows.cs" LinkBase="Serendipity/Linked" />
     <Compile Include="../../src/Ample.Serendipity/UnsavedWork.cs" LinkBase="Serendipity/Linked" />

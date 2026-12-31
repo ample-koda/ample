@@ -8,9 +8,11 @@ import { $, activatable, ask, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
 import { blockColour, setBlockColour } from './block-colour.js';
 import { familyColour } from '../lib/group-colours.mjs';
-import { S, build, edit, flat, notify, readOnly, select } from './store.js';
+import { S, build, edit, flat, notify, readOnly, select, songEdits } from './store.js';
+import { undoAction } from './new-sound.js';
 import { markThing, wireOnce } from '../lib/view-menu.mjs';
 import { barOfRuler, drawSections, markSection, sectionWiring } from './view-sections.js';
+import { clipWish } from '../lib/part-editing.mjs';
 import { sectionAt } from '../lib/view-sections.mjs';
 import { sectionsOf } from './store.js';
 import { seamSpans, seamText } from '../lib/seam-spans.mjs';
@@ -49,17 +51,37 @@ export const writeParts = (node, parts, trimBars) => edit([
   ...(trimBars ? [{ type: 'setParameter', block: node.id, name: 'bars', value: String(Math.max(...parts.map((p) => p.length))) }] : []),
 ]);
 
-export async function commitParts(node, parts, originalLength, nextLength) {
+/**
+ * Writes the clips of a block after some were moved, taken away or made shorter (clip.arrange): the clips that stay keep their sound, also when the first one changes.
+ * Each part says which clip it is (`clip`, its place in node.parts). The message says what could not stay as it was.
+ * A clip on another bar was moved and takes its notes along; `edge`: its left edge was dragged, which only hides or shows bars.
+ * @param {{ said?: string, edge?: boolean }} [how] said: what the person did, for the message
+ */
+export async function writeClips(node, parts, trimBars, { said = '', edge = false } = {}) {
+  if (!node.parts.length) return writeParts(node, parts, trimBars);
+  const before = node.parts.map((p) => ({ at: p.at, length: Number(p.length) })), is = (a, b) => a?.at === b?.at && Number(a?.length) === Number(b?.length);
+  const clips = parts.map((p) => clipWish(p, before, edge));
+  const made = await songEdits(() => {
+    // the clips that this edit leaves alone are where they were; the one it moves can have moved already (an arrow key that is held)
+    const now = flat().nodes.find((n) => n.id === node.id)?.parts;
+    return now?.length === before.length && parts.every((p) => !is(p, before[p.clip]) || is(now[p.clip], p)) ? [{ type: 'clip.arrange', block: node.id, clips }] : null;
+  }, trimBars ? { first: [{ type: 'setParameter', block: node.id, name: 'bars', value: String(Math.max(...parts.map((p) => p.length))) }] } : {});
+  const text = [said, made?.summary].filter(Boolean).join(' ');
+  if (made && text) toast(text, undoAction());
+  return !!made;
+}
+
+export async function commitParts(node, parts, originalLength, nextLength, edge = false) {
   const configuredBars = Number(node.params.bars);
   let trimBars = false;
   if (nextLength < originalLength && Number.isFinite(configuredBars) && configuredBars > nextLength) {
     const choice = await ask('Trim configured block scope?', `The clip is now ${nextLength} bars while ${node.title} is configured for ${configuredBars} bars.`, [
       { label: 'Cancel resize', value: 'cancel' }, { label: 'Keep block scope', value: 'keep' }, { label: 'Trim block scope', value: 'trim', primary: true },
     ]);
-    if (choice === 'cancel' || choice === undefined) return;
+    if (choice === 'cancel' || choice === undefined) return false;
     trimBars = choice === 'trim';
   }
-  await writeParts(node, parts, trimBars);
+  return writeClips(node, parts, trimBars, { edge });
 }
 
 async function editPartTiming(node, parts, index) {
@@ -72,7 +94,7 @@ async function editPartTiming(node, parts, index) {
   if (!result) return;
   const at = Number(start.value), bars = Number(length.value);
   if (!Number.isInteger(at) || !Number.isInteger(bars) || at < 1 || bars < 1 || at + bars > 257) { toast('Enter a valid range ending by bar 256.'); return; }
-  const next = parts.map((p, i) => i === index ? { ...p, at, length: bars } : p);
+  const next = parts.map((p, i) => ({ ...p, clip: i, ...(i === index ? { at, length: bars } : {}) }));
   await commitParts(node, next, part.length, bars);
 }
 
@@ -438,7 +460,7 @@ export function renderArrangement() {
         const delta = event.key === 'ArrowRight' ? 1 : -1;
         const moved = (event.shiftKey ? resizedClip : movedClip)(now, delta);
         steps.asked(key, moved);
-        const next = parts.map((part, j) => (j !== i ? part : moved));
+        const next = parts.map((part, j) => ({ ...(j !== i ? part : moved), clip: j }));
         await commitParts(n, next, p.length, next[i].length);
       };
       b.onpointerdown = (event) => {
@@ -470,8 +492,8 @@ export function renderArrangement() {
         if (!partDrag || partDrag.bar !== b) return;
         const drag = partDrag; partDrag = null;
         if (!drag.changed || !drag.next) return;
-        const next = drag.parts.map((part, i) => i === drag.index ? drag.next : part);
-        await commitParts(drag.node, next, drag.part.length, drag.next.length);
+        const next = drag.parts.map((part, i) => ({ ...(i === drag.index ? drag.next : part), clip: i }));
+        await commitParts(drag.node, next, drag.part.length, drag.next.length, drag.edge === 'left');
       };
       b.onpointercancel = () => { if (partDrag?.bar === b) { partDrag = null; renderArrangement(); } };
       attachExpand(b, t, n);

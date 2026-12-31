@@ -272,7 +272,7 @@ internal static partial class TrackerCommands
         if (!IsText(path)) throw new AmpleException("AMP5458", "Only an .ampletracker file can be formatted; a song goes through ample fmt.");
         string text = ReadText(path), formatted = TrackerText.FormatText(text);
         bool same = string.Equals(text.ReplaceLineEndings("\n"), formatted, StringComparison.Ordinal);
-        if (!same && !check) Save(Path.GetFullPath(path), System.Text.Encoding.UTF8.GetBytes(formatted));
+        if (!same && !check) Save(Path.GetFullPath(path), Ample.Audio.IO.ProjectText.BytesFor(path, formatted));
         output.WriteLine(same ? $"{path}: {(check ? string.Empty : "already ")}formatted" : check ? $"{path}: needs formatting" : $"{path}: formatted");
         return same || !check ? 0 : 1;
     });

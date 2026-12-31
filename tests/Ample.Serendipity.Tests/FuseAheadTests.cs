@@ -113,6 +113,148 @@ public sealed class FuseAheadTests
         }
     }
 
+    // an effect has no lock between Reset and Process (IStreamingEffect.Reset): a seek asked by another thread while the worker fills is done by the worker
+    [Fact]
+    public void A_seek_never_resets_an_effect_while_a_worker_is_in_it()
+    {
+        using FuseWorkers pool = new(2);
+        Watched watched = new();
+        FuseBranch ring = new(new FuseChainVoice(new Ramp(), [("watched", watched, new BlockMeter())]), pool, 4096);
+        try
+        {
+            for (int i = 1; i <= 200; i++)
+            {
+                (int before, int filled) = (watched.Resets, watched.Fills);
+                ring.SeekTo(i * 1000L);
+                Assert.True(SpinWait.SpinUntil(() => watched.Resets > before, 10_000), "the worker did not move the chain");
+                // the next seek comes at once, or after the first part the worker filled: it fills on in both
+                if (i % 2 == 0) Assert.True(SpinWait.SpinUntil(() => watched.Fills > filled, 10_000), "the worker did not fill");
+            }
+
+            Assert.Equal(0, watched.Overlaps);
+        }
+        finally
+        {
+            ring.RetireAll();
+        }
+    }
+
+    // the thread of a worker has nobody above it: what a chain throws there ended the program (without the catch this test ends the test host)
+    [Fact]
+    public void A_chain_that_throws_on_a_worker_is_silent_and_told_and_the_worker_goes_on()
+    {
+        using FuseWorkers pool = new(1, interactive: false);
+        Throws broken = new();
+        FuseBranch bad = new(new FuseChainVoice(new Ramp(), [("bad one", broken, new BlockMeter())]), pool, 4096);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => bad.Faulted, 10_000), "the fault was not caught");
+            FuseBranch good = new(new FuseChainVoice(new Ramp(), []), pool, 4096);
+            try
+            {
+                Assert.True(SpinWait.SpinUntil(() => good.HeldFrames > 0, 10_000), "the worker does not fill the other rings any more");
+            }
+            finally
+            {
+                good.RetireAll();
+            }
+
+            Assert.Equal(1, broken.Calls);   // it is not pulled again and again
+            Assert.Equal(0, bad.HeldFrames);
+            Assert.True(bad.FillUp(5000, reads: true), "nothing more comes of a chain that threw: Play does not wait for it");
+            broken.Mended = true;
+            bad.SeekTo(20000);
+            Assert.True(SpinWait.SpinUntil(() => bad.HeldFrames > 0, 10_000), "it does not play again after a jump");
+            Assert.False(bad.Faulted);
+        }
+        finally
+        {
+            bad.RetireAll();
+        }
+    }
+
+    // the reader took the silence of a chain that threw for a late ring: it moved it to a later place, where it threw again, every two rings
+    [Fact]
+    public void A_chain_that_threw_while_it_was_heard_stays_silent_is_told_once_and_is_no_miss()
+    {
+        const int Ring = 4096, Read = 512;
+        using FuseWorkers pool = new(1, interactive: false);
+        Throws broken = new() { Good = 2 };
+        List<string> told = [];
+        Action<string, Exception>? before = LiveFault.Told;
+        LiveFault.Told = (what, _) => { lock (told) told.Add(what); };
+        FuseBranch ring = new(new FuseChainVoice(new Ramp(), [("bad one", broken, new BlockMeter())]), pool, Ring);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => broken.Calls == 3 && ring.HeldFrames > 0, 10_000), "the chain did not throw in its third part");
+            long underruns = ring.Underruns;
+            int[] sound = new int[Read * 2];
+            bool heard = false;
+            for (int i = 0; i < 10 * Ring / Read; i++)
+            {
+                Assert.Equal(Read, ring.Read(sound, Read));
+                heard |= i == 0 && sound.Any(v => v != 0);
+                if (i > 2) Assert.All(sound, v => Assert.Equal(0, v));
+                SpinWait.SpinUntil(() => !ring.Seeking, 1000);   // where the reader moved it, the worker has done so
+            }
+
+            Assert.True(heard, "what the chain gave before it threw is heard");
+            Assert.Equal(underruns, ring.Underruns);
+            Assert.Equal(3, broken.Calls);
+            ring.SeekTo(500);   // a jump: it is tried again, throws the same, and that is not told a second time
+            Assert.True(SpinWait.SpinUntil(() => broken.Calls == 4 && ring.Faulted, 10_000), "a jump does not try it again");
+            lock (told) Assert.Single(told);
+        }
+        finally
+        {
+            LiveFault.Told = before;
+            ring.RetireAll();
+        }
+    }
+
+    // the place of the last jump was noted only at its end: after one that threw half way, the way back found "already there"
+    [Fact]
+    public void After_a_jump_that_threw_a_jump_back_moves_the_chain()
+    {
+        Throws effect = new() { Mended = true };
+        FuseChainVoice voice = new(new Ramp(), [("one", effect, new BlockMeter())]);
+        voice.SeekTo(1000);
+        effect.InReset = true;
+        Assert.Throws<InvalidOperationException>(() => voice.SeekTo(5000));
+        effect.InReset = false;
+        voice.SeekTo(1000);
+        Assert.Equal(1000, voice.NextFrame());
+    }
+
+    // a chain that throws while it is moved to a place never got there, and what keeps its frames whole (a page, a cut) waited for it without an end
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_chain_that_throws_in_a_jump_does_not_keep_the_one_beside_it_silent(bool cut)
+    {
+        using FuseWorkers pool = new(2);
+        FuseChainVoice bad = new(new Ramp(), [("bad one", new Throws { InReset = true }, new BlockMeter())]);
+        if (cut) bad = new(new CutSource(bad, skip: 0, length: 60_000, inputFrames: long.MaxValue, warm: 0, pool), []);
+        FuseChainVoice good = new(new Ramp(), [("good one", new Throws { Mended = true }, new BlockMeter())]);
+        BlockNode mixer = new() { Name = "m", Type = "mixer" };
+        mixer.Parameters.Add(new Parameter("inputs", "2", 0));
+        MixSource both = new(mixer, new Dictionary<string, FuseChainVoice>(StringComparer.Ordinal) { ["in1"] = bad, ["in2"] = good }, workers: pool);
+        FuseBranch page = new(new FuseChainVoice(both, []), pool, 8192);
+        try
+        {
+            page.KeepWhole();
+            page.SeekTo(10_500);
+            Assert.True(SpinWait.SpinUntil(() => !page.Seeking && page.HeldFrames >= 1024, 10_000), "the page waits for the chain that threw");
+            int[] sound = new int[2 * 1024];
+            Assert.Equal(1024, page.Read(sound, 1024));
+            Assert.Contains(sound, v => v != 0);
+        }
+        finally
+        {
+            page.RetireAll();
+        }
+    }
+
     [Fact]
     public void A_hand_over_warm_up_with_rings_is_the_warm_up_on_one_thread()
     {
@@ -159,6 +301,10 @@ public sealed class FuseAheadTests
     {
         using FuseWorkers pool = new(2);
         (FuseChainVoice ahead, List<TakeStream> takes) = Tree(pool);
+        (Func<double>? was, Func<double>? wasNormal) = (FuseBranch.OutputMs, FuseBranch.NormalOutputMs);
+        StudioAudioOutput output = StudioAudioOutput.ForTests();   // as the main window sets them: a short ring asks the output for its latency in every buffer
+        FuseBranch.OutputMs = () => output.OutputLatency.TotalMilliseconds;
+        FuseBranch.NormalOutputMs = () => output.LatencyMs;
         try
         {
             Assert.True(ahead.Prime(0));
@@ -190,6 +336,7 @@ public sealed class FuseAheadTests
         }
         finally
         {
+            (FuseBranch.OutputMs, FuseBranch.NormalOutputMs) = (was, wasNormal);
             ahead.RetireAll();
             Dispose(takes);
         }
@@ -454,6 +601,80 @@ public sealed class FuseAheadTests
         }
     }
 
+    private sealed class Throws : IStreamingEffect
+    {
+        private int calls;
+        private volatile bool mended;
+
+        public string BlockType => "throws";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public int Calls => Volatile.Read(ref calls);
+
+        // how many parts go well before it throws
+        public int Good { get; init; }
+
+        public bool InReset { get; set; }
+
+        public bool Mended
+        {
+            get => mended;
+            set => mended = value;
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            if (Interlocked.Increment(ref calls) > Good && !mended && !InReset) throw new InvalidOperationException("this effect fails");
+        }
+
+        public void Reset()
+        {
+            if (InReset) throw new InvalidOperationException("this effect fails in a jump");
+        }
+    }
+
+    // counts when one thread is in it while another comes in
+    private sealed class Watched : IStreamingEffect
+    {
+        private int inside, fills, overlaps, resets;
+
+        public string BlockType => "watched";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public int Overlaps => Volatile.Read(ref overlaps);
+
+        public int Resets => Volatile.Read(ref resets);
+
+        public int Fills => Volatile.Read(ref fills);
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            Enter();
+            Thread.SpinWait(5000);   // long enough for the other thread to come in
+            Interlocked.Decrement(ref inside);
+            Interlocked.Increment(ref fills);
+        }
+
+        public void Reset()
+        {
+            Enter();
+            Thread.SpinWait(500);
+            Interlocked.Decrement(ref inside);
+            Interlocked.Increment(ref resets);
+        }
+
+        private void Enter()
+        {
+            if (Interlocked.Increment(ref inside) > 1) Interlocked.Increment(ref overlaps);
+        }
+    }
+
     // an input whose take is never read ahead: its chain is never ready
     private sealed class NeverReady : IFuseInput
     {
@@ -494,7 +715,7 @@ public sealed class FuseAheadTests
             IReadOnlyList<FuseBranch> rings = ahead.Branches();
             int deep = ahead.AheadFrames;
             Assert.Equal(2, FuseBranch.MarkHot(rings, ["hall"]));   // the nested sum's input with the reverb, and the ring of the sum around it
-            int shortRing = Rate * FuseBranch.InteractiveMs / 1000;
+            int shortRing = Rate * FuseBranch.ShortMs / 1000;
             foreach (FuseBranch r in rings)
             {
                 bool holds = r.Blocks.Contains("hall");
@@ -609,6 +830,197 @@ public sealed class FuseAheadTests
         }
 
         return all;
+    }
+
+    // Pins: a short ring was 30 ms with every output, and the safe one can ask for its whole 40 ms at once when its thread wakes late
+    [Theory]
+    [InlineData(null, 30)]
+    [InlineData(double.NaN, 30)]
+    [InlineData(6.0, 30)]   // the small buffers of live playing: the delay of a knob stays
+    [InlineData(40.0, 50)]
+    [InlineData(39.2, 50)]
+    [InlineData(9000.0, 510)]
+    public void A_short_ring_holds_what_the_output_can_ask_at_once(double? outputMs, int ringMs)
+    {
+        Func<double>? was = FuseBranch.OutputMs;
+        FuseBranch.OutputMs = outputMs is { } ms ? () => ms : null;
+        try
+        {
+            using FuseWorkers none = new(0);
+            Assert.Equal(ringMs, FuseBranch.ShortMs);
+            FuseBranch live = new(new FuseChainVoice(new Ramp(), []), none, Rate * FuseBranch.ShortMs / 1000, interactive: true);
+            Assert.Equal(Rate * ringMs / 1000, live.CapacityFrames);
+            if (outputMs is 40.0)
+            {
+                while (live.Wants()) live.TryFill();
+                int asked = Rate * 40 / 1000;
+                live.ReadInTime(new int[2 * asked], asked);
+                Assert.Equal(0, live.Underruns);
+            }
+
+            live.RetireAll();
+        }
+        finally
+        {
+            FuseBranch.OutputMs = was;
+        }
+    }
+
+    // Pins: an output with small buffers that misses goes back to the normal one while the song plays, and the rings of the tree stayed at 30 ms until the next one.
+    // Both kinds: a ring that is always short (a live instrument) and one that a knob made short
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_short_ring_follows_an_output_that_goes_back_to_its_normal_latency(bool instrument)
+    {
+        (Func<double>? was, Func<double>? wasNormal) = (FuseBranch.OutputMs, FuseBranch.NormalOutputMs);
+        double now = 6;
+        FuseBranch.OutputMs = () => now;
+        FuseBranch.NormalOutputMs = () => 40;
+        try
+        {
+            using FuseWorkers none = new(0);
+            IStreamingEffect level = Effect("volume", ("gain", "0"));
+            IFuseInput input = instrument ? new InstrumentInput(new Tone(), Rate, 2) : new Ramp();
+            FuseBranch ring = FuseBranch.For(new FuseChainVoice(input, [("level", level, new BlockMeter())]), none)!;
+            if (!instrument) Assert.Equal(1, FuseBranch.MarkHot([ring], ["level"]));
+            Assert.Equal((true, Rate * 30 / 1000), (ring.Interactive, ring.CapacityFrames));
+            while (ring.Wants()) ring.TryFill();
+            now = 40;
+            Assert.Equal(Rate * 50 / 1000, ring.CapacityFrames);
+            while (ring.Wants()) ring.TryFill();
+            int asked = Rate * 40 / 1000;
+            ring.ReadInTime(new int[2 * asked], asked);
+            Assert.Equal(0, ring.Underruns);
+            now = 6;   // and back: it holds less again
+            Assert.Equal(Rate * 30 / 1000, ring.CapacityFrames);
+            ring.RetireAll();
+        }
+        finally
+        {
+            (FuseBranch.OutputMs, FuseBranch.NormalOutputMs) = (was, wasNormal);
+        }
+    }
+
+    // an instrument that came in late has a long ring until its knob is turned: what is in the ring is played, and nothing is missing at the change
+    [Fact]
+    public void A_long_ring_that_becomes_short_while_it_plays_misses_nothing()
+    {
+        using FuseWorkers none = new(0);
+        FuseBranch Ring() => FuseBranch.For(new FuseChainVoice(new Ramp(), [("level", Effect("volume", ("gain", "0")), new BlockMeter())]), none)!;
+        FuseBranch turned = Ring(), left = Ring();
+        const int Buffer = 441;
+        for (int buffer = 0; buffer < 100; buffer++)
+        {
+            while (turned.Wants()) turned.TryFill();
+            while (left.Wants()) left.TryFill();
+            if (buffer == 10)
+            {
+                Assert.True(turned.HeldFrames > Rate / 10, "the ring is not long: this row proves nothing");
+                Assert.Equal(1, FuseBranch.MarkHot([turned], ["level"]));
+            }
+
+            int[] got = new int[2 * Buffer], want = new int[2 * Buffer];
+            turned.ReadInTime(got, Buffer);
+            left.ReadInTime(want, Buffer);
+            Assert.Equal(want, got);
+        }
+
+        Assert.True(turned.HeldFrames <= turned.CapacityFrames && turned.CapacityFrames < left.CapacityFrames, "the ring did not become short");
+        Assert.Equal((0L, 0L), (turned.Underruns, left.Underruns));
+        turned.RetireAll();
+        left.RetireAll();
+    }
+
+    // the small pieces of a short ring give effects that work in blocks of their own the same samples: a convolution (blocks of 4096) and a limiter that looks ahead
+    [Fact]
+    public void A_short_ring_of_a_convolution_and_a_limiter_plays_the_samples_of_a_direct_pull()
+    {
+        static FuseChainVoice Chain()
+        {
+            double[] response = [.. Enumerable.Range(0, 2000).Select(i => Math.Cos(i * i) * Math.Exp(-6.0 * i / 2000) / 12)];
+            Ample.Audio.Engine.ConvolutionImpulse impulse = Ample.Audio.Engine.ConvolutionImpulse.Of(response, 0.4, 1, 0, Ample.Audio.Engine.SampleMath.Legacy);
+            return new FuseChainVoice(
+                new Ramp(),
+                [
+                    ("room", StreamingEffects.Convolution(_ => string.Empty, impulse, 2)!, new BlockMeter()),
+                    ("wall", Effect("limiter", ("ceiling", "-12"), ("lookahead", "4"), ("release", "60")), new BlockMeter()),
+                ]);
+        }
+
+        using FuseWorkers none = new(0);
+        const int Buffer = 441;
+        FuseChainVoice direct = Chain();
+        FuseBranch ring = new(Chain(), none, Rate * FuseBranch.InteractiveMs / 1000, interactive: true);
+        int[] want = new int[2 * Buffer], got = new int[2 * Buffer];
+        bool sound = false;
+        for (int buffer = 0; buffer < 150; buffer++)
+        {
+            Array.Clear(want);
+            for (int done = 0; done < Buffer;)
+            {
+                int n = direct.Pull(want.AsSpan(2 * done), Buffer - done);
+                Assert.True(n > 0);
+                done += n;
+            }
+
+            while (ring.Wants()) ring.TryFill();
+            ring.ReadInTime(got, Buffer);
+            Assert.True(want.AsSpan().SequenceEqual(got), $"buffer {buffer} differs");
+            sound |= want.Any(v => v != 0);
+        }
+
+        Assert.True(sound);
+        Assert.Equal(0, ring.Underruns);
+        ring.RetireAll();
+        direct.RetireAll();
+    }
+
+    private sealed class Tone : IStreamingInstrument
+    {
+        public string BlockType => "synth";
+
+        public int Channels => 2;
+
+        public long LengthFrames => 100L * Rate;
+
+        public long Position { get; private set; }
+
+        public void Render(Span<int> interleaved, int frames, int channels)
+        {
+            interleaved[..(frames * channels)].Fill(500);
+            Position += frames;
+        }
+
+        public void Restart() => Position = 0;
+
+        public bool NoteOn(int pitch, int velocity) => false;
+
+        public void NoteOff(int pitch)
+        {
+        }
+    }
+
+    // Pins: a short ring waited until a whole chunk of 512 frames was free, so it could stand at 812 of its 1323 frames for good
+    // No pool: this thread does what a worker does, only when the ring asks for it
+    [Fact]
+    public void A_short_ring_is_filled_up_before_each_buffer_and_plays_the_same_samples()
+    {
+        using FuseWorkers none = new(0);
+        FuseBranch ring = new(new FuseChainVoice(new Ramp(), []), none, Rate * FuseBranch.InteractiveMs / 1000, interactive: true);
+        const int Buffer = 441;
+        int[] got = new int[2 * Buffer];
+        long frame = 0;
+        for (int buffer = 0; buffer < 200; buffer++)
+        {
+            for (int piece = 0; piece < 50 && ring.Wants(); piece++) ring.TryFill();
+            Assert.True(ring.HeldFrames > ring.CapacityFrames - FuseBranch.ShortPiece, $"{ring.HeldFrames} of {ring.CapacityFrames} frames before buffer {buffer}");
+            ring.ReadInTime(got, Buffer);
+            for (int f = 0; f < Buffer; f++, frame++) Assert.Equal((int)(frame % 20000) - 10000, got[2 * f]);
+        }
+
+        Assert.Equal(0, ring.Underruns);
+        ring.RetireAll();
     }
 
     // an input whose samples count its frames; the pull ShortAt gives half of the frames asked for and the next one none, as a take that is not read

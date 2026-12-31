@@ -107,7 +107,8 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
         if (!Retunes(plugin) || kind != KindOf(plugin, setup)) return false;
         // another state only goes in at a start: a running plugin can load it after the values that go over it, for example while a menu of it is open
         if (!(state ?? []).AsSpan().SequenceEqual(setup.State ?? [])) return false;
-        if (plugin.Kind != "instrument" && !played)
+        bool asks = SaysItsDelay(plugin);
+        if (asks && !played)
         {
             // it still stands at its start: it gets the values it would have been started with, and its first block is that of a fresh one
             if (!Settled(setup.Values)) return false;
@@ -128,23 +129,25 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
 
         foreach ((string key, double value) in setup.Values) waiting[key] = value;
         told.UnionWith(setup.Values.Keys);
-        if (plugin.Kind != "instrument")
+        if (asks)
         {
             if (!Settled(waiting)) return false;
             waiting.Clear();
         }
 
         turned = false;
-        used = plugin.Kind == "instrument" && played;   // what rings of before is forgotten at the next place; an effect is clear already, and one that never played has nothing
+        used = !asks && played;   // what rings of before is forgotten at the next place; one that was asked is clear already, and one that never played has nothing
         return true;
     }
 
     /// <summary>Whether a running plugin can get other values: an instrument, or an effect of another maker, whose glue can say whether its delay stays the same.</summary>
     /// <param name="plugin">The plugin.</param>
     /// <returns>False when it starts again for them.</returns>
-    internal static bool Retunes(InstalledPlugin plugin) => plugin.Kind == "instrument" || (plugin.Foreign is not null && !plugin.OldHost);
+    internal static bool Retunes(InstalledPlugin plugin) => plugin.Kind == "instrument" || SaysItsDelay(plugin);
 
-    // the delay of an effect can change with its values, and it is only read at the start: with another one it starts again, and so does one that gives no answer. What rings is
+    private static bool SaysItsDelay(InstalledPlugin plugin) => plugin.Foreign is not null && !plugin.OldHost;
+
+    // the delay of a plugin can change with its values, and it is only read at the start: with another one it starts again, and so does one that gives no answer. What rings is
     // forgotten before the values go in: a plugin can lose a value when it is cleared after it
     private bool Settled(IReadOnlyDictionary<string, double> values)
     {

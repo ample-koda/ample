@@ -21,7 +21,7 @@ public sealed class TranscribeWindow : Window
     private readonly ComboBox device = new() { MinWidth = 160, Margin = new Thickness(0, 4, 0, 8) };
     private readonly CheckBox gpu = new() { Content = "Allow this job to use the GPU", Margin = new Thickness(0, 4, 0, 8) };
     private readonly ProgressBar bar = new() { Height = 6, Maximum = 1, Margin = new Thickness(0, 8, 0, 4), Visibility = Visibility.Collapsed };
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
+    private readonly Controls.PathTextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
     private readonly Button run = new() { Content = "Separate", Padding = new Thickness(14, 4, 14, 4), IsDefault = true };
     private readonly Button stop = new() { Content = "Stop", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
     private readonly Button keep = new() { Content = "Copy the stems into the project", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
@@ -105,7 +105,7 @@ public sealed class TranscribeWindow : Window
         Microsoft.Win32.OpenFileDialog dialog = new() { Title = "A WAV to separate", Filter = "WAV audio (*.wav)|*.wav", CheckFileExists = true, InitialDirectory = session.ProjectRoot };
         if (dialog.ShowDialog(this) != true) return;
         chosen = dialog.FileName;
-        file.Text = chosen;
+        file.Text = UserFolderText.Shown(chosen);
     }
 
     private async Task RunAsync()

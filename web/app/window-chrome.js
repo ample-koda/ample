@@ -10,12 +10,19 @@ export function withJamIcon(button) { button.replaceChildren(jamIcon(), ' AMPLE 
 
 // the windows that are open, back to front: a click, a drag or the focus inside one brings it to the front
 const stack = [];
+// under the side panels that slide in on a small screen (55 and 60, extra.css), except while one is open: a window that is opened or touched then lies over it
+const UNDER = 30, OVER = 61;
+const layer = (from) => stack.forEach((window, index) => { window.style.zIndex = String(from + index); });
+/** A side panel slides in: it lies over the windows that were open. */
+export const lowerWindows = () => layer(UNDER);
+/** Whether a window lies over the open side panel: Esc is then for the window. */
+export const windowOverPanel = () => stack.some((window) => window.checkVisibility() && Number(window.style.zIndex) >= OVER);
 export function raiseWindow(panel) { raise(panel); }
 function raise(panel) {
   const at = stack.indexOf(panel);
   if (at >= 0) stack.splice(at, 1);
   stack.push(panel);
-  stack.forEach((window, index) => { window.style.zIndex = String(30 + index); });
+  layer(document.querySelector('#work.dr-L, #work.dr-R') ? OVER : UNDER);
   setActive(panel);
 }
 

@@ -44,7 +44,7 @@ public sealed class ProjectFileListTests : IDisposable
         Assert.Equal("\"samples/loops/pad one.wav\"", ProjectFileList.Written("samples/loops/pad one.wav"));
     }
 
-    [Fact]
+    [FileLinkFact]
     public void A_link_that_leads_out_of_the_project_is_not_followed()
     {
         string outside = Path.Combine(Path.GetTempPath(), "ample-files-outside-" + Guid.NewGuid().ToString("N")[..8]);
@@ -52,8 +52,7 @@ public sealed class ProjectFileListTests : IDisposable
         File.WriteAllText(Path.Combine(outside, "secret.wav"), "x");
         try
         {
-            try { Directory.CreateSymbolicLink(Path.Combine(root, "linked"), outside); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return; }   // no right to make a link here: nothing to test
+            Directory.CreateSymbolicLink(Path.Combine(root, "linked"), outside);
             Assert.DoesNotContain(ProjectFileList.For(root, [".wav"]), f => f.Contains("secret", StringComparison.Ordinal));
         }
         finally

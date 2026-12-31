@@ -34,7 +34,7 @@ public sealed partial class LlamaWindow : Window
     private readonly StripView strip;
     private readonly Button sing;
     private readonly Button undoRecording;
-    private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Controls.PathTextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock hint = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), MaxWidth = 380 };
     private readonly ToggleButton[] modeButtons;
     private readonly ProgressBar buildBar = new() { Width = 70, Height = 6, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };

@@ -49,7 +49,11 @@ internal static class SoundCheck
             (IReadOnlyList<SoundFinding> findings, MasterLevels? master) = await SoundAnalysis.AnalyseAsync(doc, spec, bank, report, token);
             if (json)
             {
-                output.WriteLine(JsonSerializer.Serialize(new { findings = findings.Select(f => new { f.Severity, f.Code, f.Block, f.Message, f.Fix }), master = master is null ? null : new { master.PeakDbfs, master.RmsDbfs, master.Lufs } }, Indented));
+                var levels = master is null
+                    ? null
+                    : new { master.PeakDbfs, TruePeakDb = double.IsFinite(master.TruePeakDb) ? master.TruePeakDb : (double?)null, master.RmsDbfs, master.Lufs };
+                var says = findings.Select(f => new { f.Severity, f.Code, f.Block, f.Message, f.Fix });
+                output.WriteLine(JsonSerializer.Serialize(new { findings = says, master = levels }, Indented));
             }
             else
             {
@@ -60,7 +64,10 @@ internal static class SoundCheck
 
                 if (master is not null)
                 {
-                    output.WriteLine($"master: peak {master.PeakDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, rms {master.RmsDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, loudness {(master.Lufs is { } lufs ? lufs.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a")}");
+                    output.WriteLine($"master: peak {master.PeakDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, "
+                        + $"true peak {(double.IsFinite(master.TruePeakDb) ? master.TruePeakDb.ToString("0.0", CultureInfo.InvariantCulture) + " dBTP" : "silent")}, "
+                        + $"rms {master.RmsDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, "
+                        + $"loudness {(master.Lufs is { } lufs ? lufs.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a")}");
                 }
             }
 

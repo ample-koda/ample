@@ -40,6 +40,18 @@
       "doc": "Limiter ceiling in decibels below full scale."
     },
     {
+      "name": "true-peak",
+      "type": "text",
+      "default": "off",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "on: the ceiling holds the peaks between the samples too, as a true-peak meter reads them (dBTP), so a player or an MP3 has less to clip. The master sounds 5 ms and 16 samples later in live play. off: the ceiling holds the samples; a peak between them can be 1 to 3 dB higher."
+    },
+    {
       "name": "target",
       "type": "text",
       "default": "-14 LUFS",
@@ -92,6 +104,7 @@
       "name": "last-notes",
       "type": "text",
       "default": "ring",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "ring",

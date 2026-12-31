@@ -43,6 +43,23 @@ public static class RenderLimits
             FormattableString.Invariant($"The {block} is too long to render: {samples} samples are more than {MaxRenderSamples} samples (about 100 minutes). {advice}"));
     }
 
+    /// <summary>
+    /// The longest recording in 32-bit float that a song can play as one import-audio block. The file is read into one array (just under 2 GB); a file of another rate than the
+    /// song may give at most <see cref="SampleSet.MaxResampledFrames"/> frames (about 25 minutes); and the song with its tail has <see cref="MaxRenderSamples"/>.
+    /// </summary>
+    /// <param name="fileRate">The rate of the recording.</param>
+    /// <param name="channels">The channels of the recording.</param>
+    /// <param name="songRate">The rate of the song.</param>
+    /// <returns>The seconds, a little on the safe side; 0 when a song cannot play the file at all (more than two channels).</returns>
+    public static double LongestImportSeconds(int fileRate, int channels, int songRate)
+    {
+        if (channels is < 1 or > 2 || fileRate <= 0 || songRate <= 0) return 0;
+        double read = (Array.MaxLength - 4096) / (4.0 * channels * fileRate);
+        double render = (MaxRenderSamples / (double)songRate) - 60;   // room for the last bar and the tail of the master
+        double resampled = fileRate == songRate ? double.MaxValue : SampleSet.MaxResampledFrames / (double)songRate;
+        return Math.Max(0, Math.Min(read, Math.Min(render, resampled)) - 1);
+    }
+
     /// <summary>The most bytes the sounds of one block may take together: 2 GiB.</summary>
     public const long MaxOutputBytes = 1L << 31;
 

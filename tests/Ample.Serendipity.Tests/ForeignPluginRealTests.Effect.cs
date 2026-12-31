@@ -103,7 +103,7 @@ public sealed partial class ForeignPluginRealTests
     private static readonly string[] MovesByItself = ["Flutter Depth", "Wow Depth", "FX Parameter 8", "FX Type"];
 
     // Pins: a value that is only in the state of the plugin (a preset, no line in the song) keeps its sound too
-    [RealPluginFact]
+    [RealPluginFact("CHOWTapeModel.vst3")]
     public Task An_effect_keeps_the_sound_of_its_state_after_a_jump() => WithPluginsAsync(async (plugins, _) =>
     {
         int heard = 0;
@@ -128,6 +128,114 @@ public sealed partial class ForeignPluginRealTests
 
         Assert.NotEqual(0, heard);
     });
+
+    // three values of one knob in a block: as VST3 they are the points of one queue, and the plugin has to end at the last one, as its CLAP does
+    [RealPluginFact]
+    public Task Several_values_of_one_knob_in_a_block_end_at_the_last() => WithPluginsAsync(async (plugins, _) =>
+    {
+        const int Piece = 2048;
+        List<string> wrong = [];
+        int heard = 0;
+        foreach (InstalledPlugin plugin in plugins.Where(p => p.Kind == "effect" && p.Foreign is not null && !p.OldHost))
+        {
+            // a knob where the first and the last value sound different; which ones do depends on the effect that is on
+            float[] last = [], first = [];
+            PluginParam? found = null;
+            foreach (PluginParam one in plugin.Params.Where(p => p.Name == "Dry/Wet" || p.Name.StartsWith("FX Parameter", StringComparison.Ordinal)))
+            {
+                (first, last) = (await PlayAsync(one, [(Piece, [(0, At(one, 0.9))])]), await PlayAsync(one, [(Piece, [(0, At(one, 0.5))])]));
+                if (Off(first[(12 * Piece)..], last[(12 * Piece)..]) <= 0.1) continue;
+                found = one;
+                break;
+            }
+
+            if (found is not { } knob) continue;
+            (int At, double Value)[] points = [(0, At(knob, 0.9)), (704, At(knob, 0.1)), (1408, At(knob, 0.5))];   // Surge XT Effects works in pieces of 32 frames
+            float[] together = await PlayAsync(knob, [(Piece, points)]);
+            float[] spread = await PlayAsync(knob, [.. points.Select((p, i) => ((i < 2 ? points[i + 1].At : Piece) - p.At, new[] { (0, p.Value) }))]);
+            Range block = ..(2 * Piece), later = (12 * Piece)..;
+            Say(FormattableString.Invariant($"{plugin.Id} {knob.Name}, three values in a block: {Off(together[block], spread[block]):0.####} from the same values in blocks of their own"));
+            foreach ((string part, Range at) in new[] { ("in the block", block), ("after it", later) })
+            {
+                double toLast = Off(together[at], last[at]), toFirst = Off(together[at], first[at]);
+                Say(FormattableString.Invariant($"{plugin.Id} {knob.Name}, {part}: {toLast:0.####} from only the last, {toFirst:0.####} from only the first"));
+            }
+
+            if (Off(together[later], last[later]) > 0.05) wrong.Add(plugin.Id);
+            heard++;
+
+            // half a second, the block or blocks with the values, and half a second more; gives what sounds from the values on
+            async Task<float[]> PlayAsync(PluginParam turned, (int Frames, (int At, double Value)[] Values)[] blocks)
+            {
+                PluginSetup setup = new(Rate, Piece, 120, 7, new Dictionary<string, double>(), null);
+                using PluginProcess running = await PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(60), CancellationToken.None);
+                Random random = new(5);
+                List<float> made = [];
+                for (int i = 0; i < 11; i++) await NextAsync(Piece, []);
+                made.Clear();
+                foreach ((int frames, (int At, double Value)[] values) in blocks) await NextAsync(frames, values);
+                for (int i = 0; i < 11; i++) await NextAsync(Piece, []);
+                return [.. made];
+
+                async Task NextAsync(int frames, (int At, double Value)[] values)
+                {
+                    System.Text.Json.Nodes.JsonArray events =
+                    [
+                        .. values.Select(v => new System.Text.Json.Nodes.JsonObject { ["at"] = v.At, ["type"] = "param", ["id"] = turned.WireKey, ["value"] = v.Value }),
+                    ];
+                    float[] noise = [.. Enumerable.Range(0, 2 * frames).Select(_ => (float)((random.NextDouble() * 0.6) - 0.3))];
+                    made.AddRange((await running.ProcessAsync(frames, events, noise, null, CancellationToken.None))[..(2 * frames)]);
+                }
+            }
+        }
+
+        Assert.NotEqual(0, heard);
+        Assert.True(wrong.Count == 0, "does not end at the last value: " + string.Join(", ", wrong));
+    });
+
+    // a bend is a parameter in VST3 too, and a plugin can read only the last point of a queue: then a bend inside a block would come in one step
+    [RealPluginFact("Dexed.vst3")]   // the one that starts the same each time; a folder with only effects has none
+    public Task Several_bends_in_a_block_all_reach_an_instrument() => WithPluginsAsync(async (plugins, _) =>
+    {
+        const int Piece = 2048;
+        List<string> wrong = [];
+        int heard = 0;
+        foreach (InstalledPlugin plugin in plugins.Where(p => p.Kind == "instrument" && p.Foreign?.Format == "vst3" && !p.OldHost))
+        {
+            (int At, double Value)[] bends = [(0, 1), (704, -1), (1408, 0.5)];
+            (int, (int, double)[])[] apart = [.. bends.Select((p, i) => ((i < 2 ? bends[i + 1].At : Piece) - p.At, new[] { (0, p.Value) }))];
+            float[] together = await PlayAsync((Piece, bends)), spread = await PlayAsync(apart), again = await PlayAsync(apart), last = await PlayAsync((Piece, [(0, 0.5)]));
+            // Surge XT and OB-Xf let their oscillators drift, so two starts differ by themselves (measured: 0.3 to 1.5); only a plugin that starts the same each time can tell
+            double off = Off(together, spread), own = Off(again, spread), bent = Off(last, spread);
+            Say(FormattableString.Invariant($"{plugin.Id}, three bends in a block: {off:0.####} from the same bends in blocks of their own"));
+            Say(FormattableString.Invariant($"{plugin.Id}: two starts {own:0.####}; only the last bend {bent:0.####}"));
+            if (own > 0.001 || bent < 0.05) continue;
+            heard++;
+            if (off > 0.01) wrong.Add(plugin.Id);
+
+            // a note of half a second, then the block or blocks with the bends; gives those
+            async Task<float[]> PlayAsync(params (int Frames, (int At, double Value)[] Bends)[] blocks)
+            {
+                PluginSetup setup = new(Rate, Piece, 120, 7, new Dictionary<string, double>(), null);
+                using PluginProcess running = await PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(60), CancellationToken.None);
+                List<float> made = [];
+                System.Text.Json.Nodes.JsonObject note = new() { ["at"] = 0, ["type"] = "on", ["note"] = 48, ["velocity"] = 100 };
+                for (int i = 0; i < 11; i++) await running.ProcessAsync(Piece, i == 0 ? [note] : [], null, null, CancellationToken.None);
+                foreach ((int frames, (int At, double Value)[] values) in blocks)
+                {
+                    System.Text.Json.Nodes.JsonArray events = [.. values.Select(v => new System.Text.Json.Nodes.JsonObject { ["at"] = v.At, ["type"] = "bend", ["value"] = v.Value })];
+                    made.AddRange((await running.ProcessAsync(frames, events, null, null, CancellationToken.None))[..(2 * frames)]);
+                }
+
+                return [.. made];
+            }
+        }
+
+        Assert.NotEqual(0, heard);
+        Assert.True(wrong.Count == 0, "does not get every bend: " + string.Join(", ", wrong));
+    });
+
+    private static double At(PluginParam knob, double part) => knob.Min + ((knob.Max - knob.Min) * part);
 
     // a jump is no edit: the plugin says the same state and the same latency after it. That does not prove the same sound
     [RealPluginFact]
@@ -201,16 +309,5 @@ public sealed partial class ForeignPluginRealTests
         return [.. made.Skip(made.Count * 3 / 4)];
     }
 
-    // how far two sounds are apart, as a share of the second
-    private static double Off(float[] sound, float[] wanted)
-    {
-        double apart = 0, whole = 1e-9;
-        for (int i = 0; i < Math.Min(sound.Length, wanted.Length); i++)
-        {
-            apart += Math.Pow(sound[i] - wanted[i], 2);
-            whole += Math.Pow(wanted[i], 2);
-        }
-
-        return Math.Sqrt(apart / whole);
-    }
+    private static double Off(float[] sound, float[] wanted) => SoundComparison.Off(sound, wanted);
 }

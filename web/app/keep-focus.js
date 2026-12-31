@@ -13,14 +13,15 @@ export const leavesSpace = (node) => left.has(node);
  * Call it before the view is emptied, and what it gives back after the view is drawn.
  * @param {HTMLElement} root the view that is drawn again
  * @param {string} leaves the controls that leave Space to the song, also after a key
+ * @param {(gone: Element) => (() => Element | null) | null} instead where the keyboard goes when the control is gone: asked before the view is emptied, and answered after it is drawn
  */
-export function keepFocus(root, leaves = '') {
+export function keepFocus(root, leaves = '', instead = () => null) {
   const active = document.activeElement;
   // a fader or list that was used with the mouse lets the keyboard go: Space and the letters play again
   if (mouse && active?.matches('input, select, textarea')) return () => {};
-  const find = rememberFocus(root, active);
+  const find = rememberFocus(root, active), other = active && root.contains(active) ? instead(active) : null;
   return () => {
-    const node = find(), now = document.activeElement;
+    const node = find() ?? other?.(), now = document.activeElement;
     if (!node || (now && now !== document.body && now !== active)) return;   // the person went on to another control while the view was made
     node.focus({ preventScroll: true });
     if (!mouse && !(leaves && node.matches(leaves))) return;

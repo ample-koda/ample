@@ -822,8 +822,9 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             lastReductions = ReductionData(doc, report, bank);
         }
 
-        (string? mixTakeId, int ceiling) = MasterMix(doc, take, bank);
-        return new BuildOutcome(audio, message, LaneSources(doc, report, bank), WaveSources(report, bank, data.DataId), doc.ParsedAt, doc.Observations, report.MasterTakeId, mixTakeId, ceiling);
+        (string? mixTakeId, int ceiling, bool truePeak) = MasterMix(doc, take, bank);
+        return new BuildOutcome(audio, message, LaneSources(doc, report, bank), WaveSources(report, bank, data.DataId),
+            doc.ParsedAt, doc.Observations, report.MasterTakeId, mixTakeId, ceiling, truePeak);
     }
 
     /// <summary>
@@ -951,23 +952,23 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     /// <summary>The take data behind each input lane of the mixers and buses of a built song: the data of the source block that has the lane's output as its role.</summary>
     // the float mix the master read (plan/float-ample4 step 2): the take of its input and its ceiling, or nulls when the song has no float master
-    private static (string? MixTakeId, int Ceiling) MasterMix(AmpleDocument doc, TakeRecord master, Takebank bank)
+    private static (string? MixTakeId, int Ceiling, bool TruePeak) MasterMix(AmpleDocument doc, TakeRecord master, Takebank bank)
     {
-        if (doc.Project?.FloatTakes != true) return (null, -100);
+        if (doc.Project?.FloatTakes != true) return (null, -100, false);
         BlockNode? block = doc.Blocks.FirstOrDefault(b => b.Type == "master");
-        string text = block?.Parameters.FirstOrDefault(p => p.Name == "limiter")?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : "-1 dB";
-        int ceiling = Math.Clamp(Decibels.Hundredths(text, -100), -1200, 0);
+        int ceiling = block is null ? -100 : MasterTruePeak.CeilingCentiDb(block);
         PlanInput? input = bank.GetPlan(master.PlanId).Plan.Inputs.FirstOrDefault(i => i.Kind == "take");
-        return (input?.Id, ceiling);
+        return (input?.Id, ceiling, block is not null && MasterTruePeak.IsOn(block));
     }
 
     /// <summary>The real export of a float master: the float mix the master read, limited or not, written as 16, 24 or 32-bit float. Null when that take is not float.</summary>
     /// <param name="mixTakeId">The take of the master's input.</param>
     /// <param name="options">What the person chose (depth, limiter, dither).</param>
     /// <param name="ceilingCentiDb">The ceiling of the master limiter.</param>
+    /// <param name="truePeak">Whether that ceiling holds the peaks between the samples too.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The WAV stream, or null.</returns>
-    public Stream? OpenFloatExport(string mixTakeId, ExportFormatOptions options, int ceilingCentiDb, CancellationToken cancellationToken)
+    public Stream? OpenFloatExport(string mixTakeId, ExportFormatOptions options, int ceilingCentiDb, bool truePeak, CancellationToken cancellationToken)
     {
         Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
         TakeRecord take = bank.GetTake(mixTakeId);
@@ -978,7 +979,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         byte[] mix = copy.ToArray();
         if (!Ample.Audio.Engine.FloatTake.Is(mix)) return null;
         Ample.Audio.Engine.ExportDepth depth = (Ample.Audio.Engine.ExportDepth)(options.BitDepth is 16 or 32 ? options.BitDepth : 24);
-        return new MemoryStream(Ample.Audio.Engine.FloatExport.Render(mix, ceilingCentiDb, options.Limiter, depth, options.Dither, 0, 0), writable: false);
+        return new MemoryStream(Ample.Audio.Engine.FloatExport.Render(mix, ceilingCentiDb, options.Limiter, depth, options.Dither, 0, 0, truePeak), writable: false);
     }
 
     private static List<LaneSource> LaneSources(AmpleDocument doc, BuildReport report, Takebank bank)
@@ -1634,7 +1635,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 /// <param name="ClockAt">The clock the build read (what "bake clock values" writes into the source), or null.</param>
 public sealed record BuildOutcome(Stream? Audio, string Message, IReadOnlyList<LaneSource>? Lanes = null,
     IReadOnlyList<WaveSource>? Waves = null, DateTime? ClockAt = null, IReadOnlyList<LogEvent>? Observations = null, string? MasterTakeId = null,
-    string? MixTakeId = null, int CeilingCentiDb = -100);
+    string? MixTakeId = null, int CeilingCentiDb = -100, bool TruePeak = false);
 
 /// <summary>The sound of the built takes of a song (O3): what the sound check found, the master levels, and how many blocks have no take yet.</summary>
 public sealed record SoundCheckResult(bool Ok, string Message, IReadOnlyList<SoundFinding> Findings, MasterLevels? Master, int NotBuilt);

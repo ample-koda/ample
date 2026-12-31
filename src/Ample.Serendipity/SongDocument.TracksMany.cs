@@ -52,6 +52,21 @@ public sealed partial class SongDocument
         // the last one first when they go to the right, so that none lands on the next one
         List<ClipGoes> own = [.. all.Where(c => c.Clip is { Curve: null, Pattern: null, Drum: null } && Changes(c)).OrderBy(c => c.Clip.At)];
         if (own.Count > 0 && own[0].At > own[0].Clip.At) own.Reverse();
+        List<string> notes = [];
+        if (!copy)
+        {
+            // the clips of a block on whole bars go in one change: one after the other, the first would take its notes along and the rest would not
+            AmpleDocument was = ModelNow();
+            foreach (IGrouping<string, ClipGoes> block in own.GroupBy(c => c.Clip.Block).OrderBy(g => was.Blocks.Any(b => b.Name == g.Key && b.Type == "midi-clip")).ToList())
+            {
+                if (all.Any(c => c.Clip.Block == block.Key && c.Clip.Fine) || !block.All(c => OnBar(c.At) && OnBar(c.Clip.At) && OnBar(c.Clip.Span))
+                    || playlist.Layout.Lines.Any(l => l.Clips.Any(c => c.Block == block.Key && c.Fine))) continue;
+                ClipGoes[] them = [.. block];
+                own.RemoveAll(them.Contains);
+                parts.Add(() => TogetherIn(was, block.Key, them, SaidMany(all.Count, copy), notes));
+            }
+        }
+
         foreach (ClipGoes one in own)
         {
             parts.Add(() =>
@@ -81,8 +96,27 @@ public sealed partial class SongDocument
 
         bool done = false;
         OnTracks(wish, () => done = InOneStep(parts));
-        if (done) Say(SaidMany(all.Count, copy));
+        if (done) Say(string.Join(' ', notes.Distinct().Prepend(SaidMany(all.Count, copy))));
         return done;
+    }
+
+    private static bool OnBar(double at) => TrackModel.Same(at, Math.Round(at));
+
+    // moves clips of one block; true also when they went along with the midi-clip or the instrument they belong to. was: the song before the first edit of this step
+    private bool TogetherIn(AmpleDocument was, string block, IReadOnlyList<ClipGoes> them, string done, List<string> notes)
+    {
+        static BlockNode? In(AmpleDocument doc, string name) => doc.Blocks.FirstOrDefault(b => b.Name == name);
+        if (In(was, block) is not { } node || In(ModelNow(), block) is not { } now) return false;
+        List<ClipBarsWish> wishes =
+        [
+            .. them.Select(c => new ClipBarsWish(
+                node.Parts.FindIndex(p => p.At == (int)Math.Round(c.Clip.At) && p.Length == (int)Math.Round(c.Clip.Span)), (int)Math.Round(c.At), (int)Math.Round(c.Clip.Span), Moved: true)),
+        ];
+        if (wishes.Any(w => w.Clip < 0)) return false;
+        long before = Revision;
+        SongEditResult? made = EditSong((t, context) => ArrangedClips.With(t, context, block, wishes, node.Parts), done);
+        if (made?.Summary is { } note) notes.Add(note);
+        return made is not null && (Revision != before || !node.Parts.Select(p => (p.At, p.Length)).SequenceEqual(now.Parts.Select(p => (p.At, p.Length))));
     }
 
     /// <summary>The clips of the tracks of the text there is now.</summary>

@@ -148,6 +148,7 @@
       "group": "advanced",
       "type": "text",
       "default": "song",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "song",
@@ -160,6 +161,7 @@
       "group": "advanced",
       "type": "text",
       "default": "control",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "control",
@@ -167,6 +169,19 @@
         "ample-legacy-v0.3.2"
       ],
       "doc": "The keys of an SFZ file (a sfz section) with a note_offset or octave_offset in its <control>. control: the offset is added to the keys that are written in the file, and it holds until a later <control> writes another value (the default from ample 4; so in sfizz, and in ARIA by the description on sfzformat.com). linuxsampler: the same, but a new <control> begins without offsets, as in LinuxSampler. ample-legacy-v0.3.2: the keys as they are written, as ample 3 played them. A file with one <control> sounds the same in the first two, and an SFZ file without such an offset in all three. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "gap-notes",
+      "group": "advanced",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The notes of a bar between two clips of this block in which it has no clip. silent: none begins there, what sounded before rings out, and a note held over the gap begins again in the next bar with a clip (the default from ample 4). ample-legacy-v0.3.2: they play, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

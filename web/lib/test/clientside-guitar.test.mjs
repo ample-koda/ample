@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { guitarSampleNotes, guitarVoice } from '../clientside-guitar.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const self = globalThis.self = { postMessage: (message) => { self.message = message; } };
 await import('../clientside-guitar-worker.js');
@@ -80,4 +81,30 @@ test('a gain curve on the guitar is followed as the build does: a flat curve is 
   // at the first frame the curve is -24 dB: 16384 * 10^(-24/20) = 1034.0, a whole 16-bit sample
   assert.equal(out[0], Math.round(16384 * 10 ** (-24 / 20)) / 32768);
   assert.ok(out[7999] > out[4000] && out[4000] > out[0]);
+});
+
+test('the last strum before a gap between the clips stops at the bar line; a rest in the pattern and a song of ample 3 let it ring', async () => {
+  const { renderGuitarFrames } = await import('../guitar-core.mjs');
+  const { silencesGaps } = await import('../played-notes.mjs');
+  const bar = 8000, fade = bar / 8;
+  const render = (activeBars, stopsAtGaps, more = {}) => renderGuitarFrames({ samples: [{ pitch: 40, sourceRate: 8000, samples: new Float32Array(80000).fill(0.1).buffer }],
+    notes: [1, 2, 3].map((at) => ({ bar: at, beat: 0, beats: 4, pitch: 52 })), params: { voicing: 'power', stagger: 0, gain: 0 }, sampleRate: 8000, firstBar: 1, bars: 3, samplesPerBar: bar,
+    strums: ['D...............'], activeBars, songBars: 3, stepsPerBar: 16, beatsPerBar: 4, stopsAtGaps, ...more });
+  const now = render([1, 3], true), old = render([1, 3], false);
+  sameSamples(now.slice(0, bar), old.slice(0, bar));
+  assert.ok(now[bar + fade / 2] > 0 && now[bar + fade / 2] < old[bar + fade / 2], 'it fades');
+  assert.ok(now.slice(bar + fade, 2 * bar).every((v) => v === 0), 'silent in the gap');
+  assert.ok(old[2 * bar - 1] > 0.05 && now[2 * bar] > 0.05);
+  sameSamples(render([1, 3], true, { firstBar: 2, bars: 1 }), now.slice(bar, 2 * bar));   // a range that starts in the gap
+  sameSamples(render([1, 2, 3], true, { strums: ['D...', '....'] }), render([1, 2, 3], false, { strums: ['D...', '....'] }));
+  // the gap is in the clip that gives the chords: the guitar has every bar, and only the bars tell it from an empty bar
+  const chords = { notes: [1, 3].map((at) => ({ bar: at, beat: 0, beats: 4, pitch: 52 })) };
+  sameSamples(render([1, 2, 3], false, { ...chords, silent: [2] }), now);
+  sameSamples(render([1, 2, 3], true, chords), old);
+  // the take ends with the last clip, however long the song is
+  const short = render([1, 2], true, { endBar: 2 }), long = render([1, 2], true);
+  sameSamples(short.slice(0, 2 * bar), long.slice(0, 2 * bar));
+  assert.ok(short.slice(2 * bar).every((v) => v === 0) && long[2 * bar] > 0.05);
+  const parts = [{ at: 1, length: 1 }, { at: 3, length: 1 }], node = { tpl: 'guitar', parts, params: {} };
+  assert.deepEqual([silencesGaps(node, 4), silencesGaps(node, 3), silencesGaps({ ...node, params: { 'gap-notes': 'ample-legacy-v0.3.2' } }, 4)], [true, false, false]);
 });

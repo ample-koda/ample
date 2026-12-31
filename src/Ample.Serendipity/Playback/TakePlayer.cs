@@ -168,7 +168,20 @@ public sealed class TakePlayer : IDisposable
         ApplyLoop(made, stream);
         made.Seek(Frames(from, stream.SampleRate));
         made.Playing = true;
-        if (!output.Add(made))
+        bool added;
+        try
+        {
+            added = output.Add(made);
+        }
+        catch
+        {
+            // the device or a listener failed after the voice went into the mix: it must not stay there and read a stream that the caller closes
+            output.Remove(made);
+            made.Close();
+            throw;
+        }
+
+        if (!added)
         {
             made.Close();
             throw new InvalidOperationException("No sound device could be opened.");

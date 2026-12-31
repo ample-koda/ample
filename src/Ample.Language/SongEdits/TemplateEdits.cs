@@ -77,8 +77,8 @@ public static partial class TemplateEdits
         {
             Match header = Header().Match(lines[i]);
             if (!header.Success) continue;
-            int depth = Depth(lines[i]), end = i;
-            while (depth > 0 && end + 1 < lines.Length) depth += Depth(lines[++end]);
+            int depth = SpreadText.Balance(lines[i]), end = i;
+            while (depth > 0 && end + 1 < lines.Length) depth += SpreadText.Balance(lines[++end]);
             found.Add((header.Groups[1].Value, header.Groups[2].Value, i, end));
             i = end;
         }
@@ -435,8 +435,6 @@ public static partial class TemplateEdits
     private static string Join(string text, string source) => text.TrimEnd() + "\n\n" + source.Trim() + "\n";
 
     private static bool HasMaster(string text) => Blocks(text).Any(b => b.Type == "master");
-
-    private static int Depth(string line) => line.Count(c => c == '{') - line.Count(c => c == '}');
 
     private static int Number(string digits) => int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
 

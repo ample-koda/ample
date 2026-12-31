@@ -67,6 +67,18 @@ internal static class AudioCut
 
     internal static short Blend(short outgoing, short incoming, (double In, double Out) w) => (short)Math.Clamp((int)Math.Round(outgoing * w.Out + incoming * w.In), short.MinValue, short.MaxValue);
 
+    /// <summary>The part of a stretch that repeats and the crossfade that is really used: at most half of that part.</summary>
+    /// <param name="length">The frames of the stretch, at least one.</param>
+    /// <param name="crossfade">The crossfade asked for.</param>
+    /// <param name="loopFrom">Where the part begins.</param>
+    /// <param name="loopTo">Where it ends, or -1 for the end of the stretch.</param>
+    /// <returns>The part and the crossfade.</returns>
+    internal static (int From, int To, int Fade) LoopOf(int length, int crossfade, int loopFrom, int loopTo)
+    {
+        int from = Math.Clamp(loopFrom, 0, length - 1), to = loopTo < 0 ? length : Math.Clamp(loopTo, from + 1, length);
+        return (from, to, Math.Clamp(crossfade, 0, (to - from) / 2));
+    }
+
     /// <summary>
     /// Samples at the places offset, offset + 1 and so on (relative to the start of the stretch): silence beyond its end, or repeating it when loop is set. Looping: the first pass plays plain (nothing came before it);
     /// from the second pass on the start of a pass is blended with the tail of the previous one over the crossfade. loopFrom and loopTo (in the stretch) cut an intro that plays once before the loop, and an outro
@@ -116,9 +128,7 @@ internal static class AudioCut
             this.loop = loop && stretch.Length > 0;
             weights = [];
             if (!this.loop) return;
-            from = Math.Clamp(loopFrom, 0, stretch.Length - 1);
-            to = loopTo < 0 ? stretch.Length : Math.Clamp(loopTo, from + 1, stretch.Length);
-            fade = Math.Clamp(crossfade, 0, (to - from) / 2);
+            (from, to, fade) = LoopOf(stretch.Length, crossfade, loopFrom, loopTo);
             period = (to - from) - fade;
             weights = [.. Enumerable.Range(0, fade).Select(j => Weights(curve, (j + 0.5) / fade, math))];
             join = Math.Min(fade, from);

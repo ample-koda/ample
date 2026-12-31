@@ -67,6 +67,9 @@ public static class MidiModuleExporter
         if (trackCount is < 1 or > 256 || format == 0 && trackCount != 1) throw new AmpleException("AMP5504", "The edited module's track count does not match its retained MIDI format.");
         BlockNode[] clips = [.. document.Blocks.Where(b => b.Type == "midi-clip")];
         if (clips.Length != trackCount) throw new AmpleException("AMP5504", "Keep one midi-clip block for each imported MIDI track before exporting.");
+        // the retained events of a track (tempo, controllers) cannot be hidden with its notes, so the two would no longer stand beside each other in the file
+        if (clips.FirstOrDefault(c => ClipWindow.Hidden(c) > 0) is { } cut)
+            throw new AmpleException("AMP5504", $"{cut.Name} hides bars at its start ({ClipWindow.Parameter}). Take that line away before exporting the module as MIDI.");
         List<string> warnings = [];
         List<SmfTrack> tracks = [];
         HashSet<int> occupiedChannels = [.. retained.Values.SelectMany(events => events).Where(e => e.Kind is not (SmfEventKind.Meta or SmfEventKind.SystemExclusive)).Select(e => e.Channel)];
@@ -241,13 +244,21 @@ public static class MidiModuleExporter
     private static List<ExportNote> MergeTies(IReadOnlyList<StructuredMidiNote> notes, int ppq, int fallbackChannel, long barTicks)
     {
         List<ExportNote> merged = [];
-        foreach (ExportNote note in notes.Select(n => new ExportNote(checked((long)(n.Bar - 1) * barTicks + n.BeatTicks), checked((long)(n.Bar - 1) * barTicks + n.BeatTicks + n.LengthTicks), n.Pitch, n.Velocity, n.Channel < 0 ? fallbackChannel : n.Channel, n.Bank < 0 ? 0 : n.Bank, n.Program < 0 ? 0 : n.Program, n.TieId, n.Pan, n.Fine, n.Rel, n.Cut, n.Slide, n.Port, n.Timbre, n.Pressure, n.Curves)).OrderBy(n => n.Start).ThenBy(n => n.Pitch))
+        IEnumerable<ExportNote> pieces = notes.Select(n =>
         {
-            int previous = note.TieId < 0 ? -1 : merged.FindLastIndex(n => n.TieId == note.TieId);
-            if (previous >= 0 && merged[previous].End == note.Start && merged[previous] with { Start = note.Start, End = note.End, Curves = note.Curves } == note)
-                merged[previous] = merged[previous] with { End = note.End };
+            long start = checked(((long)(n.Bar - 1) * barTicks) + n.BeatTicks);
+            return new ExportNote(start, checked(start + n.LengthTicks), n.Pitch, n.Velocity, n.Channel < 0 ? fallbackChannel : n.Channel, Math.Max(0, n.Bank), Math.Max(0, n.Program), n.TieId,
+                n.Pan, n.Fine, n.Rel, n.Cut, n.Slide, n.Port, n.Timbre, n.Pressure, n.Curves);
+        });
+        foreach (ExportNote note in pieces.OrderBy(n => n.Start).ThenBy(n => n.Pitch))
+        {
+            // the piece of the same note: two notes of a chord can have one tie number (TiedNotes), so the last piece with the number is not enough
+            int previous = note.TieId < 0 ? -1
+                : merged.FindLastIndex(n => n.TieId == note.TieId && n.End == note.Start && n with { Start = note.Start, End = note.End, Curves = note.Curves } == note);
+            if (previous >= 0) merged[previous] = merged[previous] with { End = note.End };
             else merged.Add(note);
         }
+
         return merged;
     }
 

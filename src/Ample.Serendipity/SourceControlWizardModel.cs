@@ -175,7 +175,7 @@ public sealed class SourceControlWizardModel(IReadOnlyList<ISourceControlProvide
     public IReadOnlyList<string> Summary()
     {
         SourceControlSetup setup = Setup();
-        List<string> lines = ["Source control: " + setup.Provider.Name + $", for the project \"{Path.GetFileName(Path.TrimEndingDirectorySeparator(Root))}\"", AboutHistory()];
+        List<string> lines = ["Source control: " + setup.Provider.Name + $", for the project \"{UserFolderText.NameOf(Root)}\"", AboutHistory()];
         if (Planned is { HasHistory: false }) lines.Add($"Name of the first checkpoint: {setup.FirstCheckpoint}");
         lines.Add(setup.CheckpointOnSaveAll ? "Save all makes a checkpoint." : "Save all makes no checkpoint; you make them yourself.");
         lines.Add(setup.BackupFolder is { } folder ? "Backup folder: " + folder : "No backup folder. You can choose one later in Backups.");

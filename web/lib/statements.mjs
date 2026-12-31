@@ -3,6 +3,7 @@
 // and followed by a space, a tab, } or the end of the line (60:100;tie=1 and 36=kick;38=snare keep their ;).
 // From ample 2 on a } that closes a group or a block also ends the statement. In an older song a free-text parameter takes the rest of its line.
 // Shared corpus: spec-tests/statements/cases.json.
+import { escapes } from './quotes.mjs';
 
 export const BRACE_ENDS_FROM = 2;
 
@@ -21,7 +22,7 @@ function scan(line, start, braceEnds) {
   for (let k = start; k < line.length; k++) {
     const c = line[k];
     if (quoted) {
-      if (c === '\\') k++;
+      if (escapes(line, k, true)) k++;
       else if (c === '"') quoted = false;
       continue;
     }
@@ -70,11 +71,27 @@ export function textAfter(line, after) {
   return k < line.length && line[k] !== '#' ? k : -1;
 }
 
-/** The AMPLE version a song states in its composition line (1 when it states none). */
+const SONG_NAME = /^(?:composition|project)\s*"(?:[^"\\]|\\.)*"/;
+
+/**
+ * The AMPLE version the composition line of a song states, as the parser reads it (1 when it states none): also with a comment behind the line, and with a
+ * block comment, an import or a block above it. The browser plays and reads a song by it, as the build does. The twin of AmpleVersions.OfText.
+ */
 export function songVersionOf(lines) {
-  for (const line of lines) {
-    const m = /^\s*(?:composition|project)\s*"(?:[^"\\]|\\.)*"\s*\{(.*)\}\s*$/.exec(line);
-    if (m) return Number(/(?:^|[\s;])ample\s+(\d+)/.exec(m[1])?.[1]) || 1;
+  let comment = false;
+  for (const raw of lines) {
+    let line = raw.trim();
+    while (comment || line.startsWith('/*')) {
+      const end = line.indexOf('*/');
+      comment = end < 0;
+      if (comment) break;
+      line = line.slice(end + 2).trimStart();
+    }
+    if (comment) continue;
+    const name = SONG_NAME.exec(line);
+    if (!name) continue;
+    const settings = line.slice(name[0].length).replace(/\/\*.*?(?:\*\/|$)|(?<![\p{L}\p{Nd}])#.*$/gu, '').trim();
+    if (settings.startsWith('{') && settings.endsWith('}')) return Number(/(?:^|[\s;])ample\s+(\d+)/.exec(settings.slice(1, -1))?.[1]) || 1;
   }
   return 1;
 }

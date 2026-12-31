@@ -65,7 +65,7 @@ public sealed class DrumVoiceTwinTests
         data.CopyTo(ms);
         byte[] notes = report.Blocks.SingleOrDefault(b => b.Block == "tune")?.TakeId is not null ? P.NotesOf(rig, report, "tune") : [];
         bool floating = FloatTake.Is(ms.ToArray());
-        return new Built(rig, doc, notes, ms.ToArray(), floating ? [] : P.Take(rig, report, block), block);
+        return new Built(rig, AmpleVersions.ForBuild(doc), notes, ms.ToArray(), floating ? [] : P.Take(rig, report, block), block);
     }
 
     private static IStreamingInstrument? TwinOf(Built built, bool withNotes, int bars = Bars)

@@ -168,6 +168,9 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     /// <summary>Gets how the blocks on the board show their waveform (<see cref="ProjectBlockWaves"/>): written only when it is not the default. It is a matter of the view and is
     /// in no plan, build or export.</summary>
     public string BlockWaves { get; init; } = ProjectBlockWaves.Head;
+    /// <summary>Gets what live play does when a part of the sound is not ready in time (<see cref="ProjectLiveNotReady"/>): written only when it is not the default. It is about
+    /// live play only and is in no plan, build or export.</summary>
+    public string LiveNotReady { get; init; } = ProjectLiveNotReady.Dry;
     /// <summary>The project defaults of the logging and assertion options (logging.level, diagnostics.assertions ...): the layer between the server and the song (plan/diagnostics). The song, an instance and the session win over it; a value that is not valid is reported where it is used and not applied.</summary>
     public IReadOnlyDictionary<string, string> Observation { get; init; } = new Dictionary<string, string>();
 
@@ -213,6 +216,41 @@ public static class ProjectManyLines
     /// <param name="value">The number, or null when the file has none.</param>
     /// <returns>The number, or <see cref="DefaultFrom"/>.</returns>
     public static int KnownFrom(int? value) => value is >= LeastFrom and <= MostFrom ? value.Value : DefaultFrom;
+}
+
+/// <summary>What live play does when a part of the sound is not ready in time (<c>settings.liveNotReady</c>). A build, an export and a take are always exact.</summary>
+public static class ProjectLiveNotReady
+{
+    /// <summary>Live goes on without the part. What a project without the field has.</summary>
+    public const string Dry = Ample.Audio.Streaming.LiveNotReady.Dry;
+
+    /// <summary>Live goes on with what is ready, which can differ from the build for a moment.</summary>
+    public const string Inexact = Ample.Audio.Streaming.LiveNotReady.Inexact;
+
+    /// <summary>Live waits for it: the sound is exact and can stop for a moment.</summary>
+    public const string Wait = Ample.Audio.Streaming.LiveNotReady.Wait;
+
+    /// <summary>The name of the setting, for a label.</summary>
+    public const string Label = "Live, not ready in time";
+
+    /// <summary>What the setting is about, for its help.</summary>
+    public const string Help = "What Live does when a part of the sound is not ready in time. A build and an export are always exact. An effect reads it when it is made.";
+
+    /// <summary>Gets the values, the default first.</summary>
+    public static IReadOnlyList<string> All => Ample.Audio.Streaming.LiveNotReady.All;   // one list of the three words, where the effects read them
+
+    /// <summary>Gets the values with their label and their help, the default first: one text for the Studio and the web page.</summary>
+    public static IReadOnlyList<(string Value, string Label, string Help)> Choices { get; } =
+    [
+        (Dry, "Go on without it", "The sound goes on without the part that is late. An equalizer in linear phase keeps its last filter, and is plain after a jump until one is ready."),
+        (Inexact, "Go on, not exact", "The sound goes on with what is ready. It can differ from the build for a moment."),
+        (Wait, "Wait (exact)", "The sound can stop for a moment."),
+    ];
+
+    /// <summary>Holds a value from a file to a known one.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value, or <see cref="Dry"/>.</returns>
+    public static string Known(string? value) => value is not null && All.Contains(value) ? value : Dry;
 }
 
 /// <summary>How the blocks on the board show their waveform (<c>settings.blockWaves</c>).</summary>
@@ -344,6 +382,7 @@ public static class ProjectFile
     {
         "blackBox", "cleanup", "mounts", "defaultEngine", "projectPanel", "autoCheckpoint", "ai", "faer", "capabilities", "limits", "experimental",
         "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi", "safePluginMode", "pluginKeys", "workflow", "manyLines", "manyLinesFrom", "blockWaves",
+        "liveNotReady",
     };
 
     /// <summary>Whether a name is a key of <c>settings</c> that this AMPLE reads (the CLI refuses any other with --set).</summary>
@@ -468,6 +507,7 @@ public static class ProjectFile
             if (m.Settings.ManyLines != ProjectManyLines.Auto) w.WriteString("manyLines", m.Settings.ManyLines);
             if (m.Settings.ManyLinesFrom != ProjectManyLines.DefaultFrom) w.WriteNumber("manyLinesFrom", m.Settings.ManyLinesFrom);
             if (m.Settings.BlockWaves != ProjectBlockWaves.Head) w.WriteString("blockWaves", m.Settings.BlockWaves);
+            if (m.Settings.LiveNotReady != ProjectLiveNotReady.Dry) w.WriteString("liveNotReady", m.Settings.LiveNotReady);
 
             if (m.Settings.Experimental.Count > 0)
             {
@@ -702,6 +742,8 @@ public static class ProjectFile
                         settings.TryGetProperty("manyLines", out JsonElement manyJson) && manyJson.ValueKind == JsonValueKind.String ? manyJson.GetString() : null),
                     BlockWaves = ProjectBlockWaves.Known(
                         settings.TryGetProperty("blockWaves", out JsonElement wavesJson) && wavesJson.ValueKind == JsonValueKind.String ? wavesJson.GetString() : null),
+                    LiveNotReady = ProjectLiveNotReady.Known(
+                        settings.TryGetProperty("liveNotReady", out JsonElement lateJson) && lateJson.ValueKind == JsonValueKind.String ? lateJson.GetString() : null),
                     ManyLinesFrom = ProjectManyLines.KnownFrom(
                         settings.TryGetProperty("manyLinesFrom", out JsonElement fromJson) && fromJson.ValueKind == JsonValueKind.Number && fromJson.TryGetInt32(out int from) ? from : null),
                     Unknown = UnknownOf(settings, KnownSettings),

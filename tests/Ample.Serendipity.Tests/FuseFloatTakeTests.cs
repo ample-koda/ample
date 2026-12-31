@@ -226,7 +226,8 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
                 if (at == turnAt / 441 * 441)
                 {
                     // the knob's value as PreviewInstrument hears it: the block drafted with the dotted option (SectionDrafts), the song as it is
-                    BlockNode lead = FuseChainHost.Drafted(parsed.Blocks.Single(b => b.Name == "lead"), session.Spec.Templates["synth"], [("osc1.wave", "square")])!;
+                    BlockNode lead = FuseChainHost.Drafted(
+                        parsed, parsed.Blocks.Single(b => b.Name == "lead"), session.Spec.Templates["synth"], [("osc1.wave", "square")])!;
                     Assert.Equal(Line(drafted.Blocks.Single(b => b.Name == "lead")), Line(lead));
                     Assert.True(pulled.RetuneInstrument("lead", (place, playing) => FuseInstruments.Create(
                         session.Spec, session.ProjectRoot, parsed, lead, place.Notes, rate, session.Measures, place.Key)));

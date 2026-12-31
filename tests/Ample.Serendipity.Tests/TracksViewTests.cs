@@ -16,7 +16,7 @@ public sealed class TracksViewTests
 
     private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
 
-    private static SongEditContext Context => new(Spec, t => Parser.Parse(t, Spec));
+    private static SongEditContext Context => new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
 
     private static string? SequenceOf(string text, BlockNode node) => EmbeddedSequence.Read(text, node.Line);
 

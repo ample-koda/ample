@@ -123,7 +123,7 @@ function voiceCard(context, voice, refresh) {
   // knobs that show the voice's real values (the preset changed by the options) and write one option each
   const shown = {
     'pitch-decay': `${spec.pitchDecayMs} ms`, 'tone-decay': `${spec.toneDecayMs} ms`, 'noise-decay': `${spec.noiseDecayMs} ms`, cutoff: `${spec.noiseCutoff} Hz`,
-    decay: `${spec.decayMs} ms`, drive: `${spec.drive} %`, level: `${spec.levelDb} dB`,
+    decay: `${spec.decayMs} ms`, drive: `${spec.drive} %`, level: `${spec.levelDb} dB`, gain: `${spec.gainDb ?? 0} dB`,
   };
   const voiceContext = { ...context, definitions: [], commit: (option, value) => commit(option, option === 'cutoff' ? cutoffText(spec, value) : value) };
   card.append(el('div', { className: 'studio-eq-controls' }, [
@@ -132,7 +132,7 @@ function voiceCard(context, voice, refresh) {
     off(control(voiceContext, shown, 'noise-decay', 'Noise decay', 5, 4000, 'ms', 'log'), spec.noiseLevel),
     off(control(voiceContext, shown, 'cutoff', 'Noise cutoff', 100, 20000, 'Hz', 'log'), spec.noiseLevel),
     control(voiceContext, shown, 'decay', 'Decay', 5, 4000, 'ms', 'log'), control(voiceContext, shown, 'drive', 'Drive', 0, 100, '%'),
-    control(voiceContext, shown, 'level', 'Level', -30, 12, 'dB'),
+    control(voiceContext, shown, 'level', 'Level', -30, 12, 'dB'), control(voiceContext, shown, 'gain', 'Gain', -60, 24, 'dB'),
   ]));
   card.append(stepRow(context, name, spec, M));
   card.append(picture(renderDrumVoice(spec, 127, RATE, 1n, M), M));

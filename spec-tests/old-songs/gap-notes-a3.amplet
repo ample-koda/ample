@@ -1,0 +1,17 @@
+composition "Old song gap-notes a3" { ample 3  tempo 120  master-seed 2516 }
+
+# Clips with an empty bar between them, in the notes and in the instrument (GapNotes): up to ample 3 the notes go on in that bar.
+
+midi-clip riff at 1 for 1, 3 for 1 {
+  melody "c4:4 e4:4 g4:4"
+}
+sampler lead at 1 for 1, 3 for 1 {
+  file files/hits.wav
+  root 60
+  mode hold
+  from riff.notes -> notes
+}
+master master {
+  tail off
+  from lead.audio -> audio
+}

@@ -186,23 +186,25 @@ public static partial class MidiPresets
     /// <param name="layout">The id of the layout.</param>
     /// <param name="kit">The block, or null for the General MIDI kit.</param>
     /// <param name="given">The pads that play another drum than their own note.</param>
+    /// <param name="keys">The keys of a drum-voice block, or null when its voices are not known.</param>
     /// <returns>The preset.</returns>
-    public static PadPreset OfKit(string name, string layout, BlockNode? kit, IReadOnlyDictionary<int, int> given)
+    public static PadPreset OfKit(string name, string layout, BlockNode? kit, IReadOnlyDictionary<int, int> given, Ample.Audio.Live.DrumKeys? keys = null)
     {
         ArgumentNullException.ThrowIfNull(given);
         bool voices = KitPads.HasVoices(kit);
-        PresetPad Of(int note, int drum) => voices ? new PresetPad(note, KitPads.NameOf(kit, drum), null) : new PresetPad(note, null, drum);
+        PresetPad Of(int note, int drum) => voices ? new PresetPad(note, KitPads.NameOf(kit, drum, keys), null) : new PresetPad(note, null, drum);
         return new PadPreset(name, layout, [.. given.OrderBy(p => p.Key).Select(p => Of(p.Key, p.Value))]);
     }
 
     /// <summary>The pads of a preset on a kit: a drum is found by its name, so a preset fits another kit.</summary>
     /// <param name="preset">The preset.</param>
     /// <param name="kit">The block, or null for the General MIDI kit.</param>
+    /// <param name="keys">The keys of a drum-voice block, or null when its voices are not known.</param>
     /// <returns>The drum of each pad, and how many pads the kit has no drum for.</returns>
-    public static (IReadOnlyDictionary<int, int> Pads, int Missing) OnKit(PadPreset preset, BlockNode? kit)
+    public static (IReadOnlyDictionary<int, int> Pads, int Missing) OnKit(PadPreset preset, BlockNode? kit, Ample.Audio.Live.DrumKeys? keys = null)
     {
         ArgumentNullException.ThrowIfNull(preset);
-        IReadOnlyList<KitVoice> voices = KitPads.Of(kit);
+        IReadOnlyList<KitVoice> voices = KitPads.Of(kit, keys);
         Dictionary<int, int> pads = [];
         foreach (PresetPad pad in Fitting(preset.Pads, voices.Select(v => v.Name).ToHashSet(StringComparer.Ordinal)))
         {

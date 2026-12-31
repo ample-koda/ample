@@ -496,6 +496,60 @@ public sealed class KeyboardPanelTests
     }
 
     [Fact]
+    public void A_drum_block_shows_its_voices_and_its_first_pad_and_gives_the_view_back() => WpfThread.Run(() =>
+    {
+        KeysDrums? drums = null;
+        Ample.Audio.Live.DrumKeys keys = Ample.Audio.Live.DrumKeys.Of(["tick", "knock"], new Dictionary<int, string>());
+        KeyboardPanel panel = new(new KeyboardHost(() => null) { LiveSound = () => ("x", string.Empty), Router = _ => { }, Drums = () => drums });
+        (int First, int Last) before = (panel.First, panel.Last);
+        Assert.Null(panel.Voices);
+        drums = new KeysDrums("beat", keys);
+        panel.ShowTarget();
+        Assert.Equal((36, "tick", "knock"), (panel.First, panel.Voices![36], panel.Voices[37]));
+        drums = null;
+        panel.ShowTarget();
+        Assert.Equal(before, (panel.First, panel.Last));
+        Assert.Null(panel.Voices);
+
+        // a key that is held keeps its view, and so does a view that was chosen by hand
+        panel.NoteOn(60, 100);
+        drums = new KeysDrums("beat", keys);
+        panel.ShowTarget();
+        Assert.Equal(before.First, panel.First);
+        panel.NoteOff(60);
+        panel.ShowTarget();
+        Assert.Equal(before.First, panel.First);   // nor later: only when the block is chosen
+        drums = null;
+        panel.ShowTarget();
+        panel.SetRange(72, 96, true);
+        drums = new KeysDrums("other", keys);
+        panel.ShowTarget();
+        Assert.Equal(72, panel.First);
+        panel.Closed();
+    });
+
+    [Fact]
+    public void Voices_without_a_key_are_named_on_the_panel() => WpfThread.Run(() =>
+    {
+        string[] full = ["kick", "snare", "rim", "clap", "tom-low", "tom", "tom-hi", "open", "crash", "ride", "hat", "tick"];
+        KeysDrums drums = new("beat", Ample.Audio.Live.DrumKeys.Of(full, new Dictionary<int, string>()));
+        KeyboardPanel panel = new(new KeyboardHost(() => null) { Drums = () => drums });
+        panel.ShowTarget();
+        Assert.Equal("No key: tick. A map line in the block gives a voice a key.", panel.SaysText);
+        panel.Closed();
+    });
+
+    [Fact]
+    public void The_name_of_a_drum_on_a_key_is_whole_or_not_there()
+    {
+        System.Windows.Size name = new(26, 13);
+        Assert.False(KeysSurface.Upright(name, new(40, 40)));
+        Assert.True(KeysSurface.Upright(name, new(20, 40)));
+        Assert.Null(KeysSurface.Upright(name, new(20, 24)));
+        Assert.Null(KeysSurface.Upright(name, new(10, 80)));
+    }
+
+    [Fact]
     public void A_line_about_the_sound_is_shown_while_there_is_one() => WpfThread.Run(() =>
     {
         string about = string.Empty;

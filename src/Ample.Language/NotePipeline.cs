@@ -448,13 +448,17 @@ public static partial class NotePipeline
         .Concat(["random", "choose", "stable", "random-seed"])
         .ToDictionary(n => n, _ => "1", StringComparer.Ordinal);
 
-    /// <summary>Whether the value of a <c>notes</c> parameter is an expression (it starts with a word or a parenthesis) and not a plain note literal.</summary>
+    // the rest of a value that starts with a name in quotes and its output, without its first quote: 2nd riff".notes
+    [GeneratedRegex(@"^[^""]*""\.[A-Za-z_]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex QuotedNameStart();
+
+    /// <summary>Whether the value of a <c>notes</c> parameter is an expression (it starts with a word, a parenthesis or the name of a block in quotes) and not a plain note literal.</summary>
     /// <param name="value">The raw value text.</param>
     /// <returns>True for an expression.</returns>
     public static bool IsExpression(string value)
     {
         string v = StripComments(value).Trim().Trim('"');
-        return v.Length > 0 && (char.IsLetter(v[0]) || v.StartsWith("__c_", StringComparison.Ordinal) || v[0] == '(');
+        return v.Length > 0 && (char.IsLetter(v[0]) || v.StartsWith("__c_", StringComparison.Ordinal) || v[0] == '(' || QuotedNameStart().IsMatch(v));
     }
 
     // ---------- exact numbers
@@ -567,24 +571,29 @@ public static partial class NotePipeline
     }
 
     /// <summary>
-    /// Where the comment of one line starts: the first # outside a string that is not the sharp of a note (G#5).
-    /// Every reader of a single line asks it here: a plain search for # also cut the code after a sharp.
+    /// Where the comment of one line of a song starts: the first # outside a text that is not the sharp of a note (G#5). For any line of a song,
+    /// so it is told which language the line is in: a line of the note language (<see cref="Comments.InNoteLanguage"/>) has no escape and its text ends
+    /// at the next quote, every other line is read by <see cref="Quotes.Escape"/>. <see cref="StripComments"/> below is for an expression that is
+    /// already known to be note language.
     /// </summary>
     /// <param name="line">One line of a song.</param>
+    /// <param name="note">Whether the line is in the note language.</param>
     /// <returns>The index of the #, or -1 when the line has no comment.</returns>
-    public static int CommentStart(string line)
+    public static int CommentStart(string line, bool note)
     {
         bool inString = false;
         for (int k = 0; k < line.Length; k++)
         {
-            if (line[k] == '"' && (k == 0 || line[k - 1] != '\\')) inString = !inString;
+            if (!note && Quotes.EscapeFrom4(line, ref k, inString)) continue;
+            // a line of the note language has no escape; the line above asks the rule for every other line (ample 1 to 3: as it was read)
+            if (Quotes.Turns(line, k)) inString = !inString;
             else if (!inString && line[k] == '#' && !(k > 0 && char.IsLetterOrDigit(line[k - 1]))) return k;
         }
 
         return -1;
     }
 
-    /// <summary>Replaces a comment (from a # to the end of the line) with spaces so that offsets stay the same.</summary>
+    /// <summary>Replaces a comment (from a # to the end of the line) with spaces so that offsets stay the same. For an expression of the note language only.</summary>
     /// <param name="text">The expression text.</param>
     /// <returns>The text without comments.</returns>
     public static string StripComments(string text)
@@ -595,6 +604,7 @@ public static partial class NotePipeline
         foreach (char c in text)
         {
             if (inComment) { if (c == '\n') { inComment = false; sb.Append(c); } else sb.Append(' '); continue; }
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (c == '"') inString = !inString;
             if (c == '#' && !inString && !(sb.Length > 0 && char.IsLetterOrDigit(sb[^1]))) { inComment = true; sb.Append(' '); continue; }
             sb.Append(c);
@@ -638,6 +648,7 @@ public static partial class NotePipeline
 
             if (c == '"')
             {
+                // quotes-ok: the note language has no escape: a text ends at the next quote
                 int close = text.IndexOf('"', i + 1);
                 if (close < 0) throw new SyntaxError("A string is not closed", i, text.Length);
                 tokens.Add(new Tok(T.Str, text[(i + 1)..close], i, close + 1));
@@ -777,7 +788,7 @@ public static partial class NotePipeline
                 return new NamedNode(k.Text, value, k.Start, value.End);
             }
 
-            if (k?.Kind == T.Str) { p++; return ArgTail(new StringNode(k.Text, k.Start, k.End)); }
+            if (k?.Kind == T.Str && !QuotedReference()) { p++; return ArgTail(new StringNode(k.Text, k.Start, k.End)); }
             if (k?.Kind == T.Ident && k.Text is not ("true" or "false" or "bake") && Peek(1)?.Kind is not (T.Dot or T.LParen or T.LBrace)) { p++; return ArgTail(new WordNode(k.Text, k.Start, k.End)); }
             if (k?.Kind == T.Number)
             {
@@ -895,6 +906,9 @@ public static partial class NotePipeline
             return node;
         }
 
+        // "my riff".notes
+        private bool QuotedReference() => Peek()?.Kind == T.Str && Peek(1)?.Kind == T.Dot && Peek(2)?.Kind == T.Ident && Peek(3)?.Kind != T.LParen;
+
         private Node Atom()
         {
             Enter();
@@ -918,6 +932,14 @@ public static partial class NotePipeline
             if (k.Kind == T.LParen && Peek(1) is { Kind: T.Ident } hy && hy.Text.Contains('-', StringComparison.Ordinal) && Peek(2)?.Kind == T.RParen && HyphenMath(hy) is { } math) { p += 3; return math; }
             if (k.Kind == T.LParen) { p++; Node inner = Pipeline(); Expect(T.RParen, "\")\""); return Postfix(inner); }
             if (k.Kind == T.Number) return Quantity();
+            if (QuotedReference())
+            {
+                // a name with a space or another mark, in quotes as in a cable; never a variable
+                Tok output = Peek(2)!;
+                p += 3;
+                return Postfix(new RefNode(Parser.Unquote(text[k.Start..k.End]), output.Text, k.Start, output.End, true));
+            }
+
             if (k.Kind == T.Str) { p++; return new StringNode(k.Text, k.Start, k.End); }
             if (k.Kind == T.LBracket) return ListLiteral();
             if (k.Kind == T.LBrace && IsRecordStart()) return Postfix(RecordLiteral());
@@ -1458,6 +1480,16 @@ public static partial class NotePipeline
         }
 
         return [.. found.OrderBy(x => x.Item1)];
+    }
+
+    /// <summary>The blocks an expression or a declaration reads (<c>riff.notes</c>, <c>"my riff".notes</c>, <c>pad.release</c>), in the order they stand.</summary>
+    /// <param name="text">The expression text.</param>
+    /// <returns>The place of the name with its output, the block and the output; none when the text cannot be read.</returns>
+    internal static IReadOnlyList<(int Start, int End, string Block, string Output)> BlocksRead(string text)
+    {
+        if (Read(text) is not { } root) return [];
+        HashSet<string> local = Locals(root);   // r.steps of a variable r is no block
+        return [.. Descendants(root).Prepend(root).OfType<RefNode>().Where(r => r.Escaped || !local.Contains(r.Block)).Select(r => (r.Start, r.End, r.Block, r.Port)).OrderBy(r => r.Start)];
     }
 
     private static void Collect(Node node, List<(int, int, string)> found)

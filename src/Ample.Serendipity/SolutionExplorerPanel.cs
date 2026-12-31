@@ -591,6 +591,9 @@ public sealed partial class SolutionExplorerPanel : DockPanel
 
     // ---- drawing ----
 
+    /// <summary>Draws the tree again after the setting of the user folder changed.</summary>
+    internal void ShowUserFolder() => Rebuild();
+
     private void Rebuild()
     {
         string query = search.Text.Trim();
@@ -770,7 +773,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         };
         var name = new TextBlock
         {
-            Text = node.Name,
+            Text = node.IsRoot ? UserFolderText.NameOf(node.FullPath) : node.Name,
             Foreground = TextBrush,
             FontFamily = UiFont,
             FontSize = 12,
@@ -808,6 +811,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             TextBlock length = new()
             {
+                // path-ok: the length of the sound, not its path
                 Text = LengthText(node.FullPath),
                 Foreground = Muted,
                 FontFamily = UiFont,
@@ -832,7 +836,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             Padding = new Thickness(2 + (node.Depth * IndentWidth), 0, 6, 0),
             Background = Back,
             Child = grid,
-            ToolTip = Tip(node.FullPath),
+            ToolTip = Tip(UserFolderText.Shown(node.FullPath)),
         };
         row.Quiet.UnionWith([arrow, icon, name]);
         if (!node.IsOutline && root is { } project)

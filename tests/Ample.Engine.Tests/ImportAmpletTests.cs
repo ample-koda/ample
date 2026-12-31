@@ -284,6 +284,34 @@ public sealed class ImportAmpletTests : IDisposable
         Assert.Contains(says, again.Message, StringComparison.Ordinal);
     }
 
+    // a sound at bar 3 that goes into a send, and one that is the key of a sound at bar 1
+    private const string Late = "composition \"Late\" { ample 3  takes 16  tempo 120  master-seed 7 }\n\nmidi-clip high at 3 for 2 {\n  notes 1:0:3:60:110 2:0:3:64:110\n}\n\n"
+        + "synth lead at 3 for 2 {\n  wave sine\n  from high.notes -> notes\n}\n\nmidi-clip deep at 1 for 4 {\n  notes 1:0:4:36:100 2:0:4:38:100 3:0:4:40:100 4:0:4:41:100\n}\n\n"
+        + "synth low at 1 for 4 {\n  wave sine\n  from deep.notes -> notes\n}\n\n";
+
+    /// <summary>
+    /// An older song that follows the later tempos of the song that plays it keeps its late sounds where they were (InputPlaces). The sums were made by the version before that rule
+    /// (e188cae632).
+    /// </summary>
+    /// <param name="block">The block with the late sound.</param>
+    /// <param name="sum">The sum of what is heard.</param>
+    [Theory]
+    [InlineData("send x {\n  from lead.audio -> audio1\n  from low.audio -> audio2\n}\n\nmaster output {\n  tail off\n  from x.through -> audio\n}\n", "F2687BB957043806")]
+    [InlineData(
+        "compressor x {\n  threshold -40 dB\n  ratio 20\n  attack 1 ms\n  from low.audio -> audio\n  from lead.audio -> key\n}\n\n"
+            + "master output {\n  tail off\n  from x.audio -> audio\n}\n", "8A1B5464046D6FB0")]
+    public async Task An_older_song_that_follows_later_tempos_keeps_its_late_sounds(string block, string sum)
+    {
+        Write("songs/inner", Late + block);
+        BlockResult intro = (await Build(Outer("  file songs/inner\n  tempo song", "ample 4  takes 16  tempo 120  tempo 90 at 2  master-seed 5"))).Blocks.First(b => b.Block == "intro");
+        byte[] heard = Data(intro.TakeId!);
+        Assert.Contains(Samples(heard), v => v != 0);
+        Assert.Equal(sum, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(heard))[..16]);
+        // it does follow: at one tempo it is another sound
+        BlockResult even = (await Build(Outer("  file songs/inner\n  tempo song", "ample 4  takes 16  tempo 120  master-seed 5"))).Blocks.First(b => b.Block == "intro");
+        Assert.NotEqual(intro.TakeId, even.TakeId);
+    }
+
     [Theory]
     [InlineData("Inner")]
     [InlineData("tempo 90 mix")]

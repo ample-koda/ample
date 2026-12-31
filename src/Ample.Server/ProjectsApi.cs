@@ -29,6 +29,7 @@ internal static class ProjectsApi
             list.Add(new
             {
                 r.Path,
+                shown = UserFolderView.Shown(r.Path),   // what the page puts on the screen; it sends Path back
                 r.Name,
                 r.Id,
                 r.LastOpened,

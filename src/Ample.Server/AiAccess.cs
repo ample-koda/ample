@@ -205,7 +205,7 @@ internal sealed partial class AiService
 
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         bool existed = File.Exists(full);
-        File.WriteAllText(full, text);
+        Ample.Audio.IO.ProjectText.Write(full, text);
         task.Add("file", $"Wrote {full} with the permission of the person.");
         return new JsonObject { ["written"] = true, ["path"] = full, ["replaced"] = existed, ["bytes"] = Encoding.UTF8.GetByteCount(text) };
     }
@@ -228,7 +228,7 @@ internal sealed partial class AiService
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllText(full, text);
+        Ample.Audio.IO.ProjectText.Write(full, text);
         task.Add("file", $"Codex wrote its findings to {rel}.");
         return new JsonObject { ["written"] = true, ["path"] = rel, ["note"] = "The findings are in the project; tell the person where they are." };
     }

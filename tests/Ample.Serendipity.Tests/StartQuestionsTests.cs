@@ -73,6 +73,57 @@ public sealed class StartQuestionsTests
         Assert.InRange(left + (width / 2), area.Left + (area.Width / 2) - 2, area.Left + (area.Width / 2) + 2);
     }
 
+    // the window of the start: it asked the main window from its own thread, which is a fault, and a fault there closes it. No window is shown here.
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void A_window_of_another_thread_asks_nothing_of_the_main_window(bool other, int asked) => WpfThread.Run(() =>
+    {
+        Window main = new();
+        int times = 0;
+        List<Exception> faults = [];
+        void Look()
+        {
+            StartQuestions.Look(new Window());
+            DispatcherFrame frame = new();
+            Dispatcher.CurrentDispatcher.BeginInvoke(() => frame.Continue = false, DispatcherPriority.Background);
+            Dispatcher.PushFrame(frame);
+        }
+
+        using (StartQuestions.Watch(() =>
+        {
+            times++;
+            return main.ShowInTaskbar;   // only its own thread may read it
+        }))
+        {
+            if (!other)
+            {
+                Look();
+            }
+            else
+            {
+                Thread start = new(() =>
+                {
+                    Dispatcher.CurrentDispatcher.UnhandledException += (_, e) =>
+                    {
+                        faults.Add(e.Exception);
+                        e.Handled = true;
+                    };
+                    Look();
+                    Dispatcher.CurrentDispatcher.InvokeShutdown();
+                })
+                { IsBackground = true };
+                start.SetApartmentState(ApartmentState.STA);
+                start.Start();
+                Assert.True(start.Join(TimeSpan.FromSeconds(60)), "the other thread ends");
+            }
+        }
+
+        Assert.Empty(faults);
+        Assert.Equal(asked, times);
+        main.Close();
+    });
+
     [Fact]
     public void A_window_that_waits_for_nothing_gets_no_button() => WpfThread.Run(() =>
     {

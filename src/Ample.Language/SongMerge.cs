@@ -215,7 +215,7 @@ internal sealed partial class SongParts
             bool comment = at >= lines.Length || (lines[at].Trim().Length == 0 && !known.ContainsKey(at));
             (int end, string key, string what) = comment ? (at - 1, string.Empty, "comment")
                 : known.TryGetValue(at, out (int End, string Key, string What) part) ? part
-                : Statement(code, lines, at);
+                : Statement(code, lines, at, known.ContainsKey);
             if (end < 0) return null;
             string words = string.Join('\n', lines[start..(end + 1)]);
             found.Add(key.Length > 0 ? key : "text " + words, what, lines[lead..start], words);
@@ -234,8 +234,9 @@ internal sealed partial class SongParts
         keys.Add(own);
     }
 
-    // a line at the top that is no block: up to where its brackets close, with the indented lines and the pipes below it; the end is -1 when they do not close
-    private static (int End, string Key, string What) Statement(string[] code, string[] lines, int at)
+    // a line at the top that is no block: up to where its brackets close, with the indented lines and the pipes below it; the end is -1 when they do not close.
+    // A block or a component that the parser found is never one of those lines, however it is indented: it is a part of its own
+    private static (int End, string Key, string What) Statement(string[] code, string[] lines, int at, Func<int, bool> starts)
     {
         int depth = 0, end = at;
         for (int i = at; ; i++)
@@ -244,7 +245,7 @@ internal sealed partial class SongParts
             depth += code[i].Count(c => c is '{' or '(' or '[') - code[i].Count(c => c is '}' or ')' or ']');
             end = i;
             if (depth > 0) continue;
-            if (i + 1 >= code.Length || code[i + 1].Length == 0 || !(char.IsWhiteSpace(lines[i + 1][0]) || code[i + 1][0] == '|')) break;
+            if (i + 1 >= code.Length || code[i + 1].Length == 0 || starts(i + 1) || !(char.IsWhiteSpace(lines[i + 1][0]) || code[i + 1][0] == '|')) break;
         }
 
         string line = lines[at].Trim();

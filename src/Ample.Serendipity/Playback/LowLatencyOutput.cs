@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Ample.Audio.Streaming;
 using NAudio.Wave;
 
 namespace Ample.Serendipity.Playback;
@@ -9,7 +10,7 @@ namespace Ample.Serendipity.Playback;
 /// thread at the priority Windows gives to audio (MMCSS, "Pro Audio"); the device wakes it once in a period. It keeps two periods of sound waiting, and counts a
 /// buffer as missed when the device had run dry. Only <see cref="StudioAudioOutput"/> makes one. A device that refuses makes <see cref="Init"/> throw.
 /// </summary>
-internal sealed class LowLatencyOutput : IWavePlayer
+internal sealed class LowLatencyOutput : IOutputWithOwnWatch
 {
     private const int EventCallback = 0x00040000;
     private const int NotAligned = unchecked((int)0x88890019);
@@ -27,6 +28,7 @@ internal sealed class LowLatencyOutput : IWavePlayer
     private Exception? failure;
     private volatile bool stop;
     private volatile bool playing;
+    private volatile AudioThreadState threadState;
     private int missed;
     private int periodFrames;
     private int queueFrames;
@@ -116,6 +118,9 @@ internal sealed class LowLatencyOutput : IWavePlayer
     // what waits in the device after a fill: two periods, or the whole buffer when that is smaller
     internal static int QueueFor(int period, int bufferFrames) => Math.Min(bufferFrames, Math.Max(1, period) * 2);
 
+    /// <summary>Gets what was done for the thread that fills the device.</summary>
+    public AudioThreadState ThreadState => threadState;
+
     private void Run()
     {
         IAudioClient3? client = null;
@@ -124,8 +129,7 @@ internal sealed class LowLatencyOutput : IWavePlayer
         bool started = false;
         try
         {
-            uint index = 0;
-            task = NativeMethods.AvSetMmThreadCharacteristics("Pro Audio", ref index);
+            threadState = AudioThreadRaise.Enter(out task);
             client = Open(out DeviceSampleFormat format, out int bufferFrames);
             Check(client.GetService(typeof(IAudioRenderClient).GUID, out service));
             IAudioRenderClient render = (IAudioRenderClient)service;
@@ -154,7 +158,8 @@ internal sealed class LowLatencyOutput : IWavePlayer
                 if (held is not null) Marshal.FinalReleaseComObject(held);
             }
 
-            if (task != 0) NativeMethods.AvRevertMmThreadCharacteristics(task);
+            AudioThreadRaise.Leave(task);
+            threadState = AudioThreadState.None;
             opened.Set();
             if (ran && !stop) PlaybackStopped?.Invoke(this, new StoppedEventArgs(failure));
         }
@@ -377,15 +382,6 @@ internal sealed class LowLatencyOutput : IWavePlayer
 
     private static class NativeMethods
     {
-        [DllImport("avrt.dll", CharSet = CharSet.Unicode, EntryPoint = "AvSetMmThreadCharacteristicsW", SetLastError = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        internal static extern nint AvSetMmThreadCharacteristics(string task, ref uint index);
-
-        [DllImport("avrt.dll", SetLastError = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool AvRevertMmThreadCharacteristics(nint handle);
-
         [DllImport("ole32.dll")]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         internal static extern int CoCreateInstance(in Guid type, nint outer, int context, in Guid wanted, out nint made);

@@ -5,7 +5,7 @@ namespace Ample.Language.Tests;
 /// <summary>Copy and paste of blocks (<see cref="BlockNeeds"/>, <see cref="BlockMentions"/>, <see cref="BlockPaste"/>): the shared cases of spec-tests/block-paste and more.</summary>
 public sealed class BlockPasteTests
 {
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Corpus.Spec, new ParseOptions { RequireProjectLine = false });
 
@@ -25,6 +25,20 @@ public sealed class BlockPasteTests
     private static string Say(BlockNeed n) => $"{n.Kind} {n.Block} own={(n.Own ? "true" : "false")} by {string.Join(", ", n.By)}";
 
     private static string Say(BlockPasteNote n) => $"{(n.Block.Length > 0 ? n.Kind + " " + n.Block : n.Kind)}: {n.Text}";
+
+    /// <summary>A block of a module, which has no composition line, is pasted as it is written; <c>ample migrate</c> refuses the module file, a paste does not go through that.</summary>
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void A_block_of_a_module_is_pasted_as_it_is_written(string end)
+    {
+        const string block = "synth lead at 1 for 2 {\n  wave saw\n  gain -6 dB\n}";
+        AmpleDocument module = Parse(ModuleDefinition.Parse($"module part version 1.0\nample 3\noutput audio lead.audio\n\n{block}\n".Replace("\n", end, StringComparison.Ordinal)).Body);
+        BlockPastePlan plan = BlockPaste.Plan("composition \"x\" { ample 4  tempo 120  master-seed 1 }\n", Context, new BlockPasteSource(module, ["lead"]), BlockPasteChoices.OtherSong);
+        Assert.Null(plan.Error);
+        Assert.Contains("\n" + block + "\n", plan.Text + "\n", StringComparison.Ordinal);
+        Assert.Empty(plan.SoundChoices);
+    }
 
     [Theory]
     [InlineData("\n")]

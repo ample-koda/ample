@@ -168,7 +168,7 @@ public static class ComponentUiReader
                 {
                     int k = c + 1;
                     System.Text.StringBuilder text = new();
-                    while (k < end && line[k] != '"') { if (line[k] == '\\' && k + 1 < end) k++; text.Append(line[k]); k++; }
+                    while (k < end && line[k] != '"') { Quotes.Escape(line.AsSpan(0, end), ref k, quoted: true); text.Append(line[k]); k++; }
                     tokens.Add(new Token(text.ToString(), true, i, c, Math.Min(k + 1, line.Length)));
                     c = k + 1;
                     continue;

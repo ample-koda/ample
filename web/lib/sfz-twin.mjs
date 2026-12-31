@@ -37,6 +37,7 @@ function expand(text, resolveInclude, defines, depth, budget) {
     if (c === '#' && matches(text, i, '#include')) {
       const end = text.indexOf('\n', i), line = (end < 0 ? text.slice(i) : text.slice(i, end)).trim();
       i = end < 0 ? text.length : end;
+      // quotes-ok: a line of an SFZ file, not of a song: SFZ has no escape
       const q1 = line.indexOf('"'), q2 = q1 < 0 ? -1 : line.indexOf('"', q1 + 1);
       if (q1 < 0 || q2 < 0) throw new AmpleError('A #include line must name a quoted path: #include "path.sfz".');
       const path = line.slice(q1 + 1, q2);

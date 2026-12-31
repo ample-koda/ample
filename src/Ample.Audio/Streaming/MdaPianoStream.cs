@@ -111,6 +111,7 @@ internal sealed class MdaPianoStream : IRetunableInstrument, IFloatInstrument
     {
         if (playing is not MdaPianoStream old || old == this || old.rate != rate || old.length != length || old.silent != silent || old.floats != floats) return false;
         engine = old.engine;
+        while (old.live.TryDequeue(out (int Pitch, int Velocity) note)) engine.Live(note.Pitch, note.Velocity);   // keys since its last buffer
         engine.Retune(knobs);
         Position = old.Position;
         return true;

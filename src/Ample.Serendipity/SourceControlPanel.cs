@@ -199,13 +199,29 @@ public sealed class SourceControlPanel : DockPanel
         return words;
     }
 
+    /// <summary>The sentence of the start page that names the system of AMPLE itself.</summary>
+    internal const string BuiltInLine = "AMPLE Flux is the source control that comes with AMPLE.";
+
     private void BuildStart()
     {
         StackPanel page = new() { Margin = new Thickness(14, 14, 14, 14) };
-        TextBlock title = NeonParts.Label("Source control", "Text", 16, bold: true);
-        page.Children.Add(title);
+        // The page is for every system, so its title is the neutral one. Under it stands the one that comes with AMPLE, with its whole name: the mark, AMPLE Flux
+        // and its line (the panel that is on has no logo).
+        page.Children.Add(NeonParts.Label("Source control", "Text", 16, bold: true));
+        TextBlock title = FluxMark.Wordmark(17);
+        title.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        TextBlock tagline = Words(FluxMark.Tagline, "Text");
+        tagline.Opacity = 0.8;
+        StackPanel names = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+        names.Children.Add(title);
+        names.Children.Add(tagline);
+        StackPanel brand = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        brand.Children.Add(FluxMark.Colour(40));
+        brand.Children.Add(names);
+        page.Children.Add(brand);
         foreach (string line in new[]
         {
+            BuiltInLine,
             "Keep the states of this project that matter: a checkpoint is a state you can always go back to.",
             "Try something on a branch of its own, compare two versions line by line, and put back one file or everything.",
             "The history is kept in the project folder and goes along with it. Undo and AMPLE Redux work with or without it.",

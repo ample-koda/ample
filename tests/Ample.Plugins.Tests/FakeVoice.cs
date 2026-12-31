@@ -11,6 +11,14 @@ internal sealed class FakeVoice
     /// <summary>Gets or sets the frames it rings on after the last note, softly.</summary>
     public long Tail { get; set; }
 
+    /// <summary>Gets or sets the frames between two echoes; 0 for none. An echo lasts for one block of 512 frames or fewer.</summary>
+    public long EchoEvery { get; set; }
+
+    /// <summary>Gets or sets how long every block takes to make.</summary>
+    public TimeSpan Works { get; set; }
+
+    private long echoAt;
+
     /// <summary>Gets or sets a value indicating whether it sounds without a note and never stops.</summary>
     public bool Drones { get; set; }
 
@@ -22,7 +30,7 @@ internal sealed class FakeVoice
     {
         Does = null;
         down.Clear();
-        (left, Tail, Drones) = (0, 0, false);
+        (left, Tail, Drones, EchoEvery, Works, echoAt) = (0, 0, false, 0, TimeSpan.Zero, 0);
     }
 
     /// <summary>A plugin that is made again knows no note and no echo; what it is like stays.</summary>
@@ -47,6 +55,14 @@ internal sealed class FakeVoice
     public void Fill(Span<float> channel)
     {
         Does?.Invoke();
+        // test-pattern-ok: a slow plugin takes this long for a block; nothing waits for it
+        if (Works > TimeSpan.Zero) Thread.Sleep(Works);
+        if (EchoEvery > 0)
+        {
+            for (int i = 0; i < channel.Length; i++) channel[i] = echoAt++ % EchoEvery < 512 ? 0.1f : 0;
+            return;
+        }
+
         for (int i = 0; i < channel.Length; i++) channel[i] = down.Count > 0 || Drones ? 0.5f : left-- > 0 ? 0.1f : 0;
     }
 }

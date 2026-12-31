@@ -15,6 +15,14 @@ export function tableKitOf(value) {
 /** Whether a value names a built-in kit made of voices, whatever names and versions follow. */
 export const isTableKit = (value) => tableKitOf(value) !== null;
 
+/** One voice of a built-in kit as a source names it (909.kick, 909 modern.kick): { kit, voice }, or null (DrumKitCatalog.VoiceOf). */
+export function kitVoiceOf(value) {
+  const text = String(value ?? ''), dot = text.lastIndexOf('.'), kit = dot > 0 ? tableKitOf(text.slice(0, dot)) : null;
+  if (kit === null) return null;
+  const voice = text.slice(dot + 1).trim().toLowerCase();
+  return KIT_NAMES_TABLE[kit].voices.includes(voice) ? { kit: text.slice(0, dot), voice } : null;
+}
+
 const defaultName = (table, ample) => (table.byAmple.findLast(([n]) => n <= ample) ?? table.byAmple[0])[1];
 const versionsOf = (table, name) => table.names.find(([n]) => n === name)?.[1] ?? null;
 function defaultVersion(table, name, ample) {
@@ -119,12 +127,25 @@ export function kitVoiceTexts(value) {
 /** The gain of the kit a reference names in dB (DrumKits.GainOf). */
 export const kitGainDb = (value) => KIT_GAIN_DB[tableKitOf(value)] ?? 0;
 
+const AS_WRITTEN_UP_TO = 3;   // DrumKitCatalog.AsWrittenUpTo
+// a reference with every name written, and a version where it is not the one of the name now
+function kitText({ kit, choice, voices }) {
+  const table = KIT_NAMES_TABLE[kit], plain = (c) => c.version === defaultVersion(table, c.name, CURRENT_AMPLE);
+  const inside = [...(plain(choice) ? [] : [`version ${choice.version}`]), ...voices.map(([v, c]) => `${v} ${c.name}${plain(c) ? '' : ` { version ${c.version} }`}`)].join('  ');
+  return `${kit} ${choice.name}${inside ? ` { ${inside} }` : ''}`;
+}
+
 /** The value an ample N block meant, written out for the current version (DrumKitCatalog.Explicit); any other value as it is. */
 export function explicitKit(value, ample) {
   const raw = String(value), bare = raw.trim().replace(/^"|"$/g, '').trim(), kit = tableKitOf(bare);
   if (kit === null) return value;
   const then = kitReference(bare, ample), now = kitReference(bare);
-  if (then.warnings.length > 0 || then.key === now.key) return value;
+  if (then.warnings.length > 0) {
+    // a text that no version can read whole was left as it is, so it played the default of ample 3: that sound is written out when ample 4 has another
+    const played = kitReference(bare, AS_WRITTEN_UP_TO);
+    return played.key === now.key ? value : raw.replace(bare, kitText(played));
+  }
+  if (then.key === now.key) return value;
   const rest = bare.slice(kit.length).trimStart();
   if (rest.length > 0 && rest[0] !== '{') return value;
   let written = `${kit} ${then.choice.name}`;
@@ -134,7 +155,13 @@ export function explicitKit(value, ample) {
   return raw.replace(bare, written + (rest.length > 0 ? ` ${rest}` : ''));
 }
 
-/** A voice map of an ample N drums block (kick:808/kick; crash:909/crash) with each kit folder written out (AmpleVersions.ClassicMap). */
+/** The source of a voice section of an ample N drums block with the name its kit played written out (DrumKitCatalog.ExplicitSource). */
+export function explicitSource(value, ample) {
+  const one = kitVoiceOf(value);
+  return one ? `${explicitKit(one.kit, ample)}.${one.voice}` : explicitKit(value, ample);
+}
+
+/** A voice map of an ample N drums block (kick:808/kick; crash:909/crash) with each kit folder written out (DrumKitCatalog.ExplicitMap). */
 export function explicitMap(value, ample) {
   return String(value).split(';').map((rule) => {
     const colon = rule.indexOf(':'), slash = rule.lastIndexOf('/');

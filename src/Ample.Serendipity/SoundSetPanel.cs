@@ -316,7 +316,7 @@ internal sealed class SoundSetPanel : StackPanel
             MaxWidth = 380,
         };
         AutomationProperties.SetName(song, text);
-        song.ToolTip = entry.Path;
+        song.ToolTip = UserFolderText.Shown(entry.Path);
         if (why.Length == 0) song.Click += (_, _) => _ = OpenAsync(entry);
         row.Children.Add(song);
         return row;

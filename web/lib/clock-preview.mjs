@@ -6,6 +6,7 @@ import { CLOCK_INSTRUMENTS, CLOCK_SOURCES } from './render-clock.mjs';
 import { masterOnClock, mixOnClock, mixesOnClock, tailBarsOnClock } from './mix-on-clock.mjs';
 import { CLOCK_EFFECTS, applyEffectOnClock, effectPlaysOnClock } from './clock-effects.mjs';
 import { floatAll } from './float-all.mjs';
+import { gapBars, playedNotes } from './played-notes.mjs';
 import { importOnClock, ambienceOnClock } from './file-source-on-clock.mjs';
 import { playedParams } from './ample-steps.mjs';
 import { playsOnClockChain, playsOnClockSourceChain, playsOnClockFileChain } from './tempo-map-play.mjs';
@@ -58,7 +59,7 @@ export async function previewOnClock({ target, nodes, links, notesOf, seedOf, so
       if (!playsOnClockChain(node, node.id, links.filter((l) => !off(nodes.get(l.from))), nodes)) return null;
       const feed = links.find((l) => l.to === node.id && l.type === 'midi' && l.inName === 'notes' && !l.disabled);
       if ((node.tpl === 'modal' || node.tpl === 'macro') && audioIn(node.id).length) return null;   // its blow, strike and fm inputs are read by the build only
-      const { origin, bars } = blockSpan(node, songBars), notes = await notesOf(nodes.get(feed.from));
+      const { origin, bars } = blockSpan(node, songBars), notes = playedNotes(node, await notesOf(nodes.get(feed.from)), versionOf?.(node), true);
       if (!notes || notes.some((note) => note.bend)) return null;   // a bent note: the built sound has the bend on the clock
       const sound = node.tpl === 'opl' ? await soundOf?.(node) : undefined;
       if (node.tpl === 'opl' && !sound) return null;
@@ -74,7 +75,8 @@ export async function previewOnClock({ target, nodes, links, notesOf, seedOf, so
       if (!playsOnClockSourceChain(node, node.id, links.filter((l) => !off(nodes.get(l.from))))) return null;
       const { origin, bars } = blockSpan(node, songBars), port = node.tpl === 'sequencer' && /^lane\d+$/.test(outName ?? '') ? outName : 'mix';
       const level = node.tpl === 'sequencer' ? { 'tone-level': playedParams(node, {}, versionOf?.(node))['tone-level'] } : {};
-      const audio = await renderSourceOnClock({ tpl: node.tpl, params: { ...node.params, ...level }, clock: clock.from(origin), bars, rate, signal, port });
+      const audio = await renderSourceOnClock({ tpl: node.tpl, params: { ...node.params, ...level }, clock: clock.from(origin), bars, rate, signal, port,
+        silent: gapBars(node, versionOf?.(node)) });
       return audio && { audio, offset: clock.barStart(origin) };
     }
     if (node.tpl === 'import-audio' || node.tpl === 'ambience') {

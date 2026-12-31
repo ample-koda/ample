@@ -1,0 +1,73 @@
+{
+ "$comment": "The one rule for a backslash in a text between quotes (src/Ample.Language/Quotes.cs, web/lib/quotes.mjs): inside quotes a backslash takes the next character along, always; nothing looks at what follows a quote. `comments`: `code` is `text` without the comment at its end. `blocks`: `blanked` is `text` with its block comments as spaces. `statements`: the statements of a line of a block, each [text, column]. `languages`: `note` lists the lines (from 1) that are in the note language, where a text ends at the next quote; every other line is read by the rule; `blanked` as in `blocks`. `values`: what a written value gives from ample 2 on (a value that is not one closed text stays as written). Read by web/lib/test/quotes.test.mjs and tests/Ample.Language.Tests/QuotesTests.cs. `versions`: a song of ample 1 to ample 3 keeps the reading it had (AmpleVersions.QuoteRuleFrom): `text` is the song after its composition line, `old` is its block comments blanked as before ample 4, `new` as from ample 4. `lines`: one line read by a reader that nobody told a version (`old`, as before ample 4, for every song) and by one told ample 4 (`new`): the code without the comment at the end.",
+ "comments": [
+  { "id": "a plain text", "text": "text \"hello\" # note", "code": "text \"hello\"" },
+  { "id": "spaces in the text and before the comment", "text": "text \"a \"   # n", "code": "text \"a \"" },
+  { "id": "a quoted word in the comment", "text": "text \"a\" # my \"b\"", "code": "text \"a\"" },
+  { "id": "one quote in the comment", "text": "text \"a \\\" b\" # for the 5\" cone", "code": "text \"a \\\" b\"" },
+  { "id": "a # right behind the closing quote", "text": "text \"a\"# n", "code": "text \"a\"" },
+  { "id": "a # in the text", "text": "text \"a # b\" # n", "code": "text \"a # b\"" },
+  { "id": "braces and a ; in the text", "text": "text \"a { b } ; c\" # n", "code": "text \"a { b } ; c\"" },
+  { "id": "an escaped quote", "text": "text \"He said \\\"hello\" # note", "code": "text \"He said \\\"hello\"" },
+  { "id": "several escaped quotes", "text": "text \"say \\\"hi\\\" and \\\"bye # 1\\\"\" # n", "code": "text \"say \\\"hi\\\" and \\\"bye # 1\\\"\"" },
+  { "id": "an escaped quote, then a # in the text (the review example)", "text": "text \"a \\\" # b \" # n", "code": "text \"a \\\" # b \"" },
+  { "id": "a text that starts and ends with an escaped quote", "text": "text \"\\\"We can\\\"\" # n", "code": "text \"\\\"We can\\\"\"" },
+  { "id": "an escaped backslash before the closing quote", "text": "text \"a \\\\\" # n", "code": "text \"a \\\\\"" },
+  { "id": "an escaped backslash, then an escaped quote", "text": "text \"a \\\\\\\" # b\" # n", "code": "text \"a \\\\\\\" # b\"" },
+  { "id": "a text that is never closed", "text": "text \"a # b", "code": "text \"a # b" },
+  { "id": "a backslash outside quotes is no escape", "text": "folder C:\\\"a # b\" # n", "code": "folder C:\\\"a # b\"" },
+  { "id": "a path that ends in one backslash is not closed", "text": "file \"C:\\kits\\\"", "code": "file \"C:\\kits\\\"" },
+  { "id": "a path that ends in one backslash, then a comment", "text": "file \"C:\\kits\\\" # mine", "code": "file \"C:\\kits\\\" # mine" },
+  { "id": "a path that ends in one backslash, then a text", "text": "file \"C:\\kits\\\" name \"drums # 1\" # mine", "code": "file \"C:\\kits\\\" name \"drums" },
+  { "id": "a path with escaped backslashes", "text": "file \"C:\\\\kits\\\\\" # mine", "code": "file \"C:\\\\kits\\\\\"" },
+  { "id": "a text, then a path that ends in one backslash", "text": "text \"say \\\"hi\\\"\"  folder \"C:\\kits\\\" # mine", "code": "text \"say \\\"hi\\\"\"  folder \"C:\\kits\\\" # mine" },
+  { "id": "a backslash and a carriage return at the end of a line in a text", "text": "text \"a \\\r", "code": "text \"a \\\r" },
+  { "id": "a backslash as the last character in a text", "text": "text \"a \\", "code": "text \"a \\" }
+ ],
+ "blocks": [
+  { "id": "a block comment after an escaped quote", "text": "text \"He said \\\"hello\" /* note */ x\ngain 2", "blanked": "text \"He said \\\"hello\"            x\ngain 2" },
+  { "id": "a block comment sign in a text with an escaped quote", "text": "text \"a \\\" /* b */\"\ngain 2", "blanked": "text \"a \\\" /* b */\"\ngain 2" },
+  { "id": "a block comment after an escaped backslash", "text": "text \"a \\\\\" /* n */\ngain 2", "blanked": "text \"a \\\\\"        \ngain 2" },
+  { "id": "a text that ends in a backslash does not reach the next line", "text": "text \"a \\\ngain 2 /* n */ x", "blanked": "text \"a \\\ngain 2         x" },
+  { "id": "one quote inside a block comment", "text": "gain 2 /* the 5\" cone */ x\ntext \"a\" /* n */", "blanked": "gain 2                   x\ntext \"a\"        " }
+ ],
+ "statements": [
+  { "id": "a } in a text", "line": "text \"a } b\"; gain 2", "version": 4, "statements": [["text \"a } b\"",0],["gain 2",14]] },
+  { "id": "a text with an escaped quote, then a path that is not closed", "line": "text \"a \\\" b\"; file \"C:\\kits\\\"", "version": 4, "statements": [["text \"a \\\" b\"",0],["file \"C:\\kits\\\"",15]] },
+  { "id": "a path that is not closed takes the rest of its line", "line": "file \"C:\\kits\\\"; gain 2", "version": 4, "statements": [["file \"C:\\kits\\\"; gain 2",0]] },
+  { "id": "an escaped quote before a ;", "line": "text \"a \\\"; b\"; gain 2", "version": 4, "statements": [["text \"a \\\"; b\"",0],["gain 2",16]] }
+ ],
+ "languages": [
+  { "id": "a declaration: its text ends at the next quote, the comment behind it goes", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nlet name = \"a\\\" /* why */\n\nsynth lead {\n  gain 2\n}\n", "note": [3], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nlet name = \"a\\\"          \n\nsynth lead {\n  gain 2\n}\n" },
+  { "id": "a helper over several lines", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nhelper h(x) = (\n  x |> named(\"a\\\") /* ( */\n)\n\nsynth lead {\n  gain 2\n}\n", "note": [3,4,5], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nhelper h(x) = (\n  x |> named(\"a\\\")        \n)\n\nsynth lead {\n  gain 2\n}\n" },
+  { "id": "a declaration that goes on with |>, and ends at the line after it", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nlet a = b\n  |> named(\"a\\\") /* one */\ntext \"a \\\" /* b */\"\n", "note": [3,4], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nlet a = b\n  |> named(\"a\\\")          \ntext \"a \\\" /* b */\"\n" },
+  { "id": "the notes of a midi-clip over several lines, and the setting after them", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip c {\n  notes foo(\"a\\\") /* x */\n\n  # more\n    |> bar(\"b\\\") /* y */\n  text \"a \\\" /* b */\"\n}\n", "note": [4,7], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip c {\n  notes foo(\"a\\\")        \n\n  # more\n    |> bar(\"b\\\")        \n  text \"a \\\" /* b */\"\n}\n" },
+  { "id": "notes in brackets run to the closing brace of the clip", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip c {\n  notes foo(\n    \"a\\\" /* x */\n  )\n}\nspeech v { text \"a \\\" /* b */\" }\n", "note": [4,5,6], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip c {\n  notes foo(\n    \"a\\\"        \n  )\n}\nspeech v { text \"a \\\" /* b */\" }\n" },
+  { "id": "a text of a block keeps the comment signs inside it", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nspeech v {\n  text \"a \\\" /* b */\"\n  gain 2 /* n */\n}\n", "note": [], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nspeech v {\n  text \"a \\\" /* b */\"\n  gain 2        \n}\n" },
+  { "id": "the word let at the first column of a block is a setting", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nspeech v {\nlet \"a \\\" /* b */\"\n}\n", "note": [], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nspeech v {\nlet \"a \\\" /* b */\"\n}\n" },
+  { "id": "notes in another block than a midi-clip is a setting", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nspeech v {\n  notes foo(\"a \\\" /* b */\")\n}\n", "note": [], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nspeech v {\n  notes foo(\"a \\\" /* b */\")\n}\n" },
+  { "id": "a midi-clip on one line is cut by the song language: the escaped quote keeps the text open, the line is no block", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip a { notes pick(\"x\\\") |> up(2) }  # c /* d */\n\nsynth lead {\n  gain 2 /* n */\n}\n", "note": [], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip a { notes pick(\"x\\\") |> up(2) }  # c /* d */\n\nsynth lead {\n  gain 2        \n}\n" },
+  { "id": "a midi-clip on one line: the comment behind it starts where the song language says", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip a { notes pick(\"a\\\"b\") /* x */ }  # \"c /* d */\nspeech v { text \"a \\\" /* b */\" }\n", "note": [], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip a { notes pick(\"a\\\"b\")         }  # \"c /* d */\nspeech v { text \"a \\\" /* b */\" }\n" },
+  { "id": "a type with a letter outside ASCII in its name is still a declaration (the name is refused later)", "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\ntype naïf = \"a\\\" /* why */\n\nsynth lead {\n  gain 2\n}\n", "note": [3], "blanked": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\ntype naïf = \"a\\\"          \n\nsynth lead {\n  gain 2\n}\n" }
+ ],
+ "values": [
+  { "written": "\"a \\\" b\"", "value": "a \" b" },
+  { "written": "\"a\\\\\"", "value": "a\\" },
+  { "written": "\"a\\nb\"", "value": "a\nb" },
+  { "written": "\"C:\\\\kits\\\\\"", "value": "C:\\kits\\" },
+  { "written": "\"C:\\kits\\kick.wav\"", "value": "C:kitskick.wav" },
+  { "written": "\"C:\\kits\\\"", "value": "\"C:\\kits\\\"" },
+  { "written": "plain", "value": "plain" }
+ ],
+ "versions": [
+  { "id": "a block comment sign inside a text after an escaped quote: blanked before ample 4, kept from ample 4", "text": "speech v { text \"a \\\" /* b */\" }\n", "old": "speech v { text \"a \\\"        \" }\n", "new": "speech v { text \"a \\\" /* b */\" }\n" },
+  { "id": "the same over several lines", "text": "speech v {\n  text \"a \\\" /* b */\"\n}\n", "old": "speech v {\n  text \"a \\\"        \"\n}\n", "new": "speech v {\n  text \"a \\\" /* b */\"\n}\n" },
+  { "id": "a text that ends in an escaped backslash, a block comment behind it: the same in every version", "text": "speech w {\n  text \"end\\\\\" /* c */\n}\n", "old": "speech w {\n  text \"end\\\\\"        \n}\n", "new": "speech w {\n  text \"end\\\\\"        \n}\n" },
+  { "id": "an escaped quote and then a real text with a comment sign: before ample 4 the second text was code", "text": "speech w {\n  text \"a\\\"\" /* c */ \"/* d */\"\n}\n", "old": "speech w {\n  text \"a\\\"\" /* c */ \"       \"\n}\n", "new": "speech w {\n  text \"a\\\"\"         \"/* d */\"\n}\n" }
+ ],
+ "lines": [
+  { "id": "an escaped quote, a second text, a comment", "text": "file \"a\\\"\" # note", "old": "file \"a\\\"\" # note", "new": "file \"a\\\"\"" },
+  { "id": "a text that ends in an escaped backslash", "text": "text \"a\\\\\" # c", "old": "text \"a\\\\\"", "new": "text \"a\\\\\"" },
+  { "id": "a comment sign inside a text after an escaped quote", "text": "text \"a \\\" # b\" # c", "old": "text \"a \\\"", "new": "text \"a \\\" # b\"" }
+ ]
+}

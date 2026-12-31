@@ -62,7 +62,9 @@ function regionsOf(files, gainQ15, tune, envelope) {
       const lo = idxs[0] === 0 ? 0 : Math.trunc((idxs[0] * 32769 + n - 1) / n);
       const hi = idxs[idxs.length - 1] === n - 1 ? ONE : Math.trunc(((idxs[idxs.length - 1] + 1) * 32769 + n - 1) / n) - 1;
       const key = root ?? -1;
-      regions.push({ name: p.name, root: key, velLo: lo, velHi: hi, tune, gainQ15, sequence: p.rr, samples: p.file.samples, envelope: isRelease ? null : envelope, isRelease });
+      const headroom = p.file.headroom ?? 0;   // how many times a loud drum voice was halved to fit (voiceSound)
+      regions.push({ name: p.name, root: key, velLo: lo, velHi: hi, tune, gainQ15: gainQ15 * (1 << headroom), wide: headroom > 0,
+        sequence: p.rr, samples: p.file.samples, envelope: isRelease ? null : envelope, isRelease });
     }
   }
   return regions;
@@ -102,8 +104,8 @@ function setOfRegions(folder, regions, names, stereo, chokeFadeMs = null) {
   };
 }
 
-/** A set made in memory (the voices of a kit): sounds is a Map of name to 16-bit samples. */
-export const voiceSet = (name, sounds, gainQ15) => makeSet(name, [...sounds].map(([n, samples]) => ({ name: n, samples })), gainQ15, 0, null, false);
+/** A set made in memory (the voices of a kit): sounds is a Map of name to 16-bit samples, or to { samples, headroom } as voiceSound gives them. */
+export const voiceSet = (name, sounds, gainQ15) => makeSet(name, [...sounds].map(([n, s]) => ({ name: n, samples: s.samples ?? s, headroom: s.headroom ?? 0 })), gainQ15, 0, null, false);
 
 /** SampleSet.ReadSettings: gain (dB), tune (semitones), envelope of a set.json; the pack gain when the folder has none. */
 export function readSettings(text, folder, sampleRate) {

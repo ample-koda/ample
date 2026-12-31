@@ -66,6 +66,19 @@ public sealed record Part(int At, int Length, string Name)
 /// <param name="Line">0-based line index.</param>
 public sealed record Parameter(string Name, string Value, int Line)
 {
+    private readonly string value = Value;
+
+    /// <summary>Gets the raw value text. A copy with another value forgets <see cref="Before"/>, which belongs to the value it stood for.</summary>
+    public string Value
+    {
+        get => value;
+        init
+        {
+            if (value != this.value) Before = null;
+            this.value = value;
+        }
+    }
+
     /// <summary>Gets the last source line of a parameter that spans several lines.</summary>
     public int EndLine { get; init; } = Line;
 
@@ -83,6 +96,18 @@ public sealed record Parameter(string Name, string Value, int Line)
 
     /// <summary>Gets the value as the song writes it when the parser took its quotes off (ample 2: quotes around a value are not part of it), or null.</summary>
     public string? Written { get; init; }
+
+    /// <summary>Gets the notes before a note over a bar line became tied pieces (<see cref="OverBarNotes"/>), one text on one line; null when there is none.</summary>
+    public string? Untied { get; init; }
+
+    /// <summary>
+    /// Gets the value as the song wrote it, when a step for an older song wrote out what it plays (<see cref="KitDefaults"/>), or null. The value changes and the sound does not, so the
+    /// identity of a take keeps this text. In a copy it is set after the value.
+    /// </summary>
+    public string? Before { get; init; }
+
+    /// <summary>Gets the value as the identity of a take has it: <see cref="Before"/> when set, else <see cref="Value"/>.</summary>
+    public string Identity => Before ?? Value;
 
     /// <summary>Gets the text of the value in the song: <see cref="Written"/> when set, else <see cref="Value"/>.</summary>
     public string Source => Written ?? Value;
@@ -129,8 +154,20 @@ public sealed class BlockNode
     /// <summary>Gets or sets the bars of what a midi-clip or a drums block without a length holds, when that is more than 8 (<see cref="OpenLength"/>); null otherwise.</summary>
     public int? ContentBars { get; set; }
 
+    /// <summary>
+    /// Gets or sets the formula of <c>notes</c> as it was written, when a build put the notes it makes in its place (<see cref="ParseOptions.ApplyNoteFlow"/>); null otherwise. It says which
+    /// clips the notes come from (<see cref="NoteGaps"/>).
+    /// </summary>
+    public string? NotesFormula { get; set; }
+
     /// <summary>Gets or sets the ample version of the module or component file the block was written in (its own <c>ample N</c> line; none: 1); null: the song's version.</summary>
     public int? AmpleVersion { get; set; }
+
+    /// <summary>
+    /// Gets or sets the block as its text has it, when it was carried to the current version and that changed it (<see cref="AmpleVersions.ForBuild"/>);
+    /// null: this is the block of the text. A value that comes later is read with it (<see cref="SoundWords.With"/>).
+    /// </summary>
+    public BlockNode? AsWritten { get; set; }
 
     /// <summary>Gets or sets the block type (first header word).</summary>
     public string Type { get; set; } = string.Empty;
@@ -208,6 +245,8 @@ public sealed class BlockNode
         AutoBars = AutoBars,
         ContentBars = ContentBars,
         AmpleVersion = AmpleVersion,
+        NotesFormula = NotesFormula,
+        AsWritten = AsWritten,
         Type = Type,
         Name = Name,
         RawName = RawName,

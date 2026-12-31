@@ -1,6 +1,7 @@
 // How a midi-clip, a MIDI file and a sequencer channel open in AMPLE Jam, the only piano roll. The Jam view memory (window place, zoom, scroll) lives in the browser's storage per
 // project and song (the same per-project, per-song scope as the block groups in store.js), keyed by block id. @ample:pianoroll-lite
 
+import { hiddenBars } from '../lib/clip-window.mjs';
 import { helperBarsInMeter } from '../lib/helper-bars.mjs';
 import { frame } from './phone-frame.js';
 import { S, applyText, edit, flat, readOnly, songClock } from './store.js';
@@ -9,6 +10,7 @@ import { api } from './api.js';
 import { ask, showMenu, toast } from './ui.js';
 import { readViews, writeViews } from '../lib/lite-flow.mjs';
 import { exactNoteSteps } from '../lib/sound-words.mjs';
+import { gapBarList } from '../lib/played-notes.mjs';
 import { editables, evaluate, isExpression } from '../lib/note-pipeline.mjs';
 import { assertionsForSong, helpersOfText } from './song-helpers.js';
 import { barBeats } from '../lib/meter.mjs';
@@ -61,10 +63,13 @@ const helperBarsOf = (node) => helperBarsInMeter(node.params, blockVersion(node,
 export function pipelineSources() {
   // a clip written with a melody or chords (no notes) is read by the server, with the renderer's own code (ClipShorthand): never as an empty clip here
   const shorthand = (n) => n.params.notes === undefined && Boolean(String(n.params.melody ?? '').trim() || String(n.params.chords ?? '').trim());
-  return Object.fromEntries(flat().nodes.filter((n) => n.tpl === 'midi-clip').map((n) => [n.id, shorthand(n) ? { needsServer: true }
+  // a clip gives no notes in a gap between its clips (GapNotes): the server reads such a clip too, with the build's own code
+  // and none of the bars it hides at its start (ClipWindow)
+  const gap = (n) => gapBarList(n, songVersion(S.doc?.project)).length > 0 || hiddenBars(n.params) > 0;
+  return Object.fromEntries(flat().nodes.filter((n) => n.tpl === 'midi-clip').map((n) => [n.id, shorthand(n) || gap(n) ? { needsServer: true }
     : isExpression(n.params.notes ?? '')
       ? { notes: n.params.notes ?? '', streams: streamsOf(n), helperBars: helperBarsOf(n), exactSteps: exactNoteSteps(n.params, blockVersion(n, songVersion(S.doc?.project))) }
-      : (n.params.notes ?? '')]));
+      : (n.untied && n.untied.of === n.params.notes ? n.untied.notes : n.params.notes ?? '')]));
 }
 export const masterSeedOfSong = () => { try { return BigInt(String(S.doc?.project?.masterSeed ?? '0').replace(/\D/g, '') || '0'); } catch { return 0n; } };
 
@@ -131,7 +136,8 @@ export async function openRoll(blockId, options = {}) {
 /** A clip with notes and a melody or chords line beside them: the engine plays the line, so the notes cannot be edited before it is gone. */
 const writtenBeside = (node) => node.params.melody !== undefined || node.params.chords !== undefined;
 
-const clipNotes = (block) => api.post('/api/midi/clip-notes', { path: S.path, block });
+// whole: with the bars that the clip hides at its start, for notes that are written beside the word that hides them
+const clipNotes = (block, whole = false) => api.post('/api/midi/clip-notes', { path: S.path, block, ...(whole ? { whole } : {}) });
 
 // the notes of a melody or chords line, fixed, with the way to write them out
 async function openWrittenRoll(node, line, options) {
@@ -156,7 +162,7 @@ export async function writeOut(blockId, options = {}) {
   if (!node) return null;
   if (readOnly() || node.flags?.includes('lock')) { toast('This song is read-only.'); return null; }
   let data;
-  try { data = await clipNotes(blockId); } catch (error) { toast(error.message); return null; }
+  try { data = await clipNotes(blockId, true); } catch (error) { toast(error.message); return null; }
   const lines = ['chords', 'melody'].filter((name) => node.params[name] !== undefined);
   const ops = [{ type: 'setParameter', block: blockId, name: 'notes', value: `"${data.text}"` }, ...lines.map((name) => ({ type: 'removeParameter', block: blockId, name }))];
   if (!await edit(ops)) return null;
@@ -168,7 +174,7 @@ export async function writeOut(blockId, options = {}) {
 async function writeOutRoll(node, options) {
   if (readOnly()) { toast('This song is read-only.'); return null; }
   let data;
-  try { data = await clipNotes(node.id); } catch (error) { toast(error.message); return null; }
+  try { data = await clipNotes(node.id, true); } catch (error) { toast(error.message); return null; }
   const what = node.params.chords ? 'chords' : 'melody';
   const choice = await ask('Write the clip as notes?', `${node.title} is written with ${what}. The roll edits notes, so the clip is written out as ${data.count} notes (${data.bars} bars) and the ${what} line is removed. This is one edit: Undo brings the ${what} back.`, [
     { label: 'Cancel', value: false }, { label: `Write ${data.count} notes and open the roll`, value: true, primary: true },

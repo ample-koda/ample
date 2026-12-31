@@ -46,8 +46,8 @@ public sealed class JamLanesView : FrameworkElement
         System.Windows.Automation.AutomationProperties.SetName(this, "Lanes under the piano roll: arrangement, sound and automation");
     }
 
-    /// <summary>Raised when a part was dragged to another place or length: the block, the part, the first bar and the length.</summary>
-    public event Action<string, int, int, int>? PartChanged;
+    /// <summary>Raised when a part was dragged to another place or length: the block, the part, the first bar, the length and whether it was moved (else an edge was dragged).</summary>
+    public event Action<string, int, int, int, bool>? PartChanged;
 
     /// <summary>Raised when an automation lane is clicked: the block and the parameter.</summary>
     public event Action<string, string>? LaneOpened;
@@ -240,7 +240,7 @@ public sealed class JamLanesView : FrameworkElement
         drag = null;
         ReleaseMouseCapture();
         Part now = parts[d.Index];
-        if (block is not null && (now.At != d.Origin.At || now.Length != d.Origin.Length)) PartChanged?.Invoke(block, d.Index, now.At, now.Length);
+        if (block is not null && (now.At != d.Origin.At || now.Length != d.Origin.Length)) PartChanged?.Invoke(block, d.Index, now.At, now.Length, !d.Edge);
     }
 
     private static T Frozen<T>(T freezable)

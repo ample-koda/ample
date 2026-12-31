@@ -12,7 +12,8 @@ public sealed record ControlRef(string Block, string Output, string Parameter, i
 
 /// <summary>
 /// The value of a parameter written with controls, for example <c>600 + 3000 * traffic.level</c> (the cutoff is 600 Hz when no car passes and up to 3600 Hz while one does).
-/// Numbers, units, <c>+ - *</c>, brackets and <c>block.output</c>. Everything is integer fixed point with three decimals, so the result is the same on every machine;
+/// Numbers, units, <c>+ - *</c>, brackets and <c>block.output</c> (<c>"my curve".level</c> for a name that needs quotes).
+/// Everything is integer fixed point with three decimals, so the result is the same on every machine;
 /// a general control is a fraction from 0 to 1 (so <c>3000 * level</c> is 0 to 3000), a typed control is a value in its own unit.
 /// </summary>
 public sealed partial class ControlExpression
@@ -55,6 +56,16 @@ public sealed partial class ControlExpression
         string t = text.Trim();
         if (t.Length == 0 || FunctionStart().IsMatch(t)) return false;
         return ReferenceToken().IsMatch(t);
+    }
+
+    /// <summary>The value without the quotes around it; the quote of a name at its start (<c>"my curve".level * 2</c>) stays.</summary>
+    /// <param name="value">The value as written.</param>
+    /// <returns>The text to read.</returns>
+    public static string Bare(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string t = value.Trim();
+        return QuotedName().IsMatch(t) ? t : t.Trim('"').Trim();
     }
 
     /// <summary>Reads an expression.</summary>
@@ -108,8 +119,11 @@ public sealed partial class ControlExpression
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_-]*\\s*\\(", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex FunctionStart();
 
-    [GeneratedRegex("(?<![\\w.])[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*\\.[A-Za-z_][A-Za-z0-9_]*(?![\\w(])", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex ReferenceToken();
+    [GeneratedRegex("(?<![\\w.])[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*\\.[A-Za-z_][A-Za-z0-9_]*(?![\\w(])|\"\\.[A-Za-z_][A-Za-z0-9_]*(?![\\w(])", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex ReferenceToken();   // the closing quote of a name counts, so a value whose first quote was taken off is still seen
+
+    [GeneratedRegex("^\"[^\"]*\"\\.[A-Za-z_]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex QuotedName();
 
     private sealed class Parser(string text)
     {
@@ -198,7 +212,7 @@ public sealed partial class ControlExpression
             }
 
             if (char.IsDigit(c)) return ParseNumber();
-            if (char.IsLetter(c) || c == '_') return ParseReference();
+            if (char.IsLetter(c) || c is '_' or '"') return ParseReference();
             throw new FormatException($"unexpected \"{c}\"");
         }
 
@@ -261,6 +275,15 @@ public sealed partial class ControlExpression
         private string Identifier()
         {
             int start = Position;
+            if (text[start] == '"')
+            {
+                // quotes-ok: a name in a formula ends at the next quote, as in the note language
+                int close = text.IndexOf('"', start + 1);
+                if (close < 0) throw new FormatException("a name in quotes is not closed");
+                Position = close + 1;
+                return Language.Parser.Unquote(text[start..Position]);
+            }
+
             while (Position < text.Length && (char.IsLetterOrDigit(text[Position]) || text[Position] == '_' || (text[Position] == '-' && Position + 1 < text.Length && char.IsLetterOrDigit(text[Position + 1]) && Position > start))) Position++;
             return text[start..Position];
         }

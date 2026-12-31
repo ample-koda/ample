@@ -300,7 +300,7 @@ public sealed class MigrationSoundWindow : Window
     private readonly HashSet<string> ticked = new(StringComparer.Ordinal);
     private readonly TextBox fromBox = new() { Text = "1", Width = 52, Margin = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBox toBox = new() { Width = 52, Margin = new Thickness(6, 0, 14, 0), VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly TextBlock status = new() { Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private readonly StackPanel analysisPanel = new() { Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
     private readonly Button play = new() { Content = "Play old, then new", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0) };
     private readonly Button analyse = new() { Content = "Full analysis", Padding = new Thickness(12, 4, 12, 4) };

@@ -2,6 +2,7 @@
 // `timeline { }` block. The twin of src/Ample.Language/SongTimeline.cs and of the reading part of CompositionLine.cs; the shared cases are
 // spec-tests/song-clock/cases.json. An entry is { kind: 'tempo' | 'meter', bar, beat: { numerator, denominator }, tempo: ten thousandths, over, top, bottom,
 // line, column, length } with line and column from 0.
+import { escapes } from './quotes.mjs';
 import { rational } from './tracker/model/rational.mjs';
 
 export const LAST_BAR = 65536;
@@ -160,7 +161,7 @@ export function checkEntries(read, project, problems = []) {
 const withoutComment = (line) => {
   let quoted = false;
   for (let i = 0; i < line.length; i++) {
-    if (line[i] === '\\' && quoted) i++;
+    if (escapes(line, i, quoted)) i++;
     else if (line[i] === '"') quoted = !quoted;
     else if (line[i] === '#' && !quoted) return line.slice(0, i);
   }

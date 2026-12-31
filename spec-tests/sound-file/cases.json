@@ -1,0 +1,21 @@
+{
+ "about": "A WAV file at the rate of a song (SoundFileReader and web/lib/sound-file.mjs): the SHA-256 of the 32-bit floats of every channel. Sample i of channel c is ((i * (c ? 193 : 97)) % 4001 - 2000) / 4096; kind 33 is a 32-bit float. loop: the first frame, the frame after the last and the crossfade of the part that repeats, in frames of the song.",
+ "rows": [
+  {"rate":48000,"song":44100,"channels":2,"kind":33,"frames":9000,"extensible":false,"length":8268,"sha256":["d923df4d0801dd70ad2271e4575ed4d3327b088d2d794bb58e5bdff1bfba2829","1d98848750307a89863a6f4ca9e07a5db780ad0a151cb18c497199059c973170"]},
+  {"rate":48000,"song":44100,"channels":2,"kind":16,"frames":9000,"extensible":false,"length":8268,"sha256":["d923df4d0801dd70ad2271e4575ed4d3327b088d2d794bb58e5bdff1bfba2829","1d98848750307a89863a6f4ca9e07a5db780ad0a151cb18c497199059c973170"]},
+  {"rate":44100,"song":22050,"channels":2,"kind":16,"frames":9000,"extensible":false,"length":4500,"sha256":["0e7d2c92784beca007bab67d76dc11cd48ee492dd1df0c0816d7325712f14245","7596f70eeabdf266159bd054226c04ed99012609ab6d8473638acfda6bbf2dd6"]},
+  {"rate":48000,"song":22050,"channels":1,"kind":24,"frames":9000,"extensible":false,"length":4134,"sha256":["bac0a64a92caa8e2de0d58de366d06e29b5f8edaed814de5138b5877afd6dde5"]},
+  {"rate":96000,"song":44100,"channels":2,"kind":24,"frames":9000,"extensible":false,"length":4134,"sha256":["bac0a64a92caa8e2de0d58de366d06e29b5f8edaed814de5138b5877afd6dde5","0fa5e60eb0940b6dc7236e824cf7eb29b357bcc8a94c2e1596722a7cb9f41659"]},
+  {"rate":22050,"song":44100,"channels":1,"kind":8,"frames":9000,"extensible":false,"length":18000,"sha256":["8a9a251277c612d568ede463dfcea711990b8c34c6b4a13277de14317b4a6400"]},
+  {"rate":44100,"song":44100,"channels":2,"kind":24,"frames":900,"extensible":false,"length":900,"sha256":["d6a99ecda4b6e6fa44db861187b4cc914dafdf7532034f9bfc9faf61f9e55208","93e4c686115fcc55715ab43d3984751bd22e3383d6a534009a79ba9d353db6b4"]},
+  {"rate":44101,"song":44100,"channels":1,"kind":32,"frames":5000,"extensible":false,"length":4999,"sha256":["4839d2df7ab8e4f0d0a6165524a7e2f3cc1023a3b0b7e05ff51b13a833928841"]},
+  {"rate":48000,"song":44100,"channels":2,"kind":24,"frames":9000,"extensible":true,"length":8268,"sha256":["d923df4d0801dd70ad2271e4575ed4d3327b088d2d794bb58e5bdff1bfba2829","1d98848750307a89863a6f4ca9e07a5db780ad0a151cb18c497199059c973170"]},
+  {"rate":48000,"song":44100,"channels":1,"kind":16,"frames":1,"extensible":false,"length":1,"sha256":["88fb4a59e57022c53b1b6cd50fc6794d515bff3a4ccfc7d4fd2980f1fd81fb9c"]},
+  {"rate":48000,"song":44100,"channels":2,"kind":16,"frames":9000,"extensible":false,"loop":[0,8268,0],"length":8268,"sha256":["6ac4ec51a58bb9497b0dec22bd11a0f85eeec73202c3b57e1e753393e8f683f5","87bbcb1a3d00a0518eb422e025e080736b4549735358b1f196d1462090643b20"]},
+  {"rate":48000,"song":44100,"channels":1,"kind":24,"frames":9000,"extensible":false,"loop":[1500,6001,0],"length":8268,"sha256":["60b8a8a70cede333c924e4a0a216913edebd8c4d973b940ec6271ed0e3be3aaf"]},
+  {"rate":48000,"song":22050,"channels":1,"kind":33,"frames":9001,"extensible":false,"loop":[0,4134,0],"length":4134,"sha256":["ae2da5f301dc2cd207c396ffc71dd9ae93274d893fdcc090988a526fa1a83f8a"]},
+  {"rate":22050,"song":44100,"channels":1,"kind":16,"frames":9000,"extensible":false,"loop":[100,131,0],"length":18000,"sha256":["7c9b982b1368421813324250a0d6c7f9fede99016de83d04619938a2e3ff34ff"]},
+  {"rate":48000,"song":44100,"channels":1,"kind":16,"frames":9000,"extensible":false,"loop":[0,8268,20],"length":8268,"sha256":["96a9d42cb7119bfa05984607c9af1c45fe0f3a8d11927eae78b2577f955d333a"]},
+  {"rate":48000,"song":44100,"channels":1,"kind":16,"frames":9000,"extensible":false,"loop":[8200,8268,34],"length":8268,"sha256":["2c0a201a4e2fe7288d8c5ab43a81c255e95d80f4775f2e6d67a0b16d6c7b083f"]}
+ ]
+}

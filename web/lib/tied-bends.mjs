@@ -14,13 +14,14 @@ const word = (text) => String(text ?? '').replace(/\s#.*$/, '').trim().replace(/
 /** Whether a block joins the bend of tied pieces, and has every bend on its note. Its params went through the steps of its version (ample-steps.mjs), so an older block already carries the word. */
 export const joinsBends = (params) => word(params?.bends) !== BENDS_LEGACY;
 
-const isExpression = (text) => /^([A-Za-z(]|__c_)/.test(text);
+const isExpression = (text) => /^([A-Za-z(]|__c_|[^"]*"\.[A-Za-z_])/.test(text);
 
 /** TiedBends.MayHave without the song: false only for notes in the text without a tied bend. */
 export function mayHaveTiedBend(type, params) {
   // a note with a bend and a tie: ;tie=, or the ninth field of a note with a channel
   const both = (text) => text.split(/[\s"]+/).some((n) => n.includes('bend=') && (n.includes('tie=') || n.split(';')[0].split(':').length >= 9));
-  if (type === 'sequencer') { const rows = String(params?.sequence ?? ''); return rows.trim() === '' || both(rows) || (rows.includes('bend') && rows.includes('|>')); }
+  // a row that begins with = makes its notes, and cuts and ties them at a bar line, also without a step
+  if (type === 'sequencer') { const rows = String(params?.sequence ?? ''); return rows.trim() === '' || both(rows) || (rows.includes('bend') && /\s=/.test(rows)); }
   if (type !== 'midi-clip') return false;
   if (params?.file !== undefined || params?.['notes-file'] !== undefined) return true;
   const notes = word(params?.notes);

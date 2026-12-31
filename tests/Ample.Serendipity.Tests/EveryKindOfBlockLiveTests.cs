@@ -1,6 +1,7 @@
 using System.IO;
 using Ample.Language;
 using Ample.Serendipity.Playback;
+using Ample.Storage.Projects;
 
 namespace Ample.Serendipity.Tests;
 
@@ -164,7 +165,7 @@ public sealed class EveryKindOfBlockLiveTests : IAsyncLifetime
     public Task DisposeAsync()
     {
         session?.Dispose();
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        TestFolders.DeleteWhenFree(folder);
         return Task.CompletedTask;
     }
 
@@ -201,7 +202,17 @@ public sealed class EveryKindOfBlockLiveTests : IAsyncLifetime
     {
         string Song = peq switch { "as it is" => EveryKindOfBlockLiveTests.Song, "linear phase" => Linear(string.Empty), _ => Linear("follow-curves on") };
         string path = session!.FirstSong;
-        AmpleDocument parsed = session.Parse(Song);
+        if (peq == "linear phase that moves")
+        {
+            // every sample is compared with the build, and the test reads faster than a worker makes the filters: one that is late is waited for
+            string file = Path.Combine(session.ProjectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
+            ProjectManifest project = ProjectFile.Load(file);
+            File.WriteAllText(file, ProjectFile.Serialize(project with { Settings = project.Settings with { LiveNotReady = ProjectLiveNotReady.Wait } }));
+            Assert.Equal(ProjectLiveNotReady.Wait, FuseChainHost.NotReadyOf(session.ProjectRoot));
+        }
+
+        // as the program reads it for play: an older song is carried to the version of now, as its build is. Read as written, its blocks get the new sounds
+        AmpleDocument parsed = ((IFuseProject)session).ParseForPlay(Song);
         int rate = FuseChainHost.ChainRate(parsed);
         (WaveSource? sound, string message) = await session.BuildBlockAsync(path, Song, "final");
         Assert.True(sound is not null, message);

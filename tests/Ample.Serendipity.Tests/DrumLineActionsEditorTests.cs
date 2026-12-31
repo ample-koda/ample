@@ -29,7 +29,7 @@ public sealed class DrumLineActionsEditorTests
     private static (CodeEditor Editor, Window Window) Editor(string text)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec)), FoldWideNotes = false };
+        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions()), FoldWideNotes = false };
         Window win = new() { Width = 900, Height = 400, Content = editor };
         win.Show();
         editor.Text = text;

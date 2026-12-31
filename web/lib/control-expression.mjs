@@ -1,12 +1,13 @@
 // The value of a parameter written with controls (`cutoff 600 + 3000 * traffic.level`), as the server reads it (ControlExpression.cs in Ample.Language): numbers with up to three
 // decimals and a unit, + - *, brackets, and block.output. Everything is integer fixed point with three decimals (1000 is 1), so the preview gives the same numbers as the build:
 // a general control is 0 to 1000, a typed control its value in its unit times 1000. Pure, tested in node (web/lib/test/control-expression.test.mjs).
+import { unquoteLiteral } from './string-literal.mjs';
 
 /** The units that may follow a number (ControlTypes.Units). */
 export const EXPRESSION_UNITS = new Set(['Hz', 'dB', 'ms', 's', '%', 'st', 'cents', 'oct', 'deg', 'bars', 'dBFS']);
 
 const FUNCTION_START = /^[A-Za-z_][A-Za-z0-9_-]*\s*\(/;
-const REFERENCE_TOKEN = /(?<![\w.])[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*\.[A-Za-z_][A-Za-z0-9_]*(?![\w(])/;
+const REFERENCE_TOKEN = /(?<![\w.])[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*\.[A-Za-z_][A-Za-z0-9_]*(?![\w(])|"\.[A-Za-z_][A-Za-z0-9_]*(?![\w(])/;   // or the closing quote of "my curve".level
 const isDigit = (c) => c >= '0' && c <= '9';
 const isLetter = (c) => /\p{L}/u.test(c);
 const isLetterOrDigit = (c) => /[\p{L}\p{Nd}]/u.test(c);
@@ -16,6 +17,12 @@ const isSpace = (c) => /\s/.test(c);
 export function looksLikeExpression(text) {
   const t = String(text ?? '').trim();
   return t.length > 0 && !FUNCTION_START.test(t) && REFERENCE_TOKEN.test(t);
+}
+
+/** The value without the quotes around it; the quote of a name at its start (`"my curve".level * 2`) stays. Twin of ControlExpression.Bare. */
+export function bareExpression(value) {
+  const text = String(value ?? '').trim();
+  return /^"[^"]*"\.[A-Za-z_]/.test(text) ? text : text.replace(/^"+|"+$/g, '').trim();
 }
 
 /** Rounds a fixed-point value to a whole number, half away from zero (ControlExpression.ToInt). */
@@ -62,7 +69,7 @@ class Parser {
       return inner;
     }
     if (isDigit(c)) return this.parseNumber();
-    if (isLetter(c) || c === '_') return this.parseReference();
+    if (isLetter(c) || c === '_' || c === '"') return this.parseReference();
     throw new SyntaxError(`unexpected "${c}"`);
   }
 
@@ -93,6 +100,13 @@ class Parser {
 
   identifier() {
     const text = this.text, start = this.position;
+    if (text[start] === '"') {
+      // quotes-ok: a name in a formula ends at the next quote, as in the note language
+      const close = text.indexOf('"', start + 1);
+      if (close < 0) throw new SyntaxError('a name in quotes is not closed');
+      this.position = close + 1;
+      return unquoteLiteral(text.slice(start, close + 1));
+    }
     while (this.position < text.length && (isLetterOrDigit(text[this.position]) || text[this.position] === '_'
       || (text[this.position] === '-' && this.position + 1 < text.length && isLetterOrDigit(text[this.position + 1]) && this.position > start))) this.position++;
     return text.slice(start, this.position);

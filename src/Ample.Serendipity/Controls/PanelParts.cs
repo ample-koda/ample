@@ -31,10 +31,11 @@ public sealed class SectionHead : StackPanel
         TextBlock name = NeonParts.Label(title, "Text", 12, bold: true);
         DockPanel.SetDock(name, Dock.Left);
         DockPanel.SetDock(acts, Dock.Right);
+        NeonParts.OnLines(name);   // a long name takes a second line; the acts keep their place
         Rectangle line = new() { Height = 1, Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         line.SetResourceReference(Shape.FillProperty, "Line");
+        row.Children.Add(acts);   // first, so it has its width before the name
         row.Children.Add(name);
-        row.Children.Add(acts);
         row.Children.Add(line);
         Children.Add(row);
         AutomationProperties.SetHeadingLevel(name, AutomationHeadingLevel.Level2);
@@ -100,6 +101,38 @@ public sealed class FieldRow : DockPanel
 
         if (AutomationProperties.GetName(control).Length == 0) AutomationProperties.SetName(control, label);
         Children.Add(control);
+    }
+}
+
+/// <summary>Fields that belong together, beside each other while there is room. What begins a line stands in the column of labels, so all lines have one left edge.</summary>
+public sealed class FieldLine : WrapPanel
+{
+    /// <inheritdoc/>
+    protected override Size MeasureOverride(Size constraint)
+    {
+        double at = 0;
+        foreach (FieldRow field in InternalChildren.OfType<FieldRow>())
+        {
+            Give(field, 0);
+            field.Measure(constraint);
+            if (at == 0 || at + field.DesiredSize.Width > constraint.Width)
+            {
+                at = 0;
+                Give(field, FieldRow.LabelWidth);
+                field.Measure(constraint);
+            }
+
+            at += field.DesiredSize.Width;
+        }
+
+        return base.MeasureOverride(constraint);
+
+        // the row is told too: it is measured here and now, else its label asks for a new layout after this one, and that never ends
+        static void Give(FieldRow field, double width)
+        {
+            ((TextBlock)field.Children[0]).MinWidth = width;
+            field.InvalidateMeasure();
+        }
     }
 }
 
@@ -223,6 +256,23 @@ public sealed class SegmentedChoice : UniformGrid
 
         SelectedIndex = selected;
         PreviewKeyDown += Moved;
+    }
+
+    /// <summary>Side by side while every word fits, else one under the other: a choice is never cut off.</summary>
+    /// <inheritdoc/>
+    protected override Size MeasureOverride(Size constraint)
+    {
+        double widest = 0;
+        foreach (RadioButton button in buttons)
+        {
+            button.Measure(new Size(double.PositiveInfinity, constraint.Height));
+            widest = Math.Max(widest, button.DesiredSize.Width);
+        }
+
+        (int rows, int across) = widest * buttons.Count <= constraint.Width ? (1, buttons.Count) : (buttons.Count, 1);
+        if (Rows != rows) Rows = rows;
+        if (Columns != across) Columns = across;
+        return base.MeasureOverride(constraint);
     }
 
     /// <summary>Raised when the person chose another one.</summary>
@@ -404,7 +454,7 @@ public enum MessageKind
 public sealed class InlineMessage : DockPanel
 {
     private readonly TextBlock sign = NeonParts.Label(string.Empty, "Muted", 12, bold: true);
-    private readonly TextBlock words = NeonParts.Label(string.Empty, "Text", 12);
+    private readonly PathTextBlock words = NeonParts.PathLabel(string.Empty, "Text", 12);
     private readonly Button button = NeonParts.Small(string.Empty, string.Empty, string.Empty);
     private readonly Button cross = NeonParts.Small("×", "Close the message", "Close");
     private readonly DispatcherTimer timer = new();
@@ -416,7 +466,9 @@ public sealed class InlineMessage : DockPanel
         Margin = new Thickness(0, 4, 0, 4);
         HorizontalAlignment = HorizontalAlignment.Left;   // the button stands right after the words, not at the far edge of a wide panel
         Visibility = Visibility.Collapsed;
-        (words.TextWrapping, words.TextTrimming, sign.Margin, button.Margin) = (TextWrapping.Wrap, TextTrimming.None, new Thickness(0, 0, 8, 0), new Thickness(8, 0, 0, 0));
+        (sign.Margin, button.Margin) = (new Thickness(0, 0, 8, 0), new Thickness(8, 0, 0, 0));
+        NeonParts.OnLines(words);
+        NeonParts.OnLines(sign);   // level with the first line
         sign.VerticalAlignment = VerticalAlignment.Top;
         SetDock(sign, Dock.Left);
         SetDock(button, Dock.Right);
@@ -553,7 +605,23 @@ public sealed class DataTable : ListView
     {
         base.OnRenderSizeChanged(sizeInfo);
         HideCorner(this);
+        if (stretched is not var (at, least) || !sizeInfo.WidthChanged) return;
+        columns.Columns[at].Width = StretchWidth(ActualWidth, Widths().Where((_, i) => i != at).Sum(), least);
     }
+
+    private (int Column, double Least)? stretched;
+
+    /// <summary>Lets one column take the room the others leave, at every new width of the table.</summary>
+    /// <param name="column">The column, 0 for the first.</param>
+    /// <param name="least">The narrowest it gets.</param>
+    public void Stretch(int column, double least) => stretched = (column, least);
+
+    /// <summary>The width of the column that takes the room: what the others and the scroll bar leave, and never under the least.</summary>
+    /// <param name="table">The width of the table.</param>
+    /// <param name="others">The widths of the other columns together.</param>
+    /// <param name="least">The narrowest.</param>
+    /// <returns>The width.</returns>
+    internal static double StretchWidth(double table, double others, double least) => Math.Max(least, table - others - SystemParameters.VerticalScrollBarWidth - 8);
 
     // the template of Windows draws two white lines in the corner between the scroll bars, in every theme
     private static void HideCorner(DependencyObject at)

@@ -158,8 +158,12 @@ public sealed partial class MainWindow
     private void PacksClick(object sender, RoutedEventArgs e) => ShowPacks([]);
 
     // needed: the packs the open song misses, which come first in the window
-    private void ShowPacks(IReadOnlyList<Ample.Engine.Library.PackNeed> needed) =>
-        new PacksWindow(session?.ProjectRoot ?? Directory.GetCurrentDirectory(), needed) { Owner = this }.Show();
+    private void ShowPacks(IReadOnlyList<Ample.Engine.Library.PackNeed> needed)
+    {
+        PacksWindow packs = new(session?.ProjectRoot ?? Directory.GetCurrentDirectory(), needed) { Owner = this };
+        packs.PacksRead += RefreshLiveSounds;   // a block of the song that waited for a pack plays under the keys at once
+        packs.Show();
+    }
 
     // M9: Assistance > Doctor looks at what this machine has for the Studio, and at the health of the open project
     private void DoctorClick(object sender, RoutedEventArgs e) => ShowDoctor(this);

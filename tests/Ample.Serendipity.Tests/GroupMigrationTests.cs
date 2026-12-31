@@ -68,6 +68,19 @@ public sealed class GroupMigrationTests
         Assert.False(Aside(store));
     });
 
+    // the door of the Studio (the board's F2, the block window, the source editor): a rename follows a value that reads the block
+    [Fact]
+    public Task A_rename_follows_a_value_that_reads_the_block() => With(
+        "composition \"x\" { ample 4  tempo 120  master-seed 1 }\nmidi-clip theme at 1 for 4 { notes 1:0:1:60:100 }\nmidi-clip echo at 1 for 4 { notes theme.notes |> transpose(+7) }\n",
+        olderGroups: false,
+        (open, _) =>
+        {
+            SongDocument doc = open();
+            Assert.Null(doc.RenameBlock("theme", "tune"));
+            Assert.Contains("notes tune.notes |> transpose(+7)", doc.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("theme", doc.Text, StringComparison.Ordinal);
+        });
+
     [Fact]
     public Task An_edit_that_renames_or_deletes_a_block_takes_the_older_groups_into_the_song_in_the_same_step() => With(Song, olderGroups: true, (open, store) =>
     {

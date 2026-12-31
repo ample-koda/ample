@@ -11,7 +11,7 @@ public sealed class SequenceSplitTests
 
     private const string Out = "mixer console {\n  inputs 4\n  gains \"0 0 0 0\"\n  from band.audio -> audio1\n}\nmaster out {\n  from console.audio -> audio\n}\n";
 
-    private static SongEditContext Context { get; } = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec));
+    private static SongEditContext Context { get; } = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec), () => new ParseOptions());
 
     private static SequenceFile SequenceOf(string text, string block) =>
         SequenceFile.Parse(EmbeddedSequence.Read(text, Parser.Parse(text, Corpus.Spec).Blocks.Single(b => b.Name == block).Line)!);

@@ -18,7 +18,7 @@ public sealed class BackupsWindow : Window
     private readonly TextBox folder = new() { MinWidth = 360, IsReadOnly = true, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly CheckBox takes = new() { Content = "Include the takes", IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
     private readonly ListBox list = new() { Margin = new Thickness(0, 8, 0, 8) };
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Controls.PathTextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel actions = new() { Orientation = Orientation.Horizontal };
     private readonly TextBox keep = new() { Text = "5", Width = 40, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBox daily = new() { Text = "7", Width = 40, VerticalContentAlignment = VerticalAlignment.Center };
@@ -46,9 +46,9 @@ public sealed class BackupsWindow : Window
         where.Children.Add(folder);
         where.Children.Add(Make("Choose folder…", Choose));
         StackPanel make = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        make.Children.Add(Make("Back up now", () => Run(async () => await session.CreateBackupAsync(folder.Text, takes.IsChecked == true), refresh: true)));
+        make.Children.Add(Make("Back up now", () => Run(async () => await session.CreateBackupAsync(Target, takes.IsChecked == true), refresh: true)));
         make.Children.Add(takes);
-        actions.Children.Add(Make("Verify", () => OnChosen(id => session.VerifyBackupAsync(folder.Text, id), refresh: true)));
+        actions.Children.Add(Make("Verify", () => OnChosen(id => session.VerifyBackupAsync(Target, id), refresh: true)));
         actions.Children.Add(Make("Restore into a new folder…", Restore));
         actions.Children.Add(Make("Restore into this project…", RestoreInPlace));
         StackPanel tidy = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
@@ -83,13 +83,16 @@ public sealed class BackupsWindow : Window
         if (session.BackupFolder is { } known) UseFolder(known);
     }
 
+    // the box shows the user folder in the short way; the program gets the real one
+    private string Target => UserFolderText.Real(folder.Text);
+
     /// <summary>Gets the number of backups listed (for a test).</summary>
     public int Rows => list.Items.Count;
 
     internal void UseFolder(string target)
     {
         session.ChooseBackupFolder(target);   // refuses a folder that cannot hold them, before the window takes it
-        folder.Text = target;
+        folder.Text = UserFolderText.Shown(target);
         auto.IsChecked = BackupRules.AutoTarget(session.LastBackup(), target) is not null;
         Refresh();
     }
@@ -121,7 +124,7 @@ public sealed class BackupsWindow : Window
         status.Text = string.Empty;
         try
         {
-            foreach ((string id, string text) in session.ListBackups(folder.Text)) list.Items.Add(new ListBoxItem { Content = text, Tag = id });
+            foreach ((string id, string text) in session.ListBackups(Target)) list.Items.Add(new ListBoxItem { Content = text, Tag = id });
             if (list.Items.Count > 0) list.SelectedIndex = 0;
             else status.Text = "There is no backup in this folder yet.";
         }
@@ -141,14 +144,14 @@ public sealed class BackupsWindow : Window
     {
         if (list.SelectedItem is not ListBoxItem) { status.Text = "Choose a backup in the list first."; return; }
         Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Choose a new, empty folder to restore into" };
-        if (dialog.ShowDialog(this) == true) OnChosen(id => session.RestoreBackupAsync(folder.Text, id, dialog.FolderName), refresh: false);
+        if (dialog.ShowDialog(this) == true) OnChosen(id => session.RestoreBackupAsync(Target, id, dialog.FolderName), refresh: false);
     }
 
     private void SetAuto()
     {
         try
         {
-            session.SetAutoBackup(folder.Text, auto.IsChecked == true);
+            session.SetAutoBackup(Target, auto.IsChecked == true);
             status.Text = auto.IsChecked == true ? "A backup into this folder is made before every dangerous act." : "No automatic backup before dangerous acts.";
         }
         catch (Exception ex) when (Expected(ex))
@@ -162,7 +165,7 @@ public sealed class BackupsWindow : Window
     {
         (Ample.Storage.Backup.PruneRules? rules, string? error) = BackupRules.Prune(keep.Text, daily.Text);
         if (rules is null) { status.Text = error!; return; }
-        string target = folder.Text;
+        string target = Target;
         await AskAsync(new DangerousActModel(
             stop => session.PlanPruneAsync(target, rules, stop),
             (shown, typed, reason, stop) => session.PruneBackupsAsync(target, rules, shown, typed, reason, stop),
@@ -173,7 +176,7 @@ public sealed class BackupsWindow : Window
     private async void RestoreInPlace()
     {
         if (list.SelectedItem is not ListBoxItem { Tag: string id }) { status.Text = "Choose a backup in the list first."; return; }
-        string target = folder.Text;
+        string target = Target;
         status.Text = string.Empty;
         await replaceFiles(before => AskAsync(
             new DangerousActModel(

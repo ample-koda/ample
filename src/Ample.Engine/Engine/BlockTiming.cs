@@ -23,7 +23,7 @@ internal static class BlockTiming
         return parent is not null && IsArranged(parent, document, visited);
     }
 
-    internal static int Origin(BlockNode block, AmpleDocument document, HashSet<string> visited) => BlockOrigin.Of(block, document.Blocks, visited);
+    internal static int Origin(BlockNode block, AmpleDocument document) => BlockOrigin.Of(block, document.Blocks, AmpleVersions.Of(document));
 
     /// <summary>
     /// The length in bars of a block: its placement, its <c>bars</c> parameter, what <paramref name="inferred"/> says about it (an unplaced sequencer is as long as its playlist), else the
@@ -45,7 +45,7 @@ internal static class BlockTiming
     // the whole bars a ring needs after the bars of its input: counted there, for a later bar can be shorter
     private static int RingAfter(BlockNode block, AmpleDocument document, int fed)
     {
-        SongClock song = SongClock.Of(document.Project, BuildEngine.FullRate).From(Origin(block, document, []));
+        SongClock song = SongClock.Of(document.Project, BuildEngine.FullRate).From(Origin(block, document));
         return BarsAfter(song, fed, EchoRingLength.Seconds(block, song.LongestQuarter() / BuildEngine.FullRate));
     }
 
@@ -53,7 +53,7 @@ internal static class BlockTiming
     private static int ReleaseAfter(BlockNode block, AmpleDocument document, int fed, Func<BlockNode, int?>? inferred)
     {
         if (!LastNotes.Rings(block, document.Blocks, AmpleVersions.Of(document.Project))) return 0;
-        int origin = Origin(block, document, []);
+        int origin = Origin(block, document);
         return origin - 1 + fed < BuildEngine.SongBars(document.Blocks, inferred) ? 0
             : BarsAfter(SongClock.Of(document.Project, BuildEngine.FullRate).From(origin), fed, LastNotes.Seconds);
     }
@@ -89,10 +89,11 @@ internal static class BlockTiming
 
         // a curve or a follow that is not placed lasts as long as the song (a control that stops after 8 bars would leave what it steers behind); what reads it (map, fire) follows
         if (block.Type is "curve" or "follow") return Math.Max(8, document.Blocks.Where(b => b.Parts.Count > 0).Select(b => b.Parts.Max(p => p.At + p.Length) - 1).DefaultIfEmpty(8).Max());
-        // a send sums up to four inputs, as a mixer does: it lasts as long as the longest of them (Z79), not as the first one or 8 bars
+        // a send sums up to four inputs, as a mixer does: it lasts until the last of them ends (Z79), not as the first one or 8 bars
         if (block.Type == "send")
         {
-            bool follows = OpenLength.Word.IsNew(block, AmpleVersions.Of(document.Project));
+            bool follows = OpenLength.Word.IsNew(block, AmpleVersions.Of(document.Project)), places = InputPlaces.Places(block, AmpleVersions.Of(document));
+            int begins = places ? Origin(block, document) : 1;
             List<int> lengths = [];   // every wire into a send is one of its inputs, however the song names the port
             foreach (FromLine from in block.Froms.Where(f => !f.Disabled))
             {
@@ -100,10 +101,28 @@ internal static class BlockTiming
                 if (source is null) continue;
                 // from ample 4 a sound on the time of the song (a bus, a mixer, an effect behind one) lasts as long as the song (OpenLength); before, a bus did not count
                 if (follows && IsArranged(source, document, [])) lengths.Add(BuildEngine.SongBars(document.Blocks, inferred));
-                else if (!IsTimeline(source)) lengths.Add(Bars(source, document, [.. visited], inferred, ringing));
+                else if (!IsTimeline(source)) lengths.Add(Bars(source, document, [.. visited], inferred, ringing) + (places ? Origin(source, document) - begins : 0));
             }
 
             if (lengths.Count > 0) return lengths.Max();
+        }
+
+        // a crossfade with a sound from a later bar begins with the earlier of its two and lasts until both end, and a vocoder
+        // begins and ends with its carrier; one whose sounds all begin at bar 1
+        // keeps the length it always had, but with a sound on the time of the song (a bus, an effect behind a mixer) it lasts as long as the song, as a send does
+        if (block.Type is "crossfade" or "vocoder" && InputPlaces.Places(block, AmpleVersions.Of(document)))
+        {
+            int begins = Origin(block, document);
+            BlockNode[] Of(Func<FromLine, bool> wanted) => [.. block.Froms.Where(f => InputPlaces.PlacesInput(block, f, document.Blocks, AmpleVersions.Of(document)) && wanted(f))
+                .Select(f => document.Blocks.FirstOrDefault(b => b.Name == f.Block)).OfType<BlockNode>()];
+            BlockNode[] sounds = Of(f => InputPlaces.IsSound(block, f));
+            bool later = Of(_ => true).Any(b => Origin(b, document) > 1);
+            if (sounds.Length > 0 && !later && sounds.Any(b => IsArranged(b, document, []))) return Math.Max(8, BuildEngine.SongBars(document.Blocks, inferred));
+            if (sounds.Length > 0 && later)
+            {
+                return sounds.Max(b => IsArranged(b, document, []) ? BuildEngine.SongBars(document.Blocks, inferred)
+                    : Bars(b, document, [.. visited], inferred, ringing) + Origin(b, document) - begins);
+            }
         }
 
         FromLine? input = block.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in" or "notes");

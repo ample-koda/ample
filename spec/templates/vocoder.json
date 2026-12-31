@@ -165,6 +165,18 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
+    },
+    {
+      "name": "input-place",
+      "type": "text",
+      "default": "song",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Where the voice and the carrier lie when one of them begins later than bar 1, or comes through a mixer or a bus into a vocoder with a placement. song: each at its own bars of the song; without a placement the vocoder begins with its carrier (the default from ample 4). ample-legacy-v0.3.2: both from the first bar of the block, as ample 3 played them. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

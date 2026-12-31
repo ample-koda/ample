@@ -25,7 +25,7 @@ public sealed partial class SongDocument
         AmpleDocument doc = session.Parse(text);
         SpecData spec = doc.Spec ?? session.Spec;
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || !RouteEdits.IsSound(BlockTemplates.Of(doc, node, spec))) return (text, null);
-        SongEditResult made = RouteEdits.Auto(text, new SongEditContext(session.Spec, session.Parse), block, optional: true);
+        SongEditResult made = RouteEdits.Auto(text, new SongEditContext(session.Spec, session.Parse, session.NoteOptions), block, optional: true);
         return (made.Text ?? text, made.Summary);
     }
 
@@ -171,17 +171,22 @@ public sealed partial class SongDocument
             (text, context) =>
             {
                 SongEditResult last = SongEditResult.Of(text);
-                foreach (IGrouping<string, int> block in gone.Where(g => !stay.Contains(g.Key)))
+                List<string> notes = [];
+                AmpleDocument was = context.Parse(text);
+                // the instruments first: a midi-clip takes the clips of its instrument along
+                foreach (IGrouping<string, int> block in gone.Where(g => !stay.Contains(g.Key)).OrderBy(g => was.Blocks.Any(b => b.Name == g.Key && b.Type == "midi-clip")))
                 {
-                    last = TrackPreview.WithoutParts(last.Text!, context, block.Key, [.. block], all.Any(c => c.Block == block.Key && c.Fine));
+                    bool fine = all.Any(c => c.Block == block.Key && c.Fine);
+                    last = TrackPreview.WithoutParts(last.Text!, context, block.Key, [.. block], fine, was.Blocks.FirstOrDefault(b => b.Name == block.Key)?.Parts);
                     if (!last.Ok) return last;
+                    if (last.Summary is { } note && !notes.Contains(note)) notes.Add(note);
                 }
 
-                return last;
+                return last with { Summary = notes.Count == 0 ? null : string.Join(' ', notes) };
             },
             $"Removed {count} clip{(count == 1 ? string.Empty : "s")}.{kept}{(menuSaid ? string.Empty : " The right button deletes; right-click the name of a clip, or hold Alt, for its menu.")}");
         menuSaid = true;
-        if (made?.Summary is { } note) StatusChanged?.Invoke(note);
+        if (made?.Summary is { } said) Say($"Removed {count} clip{(count == 1 ? string.Empty : "s")}.{kept} {said}");
     }
 
     private void WireNewClips()

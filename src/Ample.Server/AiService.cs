@@ -3926,6 +3926,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         Directory.CreateDirectory(AttachmentDir);
         string id = Guid.NewGuid().ToString("N")[..12];
         File.WriteAllBytes(Path.Combine(AttachmentDir, id + ".wav"), wav);
+        // security-ok: the name of an attachment, a file AMPLE makes
         File.WriteAllText(Path.Combine(AttachmentDir, id + ".name"), clean + ".wav");
         facts["id"] = id;
         facts["name"] = clean + ".wav";
@@ -5299,7 +5300,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
             if (TaskFiles.ListedText(task, f, budget) is not { } text)
             {
-                if (staged.TryGetValue(rel, out StagedFile? along) && along.Taken) task.Add("warn", $"{rel}: the project has another file with this name. The proposal cannot be accepted until one of the two has another name.");
+                if (staged.TryGetValue(rel, out StagedFile? along) && along.Taken)
+                {
+                    task.Add("warn", $"{rel}: the project has another file with this name. The proposal cannot be accepted until one of the two has another name.");
+                }
                 else if (along is not null) task.Add("info", $"{rel} comes along when you accept: a new {along.Kind} file of {along.Bytes / 1000.0:0.#} kB.");
                 else task.Add("warn", $"{rel} was ignored: it is not a text file of a reasonable size, and not a sound or picture that can come along.");
                 ignored.Add(rel);
@@ -6012,6 +6016,11 @@ Answer in English, whatever language the question is in, unless the user asks fo
             sessionStore.SaveTask(task);
 
             TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
+            // asked before the first write, so a file that cannot be written stops the accept while nothing has changed
+            // a file that only goes is not written over; the open song that is written last is asked here too
+            IEnumerable<string> written = task.Writing.Where(w => w.After is not null).Select(w => w.Path);
+            if (elsewhere) written = written.Append(task.Request.Song);
+            Ample.Audio.IO.ProjectText.Check(written.Select(w => ProjectPath.Resolve(s.Fs, s.Root, w)));
             foreach (AcceptWrite write in task.Writing.ToArray())
             {
                 AcceptWrites?.Invoke(write.Path);
@@ -6084,7 +6093,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
     }
 
     private static AmpleException Taken(string rel) => new(
-        "AMP5458", $"The project has another file at {rel} than the one of the proposal. Nothing was written: give one of the two another name, or ask the assistant for another name, and accept again.");
+        "AMP5458",
+        $"The project has another file at {rel} than the one of the proposal. Nothing was written: "
+        + "give one of the two another name, or ask the assistant for another name, and accept again.");
 
     private async Task<string?> TextNowAsync(string rel, CancellationToken ct)
     {
@@ -6181,7 +6192,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         {
             string full = ProjectPath.Resolve(s.Fs, s.Root, path);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            File.WriteAllText(full, text, new UTF8Encoding(false));
+            Ample.Audio.IO.ProjectText.Write(full, text);
             return Task.CompletedTask;
         }
 
@@ -6220,6 +6231,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// </summary>
     internal async Task RollbackWrittenAsync(AiTask task, CancellationToken ct)
     {
+        Ample.Audio.IO.ProjectText.Check(task.Undo.Where(u => u.Value is not null).Select(u => ProjectPath.Resolve(s.Fs, s.Root, u.Key)));
         foreach ((string path, string? before) in task.Undo)
         {
             if (before is null) File.Delete(ProjectPath.Resolve(s.Fs, s.Root, path));

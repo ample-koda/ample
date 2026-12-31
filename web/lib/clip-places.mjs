@@ -1,10 +1,24 @@
 // `placements restart`: what a block plays begins again at every placement (at 1 for 4, 15 for 4). Without it a second placement goes on in the block's own time. The twin of
 // src/Ample.Language/ClipPlaces.cs; spec-tests/clip-placements/cases.json holds both to it. Pure: no DOM. @ample:placements
 
+import { hiddenBars, withoutHeld } from './clip-window.mjs';
+
 const word = (value) => String(value ?? '').trim().replace(/^"|"$/g, '').trim();
 
 /** Whether the parameters of a block say that it begins again at every placement. */
 export const restarts = (params) => word(params?.placements) === 'restart';
+/**
+ * Whether the notes that a block plays begin again at every clip: the midi-clip it reads (itself, or up its notes input) says `placements restart`.
+ * The word decides, not the number of clips: a clip that is split in two has two from then on, and the second would begin again.
+ * @param {{ name: string, type: string, parameters?: { name: string, value: string }[], froms?: { block: string, input: string, disabled?: boolean }[] }[]} blocks the blocks of the song
+ * @param {string} block the block whose clip is split
+ */
+export function beginsAgainIn(blocks, block) {
+  const at = (name) => blocks.find((b) => b.name === name);
+  let now = at(block);
+  for (let guard = 0; now && now.type !== 'midi-clip' && guard < 16; guard++) now = at(now.froms?.find((f) => !f.disabled && f.input === 'notes')?.block);
+  return !!now && restarts(Object.fromEntries((now.parameters ?? []).map((p) => [p.name, p.value])));
+}
 
 /** Whether two placements of a block may overlap (ClipPlaces.Flows): a sound file that begins again at each. The first flows into the second. @ample:clip-crossfade */
 export const flowsOver = (type, params) => type === 'import-audio' && restarts(params);
@@ -27,11 +41,29 @@ export function clipPlaces(parts, params) {
 }
 
 /**
- * Notes ({ bar, beat, beats, ... }, bar from 1) once for every placement. A note outside the bars of a placement is left out there; tied pieces keep their marks, and a piece whose first part
- * is not in the placement cannot be there, because a placement begins at the first bar.
+ * The placements of a midi-clip, with the bars it hides at its start as `from` (ClipPlace.From, see clip-window.mjs). A clip that goes on and hides bars has one placement: as long as its
+ * parts with the gaps between them, or its `bars`; Infinity when it says no length.
  */
-export const placeNotes = (notes, places) =>
-  places && notes ? places.flatMap(({ offset, bars }) => notes.filter((n) => n.bar >= 1 && n.bar <= bars).map((n) => (offset ? { ...n, bar: n.bar + offset } : n))) : notes;
+export function notePlaces(parts, params) {
+  const from = hiddenBars(params), again = clipPlaces(parts, params);
+  if (!from) return again;
+  if (again) return again.map((p) => ({ ...p, from }));
+  const said = /^\d+$/.test(word(params?.bars)) ? Number(word(params.bars)) : 0;
+  const bars = parts?.length ? Math.max(...parts.map((p) => p.at + (Number(p.length) || Infinity))) - Math.min(...parts.map((p) => p.at)) : said || Infinity;
+  return [{ offset: 0, bars, from }];
+}
+
+/**
+ * Notes ({ bar, beat, beats, ... }, bar from 1) once for every placement. A note outside the bars of a placement is left out there; tied pieces keep their marks. A piece whose first part
+ * is not in the placement can only be there when bars are hidden, and is left out then: a cut-off note is not heard further on. beats: those of a bar.
+ */
+export function placeNotes(notes, places, beats = 4) {
+  if (!places || !notes) return notes;
+  const hidden = places[0]?.from ?? 0, at = (n) => ((n.bar - 1) * beats) + n.beat;
+  const heard = hidden ? withoutHeld(notes, hidden * beats, (n) => ({ at: at(n), end: at(n) + n.beats, key: `${n.pitch}:${n.copy ?? 0}`, goesOn: n.tie === true }), 1e-5) : notes;
+  return places.flatMap(({ offset, bars, from = 0 }) => heard.filter((n) => n.bar > from && n.bar <= from + bars)
+    .map((n) => (offset === from ? n : { ...n, bar: n.bar + offset - from })));
+}
 
 /** Where the bars of a block lie in the song, for a player that counts song bars: { origin, places }, or null for a block without a placement. */
 export const placementOf = (parts, params) => (parts?.length ? { origin: Math.min(...parts.map((p) => p.at)), places: clipPlaces(parts, params) } : null);

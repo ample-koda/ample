@@ -163,7 +163,12 @@ export const ACTIONS = {
       fn: () => chooseBlockWaves(style.value).catch((error) => toast(`The waveform style is not saved: ${error.message}`)),
     })),
   },
-  recent: { items: () => (recent.length ? recent.map((p) => ({ label: p.name, hint: p.path, fn: () => openRecent(p.path) })) : [{ label: '(none yet)', disabled: true }]), refresh: refreshRecent },
+  recent: {
+    items: () => (recent.length
+      ? recent.map((p) => ({ label: p.name, hint: p.shown ?? p.path, fn: () => openRecent(p.path) }))
+      : [{ label: '(none yet)', disabled: true }]),
+    refresh: refreshRecent,
+  },
   projectChooser: { run: () => projects('recent') },
   goToFile: { run: () => chooseFile([], openFileInTab) },
   openFiles: { run: () => import('./tabs.js').then((m) => m.chooseOpenTab()) },

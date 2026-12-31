@@ -188,15 +188,15 @@ public sealed class PadSoundTests : IDisposable
         Assert.Same(take, Assert.Single(TakeWriter.Split(Parse(PadSong), [take], null)));   // the clip only: one clip
         Assert.Equal(
             "New clip + kit of pads; New clip + General MIDI kit > new master",
-            TakeWords.WithSound([.. parts.Select(p => new TakeWriter(Parse, Spec).PlanOf(Parse(PadSong), p, null, null, sounds))]));
-        TakeWritten made = new TakeWriter(Parse, Spec).Write(PadSong, [take], null, false, 2, null, sounds);
+            TakeWords.WithSound([.. parts.Select(p => new TakeWriter(Parse, Spec, () => new ParseOptions()).PlanOf(Parse(PadSong), p, null, null, sounds))]));
+        TakeWritten made = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(PadSong, [take], null, false, 2, null, sounds);
         AmpleDocument song = Parse(made.Text!);
         Assert.DoesNotContain(song.Diagnostics, d => d.Severity == Severity.Error);
         Assert.Equal([("pads-notes", true), ("drums-notes", false)], made.Clips.Select(c => (c.Clip, c.Own)));
         Assert.Contains("note-100:................x9", song.Blocks.Single(b => b.Name == "pads-take").Parameters.Single(p => p.Name == "pattern").Value, StringComparison.Ordinal);
         Assert.Equal("9", song.Blocks.Single(b => b.Type == "gm").Parameters.Single(p => p.Name == "channel").Value);
         // kept again: the same two clips and blocks
-        TakeWritten again = new TakeWriter(Parse, Spec).Write(made.Text!, [take], null, false, 2, made.Clips, sounds);
+        TakeWritten again = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(made.Text!, [take], null, false, 2, made.Clips, sounds);
         Assert.Equal(song.Blocks.Count, Parse(again.Text!).Blocks.Count);
     }
 
@@ -259,6 +259,71 @@ public sealed class PadSoundTests : IDisposable
         Assert.Equal(("DO", "door", 1), (looks[36].Cell, looks[36].Name, looks[36].Dim));
         Assert.Equal(("SD", 21, 23), (looks[38].Cell, looks[38].Lit, looks[38].Dim));
         Assert.Equal(12, PadColour.All.Select(c => c.Lit).Distinct().Count());
+    }
+
+    private static VoiceLooks LooksOf(params string[] voices) => new(DrumKeys.Of(voices, new Dictionary<int, string>()));
+
+    private static DrumLook Look(string voice, params string[] voices)
+    {
+        DrumKeys keys = DrumKeys.Of(voices, new Dictionary<int, string>());
+        return new VoiceLooks(keys).Of(Enumerable.Range(0, 128).First(p => keys.Names[p] == voice));
+    }
+
+    // Pins: a pad that plays tick lit as "Kick", with BD in its cell and in red. What the letters look like on a real display, and whether the colours are easy to tell apart on the
+    // pads of the device, no test and no simulator shows: that takes a person with the device.
+    [Fact]
+    public void The_pads_of_a_drum_voice_have_the_names_and_letters_of_its_voices()
+    {
+        BlockNode beat = Parser.Parse("composition \"t\" { ample 4 }\n\ndrum-voice beat {\n  voice tick { preset 808-rim }\n}\n", Spec, new ParseOptions()).Blocks[0];
+        VoiceLooks voices = LooksOf("tick", "blip", "knock", "snare");
+        MidiSettings settings = new();
+        settings.ColourPad("kit", 37, PadColour.Of("orange"));
+        settings.GivePad("kit", 51, 38);
+        IReadOnlyDictionary<int, DrumLook> looks = PadLooks.Of(beat, "kit", settings, null, voices);
+        Assert.Equal(Enumerable.Range(36, 16), looks.Keys.Order());
+        Assert.Equal([("TI", "tick"), ("BL", "blip"), ("SD", "snare"), ("KN", "knock")], Enumerable.Range(36, 4).Select(n => (looks[n].Cell, looks[n].Name)));
+        Assert.Equal(("SD", "snare"), (looks[51].Cell, looks[51].Name));   // the drum it was given
+        Assert.Equal(9, looks[37].Lit);   // the colour that was chosen goes first
+        Assert.Equal(DrumLook.Of(38).Lit, looks[38].Lit);
+        Assert.Empty(PadLooks.Of(Block(string.Empty), "none", settings));   // a drums block looks as it did
+        VoiceLooks silent = new(DrumKeys.Of(["tick"], new Dictionary<int, string> { [36] = "gone" }));
+        Assert.Equal(("--", KitPads.Missing), (silent.Of(36).Cell, silent.Of(36).Name));
+    }
+
+    [Fact]
+    public void A_voice_has_the_colour_of_its_kind_or_one_of_its_own_that_stays_when_others_come()
+    {
+        Assert.Equal(DrumLook.Of(36).Lit, Look("kick-deep", "kick-deep", "tick").Lit);
+        Assert.Equal(DrumLook.Of(42).Lit, Look("hat-soft", "hat-soft").Lit);
+        int[] keys = [36, 38, 42, 45, 49];
+        int[] kinds = [.. keys.Select(n => DrumLook.Of(n).Lit)];
+        string[] own = ["tick", "blip", "knock", "wood", "cowbell", "perc"];   // tick and blip want the same colour
+        int[] colours = [.. own.Select(v => Look(v, own).Lit)];
+        Assert.Equal(own.Length, colours.Distinct().Count());
+        Assert.Empty(colours.Intersect(kinds));
+        Assert.Equal(Look("blip", "blip").Lit, Look("tick", "tick").Lit);
+        Assert.NotEqual(Look("tick", "tick", "blip").Lit, Look("blip", "tick", "blip").Lit);
+        // wherever a voice is added, one that has the colour of its name keeps it
+        foreach (string added in new[] { "zap", "blip", "kick", "ride" })
+        {
+            Assert.Equal(Look("knock", "tick", "knock").Lit, Look("knock", "tick", added, "knock").Lit);
+            Assert.Equal(Look("tick", "tick", "knock").Lit, Look("tick", "tick", added, "knock").Lit);
+        }
+
+        // more voices than colours: every one still has one
+        string[] many = [.. Enumerable.Range(1, 20).Select(i => "v" + i)];
+        Assert.All(many, v => Assert.NotEqual(0, Look(v, many).Lit));
+    }
+
+    [Fact]
+    public void Two_voices_never_have_the_same_letters()
+    {
+        string[] Cells(params string[] voices) => [.. voices.Select(v => Look(v, voices).Cell)];
+        Assert.Equal(["TO", "T2"], Cells("tom-a", "tom-b"));
+        Assert.Equal(["TO", "T3", "T2"], Cells("tom-a", "tom-b", "t2"));   // T2 is what t2 is called
+        Assert.Equal(["B2", "BD", "KI"], Cells("bd", "kick", "kick-deep"));   // the letters of a kick are the kick's
+        string[] many = [.. Enumerable.Range(0, 30).Select(i => "tom-" + (char)('a' + (i % 26)) + (i / 26))];
+        Assert.Equal(many.Length, Cells(many).Distinct().Count());
     }
 
     [Fact]

@@ -37,7 +37,7 @@ AMPLE is MIT licensed. It builds on the open-source software and sound sets belo
 | [Playwright driver](https://github.com/microsoft/playwright) and [Node.js](https://nodejs.org) | The optional `koda-browser` pack. | [Apache-2.0](LICENSES/Apache-2.0.txt) ([NOTICE](LICENSES/playwright-NOTICE.txt)), [MIT](LICENSES/nodejs.txt) | 2026-11-05 |
 | [CodeMirror 6](https://codemirror.net) and [Lezer](https://lezer.codemirror.net) (state, view, language, commands, common, highlight, lr, style-mod, w3c-keyname, crelt) | The source editor and highlighter, bundled in `web/vendor/`. | MIT: [CodeMirror](LICENSES/codemirror.txt), [Lezer](LICENSES/lezer.txt), [style-mod](LICENSES/style-mod.txt), [w3c-keyname](LICENSES/w3c-keyname.txt), [crelt](LICENSES/crelt.txt) | 2026-10-10 |
 | [vscode-languageclient](https://github.com/microsoft/vscode-languageserver-node) | The language client of the VS Code extension. | [MIT](LICENSES/vscode-languageclient.txt) | 2026-10-03 |
-| [WiX Toolset DTF](https://github.com/wixtoolset/wix) | The custom action of the Windows installer (MSI). | [WiX OSMF EULA](LICENSES/wix-osmfeula.txt) (to verify) | 2026-11-05 |
+| [WiX Toolset DTF](https://github.com/wixtoolset/wix) | The custom action of the Windows installer (MSI). | [WiX OSMF EULA](LICENSES/wix-osmfeula.txt) (the fee applies only above a revenue threshold; AMPLE currently has no revenue) | 2026-11-05 |
 
 ### Sounds and models
 

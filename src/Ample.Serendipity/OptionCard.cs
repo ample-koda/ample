@@ -48,24 +48,26 @@ public static class OptionCard
         LearnHook? asked = learn is null ? null : (control, name, show, own) => learns = learn(control, name, show, own);
         FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider
             ? KnobCell(row, commit, accent, hear, asked, song, block, twins, OptionLines) : LabeledCell(row, commit, asked, twins);
+        // a curve or a control moves it: no line that takes the option away (SongDocument.WhyNoReset)
+        bool Moved() => song is not null && block is not null && song.WhyNoReset(block, row.Path, row.Name) is not null;
         // reset and the curve are in the menu of every knob already
         IReadOnlyList<ControlMenuLine> OptionLines() =>
         [
-            .. OptionCardLogic.MenuActions(row, advanced)
-                .Where(a => a.Id == "raw" || (a.Id == "remove" && !(song is not null && block is not null && song.FollowsCurve(block, row.Path))))
+            .. OptionCardLogic.MenuActions(row, advanced, Moved())
+                .Where(a => a.Id is "raw" or "remove")
                 .Select(a => new ControlMenuLine(a.Text, () => act(a.Id, row.Path), song?.IsReadOnly != true || a.Id == "raw")),
         ];
 
         Action<ContextMenu>? more = learns && block is not null ? menu => LearnMenu.Fill(menu, new LearnTarget(block, row.Path)) : null;
         if (song is null || block is null || song.WhyNoCurve(block, row.Path) is not null)
         {
-            return ContextActions.Attach(cell, () => OptionCardLogic.MenuActions(row, advanced), id => act(id, row.Path), more);
+            return ContextActions.Attach(cell, () => OptionCardLogic.MenuActions(row, advanced, Moved()), id => act(id, row.Path), more);
         }
 
         if (OptionCardLogic.KindOf(row) != OptionControlKind.Slider) CurveMark.Attach(cell, () => song.FollowsCurve(block, row.Path), () => song.EditAutomation(block, row.Path));
         return ContextActions.Attach(
             cell,
-            () => [("curve", song.FollowsCurve(block, row.Path) ? "Edit automation…" : "Create automation clip"), .. OptionCardLogic.MenuActions(row, advanced)],
+            () => [("curve", song.FollowsCurve(block, row.Path) ? "Edit automation…" : "Create automation clip"), .. OptionCardLogic.MenuActions(row, advanced, Moved())],
             id =>
             {
                 if (id != "curve") act(id, row.Path);
@@ -187,6 +189,8 @@ public static class OptionCard
         double Pos(double value) => PlaceOf(r, value);
         string Show(double position) => Written(r, Val(position));
         KnobControl knob = new() { Accent = accent, Position = Pos(start), HorizontalAlignment = HorizontalAlignment.Center };
+        // a value outside the range, or one the knob cannot read, stands at another place: a move from there is a change
+        knob.Differs = fade.Faded || (SectionRows.NumberIn(r.Value, r.Unit) is double given && (given < (r.Min ?? given) || given > (r.Max ?? given)));
         AutomationValueBox lcd = new()
         {
             Text = fade.Faded ? fade.Raw : Written(r, start),
@@ -226,6 +230,12 @@ public static class OptionCard
             lcd.Text = Show(p);
             hear?.Invoke(r.Path, lcd.Text);   // heard while it turns when the block runs live (written on release)
             twins?.Turned(r.Path, knob, Val(p), lcd.Text);
+        };
+        string shownAtStart = lcd.Text;
+        knob.Returned += () =>
+        {
+            lcd.Text = shownAtStart;
+            if (block is not null) KnobTape.Back(block, r.Path);
         };
         knob.Committed += p =>
         {

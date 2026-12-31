@@ -121,6 +121,7 @@ internal static partial class TrackerCommands
     // the new files first, then the text that names them; a text that changed meanwhile takes the files back
     private static void SaveAll(string root, IReadOnlyList<(string Path, byte[] Bytes)> files, string full, string? before, string after)
     {
+        byte[] bytes = Ample.Audio.IO.ProjectText.BytesFor(full, after);   // refused before the first new file
         if (TrackerNewFiles.Write(root, files) is { } problem) throw new AmpleException("AMP5243", problem);
         try
         {
@@ -134,7 +135,7 @@ internal static partial class TrackerCommands
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            AtomicFile.WriteNew(full, System.Text.Encoding.UTF8.GetBytes(after), overwrite: before is not null);
+            AtomicFile.WriteNew(full, bytes, overwrite: before is not null);
         }
         catch
         {

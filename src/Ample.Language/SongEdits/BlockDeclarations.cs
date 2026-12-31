@@ -139,14 +139,17 @@ internal static class BlockDeclarations
     }
 
     // a declaration goes on while a bracket is open, and over the lines that start with |>
+    // Right only from the first line of a declaration (its one caller gives the line of a helper): every line read here is note language.
     private static int EndOf(string[] lines, int start)
     {
         int depth = 0;
         for (int i = start; i < lines.Length; i++)
         {
             bool quoted = false;
-            foreach (char c in Comments.WithoutTrailing(lines[i]))
+            int comment = NotePipeline.CommentStart(lines[i], note: true);
+            foreach (char c in comment < 0 ? lines[i] : lines[i][..comment])
             {
+                // quotes-ok: the note language has no escape: a text ends at the next quote
                 if (c == '"') quoted = !quoted;
                 else if (!quoted && c is '{' or '(' or '[') depth++;
                 else if (!quoted && c is '}' or ')' or ']') depth--;

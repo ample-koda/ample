@@ -89,7 +89,7 @@ public sealed class NectarMixerTests
     [Fact]
     public void Every_effect_can_be_put_on_an_input_and_in_front_of_the_master()
     {
-        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec));
+        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
         foreach (string type in Spec.Templates.Values.Where(EffectList.Fits).Select(t => t.Id))
         {
             SongEditResult lane = ChainEdits.Add(Song, context, "mix", 0, type);
@@ -107,7 +107,7 @@ public sealed class NectarMixerTests
         MasterChain chain = MasterChain.Of(Parser.Parse(Song, Spec), Spec)!;
         Assert.Equal(("out", "mix"), (chain.Master, chain.From));
         Assert.Equal(["tone", "last"], chain.Effects);
-        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec));
+        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
         SongEditResult moved = LineEdits.MoveEffect(Song, context, ["mix", "tone", "last"], "last", -1);
         Assert.True(moved.Ok, moved.Error);
         Assert.Equal(["last", "tone"], MasterChain.Of(Parser.Parse(moved.Text!, Spec), Spec)!.Effects);

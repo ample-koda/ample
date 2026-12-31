@@ -104,6 +104,53 @@ public sealed class FormatFixtureTests
         }
     }
 
+    // Opening is not all: a history made by an older AMPLE must also take what today's code writes into it (a table that came later is made at the open; a column or
+    // a new meaning of one in a table that is there would fail here).
+    [Theory]
+    [MemberData(nameof(AllSets))]
+    public async Task A_frozen_history_takes_a_checkpoint_a_new_branch_a_go_a_merge_and_a_restore(string set)
+    {
+        string root = Copy(Path.Combine(Formats, set, "project"));
+        try
+        {
+            PhysicalFileSystem fs = new();
+            SystemClock clock = new();
+            using OpenProject project = await ProjectStore.OpenAsync(fs, clock, root);
+            using Ample.Storage.BlackBox.Journal journal = await Ample.Storage.BlackBox.Journal.OpenAsync(fs, clock, root, project.Manifest.Id.ToString("D"));
+            Ample.Storage.BlackBox.CommandBus bus = new(journal, new Ample.Storage.BlackBox.CommandContext(fs, root, clock), "test");
+            Takebank bank = Takebank.Open(fs, clock, root);
+            HistoryService history = await HistoryService.OpenAsync(fs, clock, root, bank, bus);
+            int before = history.AllNodes().Count;
+            string open = history.CurrentLine;
+            string song = Path.Combine(root, "song.amplet");
+            string old = await File.ReadAllTextAsync(song);
+
+            await File.WriteAllTextAsync(song, old + "// mine\n");
+            NodeInfo mine = await history.CheckpointAsync("mine") ?? throw new InvalidOperationException("no checkpoint");
+            await history.ForkAsync("idea-of-today");
+            await history.GoAsync("idea-of-today");
+            await File.WriteAllTextAsync(Path.Combine(root, "notes.txt"), "of the idea\n");
+            await history.CheckpointAsync("idea");
+            await history.GoAsync(open);
+            Assert.False(File.Exists(Path.Combine(root, "notes.txt")));
+            MergeSides sides = await history.ReadMergeAsync("idea-of-today");
+            await history.MergeAsync(sides, new Dictionary<string, string> { ["song.amplet"] = old + "// mine\n", ["notes.txt"] = "of the idea\n" });
+            Assert.Equal("of the idea\n", await File.ReadAllTextAsync(Path.Combine(root, "notes.txt")));
+            await history.RestoreRevisionAsync(mine.NodeId);
+            Assert.False(File.Exists(Path.Combine(root, "notes.txt")));
+            Assert.Equal(old + "// mine\n", await File.ReadAllTextAsync(song));
+
+            SqliteConnection.ClearAllPools();
+            HistoryService again = await HistoryService.OpenAsync(fs, clock, root, bank, bus);   // as the next start reads it
+            Assert.Equal(before + 4, again.AllNodes().Count);   // mine, idea, the merge, the restore
+            Assert.False(await again.IsDirtyAsync());
+        }
+        finally
+        {
+            Remove(root);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(AllSets))]
     public void A_frozen_export_archive_reads_and_imports(string set)

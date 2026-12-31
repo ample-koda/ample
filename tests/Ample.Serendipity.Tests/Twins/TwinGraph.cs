@@ -11,13 +11,16 @@ namespace Ample.Serendipity.Tests.Twins;
 /// </summary>
 internal static class TwinGraph
 {
-    /// <summary>The text of the song of a case.</summary>
+    /// <summary>
+    /// The text of the song of a case. A song with another error than the case names (<c>errors</c> in the song: their codes) throws: it would not be the song
+    /// the case is about.
+    /// </summary>
     /// <param name="a">The arguments of the case.</param>
     /// <returns>The text, with one block after the other.</returns>
     public static string SongText(this JsonNode? a)
     {
         int version = a!["song"].Whole("version", 3);   // 0: a song without the line, which reads as ample 1
-        StringBuilder text = new(version == 0 ? "tempo 120\n" : $"ample {version}\ntempo 120\n");
+        StringBuilder text = new(version == 0 ? "composition \"t\" { tempo 120  master-seed 1 }\n" : $"composition \"t\" {{ ample {version}  tempo 120  master-seed 1 }}\n");
         foreach (JsonNode b in a["song"].Items("blocks", n => n))
         {
             text.Append(b.Word("type")).Append(' ').Append(b.Word("name"));
@@ -30,6 +33,12 @@ internal static class TwinGraph
         }
 
         AmpleDocument doc = TwinSong.Parse(text.ToString());
+        List<Diagnostic> errors = [.. doc.Diagnostics.Where(d => d.Severity == Severity.Error)];
+        if (!errors.Select(e => e.Code).Distinct().Order(StringComparer.Ordinal).SequenceEqual(a["song"].Words("errors").Order(StringComparer.Ordinal)))
+        {
+            throw new InvalidOperationException($"The song of the case has an error: {string.Join("; ", errors.Select(e => $"{e.Code} {e.Message}"))}\n{text}");
+        }
+
         List<TextEdit> placed = [];
         foreach (JsonNode b in a["song"].Items("blocks", n => n).Where(b => b["parts"] is not null))
         {

@@ -164,6 +164,14 @@ public sealed class EditsAndQueriesTests
     }
 
     [Fact]
+    public void A_new_master_says_no_option_that_came_later_with_the_default_of_a_master_without_it()
+    {
+        const string Bare = "composition \"t\" { ample 4  tempo 120  master-seed 1 }\n";
+        string added = Apply(Bare, Edits.AddBlock(Parse(Bare), Corpus.Spec, "master", "out"));
+        Assert.EndsWith("master out {\n  limiter -1 dB\n  target -14 LUFS\n  channels auto\n  tail on\n}\n", added, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_new_speech_block_starts_with_a_sample_sentence_and_never_with_an_empty_line()
     {
         string added = Apply(Song, Edits.AddBlock(Parse(Song), Corpus.Spec, "speech", "voice"));
@@ -196,14 +204,14 @@ public sealed class EditsAndQueriesTests
     public void Rename_updates_the_header_every_reference_and_the_layout_line()
     {
         AmpleDocument doc = Parse(Song);
-        string renamed = Apply(Song, Edits.RenameBlock(doc, "chords", "main chords"));
+        string renamed = Apply(Song, Edits.RenameBlock(doc, "chords", "main chords", Corpus.Spec));
         Assert.Contains("midi-clip \"main chords\" {", renamed, StringComparison.Ordinal);
         Assert.Contains("from \"main chords\".notes -> notes", renamed, StringComparison.Ordinal);
         Assert.Contains("layout \"main chords\" 10 20", renamed, StringComparison.Ordinal);
         AmpleDocument after = Parse(renamed);
         Assert.DoesNotContain(after.Diagnostics, d => d.Severity == Severity.Error);
         Assert.Equal((10, 20), after.Layout["main chords"]);
-        Assert.False(Edits.RenameBlock(doc, "chords", "piano").Ok);
+        Assert.False(Edits.RenameBlock(doc, "chords", "piano", Corpus.Spec).Ok);
     }
 
     [Fact]

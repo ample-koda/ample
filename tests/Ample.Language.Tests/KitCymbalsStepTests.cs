@@ -27,7 +27,9 @@ public sealed class KitCymbalsStepTests
     {
         string block = $"drums d at 1 for 1 {{\n  kit {kit}\n  pattern \"crash:x... ride:..x.\"\n}}\n";
         Assert.Equal(expected, Value(Built(1, block), "kit"));
-        Assert.Equal(kit.Trim('"'), Value(Built(2, block), "kit"));   // ample 2 reads the quotes around a whole value as no part of it
+        // ample 2 reads the quotes around a whole value as no part of it; the 909 has another default from ample 4 (KitDefaults)
+        foreach (int ample in new[] { 2, 3 }) Assert.Equal(kit == "909" ? "909 modern" : kit.Trim('"'), Value(Built(ample, block), "kit"));
+        Assert.Equal(kit.Trim('"'), Value(Built(4, block), "kit"));
     }
 
     [Fact]

@@ -75,6 +75,7 @@ public sealed partial class AssistantTools
             await File.WriteAllBytesAsync(target, data).ConfigureAwait(false);
             string date = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string note = $"# Source\n\n- File: {saved}\n- Page: {page}\n- File address: {file}\n- Licence: {name} ({evidence})\n- Fetched: {date} by AMPLE\n";
+            // security-ok: a new note beside a fetched file (refused above when the file exists)
             await File.WriteAllTextAsync(InCopy(relative + ".source.md"), note, new UTF8Encoding(false)).ConfigureAwait(false);
             return $"Fetched a {name} sample to {relative} ({(data.Length / 1024) + 1} KB). A song names it with that path.";
         }

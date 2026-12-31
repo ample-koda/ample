@@ -87,6 +87,32 @@ public sealed class RollPreviewTests : IAsyncLifetime
     }
 
     [Fact]
+    public void An_open_song_has_its_text_for_the_views_and_the_reading_of_the_build_for_the_sound()
+    {
+        const string Old = "composition \"old\" { ample 2  tempo 120 }\n\ndrum-voice beat at 1 for 1 {\n  voice snare { preset 909-snare }\n  pattern snare:x...\n}\n";
+        string? written = "none", played = null;
+        int line = -1, playedLine = -2;
+        WpfThread.Run(() =>
+        {
+            SongDocument doc = new(session!, songPath, Old);
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                if (!Until(() => doc.AsPlayed is not null, TimeSpan.FromSeconds(30))) return;
+                string? Peaks(Ample.Language.AmpleDocument song) => song.Blocks.Single(b => b.Name == "beat").Parameters.LastOrDefault(p => p.Name == "voice-peaks")?.Value;
+                (written, played) = (Peaks(doc.Parsed!), Peaks(doc.AsPlayed!));
+                (line, playedLine) = (doc.Parsed!.Blocks[0].Line, doc.AsPlayed!.Blocks[0].Line);
+            }
+            finally
+            {
+                doc.Close();
+            }
+        });
+        Assert.Equal((null, "ample-legacy-v0.3.2"), (written, played));
+        Assert.Equal(line, playedLine);
+    }
+
+    [Fact]
     public void A_roll_emptied_while_it_plays_stops_Play_at_the_lap_instead_of_playing_the_old_sound()
     {
         bool playing = false, stopped = false;

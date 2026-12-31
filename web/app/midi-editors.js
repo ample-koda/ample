@@ -6,6 +6,7 @@ import { clipAtLine, hasValidInlineNotesIn, locateLines, noteLinesOf } from '../
 import { api } from './api.js';
 import { playTransient } from './player.js';
 import { previewMidiNotes } from '../lib/gm-audition.js';
+import { WINDOW, windowWords } from '../lib/clip-window.mjs';
 import { midiEventKinds, midiEventLine, midiEventRecords, midiEventSummary, pageMidiEvents, pairMidiNoteEvents, tieGroups, validMidiEvent } from '../lib/midi-events.js';
 
 function locate(source, name, lineHint = -1) { return locateLines(noteLinesOf(source), name, lineHint); }
@@ -124,7 +125,8 @@ function previewNoteValues(block) {
   const source = block?.parameters?.find((parameter) => parameter.name === 'notes')?.value?.trim().replace(/^"|"$/g, '') || '';
   const ppqText = block?.parameters?.find((parameter) => parameter.name === 'ppq')?.value;
   const ppq = ppqText ? Number(ppqText) : 1_000_000;
-  return previewMidiNotes(source, ppq, 128);
+  const offset = block?.parameters?.find((parameter) => parameter.name === WINDOW)?.value;
+  return previewMidiNotes(windowWords(source, { [WINDOW]: offset }), ppq, 128);
 }
 function showGmAudition(node) {
   $('#props [role="tab"][data-key="parameters"]')?.click();

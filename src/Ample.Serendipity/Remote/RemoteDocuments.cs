@@ -262,7 +262,7 @@ public sealed class RemoteDocuments
         string full = LocalPath(Root, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         full = LocalPath(Root, relative);
-        File.WriteAllText(full, text);
+        Ample.Audio.IO.ProjectText.Write(full, text);
     }
 
     private async Task<string> SendJsonAsync(HttpMethod method, string path, string json, CancellationToken cancellationToken)

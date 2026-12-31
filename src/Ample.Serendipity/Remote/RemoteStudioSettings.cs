@@ -71,6 +71,7 @@ public sealed class RemoteStudioSettings
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             double gb = Math.Round(CacheLimitBytes / (1024.0 * 1024 * 1024), 3);
+            // security-ok: the settings of this machine, not a file of a project
             File.WriteAllText(path, JsonSerializer.Serialize(new { url = Url, user = User, cacheLimitGb = gb }, new JsonSerializerOptions { WriteIndented = true }));
             return true;
         }

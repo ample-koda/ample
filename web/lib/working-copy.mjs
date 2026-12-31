@@ -39,15 +39,24 @@ export async function bringBackWorkingCopy(api, path, text, base, mine) {
   }
 }
 
-// the version of an empty text (SHA-256 of nothing): for PUT /api/file it stands for "there is no file, or an empty one"
-const NOTHING = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+/**
+ * Makes a file of the project that is not there, empty. A file that is there is not touched, also an empty one, and neither is a path that has unsaved text: both
+ * are somebody else's, and the server refuses (AMP5280). An empty file is not a missing one: another window can have made it and be typing in it.
+ * @param {{post: Function}} api The API client.
+ * @param {string} path The file.
+ * @returns {Promise<{ created: string }>} The word that shows who made it, for `removeNewFile`.
+ */
+export function makeNewFile(api, path) {
+  return api.post('/api/file/new', { path });
+}
 
 /**
- * Makes a file of the project that was not there when the list was read. A file that was made since, with a text, is not emptied: the server refuses (AMP5280).
- * @param {{put: Function}} api The API client.
+ * Takes away a file that `makeNewFile` made, when it is still as it was made: empty, without unsaved text, and written by nobody since. Otherwise it stays.
+ * @param {{post: Function}} api The API client.
  * @param {string} path The file.
- * @returns {Promise<object>} The answer of the server.
+ * @param {string} created The word of `makeNewFile`.
+ * @returns {Promise<{ removed: boolean, why?: string }>} Whether it went.
  */
-export function makeEmptyFile(api, path) {
-  return api.put('/api/file', { path, text: '', baseVersion: NOTHING });
+export function removeNewFile(api, path, created) {
+  return api.post('/api/file/remove-new', { path, created });
 }

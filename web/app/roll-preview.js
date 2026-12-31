@@ -8,12 +8,16 @@ import { pianoLive } from './piano-live.js';
 import { followWorklet, liveExpression } from './live-expression.js';
 import { liveInstrumentOf } from './live-instruments.js';
 import { cacheFile, cacheable, cachedVelocity, sampleKey, sharedSampleCache } from '../lib/sf-sample-cache.mjs';
+import { rollSynth2 } from '../lib/clientside-synth2.mjs';
+import { renderSeed } from '../lib/stable-rng.mjs';
+import { PREVIEW_COST_LIMIT_S } from '../lib/preview-cost.mjs';
 import { renderPianoChannels } from '../lib/clientside-piano.mjs';
 import { renderBassChannels } from '../lib/clientside-bass.mjs';
 import { renderSamplerChannels } from '../lib/clientside-sampler.mjs';
 import { createSectionsKeys, rollSampler2 } from '../lib/clientside-sampler-two.mjs';
-import { stepParams } from '../lib/ample-steps.mjs';
-import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
+import { playedNode } from '../lib/ample-steps.mjs';
+import { tiesRestrike } from '../lib/note-frames.mjs';
+import { joinPieces, tiedPieces } from '../lib/live-synth.mjs';
 import { llamaVersion as versionOf } from '../lib/clientside-delay-llama.mjs';
 // the version a llama block is read as: its limit follows it when it has no limit line (LlamaLimit)
 const llamaVersion = (node) => versionOf(node, S.doc?.project);
@@ -55,16 +59,18 @@ export function createRollPreview(clipId, ppq, onStatus) {
   let preparing = null, lastChoice = { kind: 'fallback', local: false, reason: 'no-instrument' };
   const announce = (ready) => onStatus(ready ? `${route.node.title} · instrument preview (approximate)` : `${route?.node.title || 'No connected instrument'} · sketch preview (approximate)`);
   async function prepare() {
-    const next = resolveRollInstrument(flat(), clipId, pick);
+    // the instrument and the effects as the build plays them (AmpleVersions.ForBuild), so nothing below reads the version of the song for a value
+    const found = resolveRollInstrument(flat(), clipId, pick), played = (node) => playedNode(node, S.doc?.project);
+    const next = found && { node: played(found.node), chain: found.chain.map(played) };
     const seeded = next?.chain.some(usesSeed);
+    const synth2 = next?.node.tpl === 'synth' && next.node.hasSections;
     const key = JSON.stringify({ route: next, source: seeded ? S.doc?.text : null });
     if (key === signature) { if (preparing) { try { await preparing; } catch { return; } } failures.clear(); return; }
     route = next; signature = key; seeds = {}; generation++;
     cache.clear(); failures.clear(); announce(false);
     const mine = generation;
     preparing = (async () => {
-      for (const effect of next?.chain || []) {
-        if (!usesSeed(effect)) continue;
+      for (const effect of (next?.chain || []).filter(usesSeed)) {
         const result = await fetch(`/api/control/seed?${new URLSearchParams({ path: S.path, block: effect.id })}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
         const seed = result.ok ? parseEffectiveGranularSeed(await result.text()) : null;
         if (seed === null) throw new Error('Effective preview seed is unavailable.');
@@ -75,13 +81,19 @@ export function createRollPreview(clipId, ppq, onStatus) {
       if (next?.node.tpl === 'physical') await physicalLive(liveAudioContext()).catch(() => {});   // the STK models play live too
       if (next?.node.tpl === 'piano') await pianoLive(liveAudioContext()).catch(() => {});
       if (liveInstrumentOf(next?.node.tpl)) await liveInstrumentOf(next.node.tpl).live(liveAudioContext()).catch(() => {});   // a live instrument: its worklet is ready first
-      if (next?.node.tpl === 'synth') await synthLive(liveAudioContext()).catch(() => {});   // the synth worklet is ready before the first note
+      if (next?.node.tpl === 'synth' && !synth2) await synthLive(liveAudioContext()).catch(() => {});   // the synth worklet is ready before the first note
     })();
     try { await preparing; } catch { if (mine === generation) { route = null; signature = ''; announce(false); } }
     finally { if (mine === generation) preparing = null; }
   }
   // the MIDI effects of the route count in bars of one length: in a song with later meters each stretch of equal bars goes through them on its own
+  // rows are those of the notes text: a note over a bar line is its pieces, which go through the effects as in the build and are one note after them, unless the
+  // instrument strikes every piece again (a sampler, a piano and a bass of ample 1, or ties restrike)
   function transform(rows) {
+    const notes = throughEffects(tiedPieces(rows));
+    return tiesRestrike(route?.node.params) ? notes : joinPieces(notes, ppq / 10000);
+  }
+  function throughEffects(rows) {
     const time = ticksOfClip(flat().nodes.find((n) => n.id === clipId), ppq);
     if (time.even) return transformStretch(rows, time.stretches[0].length);
     return time.stretches.flatMap((stretch, i) => {
@@ -93,18 +105,14 @@ export function createRollPreview(clipId, ppq, onStatus) {
   function transformStretch(rows, barTicks) {
     const bar = barTicks / ppq;
     let notes = rows.map((note) => ({ ...note, bar: Math.floor(note.at / barTicks) + 1, beat: (note.at % barTicks) / ppq, beats: note.length / ppq }));
-    const version = songVersion(S.doc?.project);   // AmpleVersions.ForBuild
     for (const effect of route?.chain || []) {
       const input = { notes }, params = effect.params;
       if (effect.tpl === 'transpose') notes = transposeMidiEvents(input, params).notes;
       else if (effect.tpl === 'chord') notes = chordMidiEvents(input, params).notes;
-      else if (effect.tpl === 'quantize') notes = quantizeMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), bar).notes;
-      else if (effect.tpl === 'midi-humanize') notes = humanizeMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), seeds[effect.id] || '0', bar).notes;
-      else if (effect.tpl === 'strum') notes = strumMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), seeds[effect.id] || '0', bar).notes;
-      else if (effect.tpl === 'arpeggiator') {
-        const played = stepParams(effect.tpl, params, { version: blockVersion(effect, version) });
-        notes = arpeggiateMidiEvents(input, played, seeds[effect.id] || '0', bar).notes;
-      }
+      else if (effect.tpl === 'quantize') notes = quantizeMidiEvents(input, params, bar).notes;
+      else if (effect.tpl === 'midi-humanize') notes = humanizeMidiEvents(input, params, seeds[effect.id] || '0', bar).notes;
+      else if (effect.tpl === 'strum') notes = strumMidiEvents(input, params, seeds[effect.id] || '0', bar).notes;
+      else if (effect.tpl === 'arpeggiator') notes = arpeggiateMidiEvents(input, params, seeds[effect.id] || '0', bar).notes;
       else if (effect.tpl === 'marbles') notes = marblesMidiEvents(input, params, seeds[effect.id] || '0', bar).notes;
     }
     return notes.map((note) => ({ ...note, at: ((note.bar - 1) * bar + note.beat) * ppq, length: Math.max(1, note.beats * ppq) }));
@@ -113,7 +121,18 @@ export function createRollPreview(clipId, ppq, onStatus) {
   const sections = createSectionsKeys();
   const sectionHeader = (node) => (node?.hasSections ? S.doc?.blocks?.find((b) => b.name === (node.title || node.id))?.line : undefined);
   const sectionsKey = (node) => { const header = sectionHeader(node); return header === undefined ? undefined : sections.key(S.doc.text, header); };
-  async function render(ctx, note, bpm, target) {
+  // the text that the twin of a block with sections reads. It is taken together with the key: a render can wait for its turn, and the song can change meanwhile.
+  const sectionSource = (node) => {
+    const header = sectionHeader(node), specs = S.tpl?.[node.tpl]?.sections;
+    return header === undefined || !specs ? null : { lines: sections.lines(S.doc.text), header, specs };
+  };
+  // a file that the sections of a block name
+  async function loadFile(name) {
+    const response = await fetch(`/api/project/audio?path=${encodeURIComponent(name)}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
+    if (!response.ok || Number(response.headers.get('content-length')) > 32 * 1024 * 1024) throw new Error(`the file ${name} cannot be loaded`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+  async function render(ctx, note, bpm, target, source) {
     const params = target.params, sampleRate = ctx.sampleRate, samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round(bpm * 1000));
     const beats = note.length / ppq, bars = Math.ceil((beats + Math.max(2, Math.min(5, Number(params.release || 0) / 1000)) * bpm / 60) / 4);
     if (bars * samplesPerBar * 16 > 128 * 1024 * 1024) throw new Error('Preview voice exceeds its memory budget.');
@@ -167,19 +186,19 @@ export function createRollPreview(clipId, ppq, onStatus) {
       if (data.byteLength > 32 * 1024 * 1024) throw new Error('Sample exceeds the preview budget.');
       const decoded = await ctx.decodeAudioData(data);
       const sampleChannels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i).slice());
-      const played = stepParams('sampler', params, { sections: Boolean(target.hasSections), version: blockVersion(target, songVersion(S.doc?.project)) });   // AmpleVersions.ForBuild
-      channels = await renderSamplerChannels(sampleChannels, decoded.sampleRate, notes, played, sampleRate, 1, bars, samplesPerBar, controller.signal);
+      channels = await renderSamplerChannels(sampleChannels, decoded.sampleRate, notes, params, sampleRate, 1, bars, samplesPerBar, controller.signal);
     } else if (choice.kind === 'sampler2') {
       // a sampler 2.0 plays what this key plays in the song: its slice or its zone, through the twin of the 2.0 engine (owner 2026-12-07)
-      const header = sectionHeader(target);
-      if (header === undefined || !S.tpl?.sampler?.sections) throw new Error('The sampler 2.0 block is not in the open song.');
-      const load = async (name) => {
-        const response = await fetch(`/api/project/audio?path=${encodeURIComponent(name)}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
-        if (!response.ok || Number(response.headers.get('content-length')) > 32 * 1024 * 1024) throw new Error(`the file ${name} cannot be loaded`);
-        return new Uint8Array(await response.arrayBuffer());
-      };
-      channels = await rollSampler2({ load, lines: sections.lines(S.doc.text), header, block: target.title, specs: S.tpl.sampler.sections, note, beats,
+      if (!source) throw new Error('The sampler 2.0 block is not in the open song.');
+      channels = await rollSampler2({ load: loadFile, ...source, block: target.title, note, beats,
         rate: sampleRate, samplesPerBar, beatsPerBar: barBeats(), bars, channels: params.channels });
+    } else if (choice.kind === 'synth2') {
+      // a synth 2.0 plays the key through the twin of the 2.0 engine, as the song preview does
+      const gainDb = Number.parseFloat(params.gain ?? '-6');
+      if (!source) throw new Error('The synth 2.0 block is not in the open song.');
+      channels = await rollSynth2({ load: loadFile, ...source, block: target.title, note, beats,
+        rate: sampleRate, samplesPerBar, beatsPerBar: barBeats(), bpm, gainDb: Number.isFinite(gainDb) ? gainDb : -6, seed: renderSeed(target.tpl),   // of the build: a synth is seed-free
+        signal: controller.signal, costLimit: PREVIEW_COST_LIMIT_S });
     } else if (choice.kind === 'guitar' || choice.kind === 'pitched-set') {
       const renderSet = choice.kind === 'guitar' ? previewGuitar : previewPitchedSampleSet;
       const result = await renderSet({ ...target, parts: [] }, ctx, controller.signal, { firstBar: 1, bars }, bars, async () => notes);
@@ -199,13 +218,13 @@ export function createRollPreview(clipId, ppq, onStatus) {
     if (cache.has(key)) return cache.get(key);
     if (failures.has(key)) return null;
     if (pending.has(key)) return pending.get(key);
-    const mine = generation, target = route.node;
+    const mine = generation, target = route.node, source = sectionSource(target);
     // two renders run at a time and the others wait their turn (they used to be dropped: a clip with many different notes then kept playing the sketch voice for most of them)
     const job = (async () => {
       while (active >= 2) { await new Promise((resolve) => waiting.push(resolve)); if (disposed || generation !== mine) return null; }
       active++;
       try {
-        const buffer = await render(ctx, note, bpm, target);
+        const buffer = await render(ctx, note, bpm, target, source);
         if (disposed || generation !== mine) return null;
         return cache.set(key, buffer) ? buffer : null;
       } catch { if (mine === generation) failures.add(key); return null; } finally { active--; waiting.shift()?.(); }

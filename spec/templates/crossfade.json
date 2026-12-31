@@ -89,6 +89,18 @@
         "stereo"
       ],
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    },
+    {
+      "name": "input-place",
+      "type": "text",
+      "default": "song",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Where a and b lie when one of them begins later than bar 1, or comes through a mixer or a bus into a crossfade with a placement. song: each at its own bar of the song; without a placement the crossfade begins with the earlier of the two, and start counts from there (the default from ample 4). ample-legacy-v0.3.2: both from the first bar of the block, as ample 3 played them. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

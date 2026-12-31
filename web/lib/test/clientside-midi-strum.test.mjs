@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strumMidiEvents } from '../clientside-midi-strum.mjs';
+import { GIVING_TYPES } from '../played-notes.mjs';
 
 // the same notes and expectations as tests/Ample.Engine.Tests/MidiEffectsTests.cs (Strum_spreads_...): the engine and the preview must agree
 const note = (bar, beat, beats, pitch) => ({ bar, beat, beats, pitch, velocity: 96 });
@@ -21,9 +22,11 @@ test('strum is loose only when asked, repeatable for a seed, and bypass passes t
 });
 
 test('the strum template and the engine know the same parameters', async () => {
+  // gap-notes is not read by strumMidiEvents: what gives the notes leaves those of a gap out for every note block (playedNotes, GIVING_TYPES; held in played-notes.test.mjs)
   const fs = await import('node:fs');
   const t = JSON.parse(fs.readFileSync(new URL('../../../spec/templates/strum.json', import.meta.url), 'utf8'));
-  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'spread', 'direction', 'loose', 'ties']);
+  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'spread', 'direction', 'loose', 'ties', 'gap-notes']);
+  assert.ok(GIVING_TYPES.has('strum'));
 });
 
 test('a strummed note keeps to the meter and moves into the next bar past the bar line', async () => {

@@ -39,12 +39,13 @@ test('a voice plays its own name and version; the others the kit\'s', () => {
   assert.equal(kitGainDb('808 classic { crash modern }'), KIT_GAIN_DB['808']);
 });
 
-test('an ample 1 drums block names the classic kit, an ample 2 block keeps its kit', () => {
+test('an ample 1 drums block names the classic kit, an ample 2 or 3 block only writes out the 909, an ample 4 block keeps its kit', () => {
   const rows = [['ample-circuit', 'ample-circuit classic'], ['808', '808 classic'], ['909', '909 classic'], ['chip', 'chip'], ['"808"', '"808 classic"'],
     ['808 modern', '808 modern'], ['samples/808', 'samples/808'], ['pack:big-rusty', 'pack:big-rusty'], ['ample-legacy-v0.1.32', 'ample-legacy-v0.1.32']];
   for (const [kit, expected] of rows) {
     assert.equal(playParams({ kit, pattern: 'crash:x...' }, 1).kit, expected, kit);
-    assert.equal(playParams({ kit, pattern: 'crash:x...' }, 2).kit, kit, kit);
+    for (const version of [2, 3]) assert.equal(playParams({ kit, pattern: 'crash:x...' }, version).kit, kit === '909' ? '909 modern' : kit, kit);
+    assert.equal(playParams({ kit, pattern: 'crash:x...' }, 4).kit, kit, kit);
   }
 });
 

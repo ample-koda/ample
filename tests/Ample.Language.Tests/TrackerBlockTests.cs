@@ -297,7 +297,7 @@ public sealed partial class TrackerBlockTests
     {
         string song = Head + "tracker tune {\n" + music
             + "  lanes lane1=1 lane2=rest\n}\nmixer m {\n  from tune.lane1 -> audio1\n  from tune.lane2 -> audio2\n}\nsynth s {\n  from tune.notes -> notes\n}\n";
-        EditResult renamed = Edits.RenameBlock(Parse(song), "tune", "other");
+        EditResult renamed = Edits.RenameBlock(Parse(song), "tune", "other", Corpus.Spec);
         Assert.Equal(song.Replace("tracker tune {", "tracker other {", StringComparison.Ordinal).Replace("from tune.", "from other.", StringComparison.Ordinal), Edits.Apply(song, renamed.Edits));
         AmpleDocument copied = Parse(Edits.Apply(song, Edits.CopyBlock(Parse(song), "tune", "second").Edits));
         BlockNode[] trackers = [.. copied.Blocks.Where(b => b.Type == "tracker")];

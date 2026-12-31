@@ -1,5 +1,7 @@
 // Which parameters of a block the encoders of a device turn, and in which order (M25, LK8). The same table is in LaunchkeyPages.cs; both are held to spec-tests/twins/launchkey-pages.json.
 
+import { firstOfSections } from './launchkey-sections.mjs';
+
 /** What the first encoders are, by the type of the block: the first eight are one page. The rest comes after them in the order of blockParameters. */
 export const PAGE_ORDER = {
   synth: 'cutoff resonance attack decay sustain release detune gain',
@@ -46,6 +48,8 @@ export const neverOnAnEncoder = (type, name) => CHOOSES_AS_A_WHOLE.has(name) || 
 const nameOf = (parameter) => parameter.key.slice(parameter.key.lastIndexOf('\n') + 1);
 /** The parameters of a block as the encoders turn them, eight to a page. */
 export function encoderPage(type, parameters) {
-  const order = (Object.hasOwn(PAGE_ORDER, type) ? PAGE_ORDER[type] : '').split(' '), place = (p) => { const at = order.indexOf(nameOf(p)); return at < 0 ? order.length : at; };
+  const names = parameters.map(nameOf), sectioned = names.some((name) => name.includes('.'));
+  const table = Object.hasOwn(PAGE_ORDER, type) ? PAGE_ORDER[type].split(' ') : [];
+  const order = sectioned ? firstOfSections(type, names) : table, place = (p) => { const at = order.indexOf(nameOf(p)); return at < 0 ? order.length : at; };
   return parameters.filter((p) => !neverOnAnEncoder(type, nameOf(p))).toSorted((a, b) => place(a) - place(b));
 }

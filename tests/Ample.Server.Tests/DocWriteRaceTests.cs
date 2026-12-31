@@ -82,6 +82,46 @@ public sealed class DocWriteRaceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_song_that_cannot_be_written_does_not_hold_back_the_autosave_of_the_others()
+    {
+        // several that cannot be written, so one of them comes before the good one in whatever order they are taken
+        string[] bad = ["a.amplet", "b.amplet", "c.amplet", "d.amplet", "e.amplet"];
+        byte[] latin = [.. "# caf"u8, 0xE9, (byte)'\n'];
+        foreach (string name in bad)
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, name), "project race\n");
+            Edit(await session.DocAsync(name, CancellationToken.None), "# unsaved\n");
+            await File.WriteAllBytesAsync(Path.Combine(folder, name), latin);
+        }
+
+        DocSession good = await session.DocAsync("song.amplet", CancellationToken.None);
+        Edit(good, "# unsaved\n");
+
+        await session.AutoCheckpoint!.CheckpointDirtySongsAsync();
+
+        Assert.Equal(good.Text, good.Saved);
+        Assert.Equal(bad.Length, session.AutoCheckpoint!.Refused.Count);   // each one is said, and once
+        await session.AutoCheckpoint.CheckpointDirtySongsAsync();
+        Assert.Equal(bad.Length, session.AutoCheckpoint.Refused.Count);
+        foreach (string name in bad) Assert.Equal(latin, await File.ReadAllBytesAsync(Path.Combine(folder, name)));
+    }
+
+    // only the refusal of an encoding is passed over: any other error of a save still comes out of the round
+    [Fact]
+    public async Task An_autosave_that_fails_for_another_reason_still_fails()
+    {
+        DocSession d = await session.DocAsync("song.amplet", CancellationToken.None);
+        Edit(d, "# unsaved\n");
+        AutoCheckpoint.AfterSaveWrite = _ => throw new AmpleException("AMP5243", "another reason");
+        try
+        {
+            AmpleException failed = await Assert.ThrowsAsync<AmpleException>(() => session.AutoCheckpoint!.CheckpointDirtySongsAsync());
+            Assert.Equal("AMP5243", failed.DiagnosticCode);
+        }
+        finally { AutoCheckpoint.AfterSaveWrite = null; }
+    }
+
+    [Fact]
     public async Task A_checkpoint_raises_the_version_under_the_lock_of_the_document()
     {
         DocSession d = await session.DocAsync("song.amplet", CancellationToken.None);

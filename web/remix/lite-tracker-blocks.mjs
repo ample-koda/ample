@@ -2,6 +2,7 @@
 // only has the text. Pure text work. @ample:lite-tracker-blocks
 import { findEmbedded, songLines } from '../lib/tracker-host/embedded-text.mjs';
 import { spreadSong } from '../lib/one-line-block.mjs';
+import { escapesFrom4 } from '../lib/quotes.mjs';
 
 const HEADER = /^(\s*)tracker\s+("[^"]*"|[\w-]+)(?:\s+(.*?))?\s*\{\s*(?:#.*)?$/;
 
@@ -9,6 +10,7 @@ const HEADER = /^(\s*)tracker\s+("[^"]*"|[\w-]+)(?:\s+(.*?))?\s*\{\s*(?:#.*)?$/;
 function valueOf(text) {
   let quoted = false;
   for (let i = 0; i < text.length; i++) {
+    if (escapesFrom4(text, i, quoted)) { i++; continue; }
     if (text[i] === '"') quoted = !quoted;
     else if (text[i] === '#' && !quoted && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(0, i).trimEnd();
   }

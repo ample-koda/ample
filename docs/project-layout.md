@@ -28,6 +28,8 @@ The settings in `project.json` can hold `workflow` (`ample` or `nectar`): the [w
 
 They can also hold how the Playlist and the mixer show a song with many lines: `manyLines` (`auto`, `open` or `sounding`; without the field `auto`) and `manyLinesFrom` (2 to 512; without the field 17). With `auto` a song with that many lines or more opens with its groups closed, and lines without a group stand in blocks of 16. `open` shows every line, `sounding` the lines that have a clip at the playhead. The sound stays the same.
 
+`liveNotReady` says what live play does when a part of the sound is not ready in time: `dry` (go on without it; also without the field), `inexact` (go on with what is ready) or `wait` (exact; the sound can stop for a moment). A build and an export never read it: they are always exact. A live effect reads it when it is made, from the project of its own chain. A word that is not known reads as `dry` and is gone at the next save of the settings.
+
 `blockWaves` says how the blocks on the board show their waveform: `head` (behind the name; also without the field), `bars`, `hills`, `leds` or `row` (in a row below the ports). The native Studio reads it.
 
 ## project.json

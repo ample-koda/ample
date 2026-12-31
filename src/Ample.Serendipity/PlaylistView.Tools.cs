@@ -77,8 +77,7 @@ public sealed partial class PlaylistView
 
         if (Tool == PlaylistTool.Erase)
         {
-            sweep = new Sweep(null, string.Empty, 0);
-            SweepTo(at);
+            StartSweep(new Sweep(null, string.Empty, 0), at);
             CaptureMouse();
             return true;
         }

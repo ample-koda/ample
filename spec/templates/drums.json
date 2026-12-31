@@ -40,7 +40,7 @@
       "type": "text",
       "default": "ample-circuit",
       "kind": "sampleset",
-      "doc": "A built-in kit (ample-circuit, 808, 909, chip, ample-legacy-v0.1.32: the sound of AMPLE 0.1.32 and before, byte for byte; it is for old songs only and is not used in new work; builtin and kit/tape are old spellings of the same kit and warn from ample 4, AMP1156), the installed Big Rusty samples (pack:big-rusty), or a sample kit (a folder of the project with WAV files). Without kit the block plays ample-circuit. A .ampledrum file of the project (kit drums/808.ampledrum) is a kit made of the voices of that file: the engine makes them, with the seeds a drum-voice block gives the same voices, and the file is part of the take. synth:<name of a drum-voice block> and synth:<file.ampledrum> are kits made of the voices of that block or file (the block can itself start from a kit). A kit that cannot be found (a missing folder or one without WAV files, a pack that is not installed, a word that is no kit) plays silence and gives the warning AMP1129; builtin and kit/tape still mean the old sound."
+      "doc": "A built-in kit (ample-circuit, 808, 909, chip, ample-legacy-v0.1.32: the sound of AMPLE 0.1.32 and before, byte for byte; it is for old songs only and is not used in new work; builtin and kit/tape are old spellings of the same kit and warn from ample 4, AMP1156), the installed Big Rusty samples (pack:big-rusty), or a sample kit (a folder of the project with WAV files). Without kit the block plays ample-circuit. 909 is 909 balanced from ample 4 (the levels of a beat); 909 modern is the 909 of ample 2 and 3. A .ampledrum file of the project (kit drums/808.ampledrum) is a kit made of the voices of that file: the engine makes them, with the seeds a drum-voice block gives the same voices, and the file is part of the take. synth:<name of a drum-voice block> and synth:<file.ampledrum> are kits made of the voices of that block or file (the block can itself start from a kit). A kit that cannot be found (a missing folder or one without WAV files, a pack that is not installed, a word that is no kit) plays silence and gives the warning AMP1129; builtin and kit/tape still mean the old sound."
     },
     {
       "name": "pattern",
@@ -169,6 +169,7 @@
       "name": "placements",
       "type": "text",
       "default": "continue",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "continue",
@@ -199,9 +200,22 @@
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
     },
     {
+      "name": "voice-peaks",
+      "type": "text",
+      "default": "keep",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "keep",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "How a loud synthesized voice is played (a built-in kit, a .ampledrum file or synth:<block>; samples are not changed). keep: a voice louder than full scale keeps its peaks up to the output of the block, so a higher level or gain is louder and no more distorted (the default from ample 4). ample-legacy-v0.3.2: every voice is cut at full scale first, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
       "name": "open-length",
       "type": "text",
       "default": "content",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "content",
@@ -213,6 +227,7 @@
       "name": "sfz-keys",
       "type": "text",
       "default": "control",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "control",

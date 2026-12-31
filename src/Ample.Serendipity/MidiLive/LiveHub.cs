@@ -90,7 +90,8 @@ internal sealed class LiveHub
 /// <param name="output">The output the chain reads.</param>
 /// <param name="ended">Says that the chain does not hear the instrument any more: it gets silence and rings out.</param>
 /// <param name="firstFrame">The frame of the song the chain starts at: what an effect that follows the song counts from.</param>
-internal sealed class LiveTap(LiveHub hub, string? output, Func<bool> ended, long firstFrame) : IFuseInput
+/// <param name="use">Where the taps of its chain begin, or null.</param>
+internal sealed class LiveTap(LiveHub hub, string? output, Func<bool> ended, long firstFrame, LiveVoice.LiveUse? use = null) : IFuseInput
 {
     private readonly float[] scratch = new float[4096 * 2];
     private long at = -1;
@@ -126,7 +127,7 @@ internal sealed class LiveTap(LiveHub hub, string? output, Func<bool> ended, lon
         }
         else
         {
-            if (at < 0) at = hub.Made;
+            if (at < 0) at = use?.Begin(hub.Made) ?? hub.Made;
             hub.Read(output, at, s);
             at += n;
         }

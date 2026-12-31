@@ -57,7 +57,7 @@ export function sequencePlanFirst(text, firstBar, samplesPerBar, rate, quarters,
 }
 
 /** places: the placements of a block that begins again at each (clip-places.mjs), or null; swing: the swing of the block as written (sequencer-swing.mjs). */
-export function sequencePreviewPlan(text, laneText, firstBar, bars, quarters, places = null, swing = '') {
+export function sequencePreviewPlan(text, laneText, firstBar, bars, quarters, places = null, swing = '', silent = null) {
   const barMicro = barMicroOf(quarters);
   const parsed = parseSeq(text);
   if (parsed.error || !parsed.seq.channels.length || !parsed.seq.clips.length) return null;
@@ -77,6 +77,7 @@ export function sequencePreviewPlan(text, laneText, firstBar, bars, quarters, pl
     if (amount === null) return null;   // the build says what is wrong with it
     const notes = [];
     for (let bar = firstBar; bar < firstBar + bars; bar++) {
+      if (silent?.(bar)) continue;   // silent: the bars without a clip of the block (gapBars)
       const begun = placedBar(places, bar), songBar = begun && sourceBar(seq, begun);
       for (const clip of seq.clips) {
         if (songBar < clip.at || songBar >= clip.at + clip.bars) continue;

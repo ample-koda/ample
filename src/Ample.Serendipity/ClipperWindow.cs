@@ -133,7 +133,7 @@ public sealed class ClipperWindow : Window
     private readonly ClipRegion region;
     private readonly TextBox startBox = new() { Width = 70 };
     private readonly TextBox endBox = new() { Width = 70 };
-    private readonly TextBlock info = new() { Opacity = 0.85, Margin = new Thickness(0, 4, 0, 4) };
+    private readonly Controls.PathTextBlock info = new() { Opacity = 0.85, Margin = new Thickness(0, 4, 0, 4) };
     private readonly CheckBox repeat = new() { Content = "repeat", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
     private readonly TakePlayer player = new("clipper");
     private readonly string fullPath;

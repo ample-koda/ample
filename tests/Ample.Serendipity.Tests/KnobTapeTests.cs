@@ -3,7 +3,7 @@ using System.IO;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The tape of the knobs is one for the whole Studio: tests that use it run one after the other.</summary>
-[CollectionDefinition(Name)]
+[CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class KnobTapeAlone
 {
     public const string Name = "The knob tape (one for the process)";
@@ -11,6 +11,7 @@ public sealed class KnobTapeAlone
 
 /// <summary>The knobs while a take is recorded, on a real song (issue 68, plan/nectar/handover/knob-curves.md).</summary>
 [Collection(KnobTapeAlone.Name)]
+[KnobsClean]
 public sealed class KnobTapeTests : IAsyncLifetime
 {
     private const string Text = "composition \"t\" { ample 1  tempo 120  master-seed 5 }\n\nsynth pad {\n  cutoff 800 Hz\n}\n\nmixer mix {\n  from pad.audio -> audio1\n  gains \"0\"\n}\n";
@@ -148,6 +149,32 @@ public sealed class KnobTapeTests : IAsyncLifetime
             Assert.Equal(("gain1", 10.0, 0.0), (turn.Parameter, turn.Value, turn.From!.Value));
             song.Undo();
             Assert.Empty(KnobTape.Played(song));
+        }
+        finally
+        {
+            KnobTape.Shown = null;
+            KnobTape.ForgetPlayed();
+        }
+    });
+
+    // Pins: an input without a gain of its own was heard as the list of gains, and only its own name was taken back: the list stayed held
+    [Fact]
+    public void A_fader_that_comes_back_leaves_nothing_heard() => With(song =>
+    {
+        KnobTape.Shown = () => song;
+        try
+        {
+            MixerView mixer = new() { Width = 800, Height = 400 };
+            mixer.Measure(new System.Windows.Size(800, 400));
+            mixer.Arrange(new System.Windows.Rect(0, 0, 800, 400));
+            mixer.Show(song.Parsed!);
+            mixer.UpdateLayout();
+            double top = new MixerStripPlan(400).FaderTop, x = 4 + 22;   // the middle of the first fader
+            Assert.True(mixer.Press(new System.Windows.Point(x, top + 40), 1));
+            mixer.DragTo(new System.Windows.Point(x, top + 90), fine: false);
+            Assert.True(CurveTurns.Now.Any);
+            Assert.True(mixer.CancelDrag());
+            Assert.False(CurveTurns.Now.Any);
         }
         finally
         {

@@ -30,6 +30,9 @@ public sealed partial class Takebank
     // the disk bytes of the segment blobs that no take uses; -1 until first needed, then kept up to date by puts and frees (RecountSegmentBytes scans again)
     private long segmentBytes = -1;
 
+    /// <summary>How long a segment put waits for a removal of its data by another program (a seam for tests; a segment is a cache and does not wait long).</summary>
+    internal int SegmentWaitMs { get; set; } = 500;
+
     /// <summary>
     /// Stores the bytes of an exact Pulse segment as a blob and records that the segment key and range own it. The owner row is what keeps the blob out of
     /// <see cref="FindOrphans"/> and out of every removal that only a clean-up of takes may do; <see cref="TrimSegments"/> and <see cref="ForgetSegments"/> are the only way to free it.
@@ -57,7 +60,7 @@ public sealed partial class Takebank
             FlushSegmentTouches();   // a use noted before this put is older than it
             string id = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data.Span));
             // until the segment row is in: a clean-up of takes does not know this gate. A segment is a cache: it does not wait long for a removal
-            using DataHolds.Commit commit = new(pendingKey, locks, Math.Min(LockWaitMs, 500));
+            using DataHolds.Commit commit = new(pendingKey, locks, Math.Min(LockWaitMs, SegmentWaitMs));
             commit.Hold(id);   // before the look: a removal between the look and the hold made the put write a file that was counted as there
             bool existed = DataExists(id);
             ValueTask<string> put = PutBufferAsync(data, TakeStore.AsConfigured, commit, CancellationToken.None, into: into);
@@ -276,7 +279,8 @@ public sealed partial class Takebank
         long size = DiskSizeOfData(dataId);
         if (size == 0 && !DataExists(dataId)) return (0, 0);
         if (counted && segmentBytes >= 0) segmentBytes = Math.Max(0, segmentBytes - size);
-        Removal done = Run(c => Remove(c, dataId, damaged ? DataUse.None : DataUse.AnyTake, null));
+        // the cache does not wait for the history: a file it cannot free now is an orphan for a later clean-up
+        Removal done = Run(c => Remove(c, dataId, damaged ? DataUse.None : DataUse.AnyTake, null, historyWaitMs: 0));
         return (counted ? size : 0, done == Removal.Removed ? size : 0);
     }
 

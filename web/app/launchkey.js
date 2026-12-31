@@ -18,6 +18,8 @@ import { encoderPage } from '../lib/launchkey-pages.mjs';
 import { kitParameter, ownKnobs, turnedProgram } from '../lib/launchkey-sounds.mjs';
 import { ownSound } from './keys-sound.js';
 import { blockParameters, sends, volumes } from '../lib/launchkey-parameters.mjs';
+import { homeOf } from '../lib/launchkey-sections.mjs';
+import { blockSections } from '../lib/synth-editing.mjs';
 import { DRUM_CHANNEL } from '../lib/midi-input.mjs';
 import { ccKey, toControl } from '../lib/midi-learn-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
@@ -35,6 +37,9 @@ let link = null, blocked = null, status = 'Not connected', timer = 0;   // link:
 const launchkeyPort = (name) => profilePort(display.profiles, name);
 const say = (text) => { if (status !== text) { status = text; for (const listener of listeners) listener(); } };
 
+// a block with sections with them, as the text has them: what the encoders turn is in there
+const sectioned = (node) => (node?.hasSections ? { ...node, sections: blockSections(String(S.doc?.text ?? '').split(/\r?\n/), node.line) } : node);
+
 // ---- the song as the surface sees it: the lists are made again when the song or the chosen block changes ----
 let lists = {}, madeOf = null, madeFor = null;
 const known = new Map();   // key -> parameter, also after another block was chosen: a turn is written when it rests
@@ -44,7 +49,7 @@ function knobs(page) {
   if (madeOf !== graph || madeFor !== S.sel) { lists = {}; madeOf = graph; madeFor = S.sel; }
   if (!lists[page]) {
     const node = graph.nodes.find((n) => n.id === S.sel);
-    lists[page] = page === 'mixer' ? volumes(graph) : page === 'sends' ? sends(graph) : encoderPage(node?.tpl, blockParameters(node, node && S.tpl[node.tpl] && tplOf(node)));
+    lists[page] = page === 'mixer' ? volumes(graph) : page === 'sends' ? sends(graph) : encoderPage(node?.tpl, blockParameters(sectioned(node), node && S.tpl[node.tpl] && tplOf(node)));
     const kit = page === 'plugin' && kitParameter(node);
     if (kit) lists[page] = [kit, ...lists[page]];
     if (known.size > 2000) known.clear();
@@ -84,7 +89,8 @@ function mapped(i) {
   if (target.chosen) one = knobs('plugin')[target.chosen - 1];
   else {
     const node = flat().nodes.find((n) => n.id === target.block);
-    one = node && S.tpl[node.tpl] && blockParameters(node, tplOf(node)).find((p) => p.key.endsWith(`\n${target.name}`));
+    const read = node && S.tpl[node.tpl] && sectioned(node), name = read && homeOf(read, tplOf(node), target.name);
+    one = name && blockParameters(read, tplOf(node)).find((p) => p.key.endsWith(`\n${name}`));
   }
   if (!one) return null;
   const place = (target.chosen ? null : mappings.placeOf(target)) ?? one.norm;

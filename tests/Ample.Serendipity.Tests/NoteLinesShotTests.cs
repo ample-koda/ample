@@ -110,7 +110,7 @@ public sealed class NoteLinesShotTests
     internal static void Shot(string text, double width, Action<CodeEditor, Window> body)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec)) };
+        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions()) };
         Window win = new() { Width = width, Height = 300, Content = editor };
         win.Show();
         try

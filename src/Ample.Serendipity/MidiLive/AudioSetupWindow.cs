@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Ample.Audio.Streaming;
 using Ample.Serendipity.Controls;
 using Ample.Serendipity.Playback;
 
@@ -61,6 +62,7 @@ public sealed class AudioSetupWindow : Window
     private readonly TextBlock modeText = NeonParts.Label(string.Empty, "Muted", 11);
     private readonly TextBlock effectsNow = NeonParts.Label(string.Empty), bufferNow = NeonParts.Label(string.Empty), outputNow = NeonParts.Label(string.Empty);
     private readonly TextBlock dropouts = NeonParts.Label(string.Empty);
+    private readonly TextBlock threadNow = NeonParts.Label("-");
     private readonly TextBlock last = NeonParts.Label(string.Empty, "Muted", 11);
     private readonly TextBlock waiting = NeonParts.Label("-");
     private readonly StateButton measure = new("Measure with a cable…", StateGlyph.None) { IsPrimary = true };
@@ -129,7 +131,7 @@ public sealed class AudioSetupWindow : Window
         body.Children.Add(under);
         body.Children.Add(Foot());
         path.Margin = new Thickness(0, 10, 0, 0);
-        foreach (TextBlock text in new[] { title, about, last, guideText, dropouts, waiting, modeText, bufferNormal, effectsNow, bufferNow, outputNow })
+        foreach (TextBlock text in new[] { title, about, last, guideText, dropouts, waiting, modeText, bufferNormal, effectsNow, bufferNow, outputNow, threadNow })
         {
             (text.TextWrapping, text.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
         }
@@ -172,6 +174,9 @@ public sealed class AudioSetupWindow : Window
 
     /// <summary>Gets the figures: what, how much, how it is known.</summary>
     public IReadOnlyList<(string Label, string Value, string How)> Figures { get; private set; } = [];
+
+    /// <summary>Gets the line of the audio thread.</summary>
+    public string AudioThread => threadNow.Text;
 
     /// <summary>Gets the dropouts line.</summary>
     public string Dropouts => dropouts.Text;
@@ -224,10 +229,9 @@ public sealed class AudioSetupWindow : Window
     /// <returns>The line.</returns>
     public string? MetricsLine()
     {
-        if (LiveReport() is not { } report) return null;
+        if (host.Output.Now is not { Live: true } open) return null;
         PlaybackSettings p = host.Settings.Playback;
-        return AudioMetrics.Line(report, NowFigures(report), p.LastLoopback, p.LiveLatency, host.Output.OpenDeviceId, host.Output.SampleRate, DateTimeOffset.UtcNow,
-            PluginLiveCounts.Now);
+        return AudioMetrics.Line(open, NowFigures(open.Latency), p.LastLoopback, p.LiveLatency, DateTimeOffset.UtcNow, PluginLiveCounts.Now);
     }
 
     /// <summary>Lists the devices again, off the window's thread.</summary>
@@ -394,8 +398,6 @@ public sealed class AudioSetupWindow : Window
         if (at.Text != text) at.Show(kind, text, action, run);
     }
 
-    private OutputLatencyReport? LiveReport() => host.Output.IsLive && host.Output.IsOpen ? host.Output.Latency : null;
-
     private IReadOnlyList<LatencyFigure> NowFigures(OutputLatencyReport? report)
     {
         double? Delay(LiveTarget target) => host.Live is { } live && live.SoundOf(target).Length > 0 ? live.DelayOf(target) : null;
@@ -404,19 +406,22 @@ public sealed class AudioSetupWindow : Window
 
     private void ShowOutput()
     {
-        OutputLatencyReport? report = LiveReport();
+        OpenOutput? open = host.Output.Now;   // read once: every part of the window shows the same moment
+        OutputLatencyReport? report = open is { Live: true } ? open.Latency : null;
         IReadOnlyList<LatencyFigure> figures = NowFigures(report);
         Figures = [.. figures.Select(f => (f.Label, f.Value, f.How))];
         ShowTotal(figures);
         waiting.Text = report is { } r ? string.Create(CultureInfo.InvariantCulture, $"{r.QueueMs:0.0} ms, estimated") : "-";
         dropouts.Text = report is not { } now ? "- (counted while you play live)"
             : now.Since is { } since ? string.Create(CultureInfo.InvariantCulture, $"{now.Missed} since {At(since)}") : now.Missed.ToString(CultureInfo.InvariantCulture);
+        threadNow.Text = open is { Thread: not AudioThreadState.None } ? AudioThreadRaise.Words(open.Thread) : "-";
         string? fallback = report is { } back ? FallbackText(back) : null;
         if (fallback is not null) Say(modeSays, MessageKind.Warning, fallback, report!.Value.AfterDropouts ? "Try the chosen buffers again" : null, BackToSmall);
-        else if (host.Output.BuffersWait) Say(modeSays, MessageKind.Info, "What plays now keeps its buffers. The buffers for live playing come when it stops.");
+        else if (open is { BuffersWait: true }) Say(modeSays, MessageKind.Info, "What plays now keeps its buffers. The buffers for live playing come when it stops.");
         else modeSays.Clear();
-        ShowLast();
-        ShowSteps(figures, fallback is null ? null : report!.Value.AfterDropouts ? "After dropouts" : "Refused");
+        LoopbackComparison? compared = host.Settings.Playback.LastLoopback is { } note ? LoopbackComparison.Of(note, open) : null;
+        ShowLast(compared);
+        ShowSteps(figures, fallback is null ? null : report!.Value.AfterDropouts ? "After dropouts" : "Refused", open, compared);
     }
 
     // one number at the head: that of the keys, or of the pads when only they have a sound
@@ -431,7 +436,7 @@ public sealed class AudioSetupWindow : Window
             : both + char.ToUpperInvariant(total.How[0]) + total.How[1..] + ". The way from the keyboard to the PC is not in it.";
     }
 
-    private void ShowSteps(IReadOnlyList<LatencyFigure> figures, string? stepBack)
+    private void ShowSteps(IReadOnlyList<LatencyFigure> figures, string? stepBack, OpenOutput? open, LoopbackComparison? compared)
     {
         LatencyFigure Of(string id) => figures.First(f => f.Id == id);
         LatencyFigure[] delays = [.. figures.Where(f => f.Id.StartsWith("effects", StringComparison.Ordinal))];
@@ -444,14 +449,14 @@ public sealed class AudioSetupWindow : Window
             Brief(delays[0]), delays[0].Word, delays[0].How,
             p.LiveEffects switch { LiveEffectChoices.All => "All effects", LiveEffectChoices.Off => "None", _ => "Fast only" }));
         path.Show(PathPart.Buffer, new(
-            Brief(wait), wait.Word, wait.How, stepBack ?? (host.Output.BuffersWait ? "Waits" : LiveLatencyChoices.Labels.First(l => l.Value == LiveLatencyChoices.Known(p.LiveLatency)).Label),
+            Brief(wait), wait.Word, wait.How, stepBack ?? (open is { BuffersWait: true } ? "Waits" : LiveLatencyChoices.Labels.First(l => l.Value == LiveLatencyChoices.Known(p.LiveLatency)).Label),
             stepBack is not null, Said(modeSays)));
         string? wrong = known && devices.Count == 0 ? "No output" : Gone() is not null ? "Not connected" : cueSays.Text.Length > 0 ? "Check the cue" : null;
         path.Show(PathPart.Output, new(
-            Brief(output), output.Word, output.How, wrong ?? (host.Output.DeviceWaits ? "Waits" : p.OutputDeviceId.Length > 0 ? "Chosen" : "Default"),
+            Brief(output), output.Word, output.How, wrong ?? (open is { DeviceWaits: true } ? "Waits" : p.OutputDeviceId.Length > 0 ? "Chosen" : "Default"),
             wrong is not null, Said(deviceSays) ?? Said(cueSays)));
-        path.Show(PathPart.RoundTrip, p.LastLoopback is { } note
-            ? new(Ms(note.RoundTripMs), "measured", "measured", OtherThan(note) ? "Other settings" : "These settings", Tip: last.Text)
+        path.Show(PathPart.RoundTrip, p.LastLoopback is { } note && compared is not null
+            ? new(Ms(note.RoundTripMs), "measured", "measured", compared.Label, Tip: last.Text)
             : new("-", string.Empty, "not measured", "Not measured"));
         share.Show(delays[0].Ms, wait.Ms, output.Ms);
     }
@@ -465,19 +470,15 @@ public sealed class AudioSetupWindow : Window
 
     private static string Full(LatencyFigure f) => f.Ms is null ? char.ToUpperInvariant(f.How[0]) + f.How[1..] : $"{f.Value}, {f.How}";
 
-    private bool OtherThan(LoopbackNote note) =>
-        LiveReport() is { } now && !AudioMetrics.Fits(note, host.Settings.Playback.LiveLatency, host.Output.OpenDeviceId, now.PeriodMs);
-
-    private void ShowLast()
+    private void ShowLast(LoopbackComparison? compared)
     {
-        if (host.Settings.Playback.LastLoopback is not { } note)
+        if (host.Settings.Playback.LastLoopback is not { } note || compared is null)
         {
             last.Text = "Not measured. A cable from an output to an input measures the way out and back in.";
             return;
         }
 
-        last.Text = string.Create(CultureInfo.InvariantCulture, $"Last: {note.RoundTripMs:0.0} ms round trip (measured), {note.At.ToLocalTime():yyyy-MM-dd HH:mm}")
-            + (OtherThan(note) ? ", with another output, mode or buffer" : string.Empty);
+        last.Text = string.Create(CultureInfo.InvariantCulture, $"Last: {note.RoundTripMs:0.0} ms round trip (measured), {note.At.ToLocalTime():yyyy-MM-dd HH:mm}") + compared.Suffix;
     }
 
     private void BackToSmall()
@@ -568,7 +569,7 @@ public sealed class AudioSetupWindow : Window
             Add(PathPart.Output, Line("Headphone cue", cue, "Where Perform plays the next song for you alone"), cueSays);
         }
 
-        Add(PathPart.Output, Line("Sample rate", rate, "Set in the sound settings of Windows"), Line("Now", outputNow));
+        Add(PathPart.Output, Line("Sample rate", rate, "Set in the sound settings of Windows"), Line("Now", outputNow), Line("Audio thread", threadNow));
     }
 
     // the presets stand beside the total, and under it in a narrow window
@@ -753,13 +754,19 @@ public sealed class AudioSetupWindow : Window
 
     private void Keep(LoopbackResult found)
     {
+        OpenOutput? open = found.Output.Open;
         host.Settings.Playback.LastLoopback = new LoopbackNote
         {
+            Version = open is null ? 0 : LoopbackNote.Newest,
             RoundTripMs = Math.Round(found.RoundTripMs!.Value, 2),
             SpreadMs = Math.Round(found.SpreadMs, 2),
-            DeviceId = found.Output.DeviceId,
+            DeviceId = open?.DeviceId ?? string.Empty,
             Mode = host.Settings.Playback.LiveLatency,
-            BufferMs = Math.Round(found.Output.BufferMs, 2),
+            Share = open?.Latency.Share ?? OutputShare.Safe,
+            AskedMs = Math.Round(open?.Latency.AskedMs ?? 0, 2),
+            BufferMs = Math.Round(open?.Latency.PeriodMs ?? 0, 2),
+            QueueMs = Math.Round(open?.Latency.QueueMs ?? 0, 2),
+            Rate = open?.Rate ?? 0,
             At = DateTimeOffset.UtcNow,
         };
         host.Apply();

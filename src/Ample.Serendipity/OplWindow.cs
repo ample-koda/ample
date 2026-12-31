@@ -16,7 +16,7 @@ public sealed class OplWindow : Window
     private readonly SongDocument song;
     private readonly string block;
     private readonly ComboBox presets = new() { MinWidth = 160, Margin = new Thickness(0, 0, 8, 0) };
-    private readonly TextBlock note = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 4) };
+    private readonly Controls.PathTextBlock note = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 4) };
     private bool filling;
 
     /// <summary>Initializes a new instance of the <see cref="OplWindow"/> class.</summary>

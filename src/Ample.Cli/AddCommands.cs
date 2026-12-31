@@ -88,12 +88,14 @@ internal static class AddCommands
 
                 foreach (PathEdit e in plan.Edits) output.WriteLine($"{e.File}:{e.Line}: {e.Old.Trim()}  ->  {e.New.Trim()}");
                 if (parse.GetValue(dryRun)) { output.WriteLine($"{plan.Edits.Count} change(s); nothing was moved."); return Task.FromResult(0); }
+                // the files that get the new path are asked before anything is moved
+                Ample.Audio.IO.ProjectText.Check(plan.Texts.Keys.Select(f => Ample.Audio.Engine.EngineFiles.Resolve(root, f)));
                 Directory.CreateDirectory(Path.GetDirectoryName(fullTo)!);
                 if (directory) Directory.Move(fullFrom, fullTo); else File.Move(fullFrom, fullTo);
                 foreach ((string path, string text) in plan.Texts)
                 {
                     string moved = ProjectRefactor.PathAfterMove(path, source, destination, directory);
-                    File.WriteAllText(Ample.Audio.Engine.EngineFiles.Resolve(root, moved), text);
+                    Ample.Audio.IO.ProjectText.Write(Ample.Audio.Engine.EngineFiles.Resolve(root, moved), text);
                 }
                 output.WriteLine($"Moved {source} to {destination}; {plan.Edits.Count} reference(s) updated.");
                 return Task.FromResult(0);

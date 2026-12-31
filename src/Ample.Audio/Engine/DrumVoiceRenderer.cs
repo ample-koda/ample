@@ -28,13 +28,28 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         ArgumentNullException.ThrowIfNull(request);
         (IReadOnlyDictionary<string, DrumVoiceSpec> voices, IReadOnlyList<string> kitWarnings) = DrumKitSources.VoicesOfBlock(request.Block, request.ProjectRoot, request.Blocks);
         IReadOnlyList<RenderOutput> made = await RenderVoicesAsync(request, voices, cancellationToken).ConfigureAwait(false);
-        return kitWarnings.Count == 0 ? made : await WithWarnings(ValueTask.FromResult(made), kitWarnings).ConfigureAwait(false);
+        IReadOnlyList<string> said = [.. kitWarnings, .. SilentNotes(request, voices)];
+        return said.Count == 0 ? made : await WithWarnings(ValueTask.FromResult(made), said).ConfigureAwait(false);
+    }
+
+    // the notes that no voice plays, once for each pitch; from ample 4 on, so nothing new is said about an older song
+    private static IEnumerable<string> SilentNotes(RenderRequest r, IReadOnlyDictionary<string, DrumVoiceSpec> voices)
+    {
+        if (r.AmpleVersion < 4 || !r.Inputs.TryGetValue("notes", out byte[]? data) || data.Length == 0) yield break;
+        if (!DrumNoteMap.TryParse(r.Block.Parameters.LastOrDefault(p => p.Name == "map")?.Value, out IReadOnlyDictionary<int, string> map, out _)) yield break;
+        using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(data);
+        List<string> silent = [.. doc.RootElement.GetProperty("notes").EnumerateArray().Select(n => n.GetProperty("pitch").GetInt32()).Distinct().Order()
+            .Select(p => (Pitch: p, Voice: DrumNoteMap.VoiceOf(p, map))).Where(n => !voices.ContainsKey(n.Voice))
+            .Select(n => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{n.Pitch} ({n.Voice})"))];
+        if (silent.Count == 0) yield break;
+        string which = (silent.Count == 1 ? "the note " : "the notes ") + string.Join(", ", silent);
+        yield return $"AMP5355: {r.Block.Name} has no voice for {which}: silent. The map line gives a note a voice.";
     }
 
     private static async ValueTask<IReadOnlyList<RenderOutput>> RenderVoicesAsync(RenderRequest request, IReadOnlyDictionary<string, DrumVoiceSpec> voices, CancellationToken cancellationToken)
     {
         RenderRequest r = request with { Stop = cancellationToken };
-        Dictionary<string, short[]> sounds = SoundsOf(r, voices, cancellationToken);
+        Dictionary<string, VoiceSound> sounds = SoundsOf(r, voices, cancellationToken);
         // at the gain of the kit the block starts from, as a drums block plays that kit (a lane that takes a synth block has none)
         SampleSet set = SampleSet.FromSounds("drum-voice " + r.Block.Name, sounds, DrumKitSources.GainDbOf(DrumKitSources.KitOf(r.Block), r.Blocks));
         // the map of this block is the map of its notes, not the sample map of drums
@@ -87,10 +102,11 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     }
     /// <summary>
     /// The pattern and the notes of a drum-voice block in a float song (ample 3): the pattern take (float) and the notes are summed in double, without the clip of
-    /// the 16-bit take, and written as a float take. The voices themselves are 16-bit sample sets (known limit).
+    /// the 16-bit take, and written as a float take. The voices are 16-bit samples with
+    /// their own headroom (<see cref="VoiceSound"/>), so a loud one is not cut.
     /// </summary>
     private static async ValueTask<IReadOnlyList<RenderOutput>> FloatNotesAsync(
-        RenderRequest r, RenderRequest patternRequest, SampleSet set, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, bool patternWritten)
+        RenderRequest r, RenderRequest patternRequest, SampleSet set, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, VoiceSound> sounds, bool patternWritten)
     {
         int length = r.BarCount * r.SamplesPerBar;
         double[] left = new double[length];
@@ -115,7 +131,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
 
     /// <summary>The notes of a float song: summed first like the 16-bit overload, without the rounding of each hit and without the clip.</summary>
     internal static void AddNotes(
-        RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, double[] into, double[]? also = null)
+        RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, VoiceSound> sounds, double[] into, double[]? also = null)
     {
         double[] sum = WideNoteSum(r, noteData, map, sounds, into.Length);
         for (int at = 0; at < sum.Length; at++)
@@ -127,7 +143,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     }
 
     // the notes of a float song summed in double, one value per frame of the take (the twin plays this very sum)
-    internal static double[] WideNoteSum(RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, int length)
+    internal static double[] WideNoteSum(RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, VoiceSound> sounds, int length)
     {
         double[] sum = new double[length];
         using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(noteData);
@@ -136,8 +152,9 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         {
             r.Stop.ThrowIfCancellationRequested();
             string voice = DrumNoteMap.VoiceOf(n.GetProperty("pitch").GetInt32(), map);
-            if (!sounds.TryGetValue(voice, out short[]? sound)) continue;
-            double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel;
+            if (!sounds.TryGetValue(voice, out VoiceSound made)) continue;
+            short[] sound = made.Samples;
+            double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel * made.Scale;
             double beat = n.TryGetProperty("beat", out System.Text.Json.JsonElement b) ? b.GetDouble() : 0;
             long start = (long)Math.Round((((n.GetProperty("bar").GetInt32() - r.FirstBar) * r.BeatsPerBar) + beat) * samplesPerBeat);
             for (int i = 0; i < sound.Length; i++)
@@ -176,7 +193,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     // the notes of the input: each plays its voice at the place of the note, as loud as its velocity says (127 is the voice at full level)
     // All the hits are summed first and the sum is added to what is there and clipped once, so the level does not depend on the order of the notes.
     internal static void AddNotes(
-        RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, short[] into, short[]? also = null)
+        RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, VoiceSound> sounds, short[] into, short[]? also = null)
     {
         int[] sum = NoteSum(r, noteData, map, sounds, into.Length);
         for (int at = 0; at < sum.Length; at++)
@@ -188,7 +205,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     }
 
     // the notes summed as integers (each hit rounded), one value per frame of the take (the twin plays this very sum)
-    internal static int[] NoteSum(RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, short[]> sounds, int length)
+    internal static int[] NoteSum(RenderRequest r, byte[] noteData, IReadOnlyDictionary<int, string> map, Dictionary<string, VoiceSound> sounds, int length)
     {
         int[] sum = new int[length];
         using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(noteData);
@@ -197,8 +214,9 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         {
             r.Stop.ThrowIfCancellationRequested();
             string voice = DrumNoteMap.VoiceOf(n.GetProperty("pitch").GetInt32(), map);
-            if (!sounds.TryGetValue(voice, out short[]? sound)) continue;
-            double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel;
+            if (!sounds.TryGetValue(voice, out VoiceSound made)) continue;
+            short[] sound = made.Samples;
+            double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel * made.Scale;
             double beat = n.TryGetProperty("beat", out System.Text.Json.JsonElement b) ? b.GetDouble() : 0;
             long start = (long)Math.Round((((n.GetProperty("bar").GetInt32() - r.FirstBar) * r.BeatsPerBar) + beat) * samplesPerBeat);
             for (int i = 0; i < sound.Length; i++)
@@ -237,13 +255,13 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         ArgumentNullException.ThrowIfNull(r);
         IReadOnlyDictionary<string, DrumVoiceSpec> voices = DrumKits.VoicesOf(kit);
         // a lane the kit does not name shares the sound of the voice it means
-        Dictionary<string, short[]> sounds = SoundsOf(r, voices, CancellationToken.None);
+        Dictionary<string, VoiceSound> sounds = SoundsOf(r, voices, CancellationToken.None);
         foreach (string text in r.Block.Parameters.Where(p => p.Name is "pattern" or "patterns").Select(p => p.Value))
         {
             foreach (System.Text.RegularExpressions.Match lane in LaneNames().Matches(text))
             {
                 string name = lane.Groups[1].Value.ToLowerInvariant();
-                if (!sounds.ContainsKey(name) && sounds.TryGetValue(DrumKits.Classify(name), out short[]? shared)) sounds[name] = shared;
+                if (!sounds.ContainsKey(name) && sounds.TryGetValue(DrumKits.Classify(name), out VoiceSound shared)) sounds[name] = shared;
             }
         }
 
@@ -279,16 +297,16 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     private static SampleSet SetOf(RenderRequest r, IReadOnlyDictionary<string, DrumVoiceSpec> voices, CancellationToken cancellationToken) =>
         SampleSet.FromSounds("drum-voice " + r.Block.Name, SoundsOf(r, voices, cancellationToken));
 
-    private static Dictionary<string, short[]> SoundsOf(RenderRequest r, IReadOnlyDictionary<string, DrumVoiceSpec> voices, CancellationToken cancellationToken)
+    private static Dictionary<string, VoiceSound> SoundsOf(RenderRequest r, IReadOnlyDictionary<string, DrumVoiceSpec> voices, CancellationToken cancellationToken)
     {
-        Dictionary<string, short[]> sounds = new(StringComparer.Ordinal);
+        bool keep = !VoicePeaks.Word.IsLegacy(r.Block);   // the block that plays the voices decides, wherever they come from
+        Dictionary<string, VoiceSound> sounds = new(StringComparer.Ordinal);
         foreach ((string name, DrumVoiceSpec voice) in voices)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ulong seed = DrumGrid.VoiceKey(null, r.Seed, "drum-voice:" + name);
             int rate = r.SampleRate;
-            sounds[name] = DrumVoiceSounds.Shared.Get(
-                voice, rate, seed, () => [.. DrumVoice.Render(voice, 127, rate, seed).Select(x => FixedAudio.Clip((int)Math.Round(Math.Clamp(x, -1, 1) * 32767)))]);
+            sounds[name] = DrumVoiceSounds.Shared.Get(voice, rate, seed, keep, () => VoiceSound.Of(DrumVoice.Render(voice, 127, rate, seed), keep));
         }
 
         return sounds;
@@ -352,6 +370,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         ["decay"] = "ms",
         ["drive"] = "%",
         ["level"] = "dB",
+        ["gain"] = "dB",
         ["spread"] = "ms",
         ["cutoff-decay"] = "ms",
     };
@@ -526,6 +545,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
             DecayMs = Ms("decay", v.DecayMs),
             Drive = Number("drive") is double drive ? Math.Clamp(drive, 0, 100) : v.Drive,
             LevelDb = Number("level") is double db ? Math.Clamp(db, -60, 12) : v.LevelDb,
+            GainDb = Number("gain") is double more ? Math.Clamp(more, -60, 24) : v.GainDb,
             Bursts = Number("bursts") is double b ? (int)Math.Clamp(Math.Round(b, MidpointRounding.AwayFromZero), 1, 8) : v.Bursts,
             SpreadMs = Ms("spread", v.SpreadMs),
             Modes = ModesOf(section, v),

@@ -39,7 +39,7 @@ public static class LaunchkeyParameters
     /// <summary>The highest volume of a lane in dB, as the mixer.</summary>
     public const double HighDb = 12;
 
-    /// <summary>The parameters of a block: numbers that can follow a curve first, then the other numbers, then the choices; each in the order of the template.</summary>
+    /// <summary>The parameters of a block: numbers that can follow a curve first, then the other numbers, then what its sections have, then the choices; each in the order of the template.</summary>
     /// <param name="doc">The song.</param>
     /// <param name="spec">The language data.</param>
     /// <param name="block">The block, or null.</param>
@@ -52,7 +52,7 @@ public static class LaunchkeyParameters
         {
             if (!p.AffectsOutput || p.Name.EndsWith("seed", StringComparison.Ordinal) || (p.Name == "inputs" && (node.Type is "mixer" or "bus"))) continue;
             if (p.Options?.Any(o => o.Contains("legacy", StringComparison.Ordinal)) == true) continue;   // how an old song sounded: not something to play with
-            if (node.Sections.Count > 0 && p.Name is "size" or "decay" or "mix") continue;   // the sections of a 2.0 block replace them (EffectPanels)
+            if (SectionRows.IsDead(node, p.Name)) continue;   // its sections replace it: a turn would not be heard
             string? written = node.Parameters.LastOrDefault(w => w.Name == p.Name)?.Value;
             if (written is null && MixChannels.Has(node.Type) && MixChannels.Of(p.Name) is not null) continue;   // the 32 of a mixer: only what the song has
             OptionLimits limits = OptionLimits.Of(node.Type, p);
@@ -61,7 +61,7 @@ public static class LaunchkeyParameters
             {
                 // a curve: a turn is heard, and a take keeps it. It starts at the value the curve has at bar 1; SongKnobs asks for the place of the song
                 if (CurveTargets.Find(template, p.Name) is null || CurvePlace.ValueAt(written, 1) is not { } starts) continue;
-                (curve, written) = (true, starts.ToString("0.####", CultureInfo.InvariantCulture) + (p.Unit is { Length: > 0 } unit ? " " + unit : string.Empty));
+                (curve, written) = (true, starts.ToString("0.####", CultureInfo.InvariantCulture) + (p.Unit is { Length: > 0 } unit ? (unit == "%" ? unit : " " + unit) : string.Empty));
             }
 
             LaunchkeyParameter? made = p.Kind switch
@@ -71,8 +71,10 @@ public static class LaunchkeyParameters
                 _ => null,
             };
             if (made is not null && curve) made = made with { Knob = made.Knob with { Title = "Curve" } };
-            if (made is not null) found.Add((p.Kind == "choice" ? 2 : p.Automatable ? 0 : 1, made));
+            if (made is not null) found.Add((p.Kind == "choice" ? 3 : p.Automatable ? 0 : 1, made));
         }
+
+        if (node.Sections.Count > 0) found.AddRange(LaunchkeySections.Of(node, template).Select(made => (2, made)));
 
         return [.. found.OrderBy(f => f.Rank).Select(f => f.Parameter)];
     }

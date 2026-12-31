@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Ample.Audio.Streaming;
 using Ample.Serendipity.Startup;
 
 namespace Ample.Serendipity;
@@ -65,6 +66,17 @@ public partial class App : Application
             string what = Product.Title + ": something went wrong (it is in errors.log)";
             // security-ok: crash fallback, the one Windows message box
             notice.Show(ex.Exception.Message, words => MessageBox.Show(words, what, MessageBoxButton.OK, MessageBoxImage.None, MessageBoxResult.OK, alone));   // security-ok: as above
+        };
+        // a fault on a worker of live play: what failed is silent or stays as it was, and the status line says it
+        LiveFault.Told = (what, fault) =>
+        {
+            Log(what + ": " + fault);
+            Dispatcher.BeginInvoke(() =>
+            {
+                // the window stops the playback for this one, and says so with the fault
+                if (what == Playback.AudioMix.SongIsSilent && MainWindow is Serendipity.MainWindow { TransportLoaded: true }) return;
+                FuseChainHost.Shared?.Say(what + ": " + fault.Message);
+            });
         };
         // a task nobody awaits that fails is written to the same log once it is collected (a Pulse start threw unseen for days, 2026-12-13); no message: it is late
         TaskScheduler.UnobservedTaskException += (_, ex) =>
@@ -179,6 +191,7 @@ public partial class App : Application
         SplashPlace place = StartRun.Of(args, Environment.GetEnvironmentVariable);
         if (place == SplashPlace.None) return;
         using (StartupTrace.Phase("settings (before the splash)")) startSettings = StudioSettings.Load(StudioSettings.DefaultPath);
+        UserFolderText.Use(startSettings.UserFolder);   // before the first window: the start window lists folders
         if (!startSettings.Start.Splash) return;
         bool still = !SystemParameters.ClientAreaAnimation;
         StartLook look = StartLooks.Next(startSettings.Start.LastLook, Random.Shared.NextDouble());

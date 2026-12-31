@@ -305,6 +305,23 @@ public sealed class InstrumentKnobTests
         }));
     }
 
+    // a key that went down after the last buffer waits in the twin; the twin that takes over plays it
+    [Theory]
+    [InlineData("mda-piano")]
+    [InlineData("modal")]
+    public void A_key_that_waits_in_the_twin_of_before_is_not_lost(string type)
+    {
+        byte[] none = Encoding.UTF8.GetBytes("{\"notes\":[]}");
+        IStreamingInstrument old = Twin(type, string.Empty, none), fresh = Twin(type, "  gain -3\n", none);
+        int[] buffer = new int[2 * 4096];
+        old.Render(buffer, 4096, 2);
+        Assert.All(buffer, s => Assert.Equal(0, s));
+        Assert.True(old.NoteOn(60, 110));
+        Assert.True(((IRetunableInstrument)fresh).TakeOver(old));
+        fresh.Render(buffer, 4096, 2);
+        Assert.Contains(buffer, s => Math.Abs(s) > 100);
+    }
+
     [Fact]
     public void A_twin_of_another_kind_or_length_is_refused()
     {

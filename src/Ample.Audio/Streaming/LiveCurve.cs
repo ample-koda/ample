@@ -227,6 +227,12 @@ public sealed record NormalizeAnalysis(double Peak, double? Lufs)
     /// <summary>Gets the gain of a normalize with limit on, or null when it has none (another mode, silence, a sound too short to measure).</summary>
     public NormalizeLimited? Limited { get; init; }
 
+    /// <summary>Gets what says that a normalize gets another sound than the measured one, or null: only the keys have it.</summary>
+    public NormalizeGuard? Guard { get; init; }
+
+    /// <summary>Gets a value indicating whether nothing is measured yet: the normalize adds nothing, and gives nothing louder than what its target promises (only the keys have it).</summary>
+    public bool Waits { get; init; }
+
     /// <summary>Gets the notes a ring mod follows (<see cref="StreamingEffects.HeldNotes"/>), or null.</summary>
     public string? RingNotes { get; init; }
 

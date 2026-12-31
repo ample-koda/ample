@@ -3,6 +3,7 @@
 // without one (fold) is a view of the editor. A new kind (drums) is one more function in PROVIDERS. Pure: no DOM.
 import { NOTE_LINES_FROM, blockAt, readCompact } from './note-lines.mjs';
 import { drumGutter } from './drum-line-actions.mjs';
+import { songVersionOf } from './statements.mjs';
 
 /** Whether a line lies in the body of a midi-clip: the nearest line above it with less indent is the head of a midi-clip. */
 export function inMidiClip(lines, line) {
@@ -36,12 +37,4 @@ export const PROVIDERS = [noteGutter, drumGutter];
 export const gutterAt = (lines, line, version) => (line < 0 || line >= lines.length ? [] : PROVIDERS.flatMap((p) => p(lines, line, version)));
 
 /** The AMPLE version a song states (`ample N` on its composition line), 1 when it states none (AmpleVersions.OfText). */
-export function versionOf(text) {
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    if (!line || line[0] === '#') continue;
-    const m = /^composition\b.*\bample\s+(\d+)\b/.exec(line);
-    return m ? Number(m[1]) : 1;
-  }
-  return 1;
-}
+export const versionOf = (text) => songVersionOf(text.split('\n'));

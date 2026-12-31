@@ -30,7 +30,8 @@ public sealed partial class AssistantTools
         Editing(Tool(
             "ample_edit",
             "Change a song with structured operations, all or nothing. ops is a JSON list of objects: {op:set_parameter,block,name,value,form?}, {op:add_block,type,name},"
-                + " {op:remove_block,block}, {op:connect,from,output,to,input}, {op:disconnect,to,input}, {op:set_parts,block,parts:[{at,length,name}]},"
+                + " {op:remove_block,block}, {op:connect,from,output,to,input}, {op:disconnect,to,input}, {op:set_parts,block,parts:[{at,length,name,moved}]}"
+                + " (moved:true on a clip you moved: it takes its notes along),"
                 + " {op:set_form,block,name,form},"
                 + " {op:set_tempo,tempo,at?}, {op:set_meter,top,bottom,at?} (the one in force in bar at, from 1; left out: the start of the song)."
                 + " Notes and drum patterns have two forms: one line (notes 1:0:1:45:100 ..., pattern kick:x...) or expanded"
@@ -72,6 +73,13 @@ public sealed partial class AssistantTools
     }
 
     private AmpleDocument Parse(string text) => Parser.Parse(text, spec);
+
+    // the notes of a pipeline are worked out with the files, the capabilities and the limit of the project
+    private ParseOptions NoteOptions()
+    {
+        using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(root, new SystemClock(), assetRoot);
+        return modules.NoteOptions();
+    }
 
     private string Arrangement(string path)
     {
@@ -139,6 +147,16 @@ public sealed partial class AssistantTools
             }
 
             if (trackerFile) throw new ArgumentException($"Operation {index}: a .ampletracker file only takes op tracker. Nothing was changed.");
+            // clips that are moved or taken away: those that stay keep their sound, and the answer says what could not
+            if (op["op"]?.ToString() == "set_parts" && op["block"] is JsonValue named && named.TryGetValue(out string? placed)
+                && ClipRepeats.Rearrange(now, new SongEditContext(spec, Parse, NoteOptions), placed, Parts(op["parts"]), Taken(op["parts"])) is { } arranged)
+            {
+                if (!arranged.Ok) throw new ArgumentException($"Operation {index} (set_parts) was refused: {arranged.Error} Nothing was changed.");
+                now = arranged.Text!;
+                if (arranged.Summary is { } note) said.Add(note);
+                continue;
+            }
+
             EditResult result = Operation(Parse(now), op);
             if (!result.Ok) throw new ArgumentException($"Operation {index} ({op["op"]}) was refused: {result.Error}. Nothing was changed.");
             now = Edits.Apply(now, result.Edits);
@@ -156,7 +174,7 @@ public sealed partial class AssistantTools
         if (!string.Equals(target, full, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The song moved while it was edited; nothing was changed.");
         // the samples and the tracker files that a block plays first, the text that the call names last
         WriteTracker(trackers.Sounds, trackers.Texts);
-        File.WriteAllText(target, now, new UTF8Encoding(false));
+        Ample.Audio.IO.ProjectText.Write(target, now);
         string done = $"Applied {list.Count} operation(s) to {path}.\n" + (said.Count > 0 ? string.Join('\n', said) + "\n" : string.Empty) + Check(path);
         return trackers.Texts.Keys.Aggregate(done, (answer, changed) => answer + "\n" + Check(changed));
     }
@@ -190,6 +208,10 @@ public sealed partial class AssistantTools
         ? (int)number : throw new ArgumentException($"The operation {op["op"]} needs '{name}' as a whole number.");
 
     // parts from the JSON of an operation: whole bars from 1, a length of at least 1, a name of plain text; numbers are read with TryGetValue, never parsed from text
+    // the parts that say that they were moved
+    private static HashSet<int> Taken(JsonNode? node) =>
+        [.. ((JsonArray)node!).Index().Where(p => p.Item is JsonObject part && part["moved"] is JsonValue moved && moved.TryGetValue(out bool yes) && yes).Select(p => p.Index)];
+
     private static List<Part> Parts(JsonNode? node)
     {
         if (node is not JsonArray list || list.Count == 0 || list.Count > 64) throw new ArgumentException("parts must be a list of 1 to 64 objects {at, length, name}.");

@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
@@ -40,7 +43,7 @@ internal static class BlockClipApi
         {
             "copy" => Copy(s, b, song, Parse, cut: false),
             "cut" => Copy(s, b, song, Parse, cut: true),
-            "paste" or "special" => Paste(s, b, song, new SongEditContext(s.Spec, Parse) { Cancellation = c.RequestAborted, ParseWith = WithComing }),
+            "paste" or "special" => Paste(s, b, song, new SongEditContext(s.Spec, Parse, s.NoteOptions) { Cancellation = c.RequestAborted, ParseWith = WithComing }),
             _ => throw new AmpleException("AMP5285", "The field 'action' is 'copy', 'cut', 'paste' or 'special'."),
         };
     }
@@ -101,14 +104,25 @@ internal static class BlockClipApi
         BlockPasteResult result = model?.Now().Result ?? work.Plan(choices ?? work.Usual);
         BlockPastePlan plan = result.Plan;
         if (!plan.Ok) throw new AmpleException("AMP5286", plan.Error ?? "Nothing was pasted.");
+        // a paste with the choices of the window is the paste that the window showed, or none: the song, the copy behind the text or one of its files may have
+        // changed since, and then the window is shown again instead of something else being written
+        if (model is not null && Confirmed(b) != Confirm(result))
+        {
+            throw new AmpleException("AMP5286", "Nothing was pasted: what would be pasted is not what the window showed (the song, the copy or one of its files "
+                + "changed meanwhile, or the paste came without the mark of what was shown). Look at it again.");
+        }
 
         // as in Serendipity, code and a new sound are shown before they are written: the page opens its window
         if (model is null && (plan.Code.Count > 0 || plan.SoundChoices.Count > 0)) return Ok(new { special = true });
 
+        string? paste = null;
         if (result.Copies.Count > 0 || result.Uses.Count > 0)
         {
-            // the edit that brings this text into the song writes them (PendingPasteFiles)
-            s.PasteFiles.Hold(plan.Text!, result.Copies, result.Uses, s.Clock.UtcNow);
+            // the edit that brings this text into the document writes them, and it names this paste (PendingPasteFiles): made for this document, at this version
+            bool module = b.TryGetProperty("module", out JsonElement m) && m.ValueKind == JsonValueKind.True;
+            int? version = b.TryGetProperty("baseVersion", out JsonElement v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int given) ? given : null;
+            string? document = Opt(b, "path") is { Length: > 0 } path ? PasteMadeFor.Name(module, path) : null;
+            paste = s.PasteFiles.Hold(new(document, version, plan.Text!), result.Copies, result.Uses, s.Clock.UtcNow);
             string names = string.Join(", ", result.Copies.Select(c => c.Destination).Take(5)) + (result.Copies.Count > 5 ? ", …" : string.Empty);
             if (result.Copies.Count > 0) said = $" From the project {project}: {names}.";
         }
@@ -116,6 +130,7 @@ internal static class BlockClipApi
         return Ok(new
         {
             text = plan.Text,
+            paste,
             names = plan.Names.Select(n => n.To).ToArray(),
             message = BlockCopy.Pasted(duplicate ? "Duplicated" : "Pasted", plan) + said,
         });
@@ -129,7 +144,8 @@ internal static class BlockClipApi
         IEnumerable<(string Id, bool On)> Ticks(string name) => c.ValueKind == JsonValueKind.Object && c.TryGetProperty(name, out JsonElement all) && all.ValueKind == JsonValueKind.Object
             ? all.EnumerateObject().Take(BlockPasteOutside.MaxBlocks).Where(p => p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False).Select(p => (p.Name, p.Value.GetBoolean()))
             : [];
-        PasteSpecialModel model = new(work, Opt(b, "onto"));
+        // no memory of earlier windows here: a server answers several tabs and people, and what one of them ticked must not change what another is shown or pastes
+        PasteSpecialModel model = new(work, Opt(b, "onto"), null);
         foreach ((string id, bool on) in Ticks("blocks")) model.Set(id, on);
         foreach ((string block, bool on) in Ticks("sounds")) model.SetNewSound(block, on);
         if (c.ValueKind == JsonValueKind.Object && c.TryGetProperty("at", out JsonElement at) && at.ValueKind == JsonValueKind.Number
@@ -144,12 +160,25 @@ internal static class BlockClipApi
         return model;
     }
 
+    // the mark of a paste as it was shown: the whole new text and every file that comes along or is used, with its content. The page gives it back with Paste
+    private static string Confirm(BlockPasteResult result)
+    {
+        StringBuilder all = new(SongLineEnds.Plain(result.Plan.Text ?? string.Empty));
+        foreach (BlockFileCopy copy in result.Copies) all.Append(CultureInfo.InvariantCulture, $"\ncopy {copy.Source}|{copy.Destination}|{copy.Size}|{copy.Sha}");
+        foreach (BlockFileUse use in result.Uses) all.Append(CultureInfo.InvariantCulture, $"\nuse {use.Destination}|{use.Size}|{use.Sha}");
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(all.ToString())));
+    }
+
+    private static string? Confirmed(JsonElement b) =>
+        b.TryGetProperty("choices", out JsonElement c) && c.ValueKind == JsonValueKind.Object ? Opt(c, "confirm") : null;
+
     private static IResult Shown(PasteSpecialModel model)
     {
         PasteView view = model.Now();
         BlockPastePlan plan = view.Result.Plan;
         return Ok(new
         {
+            confirm = plan.Ok ? Confirm(view.Result) : null,
             onto = model.Onto,
             only = model.OnlySettings,
             rows = model.Rows().Select(r => new { id = r.Id, title = r.Title, detail = r.Detail, on = r.On }),
@@ -163,9 +192,23 @@ internal static class BlockClipApi
         });
     }
 
-    // the project of a kept copy, when it still is in this computer's list of projects, at the same place
+    // the project of a kept copy, when it still is in this computer's list of projects, at the same place, and the folder there still IS that project: the
+    // list says what was there, the manifest in the folder says what is there now (security finding 287)
     private static RecentProject? Known(ProjectSession s, BlockCopyRecord record) => RecentProjects.List(s.Library.Home).FirstOrDefault(
-        r => r.Id == record.Project && string.Equals(Path.GetFullPath(r.Path), record.Folder, StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(r.Path, ".ample")));
+        r => r.Id == record.Project && string.Equals(Path.GetFullPath(r.Path), record.Folder, StringComparison.OrdinalIgnoreCase) && IsProject(r.Path, record.Project));
+
+    private static bool IsProject(string folder, string id)
+    {
+        try
+        {
+            ProjectManifest there = ProjectFile.Load(Path.Combine(folder, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
+            return string.Equals(there.Id.ToString("D"), id, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or AmpleException or FormatException or InvalidDataException)
+        {
+            return false;   // no project there, or one that cannot be read
+        }
+    }
 
     // the paste as Serendipity makes it from another project: the song as it was at the copy, and the files compared by content
     private static BlockPasteWork OfCopy(ProjectSession s, BlockCopyRecord record, string song, SongEditContext context)

@@ -88,6 +88,7 @@ internal static class ReleaseCommands
             ["artefacts"] = items,
         };
         string path = Path.GetFullPath(outFile ?? $"ample-{version}.manifest.json");
+        // security-ok: the manifest of a release
         File.WriteAllText(path, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
         return path;
     }

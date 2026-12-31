@@ -43,7 +43,7 @@ public sealed class RemoveBlockGroupTests
     public void A_block_that_gets_another_name_stays_in_its_group()
     {
         const string Song = Head + "\nview {\n  group g {\n    member a\n    member c\n  }\n}\n";
-        EditResult made = Edits.RenameBlock(Parser.Parse(Song, Corpus.Spec), "c", "hat");
+        EditResult made = Edits.RenameBlock(Parser.Parse(Song, Corpus.Spec), "c", "hat", Corpus.Spec);
         Assert.Contains("  group g {\n    member a\n    member hat\n  }", Edits.Apply(Song, made.Edits), StringComparison.Ordinal);
     }
 

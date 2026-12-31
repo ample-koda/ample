@@ -603,12 +603,25 @@
       "name": "high-notes",
       "type": "text",
       "default": "held",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "held",
         "ample-legacy-v0.3.2"
       ],
       "doc": "The notes above g5 of the flute presets velvet and velvet-pure. held: they keep their tone (the default from ample 4). ample-legacy-v0.3.2: the breath of ample 3, where a held note above b5 lost its tone. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The notes of a bar between two clips of this block in which it has no clip. silent: none begins there, what sounded before rings out, and a note held over the gap begins again in the next bar with a clip (the default from ample 4). ample-legacy-v0.3.2: they play, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

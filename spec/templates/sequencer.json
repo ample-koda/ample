@@ -89,6 +89,7 @@
       "name": "swing",
       "type": "number",
       "default": 0,
+      "unwritten": true,
       "kind": "number",
       "unit": "%",
       "min": 0,
@@ -106,6 +107,7 @@
       "name": "placements",
       "type": "text",
       "default": "continue",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "continue",
@@ -128,6 +130,7 @@
       "name": "meter",
       "type": "text",
       "default": "song",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "song",
@@ -140,12 +143,25 @@
       "name": "bends",
       "type": "text",
       "default": "joined",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "joined",
         "ample-legacy-v0.3.1"
       ],
       "doc": "How the bend of a note over a bar line is read in the channels. joined: tied pieces with the same ;bend= are one glide over the whole note (the default from ample 4). ample-legacy-v0.3.1: every piece glides from its own pitch, so the pitch jumps back at the bar line, as ample 3 played it. A piece with another bend starts its own glide either way."
+    },
+    {
+      "name": "tied-notes",
+      "type": "text",
+      "default": "same-pitch",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "same-pitch",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Which note of a gm channel sounds on over a bar line and is not struck again. same-pitch: a piece with the same tie number, pitch and channel as one that ends where it starts (the default from ample 4). ample-legacy-v0.3.2: only the first of the notes with one number, as in ample 3. It is heard where two notes with one tie number go over the same bar line. A block without the line plays the reading of its song's version."
     },
     {
       "name": "math",
@@ -162,6 +178,7 @@
       "name": "tone-level",
       "type": "text",
       "default": "headroom",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "headroom",
@@ -173,6 +190,7 @@
       "name": "sfz-keys",
       "type": "text",
       "default": "control",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "control",
@@ -180,6 +198,18 @@
         "ample-legacy-v0.3.2"
       ],
       "doc": "The keys of an SFZ file (the set of a channel) with a note_offset or octave_offset in its <control>. control: the offset is added to the keys that are written in the file, and it holds until a later <control> writes another value (the default from ample 4; so in sfizz, and in ARIA by the description on sfzformat.com). linuxsampler: the same, but a new <control> begins without offsets, as in LinuxSampler. ample-legacy-v0.3.2: the keys as they are written, as ample 3 played them. A file with one <control> sounds the same in the first two, and an SFZ file without such an offset in all three. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The playlist in a bar between two clips of this block in which it has no clip. silent: nothing begins there, what sounded before rings out, and the playlist goes on behind it (the default from ample 4). ample-legacy-v0.3.2: it plays, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

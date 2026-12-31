@@ -37,6 +37,7 @@ internal static class HistoryApi
             dirty = await s.History.IsDirtyAsync(c.RequestAborted),
             lines = s.History.Lines(),
             tags = s.History.Tags().Select(t => new { t.Name, t.NodeId, t.Reason }),
+            cutOff = (await s.CutOffAsync()).Select(x => new { x.Seq, x.Kind, x.From, x.To, x.At }),
             log = s.History.Log(s.History.CurrentLine, 30).Select(n => new { n.NodeId, n.Kind, n.Message, n.At, files = n.Files.Count }),
         });
     }
@@ -93,12 +94,14 @@ internal static class HistoryApi
             dirty = await s.History.IsDirtyAsync(c.RequestAborted),
             lines = s.History.Lines(),
             tags = s.History.Tags().Select(t => new { t.Name, t.NodeId, t.Reason }),
+            cutOff = (await s.CutOffAsync()).Select(x => new { x.Seq, x.Kind, x.From, x.To, x.At }),
             nodes = s.History.AllNodes().Select(n => new
             {
                 n.NodeId,
                 n.ParentId,
                 n.OtherId,
                 n.Undone,
+                n.HeldBy,
                 n.Kind,
                 n.Message,
                 n.At,

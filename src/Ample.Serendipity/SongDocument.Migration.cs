@@ -77,7 +77,7 @@ public sealed partial class SongDocument
 
     private string? SlicedText(string text, int from, int to, out string master)
     {
-        text = SpreadText.Of(text)?.Text ?? text;   // it is only built, and the lines of the cut go under the header of the master
+        text = SpreadText.Of(text, session.Spec)?.Text ?? text;   // it is only built, and the lines of the cut go under the header of the master
         BlockNode? block = session.Parse(text).Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped);
         master = block?.Name ?? string.Empty;
         return block is null ? null : MigrationSoundInfo.Sliced(text, block, from, to);

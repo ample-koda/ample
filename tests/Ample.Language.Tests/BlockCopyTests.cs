@@ -12,6 +12,7 @@ public sealed class BlockCopyTests
         {
             AutoBars = 18,
             AmpleVersion = 2,
+            AsWritten = new() { Type = "synth", Name = "lead" },
             Type = "synth",
             Name = "lead",
             RawName = "\"lead\"",
@@ -19,6 +20,7 @@ public sealed class BlockCopyTests
             Version = "1.0",
             Freeze = "f",
             Blob = "AAAA",
+            NotesFormula = "scale-of c",
             NoteContext = () => new NotePipeline.Context(),
             Line = 4,
             CloseLine = 9,

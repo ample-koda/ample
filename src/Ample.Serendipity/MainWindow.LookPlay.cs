@@ -137,6 +137,7 @@ public partial class MainWindow
         ShowBuildBusy();
         BuildRun? run = null;
         Stream? candidate = null;
+        bool playing = false;   // the sound is there: what fails now is the playing
         try
         {
             ProjectInfo? project = null;
@@ -165,6 +166,7 @@ public partial class MainWindow
                 return;
             }
 
+            playing = true;
             PutLookSound(song, candidate, project);
             candidate = null;
             LookHears = side;
@@ -178,8 +180,9 @@ public partial class MainWindow
         catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException or NAudio.MmException
             or System.Runtime.InteropServices.COMException)
         {
-            run?.Fail("Build or playback failed: " + ex.Message);
-            if (builds.Owns(ticket)) Say("Build or playback failed: " + ex.Message, ToastKind.Error);
+            string failed = FailedWords(playing, ex.Message);
+            run?.Fail(failed);
+            if (builds.Owns(ticket)) Say(failed, ToastKind.Error);
         }
         finally
         {

@@ -77,6 +77,10 @@ public sealed class HistoryLayoutTwin : TwinAdapter
             h.Items("nodes", n => new OutlineNode(
                 n.Word("nodeId"), n.Text("parentId"), n.Word("message"), n.Word("at"), n.Word("kind"), n.Whole("files"),
                 n["redux"] is null ? null : n.Whole("redux"))
-            { OtherId = n.Text("otherId"), Undone = n["undone"] is not null && n.Flag("undone") })));
+            {
+                OtherId = n.Text("otherId"),
+                Undone = n["undone"] is not null && n.Flag("undone"),
+                HeldBy = n["heldBy"] is null ? null : [.. n.Items("heldBy", w => w.GetValue<string>())],
+            })));
     }
 }

@@ -371,7 +371,7 @@ public static class AudioEffects
         private static IReadOnlyList<RenderOutput> LimiterWithSections(RenderRequest r, Func<string, string> text, byte[]? input, CancellationToken cancellationToken)
         {
             (double[] left, double[] right, int rate, bool stereo) = InputOf(r, input);
-            LimiterPatch patch = SynthPatchReader.ReadLimiter(r.Block.Name, r.Block.Sections, r.Template.Sections);
+            LimiterPatch patch = SynthPatchReader.ReadLimiter(r.Block.Name, r.Block.Sections, r.Template.Sections, TruePeakFilter.Word.IsLegacy(r.Block));
             int length = left.Length;
             Refuse(r, "ceiling", text("ceiling"), -24, 0, "dB");
             Refuse(r, "release", text("release"), 1, 4000, "(version 2.0)");
@@ -2721,19 +2721,22 @@ public static class AudioEffects
     }
 
     // the limiter on a 16-bit take, read from the bytes and written into the bytes: no arrays of the song in between (MEM-3)
-    private static byte[] LimitTake(Func<string, int, int> p, Pcm16 input, int rate, bool stereo)
+    // truePeak: the level is the true peak, rounded up to a whole step (the master with true-peak on)
+    private static byte[] LimitTake(Func<string, int, int> p, Pcm16 input, int rate, bool stereo, bool truePeak = false)
     {
         byte[] take = stereo ? StereoWav.Header(input.Frames, rate) : Wav.Header(input.Frames, rate);
-        LimiterGains(p, rate, input.Frames, i => Math.Max(Math.Abs((int)input.Left(i)), stereo ? Math.Abs((int)input.Right(i)) : 0), (k, gain) =>
+        Func<int, double>? peaks = truePeak ? FloatMaster.TruePeaks(stereo ? 2 : 1, (c, i) => i >= input.Frames ? 0 : c == 0 ? input.Left(i) : input.Right(i)) : null;
+        LimiterGains(p, rate, input.Frames, i => peaks is null ? Math.Max(Math.Abs((int)input.Left(i)), stereo ? Math.Abs((int)input.Right(i)) : 0) : (long)Math.Ceiling(peaks(i)), (k, gain) =>
         {
             BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(44 + (k * (stereo ? 4 : 2))), FixedAudio.Clip(input.Left(k) * gain >> 15));
             if (stereo) BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(46 + (k * 4)), FixedAudio.Clip(input.Right(k) * gain >> 15));
-        });
+        }, past: truePeak);
         return take;
     }
 
     // the Q15 gain of the 16-bit limiter for every frame, in order; the level of a frame is read before the frame a look-ahead earlier is written
-    private static void LimiterGains(Func<string, int, int> p, int rate, int length, Func<int, long> levelAt, Action<int, long> write)
+    // past: levelAt also knows the frames after the end (the true peak rings a little into the silence)
+    private static void LimiterGains(Func<string, int, int> p, int rate, int length, Func<int, long> levelAt, Action<int, long> write, bool past = false)
     {
         long ceiling = (long)FixedAudio.GainFromCentiDb(Math.Clamp(p("ceiling", -100), -2400, 0)) * 32767 >> 15;
         int look = Math.Max(1, Fine.Samples(Math.Clamp(p("lookahead", 500), 100, 2000), rate));
@@ -2745,7 +2748,7 @@ public static class AudioEffects
         long previous = 32768;
         for (int i = 0; i < length + look; i++)
         {
-            long level = i < length ? levelAt(i) : 0;
+            long level = i < length || past ? levelAt(i) : 0;
             long wanted = level > ceiling ? ceiling * 32768 / level : 32768;
             if (releaseCurve is not null && length > 0)
             {
@@ -2773,10 +2776,10 @@ public static class AudioEffects
     }
 
     /// <summary>Limits a whole audio file (mono or stereo) to a ceiling in dB with the look-ahead limiter; used by the master block.</summary>
-    internal static byte[] LimitAudio(byte[] audio, int ceilingCentiDb, int releaseMs = 100, int lookaheadMs = 5)
+    internal static byte[] LimitAudio(byte[] audio, int ceilingCentiDb, int releaseMs = 100, int lookaheadMs = 5, bool truePeak = false)
     {
         int Settings(string name, int fallback) => name switch { "ceiling" => ceilingCentiDb, "release" => releaseMs * 100, "lookahead" => lookaheadMs * 100, _ => fallback };
-        return LimitTake(Settings, Wav.Read(audio, mono: false), Wav.SampleRate(audio), ChannelAudio.IsStereo(audio));
+        return LimitTake(Settings, Wav.Read(audio, mono: false), Wav.SampleRate(audio), ChannelAudio.IsStereo(audio), truePeak);
     }
 
     // the width of every sample in percent: a curve or a control (WidthControl); null for a fixed width

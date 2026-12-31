@@ -33,10 +33,11 @@ function take(params, pitch, on, off, length) {
 test('the defaults of the live block are the defaults of the template', () => {
   // all but `math` (#2515): its template default (exact) is the reading from ample 3 on, and a block that says nothing plays the reading of its song's version
   // (MathReading.IsExact, mathOf of sample-math.mjs). A default in the knob texts would answer exact for an ample 1 or 2 block, so the live block has none.
-  const knobs = template.parameters.filter((p) => p.name !== 'math');
-  assert.equal(template.parameters.length - knobs.length, 1);
+  // and but `gap-notes`: the player never reads it, the notes of a gap are left out before they come to it (playedNotes), by the version of the song when the block says nothing
+  const apart = ['math', 'gap-notes'], knobs = template.parameters.filter((p) => !apart.includes(p.name));
+  assert.equal(template.parameters.length - knobs.length, apart.length);
   assert.deepEqual(PHYSICAL_DEFAULTS, Object.fromEntries(knobs.map((p) => [p.name, String(p.default ?? '')])));
-  assert.equal(blockText({})('math'), '');
+  for (const name of apart) assert.equal(blockText({})(name), '');
 });
 
 test('a live note plays the samples of the same note in the take, for every model', () => {

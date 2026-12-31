@@ -3,6 +3,7 @@
 // A comment, a title, a text in quotes and a connection (-> audio) stay as they are.
 
 import { blankBlocks } from '../lib/doc-comments.mjs';
+import { escapesFrom4 } from '../lib/quotes.mjs';
 
 /** The settings and section options that name a file or a folder of sounds. */
 export const SETTINGS = new Set(['file', 'files', 'set', 'kit', 'fallback', 'source', 'sample', 'samples', 'table', 'tuning', 'map', 'voice_sample', 'wavetable-bank', 'terrain', 'six-op-bank',
@@ -24,6 +25,7 @@ const hasExtension = (path) => /\.[^./]+$/.test(path);
 function code(line) {
   let quoted = false;
   for (let k = 0; k < line.length; k++) {
+    if (escapesFrom4(line, k, quoted)) { k++; continue; }
     if (line[k] === '"') quoted = !quoted;
     else if (!quoted && line[k] === '#' && !(k > 0 && LETTER.test(line[k - 1]))) return line.slice(0, k).trimEnd();
   }
@@ -34,6 +36,7 @@ function code(line) {
 function* statements(line) {
   let start = 0, quoted = false;
   for (let i = 0; i < line.length; i++) {
+    if (escapesFrom4(line, i, quoted)) { i++; continue; }
     if (line[i] === '"') quoted = !quoted;
     if (quoted || !'{};'.includes(line[i])) continue;
     yield [start, i, line[i]];

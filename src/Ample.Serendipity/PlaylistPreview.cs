@@ -31,17 +31,20 @@ public static class PlaylistPreview
 
     /// <summary>Gives what to play for the preview, or why nothing can be played.</summary>
     /// <param name="doc">The song as parsed from <paramref name="text"/>.</param>
+    /// <param name="spec">The language data.</param>
     /// <param name="text">The song text.</param>
     /// <param name="layout">Its lines.</param>
     /// <param name="muted">The ids of the muted lines.</param>
     /// <param name="solo">The ids of the soloed lines.</param>
     /// <returns>The play, or the reason.</returns>
-    public static (PlaylistPlay? Play, string? Error) Plan(AmpleDocument doc, string text, PlaylistLayout layout, IReadOnlySet<string> muted, IReadOnlySet<string> solo)
+    public static (PlaylistPlay? Play, string? Error) Plan(
+        AmpleDocument doc, SpecData spec, string text, PlaylistLayout layout, IReadOnlySet<string> muted, IReadOnlySet<string> solo)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(layout);
-        if (doc.Again is { } read && SpreadText.Of(text) is { } spread) (doc, text) = (read(spread.Text), spread.Text);   // it is only played, so it need not go back
+        // it is only played, so it need not go back; with the block types, so that a line the song refuses (AMP1100) is not played as a guess
+        if (doc.Again is { } read && SpreadText.Of(text, spec) is { } spread) (doc, text) = (read(spread.Text), spread.Text);
         IReadOnlyList<PlaylistLine> heard = Heard(layout.Lines, muted, solo);
         if (heard.Count == 0) return (null, "Every line is muted: nothing to hear.");
         if (heard.Count == 1 && (solo.Count > 0 || layout.MixBlock is null) && heard[0].TakeBlock is { } alone)

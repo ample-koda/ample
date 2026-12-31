@@ -26,6 +26,11 @@ test('a second part plays its own bars of the clip, counted from the first part,
   assert.equal(clipTickAt(parts, 10, BAR), null);
 });
 
+test('a clip that hides bars is read behind them', () => {
+  assert.equal(clipTickAt([{ at: 5, length: 2 }], 5.5, BAR, false, 2), 2.5 * BAR);
+  assert.equal(clipTickAt([], 1, BAR, false, 2), 2 * BAR);
+});
+
 test('nonsense gives null, never a wrong head', () => {
   assert.equal(clipTickAt([], NaN, BAR), null);
   assert.equal(clipTickAt([], 3, 0), null);

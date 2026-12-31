@@ -1,0 +1,13 @@
+{
+  "$comment": "The name of a block in quotes before its output, as in a cable. Run by web/lib/test/note-pipeline.test.mjs and tests/Ample.Language.Tests/NotePipelineCorpusTests.cs.",
+  "defaults": {"tempo": 120, "sources": {"my riff": "1:0:1:60:100", "2nd riff": "1:0:1:62:100", "intro/riff": "1:0:1:64:100", "a\\b": "1:0:1:65:100"}},
+  "cases": [
+    {"id": "a name with a space", "expr": "\"my riff\".notes", "expect": {"notes": "1:0:1:60:100", "span": 4000000}},
+    {"id": "a name that starts with a digit", "expr": "\"2nd riff\".notes |> transpose(12)", "expect": {"notes": "1:0:1:74:100", "span": 4000000}},
+    {"id": "the name of a block in a module, inside a step", "expr": "\"my riff\".notes |> merge(\"intro/riff\".notes)", "expect": {"notes": "1:0:1:60:100 1:0:1:64:100", "span": 4000000}},
+    {"id": "a backslash is written twice, as in a cable", "expr": "\"a\\\\b\".notes", "expect": {"notes": "1:0:1:65:100", "span": 4000000}},
+    {"id": "a name that is not there", "expr": "\"no riff\".notes", "expect": {"errors": ["unknown-reference"]}},
+    {"id": "a text alone is not a block", "expr": "\"my riff\"", "expect": {"errors": ["bad-argument"]}},
+    {"id": "a text has no methods", "expr": "\"my riff\".next(1)", "expect": {"errors": ["syntax"]}}
+  ]
+}

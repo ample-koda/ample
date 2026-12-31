@@ -56,6 +56,9 @@
 <link rel="stylesheet" href="/styles/themes/views.css">
 </head>
 <body>
+<!-- the colours of the marks of AMPLE Flux and AMPLE Redux (docs/brand): one gradient for every small mark on the page -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><linearGradient id="brand-flow" x1="0" y1="1" x2="1" y2="0">
+  <stop offset="0" stop-color="#2de2ff"/><stop offset="1" stop-color="#ff4fd8"/></linearGradient></defs></svg>
 <div id="boot" role="status" aria-live="polite"><div class="boot-logo">AMPLE</div><div class="boot-bar"><i></i></div><span>Loading the studio…</span></div>
 <header>
   <h1 id="brand" title="AMPLE: Assisted Music Programming Language Experience"><img src="assets/logo/ample-logo.svg" alt="AMPLE" width="92" height="28" decoding="async"></h1>
@@ -179,9 +182,17 @@
     <div class="bsec on" id="b-arr"></div>
     <div class="bsec" id="b-branch"></div>
     <div class="bsec" id="b-hist">
-      <div class="row"><button id="hist-project-tab" class="on" aria-pressed="true">Project history</button><button id="hist-edit-tab" aria-pressed="false">Edit history (undo / redo)</button></div>
+      <div class="row"><button id="hist-project-tab" class="on" aria-pressed="true"
+        title="AMPLE Flux, the source control: the checkpoints, branches and tags of this project."><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <path d="M18 50 V26 C18 17 23 14 31 14 H48 M18 42 C18 35 22 32 29 32 H40" fill="none" stroke="url(#brand-flow)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="18" cy="50" r="6" fill="#19e3c8"/></svg>Project history</button>
+        <button id="hist-edit-tab" aria-pressed="false"
+        title="AMPLE Redux, the journal: every edit, kept by itself, to undo and redo."><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <path d="M18 50 V15 H32 A10 10 0 0 1 32 35 H18 M31 35 L45 51" fill="none" stroke="url(#brand-flow)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="18" cy="50" r="6" fill="#19e3c8"/></svg>Edit history (undo / redo)</button></div>
       <div id="hist-project-view">
-      <div class="row"><span id="b-studio" class="badge studio" title="The main branch of the project (called studio) and the checkpoint it points at."></span></div>
+      <div class="row"><span id="b-studio" class="badge studio" title="The main branch of the project (called studio) and the checkpoint it points at."></span>
+        <span class="brand-line" title="AMPLE Flux is the source control of AMPLE."><span class="brand-name">AMPLE <b>FLUX</b></span> — Try anything, keep everything.</span></div>
       <p class="note">Double-click a checkpoint to go there; right-click for more. Two pointers: <b>here</b> (ring) and <b>studio</b> (star). Tags are locked.</p>
       <div class="row">
         <button id="btn-promote" class="primary"
@@ -205,7 +216,10 @@
         <div id="hdetail" class="hdetail"></div>
       </div>
       </div>
-      <div id="hist-edit-view" hidden><div class="row"><span class="note" id="edit-history-summary"></span><button id="edit-history-return" hidden>Return to current work</button><button id="edit-history-restore" class="primary" hidden>Restore this step</button></div><div id="edit-history-list" class="edit-history-list"></div><div id="edit-history-detail" class="hdetail"></div></div>
+      <div id="hist-edit-view" hidden><div class="row"><span class="note" id="edit-history-summary"></span>
+        <button id="edit-history-return" hidden>Return to current work</button><button id="edit-history-restore" class="primary" hidden>Restore this step</button>
+        <span class="brand-line" title="AMPLE Redux is the journal of AMPLE: it records every edit by itself."><span class="brand-name">AMPLE <b>REDUX</b></span></span></div>
+      <div id="edit-history-list" class="edit-history-list"></div><div id="edit-history-detail" class="hdetail"></div></div>
     </div>
     <div class="bsec" id="b-mixer"></div>
     <div class="bsec" id="b-project"></div>
@@ -219,7 +233,9 @@
 <footer id="statusbar" aria-label="Status">
   <button id="sb-message" type="button" aria-label="Recent messages" title="The last message. Click for the earlier ones."></button>
   <span class="sp"></span>
-  <span id="sb-saved"></span><span id="sb-branch"></span><span id="sb-audio"></span>
+  <span id="sb-saved"></span><span id="sb-flux" title="AMPLE Flux, the source control: the branch you work on."><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+    <path d="M18 50 V26 C18 17 23 14 31 14 H48 M18 42 C18 35 22 32 29 32 H40" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="18" cy="50" r="6" fill="currentColor"/></svg><span id="sb-branch"></span></span><span id="sb-audio"></span>
 </footer>
 <div id="pm"></div>
 <div id="menu"></div><div id="toast" popover="manual"></div><dialog id="session-warning" aria-labelledby="session-warning-title"><h2 id="session-warning-title">AMPLE session expired</h2><p>This tab's session was rejected. Project edits will not save.</p><p id="session-plain">Open the current link printed by <code>ample open</code> in a new tab; reloading this tab cannot restore an expired token.</p><p id="session-login" hidden><a class="session-signin" href="/login">Sign in again</a> to continue. Reloading this tab is not enough.</p></dialog>

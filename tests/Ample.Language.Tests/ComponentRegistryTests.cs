@@ -23,6 +23,25 @@ public sealed class ComponentRegistryTests
         Assert.Equal(2, source.Definitions.Count);
     }
 
+    /// <summary>A file is read by its own version, whatever the song that imports it: in ample 3 the comment sign after \" was read another way.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void A_file_is_read_by_its_own_version_also_while_a_song_is_parsed(int song)
+    {
+        foreach (int file in new[] { 3, 4 })
+        {
+            Dictionary<string, string> files = new()
+            {
+                ["fx.amplec"] = $"ample {file}\n"
+                + "component koda.fx.say version 1.0.0 {\n  input source: Notes\n  property label: String = \"a \\\" /* b */\"\n  output notes: Notes\n  process {\n    emit source\n  }\n}\n"
+            };
+            string? alone = Resolve("import \"fx.amplec\"\n", files).Visible.SingleOrDefault()?.Properties[0].Default;
+            using Quotes.Scope around = Quotes.For(song);
+            Assert.Equal(alone, Resolve("import \"fx.amplec\"\n", files).Visible.SingleOrDefault()?.Properties[0].Default);
+        }
+    }
+
     [Fact]
     public void An_alias_replaces_the_root_of_the_paths_and_the_canonical_id_stays()
     {

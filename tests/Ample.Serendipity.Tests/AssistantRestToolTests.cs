@@ -60,6 +60,25 @@ public sealed class AssistantRestToolTests : IDisposable
         Assert.Equal(2, batch.Split("Only read-only").Length - 1);
     }
 
+    // Pins: braces were counted by hand from the line above the block, so a brace in a text moved its end and a block right above it left only the header
+    [Theory]
+    [InlineData("speech v {\n  text \"x {\"\n  rate 2\n}")]
+    [InlineData("speech v {\n  text \"x }\"\n  rate 2\n}")]
+    [InlineData("speech v {\n  # } not the end\n  rate 2\n}")]
+    [InlineData("speech v { rate 2 }")]
+    public void A_block_is_read_whole_and_alone(string block)
+    {
+        const string head = "composition \"b\" { ample 4  tempo 100  master-seed 1 }\n\n";
+        foreach (string ends in new[] { "\n", "\r\n" })
+        {
+            string song = head + "drums d {\n  bars 1\n}\n" + block + "\nvolume w {\n  gain 1 dB\n}\n";
+            File.WriteAllText(Path.Combine(copy, "b.amplet"), song.Replace("\n", ends, StringComparison.Ordinal));
+            (string text, bool error) = Call("ample_block", new() { ["path"] = "b.amplet", ["name"] = "v" });
+            Assert.False(error, text);
+            Assert.StartsWith(block + "\n\n", text, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Remarks_land_in_the_copy_and_a_sound_can_be_taken_back()
     {

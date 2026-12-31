@@ -43,15 +43,16 @@ public static class NewProjectRules
     /// <returns>The text.</returns>
     public static string Describe(string folder, DateTime now)
     {
+        string shown = UserFolderText.Shown(folder);
         try
         {
             string ample = System.IO.Path.Combine(folder, ".ample");
-            if (!Directory.Exists(ample)) return folder;
-            return folder + Environment.NewLine + "Last changed " + AgeText(now - Directory.GetLastWriteTime(ample));
+            if (!Directory.Exists(ample)) return shown;
+            return shown + Environment.NewLine + "Last changed " + AgeText(now - Directory.GetLastWriteTime(ample));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return folder;
+            return shown;
         }
     }
 }

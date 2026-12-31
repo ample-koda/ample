@@ -24,7 +24,7 @@ public sealed record PadColour(string Id, string Name, uint Rgb, int Lit, int Di
     public static PadColour? Of(string? id) => All.FirstOrDefault(c => c.Id == id);
 }
 
-/// <summary>How the pads look that are not simply the drum of General MIDI they play: with a sound file of their own or a colour that was chosen. Pure.</summary>
+/// <summary>How the pads look that are not simply the drum of General MIDI they play: a voice of a drum-voice block, a sound file of their own or a colour that was chosen. Pure.</summary>
 public static class PadLooks
 {
     /// <summary>The look of a pad.</summary>
@@ -32,10 +32,11 @@ public static class PadLooks
     /// <param name="drum">The note of the drum the pad was given.</param>
     /// <param name="colour">The colour that was chosen, or null.</param>
     /// <param name="isThere">Whether the file of a sound is there; null takes that it is.</param>
+    /// <param name="voices">The looks of the voices of a drum-voice block, or null for another kit.</param>
     /// <returns>The look.</returns>
-    public static DrumLook Of(BlockNode? block, int drum, PadColour? colour, Func<PadSound, bool>? isThere = null)
+    public static DrumLook Of(BlockNode? block, int drum, PadColour? colour, Func<PadSound, bool>? isThere = null, VoiceLooks? voices = null)
     {
-        DrumLook look = DrumLook.Of(drum);
+        DrumLook look = voices?.Of(drum) ?? DrumLook.Of(drum);
         PadSound? own = PadSoundEdits.Of(block).FirstOrDefault(s => s.Pitch == drum);
         if (own is not null && isThere?.Invoke(own) != false) look = look with { Cell = CellOf(own.Sample), Name = own.Sample };
         else if (own is not null || (block?.Type == "drums" && drum >= PadSoundEdits.First)) look = look with { Cell = "--", Name = KitPads.Missing };
@@ -47,25 +48,29 @@ public static class PadLooks
     /// <param name="kit">The name the pads of the kit are kept under.</param>
     /// <param name="settings">The choices.</param>
     /// <param name="isThere">Whether the file of a sound is there; null takes that it is.</param>
+    /// <param name="voices">The looks of the voices of a drum-voice block, or null for another kit: then every pad of the device has one.</param>
     /// <returns>The looks by the note of the pad.</returns>
-    public static IReadOnlyDictionary<int, DrumLook> Of(BlockNode? block, string kit, MidiSettings settings, Func<PadSound, bool>? isThere = null)
+    public static IReadOnlyDictionary<int, DrumLook> Of(BlockNode? block, string kit, MidiSettings settings, Func<PadSound, bool>? isThere = null, VoiceLooks? voices = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         IReadOnlyDictionary<int, int> given = settings.PadsOf(kit);
         IReadOnlyDictionary<int, PadColour> colours = settings.ColoursOf(kit);
         Dictionary<int, DrumLook> looks = [];
-        foreach (int note in given.Keys.Union(colours.Keys))
+        IEnumerable<int> all = voices is null ? [] : Enumerable.Range(0, LaunchkeyProtocol.Pads).Select(LaunchkeyProtocol.DrumNote);
+        foreach (int note in given.Keys.Union(colours.Keys).Union(all))
         {
             int drum = given.GetValueOrDefault(note, note);
-            DrumLook look = Of(block, drum, colours.GetValueOrDefault(note), isThere);
+            DrumLook look = Of(block, drum, colours.GetValueOrDefault(note), isThere, voices);
             if (look != DrumLook.Of(drum)) looks[note] = look;
         }
 
         return looks;
     }
 
-    // two letters for a small cell: the first two of the name
-    private static string CellOf(string sample)
+    /// <summary>Two letters for a small cell: the first two of a name.</summary>
+    /// <param name="sample">The name.</param>
+    /// <returns>The letters.</returns>
+    internal static string CellOf(string sample)
     {
         string letters = string.Concat((sample.StartsWith("pad-", StringComparison.Ordinal) ? sample[4..] : sample).Where(char.IsAsciiLetterOrDigit)).ToUpperInvariant();
         return letters.Length >= 2 ? letters[..2] : (letters + "-")[..Math.Min(2, letters.Length + 1)];

@@ -10,8 +10,11 @@ import { flat, notify, S } from './store.js';
 import { liveAudioContext } from './live-play.js';
 import { llamaLive } from './llama-live.js';
 import { llamaSettings, llamaVersion } from '../lib/clientside-delay-llama.mjs';
+import { songVersion } from '../lib/drum-grid.mjs';
+import { playedNotes } from '../lib/played-notes.mjs';
 import { toast } from './ui.js';
 import { barBeats } from '../lib/meter.mjs';
+import { playedNode } from '../lib/ample-steps.mjs';
 
 let active = null;   // { block, graph, pending, busy, dirty, meterFrame }
 const listeners = new Set();
@@ -35,7 +38,8 @@ export function liveControl(template) {
 }
 
 const valueOf = (node, name) => node.parameters.find((p) => p.name === name)?.value;
-const paramsOf = (node) => Object.fromEntries(node.parameters.map((p) => [p.name, p.value]));
+/** The values of a node as the build plays them: a block of a component file follows the version of that file. */
+const paramsOf = (node) => playedNode({ tpl: node.template, ampleVersion: node.ampleVersion, params: Object.fromEntries(node.parameters.map((p) => [p.name, p.value])) }, S.doc?.project).params;
 
 /** The real-time chain of a graph: one live effect per node, a mix is a sum with its gains. Returns what playLivePreview wants: update and dispose. */
 function chainFor(graph, tempo, block) {
@@ -58,7 +62,6 @@ function chainFor(graph, tempo, block) {
         const input = context.createGain();
         made.push(input);
         for (const link of node.inputs.filter((i) => i.port === 'in')) feed(link.source)?.connect(input);
-        // raw values: a component file's block is read as that file's version (a distortion's oversample)
         const version = llamaVersion({ tpl: node.template, ampleVersion: node.ampleVersion }, S.doc?.project);
         effects.set(node.id, liveEffectGraph(context, input, out, node.template, paramsOf(node), tempo, undefined, null, version));
       }
@@ -104,10 +107,11 @@ async function startLlama(block, graph, instrument) {
   const response = await fetch('/api/midi/clip-notes', { method: 'POST', headers: { 'X-Ample-Token': getToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path: S.path, block: clip.id }) });
   if (!response.ok) throw new Error('The notes of the clip could not be read.');
   const tempo = Number(S.doc?.project?.tempo) || 120, beat = 60 / tempo;
-  const notes = String((await response.json()).text || '').trim().split(/\s+/).filter(Boolean).map((entry) => {
+  const written = String((await response.json()).text || '').trim().split(/\s+/).filter(Boolean).map((entry) => {
     const [bar, at, length, pitch, velocity] = entry.split(':').map(Number);
-    return { start: ((bar - 1) * barBeats() + at) * beat, length: length * beat, pitch, velocity };
+    return { bar, start: ((bar - 1) * barBeats() + at) * beat, length: length * beat, pitch, velocity };
   }).filter((n) => [n.start, n.length, n.pitch, n.velocity].every(Number.isFinite));
+  const notes = playedNotes(clip, written, songVersion(S.doc?.project));   // none in a gap of the clip
   if (!notes.length) throw new Error('The clip has no notes to sing.');
   const loop = Math.max(1, Math.ceil(Math.max(...notes.map((n) => n.start + n.length)) / (beat * 4))) * beat * 4;
   const context = liveAudioContext();

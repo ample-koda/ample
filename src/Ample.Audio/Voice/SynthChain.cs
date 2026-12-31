@@ -11,7 +11,7 @@ public static partial class SynthEngine
     /// of the chain into calls adds the samples of one call over the whole chain, bit for bit. The build renders a chain in one call. The control values (matrix
     /// lanes, pitch, amplifier level) are worked out <see cref="Oscillators.RunAhead"/> frames ahead of the frames given, for the read-ahead of the high quality.
     /// </summary>
-    private sealed class ChainVoice : IDisposable
+    private sealed partial class ChainVoice : IDisposable
     {
         private readonly Prepared p;
         private readonly SynthPatch patch;
@@ -43,7 +43,7 @@ public static partial class SynthEngine
 
         // the sound
         private readonly OscillatorLanes lanes;
-        private readonly List<(double[] Target, double[] Source, ModDestination Dest, double Base)> laneFills = [];
+        private readonly List<(double[] Target, double[] Source, ModDestination Dest, double Base, Turn? Turned)> laneFills = [];
         private readonly Oscillators.Run osc;
         private readonly FmOperators.Run? fm;
         private readonly double[]? ampPitch;
@@ -102,7 +102,8 @@ public static partial class SynthEngine
         /// <param name="lastEnd">The end of its last segment.</param>
         /// <param name="declick">The frames of the fade at that end, or 0.</param>
         /// <param name="maxFrames">The most frames one call gives.</param>
-        public ChainVoice(Prepared p, List<int> chain, EnvelopeSpec amp, long from, long length, long lastEnd, long declick, int maxFrames)
+        /// <param name="follows">Whether it is a live note, which takes other values while it sounds (<see cref="Follow"/>).</param>
+        public ChainVoice(Prepared p, List<int> chain, EnvelopeSpec amp, long from, long length, long lastEnd, long declick, int maxFrames, bool follows = false)
         {
             this.p = p;
             this.chain = chain;
@@ -187,6 +188,7 @@ public static partial class SynthEngine
             }
 
             // the oscillators, with the lanes the matrix moves
+            if (follows) turns = new Turns(patch, () => Rent(capacity));
             lanes = new(patch.Oscillators.Count);
             for (int o = 0; o < patch.Oscillators.Count; o++) MakeLanes(o);
             ampPitch = offsets.GetValueOrDefault("amp.pitch");
@@ -238,8 +240,7 @@ public static partial class SynthEngine
             mixLane = offsets.GetValueOrDefault("filters.mix");
             levelLane = offsets.GetValueOrDefault("amp.level");
             panLane = offsets.GetValueOrDefault("amp.pan");
-            gain = EngineMath.Exp10(patch.GainDb / 20);
-            if (patch.Volume != 1) gain *= patch.Volume;
+            gain = GainOf(patch);
             // the destinations the loop below moves, found once for the chain (a lookup builds strings)
             movedDest = new (ModDestination?, ModDestination?, ModDestination?, ModDestination?, ModDestination?)[fc];
             for (int k = 0; k < fc; k++)
@@ -268,8 +269,14 @@ public static partial class SynthEngine
             long outEnd = pos + frames;
             Control(Math.Min(outEnd + Oscillators.RunAhead, length));
             int made = (int)(ctrlMade - ctrlBase);
-            foreach ((double[] target, double[] source, ModDestination d, double baseValue) in laneFills)
+            foreach ((double[] target, double[] source, ModDestination d, double baseValue, Turn? turned) in laneFills)
             {
+                if (turned is { On: true })
+                {
+                    for (int i = 0; i < made; i++) target[i] = ModDestinations.Apply(d, turned.Lane[i], source[i]);
+                    continue;
+                }
+
                 for (int i = 0; i < made; i++) target[i] = ModDestinations.Apply(d, baseValue, source[i]);
             }
 
@@ -360,6 +367,7 @@ public static partial class SynthEngine
                 Array.Copy(pitchOf, shift, pitchOf, 0, keep);
                 Array.Copy(ampLevel, shift, ampLevel, 0, keep);
                 Array.Copy(segAt, shift, segAt, 0, keep);
+                turns?.Shift(shift, keep);
             }
 
             ctrlBase = pos;
@@ -419,6 +427,7 @@ public static partial class SynthEngine
                 pitchOf[i] = key + (note.Fine / 100.0) + slide + (curveCents / 100.0) + Bend;
             }
 
+            turns?.Make((int)(ctrlMade - ctrlBase), (int)(target - ctrlBase));
             ctrlMade = Math.Max(ctrlMade, target);
         }
 
@@ -431,6 +440,7 @@ public static partial class SynthEngine
         // the filters, the shaper and the amplifier over the frames given (window index i is frame pos + i of the chain)
         private void Output(int frames, double[] left, double[] right, int offset)
         {
+            double[]? gains = turns is { Gain.On: true } ? turns.Gain.Lane : null;
             for (int i = 0; i < frames; i++)
             {
                 long f = from + pos + i;
@@ -463,8 +473,8 @@ public static partial class SynthEngine
                         FilterDef def = patch.Filters[k];
                         double envelope = def.Env >= 1 && def.Env <= 8 ? RawEnv(envs[def.Env - 1], f - envStart, gateRel, rate, seg) : 0;
                         (double[]? cutCurve, double[]? resCurve) = filterCurves[k];
-                        double written = cutCurve is null ? def.Spec.Cutoff : cutCurve[f];   // a curve moves the written cutoff (no copy of the spec per frame)
-                        double resonance = resCurve is null ? def.Spec.Resonance : resCurve[f];
+                        double written = cutCurve is null ? turns is null ? def.Spec.Cutoff : turns.Cutoff[k].At(i) : cutCurve[f];   // a curve moves the written cutoff (no copy of the spec per frame)
+                        double resonance = resCurve is null ? turns is null ? def.Spec.Resonance : turns.Resonance[k].At(i) : resCurve[f];
                         double cut = Filters.CutoffFor(def.Spec, written, seg.Note, seg.Velocity, envelope, rate, ref cutBefore[k]);
                         if (note.Cut < 100) cut *= cutScale;
                         cutoffs[k] = moved[k].Cut is { } c ? ModDestinations.Apply(movedDest[k].Cut!, cut, c[i]) : cut;
@@ -508,7 +518,7 @@ public static partial class SynthEngine
                     r += directRight[i];
                 }
 
-                double level = ampLevel[i] * gain;
+                double level = ampLevel[i] * (gains is null ? gain : gains[i]);
                 if (levelLane is not null)
                 {
                     double db = ModDestinations.Apply(levelDest!, 0, levelLane[i]) / 20;
@@ -538,8 +548,8 @@ public static partial class SynthEngine
             string s = $"osc{o + 1}.";
             lanes.Pitch[o] = LaneArray(s + "pitch", spec.Semitones);
             lanes.Fine[o] = LaneArray(s + "fine", spec.Cents);
-            lanes.LevelDb[o] = LaneArray(s + "level", spec.LevelDb);
-            lanes.Pan[o] = LaneArray(s + "pan", spec.Pan);
+            lanes.LevelDb[o] = LaneArray(s + "level", spec.LevelDb, turns?.Level[o]);
+            lanes.Pan[o] = LaneArray(s + "pan", spec.Pan, turns?.Pan[o]);
             lanes.Width[o] = LaneArray(s + "width", spec.PulseWidth);
             lanes.Position[o] = LaneArray(s + "position", spec.TablePosition);
             lanes.Phase[o] = LaneArray(s + "phase", spec.Phase);
@@ -551,11 +561,11 @@ public static partial class SynthEngine
             lanes.PitchSpread[o] = LaneArray(s + "unison.pitch-spread", u.PitchSpread);
         }
 
-        private double[]? LaneArray(string path, double baseValue)
+        private double[]? LaneArray(string path, double baseValue, Turn? turned = null)
         {
             if (!offsets.TryGetValue(path, out double[]? source)) return null;
             double[] target = Rent(capacity);
-            laneFills.Add((target, source, ModDestinations.Find(path, counts)!, baseValue));
+            laneFills.Add((target, source, ModDestinations.Find(path, counts)!, baseValue, turned));
             return target;
         }
     }

@@ -221,6 +221,15 @@ internal static class ProjectSettingsApi
             blockWaves = wavesJson.GetString()!;
         }
 
+        string liveNotReady = old.LiveNotReady;
+        if (b.TryGetProperty("liveNotReady", out JsonElement lateJson))
+        {
+            // an unknown value is refused, never written
+            if (lateJson.ValueKind != JsonValueKind.String || !ProjectLiveNotReady.All.Contains(lateJson.GetString()!))
+                throw new AmpleException("AMP5285", ProjectLiveNotReady.Label + " is " + string.Join(", ", ProjectLiveNotReady.All) + ".");
+            liveNotReady = lateJson.GetString()!;
+        }
+
         int manyFrom = old.ManyLinesFrom;
         if (b.TryGetProperty("manyLinesFrom", out JsonElement fromJson))
         {
@@ -235,6 +244,7 @@ internal static class ProjectSettingsApi
             ManyLines = manyLines,
             ManyLinesFrom = manyFrom,
             BlockWaves = blockWaves,
+            LiveNotReady = liveNotReady,
             Workflow = workflow,
             SafePluginMode = safePlugins,
             BuildParallelism = parallelism,
@@ -326,6 +336,13 @@ internal static class ProjectSettingsApi
             manyLines = m.Settings.ManyLines,
             manyLinesFrom = m.Settings.ManyLinesFrom,
             blockWaves = m.Settings.BlockWaves,
+            liveNotReady = m.Settings.LiveNotReady,
+            liveNotReadyChoices = new
+            {
+                label = ProjectLiveNotReady.Label,
+                help = ProjectLiveNotReady.Help,
+                values = ProjectLiveNotReady.Choices.Select(c => new { value = c.Value, label = c.Label, help = c.Help }),
+            },
             language = new   // the layers a parse of a song of this project reads, for a Studio that has only a mirror of the project
             {
                 capabilities = m.Settings.Capabilities,

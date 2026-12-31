@@ -61,9 +61,9 @@ public sealed class VariantsWindow : Window
     private readonly string block;
     private readonly IVariantControls controls;
     private readonly StackPanel cards = new();
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
+    private readonly Controls.PathTextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
     private readonly WrapPanel fieldsPanel = new();
-    private readonly TextBlock proposal = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11, Opacity = 0.8 };
+    private readonly Controls.PathTextBlock proposal = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11, Opacity = 0.8 };
     private readonly TakePlayer player = new("variants");
     private readonly List<string> fields = [];
     private Stream? playing;

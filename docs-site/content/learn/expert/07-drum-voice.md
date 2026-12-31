@@ -51,7 +51,8 @@ The noise is seeded by the block, so the same text gives the same sound on every
 | `noise-color`, `noise-filter` | `white` or `pink`; `lowpass`, `highpass` or `bandpass` |
 | `cutoff`, `resonance`, `noise-decay` | the noise filter (Hz or kHz, %) and how long the noise lasts |
 | `click-length`, `attack`, `decay` | the click and the whole sound (ms) |
-| `drive`, `level` | saturation in %, level in dB |
+| `drive`, `level` | saturation in %, level in dB (it replaces the level of the preset) |
+| `gain` | dB on top of the level: `gain 3 dB` is 3 dB louder |
 | `bursts`, `spread` | how often the noise starts again (a clap: 3 or 4, from 1 to 8) and the time between (ms) |
 
 An option a voice does not have, or a word a choice does not take (`preset 808-kik`), is the error AMP1125.

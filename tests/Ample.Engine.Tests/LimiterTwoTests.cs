@@ -97,7 +97,7 @@ public sealed class LimiterTwoTests
         double ceiling = Ceiling(-6);
         StereoBuffer plain = await Render("  ceiling -6 dB\n  lookahead 5 ms\n  detector { true-peak off }\n", sine);
         StereoBuffer exact = await Render("  ceiling -6 dB\n  lookahead 5 ms\n  detector { true-peak on  oversample 4 }\n", sine);
-        double Between(StereoBuffer b) => TruePeak.Levels([.. b.Left.Skip(1000).Select(v => (double)v)], 8).Max();
+        double Between(StereoBuffer b) => TruePeak.Levels([.. b.Left.Skip(1000).Select(v => (double)v)], 8, TruePeak.LongTaps).Max();
         Assert.True(Peak(plain.Left.Skip(1000).ToArray()) <= ceiling + 1);
         Assert.True(Between(plain) > ceiling * 1.3, $"without true-peak the sound goes over between the samples: {Between(plain)}");
         Assert.True(Between(exact) <= ceiling * 1.02, $"with true-peak it stays within 0.1 dB: {Between(exact)} against {ceiling}");
@@ -110,12 +110,12 @@ public sealed class LimiterTwoTests
         for (int i = 0; i < sine.Length; i++) sine[i] = 10000 * Math.Sin((Math.PI / 2 * i) + (Math.PI / 4));
         foreach (int factor in new[] { 2, 4, 8 })
         {
-            double[] level = TruePeak.Levels(sine, factor);
+            double[] level = TruePeak.Levels(sine, factor, TruePeak.LongTaps);
             Assert.True(level.Skip(20).Take(150).Max() > 9900 && level.Skip(20).Take(150).Max() < 10100, $"factor {factor}: {level.Skip(20).Take(150).Max()}");
             Assert.True(level.Skip(20).Take(150).All(v => v >= 0));
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => TruePeak.Levels(sine, 3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TruePeak.Levels(sine, 3, TruePeak.LongTaps));
     }
 
     [Fact]

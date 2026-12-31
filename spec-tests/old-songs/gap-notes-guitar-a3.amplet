@@ -1,0 +1,17 @@
+composition "Old song gap-notes guitar a3" { ample 3  tempo 120  master-seed 2516 }
+
+# A guitar with an empty bar between its clips (GapNotes): up to ample 3 the last strum rings through that bar until the next one.
+
+midi-clip riff at 1 for 3 {
+  notes 1:0:4:48:100 2:0:4:50:100 3:0:4:52:100
+}
+guitar lead at 1 for 1, 3 for 1 {
+  set files/strings
+  strum D.......D.......
+  humanize 0
+  from riff.notes -> notes
+}
+master master {
+  tail off
+  from lead.audio -> audio
+}

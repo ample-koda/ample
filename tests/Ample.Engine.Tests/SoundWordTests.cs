@@ -36,11 +36,33 @@ public sealed class SoundWordTests
     private const string SfzSong = "composition \"sfz\" { ample 3  takes 16  tempo 120  master-seed 7 }\n\nmidi-clip tune at 1 for 1 {\n  notes 1:0:4:45:100\n}\n\n"
         + "bass low at 1 for 1 {\n  set samples/low.sfz\n  from tune.notes -> notes\n}\n\nmaster out {\n  from low.audio -> audio\n}\n";
 
-    public static TheoryData<string> BuiltWords() => [.. SoundWords.All.Select(w => w.Parameter).Where(p => p is not (ClapRender.Parameter or SfzKeys.Parameter))];
+    // a build of file-read needs a sound file in the project: FileReadTests makes one and builds with it
+    private const string FileSong = "composition \"file\" { ample 3  takes 16  tempo 120  master-seed 7 }\n\n"
+        + "import-audio rec at 1 for 1 {\n  file rec.wav\n}\n\nmaster out {\n  from rec.audio -> audio\n}\n";
+
+    // no song in the corpus yet: its row needs a render by the release of ample 3. TruePeakFilterTests holds the bytes this song had before the longer filter
+    private const string PeakSong = "composition \"peaks\" { ample 3  takes 16  tempo 136  master-seed 1 }\n\ndrums beat at 1 for 2 {\n  kit 909\n  pattern beat-B\n  humanize 0\n}\n\n"
+        + "eq bright {\n  high 12\n  from beat.audio -> audio\n}\n\nlimiter safe {\n  ceiling -1.5 dB\n  input { gain 12 dB }\n  detector { true-peak on }\n  from bright.audio -> audio\n}\n\n"
+        + "master out {\n  tail off\n  from safe.audio -> audio\n}\n";
+
+    // no song in the corpus yet, as for the peaks: a clip of the synth is gone from the middle and ample 3 plays its notes. GapNotesTests holds what every instrument does
+    private const string GapSong = "composition \"gap\" { ample 3  takes 16  tempo 120  master-seed 7 }\n\nmidi-clip riff at 1 for 3 {\n  melody \"c4:2 r:2 e4:2 r:2 g4:2 r:2\"\n}\n\n"
+        + "synth lead at 1 for 1, 3 for 1 {\n  from riff.notes -> notes\n}\n\nmaster out {\n  tail off\n  from lead.audio -> audio\n}\n";
+
+    // the words that need a file or a plugin have tests of their own (TiedNotesTests builds its song with a sound file)
+    public static TheoryData<string> BuiltWords() =>
+        [.. SoundWords.All.Select(w => w.Parameter).Where(p => p is not (ClapRender.Parameter or SfzKeys.Parameter or FileRead.Parameter or TiedNotes.Parameter))];
 
     private static string Old(string word) => word == ClapRender.Parameter ? ClapSong.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n" :
         word == SfzKeys.Parameter ? SfzSong :
+        word == FileRead.Parameter ? FileSong :
+        word == TruePeakFilter.Parameter ? PeakSong :
+        word == GapNotes.Parameter ? GapSong :
+        word == InputPlaces.Parameter ? SendSong :
         File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "old-songs", word + "-a3.amplet")).Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private const string SendSong = "composition \"Late\" { ample 3  tempo 120  master-seed 7 }\n\nmidi-clip riff at 2 for 1 {\n  notes 1:0:1:60:100\n}\n\nsynth lead at 2 for 1 {\n"
+        + "  from riff.notes -> notes\n}\n\nsend feed {\n  from lead.audio -> audio1\n}\n\nmaster out {\n  tail off\n  from feed.through -> audio\n}\n";
 
     private static string Migrated(string old) => AmpleMigration.Plan(old, EngineRig.Spec).Text;
 
@@ -68,7 +90,9 @@ public sealed class SoundWordTests
     {
         string old = Old(word), migrated = Migrated(old), line = $"  {word} {AmpleMigrationWord}\n";
         Assert.Contains(line, migrated, StringComparison.Ordinal);
-        Assert.Equal([word], SoundWords.All.Select(w => w.Parameter).Where(p => migrated.Contains($"  {p} ", StringComparison.Ordinal)));   // and no other of these words
+        // and no other of these words; the songs of open-length and true-peak-filter have a drums block that plays the voices of a kit
+        string[] words = word == OpenLength.Parameter || word == TruePeakFilter.Parameter ? [word, VoicePeaks.Parameter] : [word];
+        Assert.Equal(words, SoundWords.All.Select(w => w.Parameter).Where(p => migrated.Contains($"  {p} ", StringComparison.Ordinal)));
         string heard = await SoundOf(old);
         Assert.Equal(heard, await SoundOf(migrated));
         string fresh = migrated.Replace(line, string.Empty, StringComparison.Ordinal);   // only this reading is new
@@ -101,6 +125,7 @@ public sealed class SoundWordTests
     // tied notes that no block of the song shows: a component makes them
     [Theory]
     [InlineData("emit 1:0:4:60:100;tie=1 2:0:4:60:100;tie=1", true)]
+    [InlineData("emit 1:0:4:60:100:0:0:0:1 2:0:4:60:100:0:0:0:1", true)]   // the number in the ninth field
     [InlineData("emit 1:0:4:60:100 2:0:4:60:100", false)]
     public void A_repeat_of_the_notes_of_a_component_keeps_its_reading_where_they_can_be_tied(string emit, bool kept)
     {
@@ -135,7 +160,8 @@ public sealed class SoundWordTests
         SoundWord rule = SoundWords.All.Single(w => w.Parameter == word);
         string migrated = Migrated(Old(word));
         AmpleDocument doc = EngineRig.Parse(migrated);
-        foreach (BlockNode block in doc.Blocks.Where(b => rule.Types.Contains(b.Type))) Assert.Same(block, rule.KeepLegacy(block));   // what has a word keeps it
+        SongFacts facts = SongFacts.Of(doc);
+        foreach (BlockNode block in doc.Blocks.Where(b => rule.Types.Contains(b.Type))) Assert.Same(block, rule.KeepLegacy(block, facts));   // what has a word keeps it
         Assert.NotEmpty(SoundChanges.Rows(EngineRig.Parse(Old(word)), 4));
         Assert.All(rule.Types, type => Assert.Equal(rule.New, EngineRig.Spec.Templates[type].Parameters[word]));   // the template says the same default
     }
@@ -172,6 +198,9 @@ public sealed class SoundWordTests
     [InlineData("physical x {\n  model clarinet\n}\n")]
     [InlineData("sequencer x {\n  sequence {\n    sequencer 1\n    channel k drum\n    pattern a\n      k x...\n    playlist\n      clip a track=1 at=1 for=1\n  }\n}\n")]
     [InlineData("synth s {\n}\nmaster x {\n  tail off\n  from s.audio -> audio\n}\n")]
+    [InlineData("synth x at 1 for 1, 3 for 1 {\n}\n")]
+    [InlineData("midi-clip s {\n  notes 1:0:1:60:100\n}\nsynth x at 1 for 1, 2 for 2 {\n  from s.notes -> notes\n}\n")]
+    [InlineData("midi-clip s {\n  notes 1:0:1:60:100\n}\npiano x at 1 for 1, 3 for 1 {\n  from s.notes -> notes\n}\n")]
     public void The_step_writes_a_word_only_where_it_can_be_heard(string blocks)
     {
         string migrated = Migrated(Song(blocks));
@@ -185,6 +214,7 @@ public sealed class SoundWordTests
     [InlineData("high-notes", "flute")]
     [InlineData("bow-loop", "bell")]
     [InlineData("tone-level", "tones")]
+    [InlineData("gap-notes", "lead")]
     [Trait("Speed", "Slow")]
     public async Task Exact_live_play_is_the_build_in_both_readings(string word, string block)
     {

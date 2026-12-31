@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Ample.Serendipity.Controls;
@@ -100,6 +101,7 @@ public sealed class MappingRow : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(mapping);
         LearnTarget target = mapping.Target;
         bool gone = !target.IsGlobal && KnobLearn.Song?.HasBlock(target.Block) == false;
+        LearnTarget? home = gone || target.IsGlobal || KnobLearn.Song is not { } from ? target : from.Home(target);
         bool button = target.Command is not null || mapping.Press is not null || ControlKeys.Read(key) is { Note: true };
         return new MappingRow
         {
@@ -108,7 +110,7 @@ public sealed class MappingRow : INotifyPropertyChanged
             Mapping = mapping,
             Control = KnobLearn.NameOn(key, mapping.Device),
             Device = mapping.Device is not { } device ? "Any" : KnobLearn.IsConnected(device) ? device : device + " (Not connected)",
-            Does = gone ? $"{target.Label} ({target.Block} is not in this song)" : target.Label,
+            Does = gone ? $"{target.Label} ({target.Block} is not in this song)" : home?.Label ?? $"{target.Label} ({target.Block} has sections and does not read {target.Name})",
             Range = target.Command is null ? RangeText(mapping) + (button ? ", " + PressText(mapping) : mapping.Invert ? ", inverted" : string.Empty) : PressText(mapping),
             Kept = scope == LearnScope.Global ? "Global" : "Project",
             Value = KnobLearn.ValueOf(target) ?? "-",
@@ -159,6 +161,7 @@ public sealed class MappingsPanel : UserControl, IStudioPanel
     private bool filling;
     private bool wired;
     private object? shownFor;   // the song the ranges were read from
+    private List<(LearnScope Scope, string Key, MidiMapping? Mapping, string Other)> listed = [];   // what the list held when it was filled last
 
     /// <summary>Initializes a new instance of the <see cref="MappingsPanel"/> class.</summary>
     /// <param name="host">What it needs from the Studio.</param>
@@ -175,6 +178,7 @@ public sealed class MappingsPanel : UserControl, IStudioPanel
         table.AddColumn("Value", nameof(MappingRow.Value), 80, number: true);
         table.AddColumn("Range", nameof(MappingRow.Range), 150);
         table.AddColumn("Scope", nameof(MappingRow.Kept), 70);
+        table.Stretch(2, 190);   // "Does" has the longest text
         table.SelectionChanged += (_, _) =>
         {
             if (!filling) ShowDetails();
@@ -272,7 +276,9 @@ public sealed class MappingsPanel : UserControl, IStudioPanel
     /// <param name="scope">The scope.</param>
     public void AskRemoveAll(LearnScope scope)
     {
-        int count = KnobLearn.Of(scope).Mappings.Count;
+        Fill();   // the question is about what is there now
+        List<KeyValuePair<string, MidiMapping>> asked = [.. KnobLearn.Of(scope).Mappings];
+        int count = asked.Count;
         if (count == 0) return;
         confirm.Children.Clear();
         Button no = NeonParts.Small("Cancel", "Cancel", "Keep the mappings"), yes = NeonParts.Small("Remove", "Remove", "Remove them; Undo puts them back");
@@ -280,7 +286,8 @@ public sealed class MappingsPanel : UserControl, IStudioPanel
         yes.Click += (_, _) =>
         {
             confirm.Visibility = Visibility.Collapsed;
-            Said(KnobLearn.Remove([.. KnobLearn.Of(scope).Mappings.Keys.Select(key => (scope, key))]));
+            // only what was counted, also when a mapping came since
+            Said(KnobLearn.Remove([.. asked.Where(m => KnobLearn.Of(scope).Find(m.Key) == m.Value).Select(m => (scope, m.Key))]));
         };
         TextBlock question = NeonParts.Label(
             scope == LearnScope.Global ? $"Remove {count} global mapping{Many(count)}?" : $"Remove {count} mapping{Many(count)} of this project?", "Text", 12);
@@ -360,6 +367,7 @@ public sealed class MappingsPanel : UserControl, IStudioPanel
         WrapPanel left = new();
         StackPanel start = new() { Orientation = Orientation.Horizontal }, filter = new() { Orientation = Orientation.Horizontal };
         StackPanel right = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+        right.SetBinding(MinHeightProperty, new Binding(nameof(ActualHeight)) { Source = start });   // level with the first line, also when there are more
         TextBlock label = NeonParts.Label("Show", "Muted", 11);
         label.Margin = new Thickness(0, 0, 4, 0);
         (show.Margin, show.VerticalAlignment, start.Margin) = (new Thickness(0, 0, 8, 0), VerticalAlignment.Center, new Thickness(0, 2, 12, 2));
@@ -511,11 +519,16 @@ public sealed class MappingsPanel : UserControl, IStudioPanel
     private void Fill()
     {
         (LearnScope Scope, string Key, OtherMapping? Other)? was = Chosen is { } chosen ? (chosen.Scope, chosen.Key, chosen.Other) : null;
+        bool otherSong = !ReferenceEquals(shownFor, KnobLearn.Song?.Document);
         shownFor = KnobLearn.Song?.Document;
         List<MappingRow> rows = [];
         if (show.SelectedIndex is 0 or 1) rows.AddRange(KnobLearn.State.Mappings.Select(m => MappingRow.Of(LearnScope.Project, m.Key, m.Value)));
         if (show.SelectedIndex is 0 or 2) rows.AddRange(KnobLearn.Global.Mappings.Select(m => MappingRow.Of(LearnScope.Global, m.Key, m.Value)));
         if (show.SelectedIndex is 0 or 3) rows.AddRange((host.Others?.Invoke() ?? []).Select(MappingRow.Of));
+        List<(LearnScope Scope, string Key, MidiMapping? Mapping, string Other)> now =
+            [.. rows.Select(r => (r.Scope, r.Key, r.Mapping, r.Other is { } o ? $"{o.Group}|{o.Control}|{o.Device}|{o.Does}" : string.Empty))];
+        if (otherSong || KnobLearn.Picking || KnobLearn.Flow.Active || !now.SequenceEqual(listed)) confirm.Visibility = Visibility.Collapsed;   // it asked about another list
+        listed = now;
         filling = true;
         try
         {
@@ -555,12 +568,10 @@ public sealed class MappingsPanel : UserControl, IStudioPanel
         details.Children.Add(head);
 
         // a line for what belongs together: how it works, how far it goes, and for which device and projects it counts
-        WrapPanel[] lines = [new(), new(), new()];
+        WrapPanel[] lines = [new FieldLine(), new FieldLine(), new FieldLine()];
         void Add(int at, string label, UIElement control, string? tip = null)
         {
-            FieldRow field = new(label, control, tip) { Margin = new Thickness(0, 2, 24, 2) };
-            if (lines[at].Children.Count > 0) ((TextBlock)field.Children[0]).MinWidth = 0;   // only the first of a line stands in the column of labels
-            lines[at].Children.Add(field);
+            lines[at].Children.Add(new FieldRow(label, control, tip) { Margin = new Thickness(0, 2, 24, 2) });
         }
 
         if (row.Mapping is { } mapping)

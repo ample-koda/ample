@@ -68,7 +68,9 @@ public sealed class SoundCheckWindow : Window
         if (result.Master is { } master)
         {
             string lufs = master.Lufs is { } l ? l.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a";
-            Text($"Master: peak {master.PeakDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, rms {master.RmsDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, loudness {lufs}", null);
+            Text($"Master: peak {master.PeakDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, "
+                + $"true peak {(double.IsFinite(master.TruePeakDb) ? master.TruePeakDb.ToString("0.0", CultureInfo.InvariantCulture) + " dBTP" : "silent")}, "
+                + $"rms {master.RmsDbfs.ToString("0.0", CultureInfo.InvariantCulture)} dBFS, loudness {lufs}", null);
         }
 
         if (result.Findings.Count == 0) Text("Nothing to report in the built takes.", null);

@@ -29,6 +29,11 @@ test('the levels of a send and the gain of a whole mix are those of the shared f
 test('the first value of a curve', () => {
   assert.deepEqual(['auto(1:-4 dB, 9:-12 dB)', 'lfo(2, -18, 0)', 'env(1, 1, 2, 1, -60, -3)', '-6 dB'].map(firstCurveValue), ['-4', '-18', '-60', '0']);
 });
+test('a curve that begins after the start of the loop holds its first value until then', () => {
+  const from = (firstBar) => sendLevel({ level1: 'auto(1:-24, 3:0)' }, 1, { samplesPerBar: 1000, firstBar }, 1000), level = from(-1), own = from(1);
+  assert.deepEqual([0, 1999, 2000, 2500, 3000, 4000].map((i) => level(i)), [0, 0, 0, 500, 1000, 2000].map((i) => own(i)));
+  assert.equal(from(0)(1500), own(500));
+});
 test('a send with a curve, offline', async () => {
   const send = async (options) => (await sendAudioBuffers([{ audio: { sampleRate: 1000, channels: [new Float32Array(2000).fill(0.5)] }, index: 0 }],
     { floatTakes: true, timing: { samplesPerBar: 1000, firstBar: 1 }, ...options }));

@@ -1,6 +1,7 @@
 // The float take of ample 2 (twin of FloatTake.cs and FloatMaster.cs): samples kept between blocks as 32-bit floats (1.0 is full scale),
 // read by a 16-bit block as the nearest step, and rounded once by the master with TPDF dither keyed by the frame of the song.
 import { gainFromCentiDb } from './fixed-math.mjs';
+import { truePeaksOfFrames } from './true-peak.mjs';
 
 const FLOAT_FORMAT = 3;
 
@@ -79,16 +80,17 @@ export function ditherChannel(samples, seed, channel, firstFrame) {
   return out;
 }
 
-/** The float look-ahead limiter of the master (FloatMaster.Limit): 5 ms look-ahead, 100 ms release. */
-export function floatMasterLimit(ceilingCentiDb, rate, channels) {
+/** The float look-ahead limiter of the master (FloatMaster.Limit): 5 ms look-ahead, 100 ms release. truePeak: the ceiling holds the peaks between the samples too. */
+export function floatMasterLimit(ceilingCentiDb, rate, channels, truePeak = false) {
   const ceiling = Math.floor(gainFromCentiDb(Math.max(-2400, Math.min(0, ceilingCentiDb))) * 32767 / 32768) / 32768;
   const look = Math.max(1, Math.trunc(500 * rate / 100000)), release = Math.max(1, Math.trunc(10000 * rate / 100000));
   const length = channels[0].length, total = length + look;
   const need = new Float64Array(total), floor = new Float64Array(total), prefix = new Float64Array(total + 1), queue = new Int32Array(total);
+  const peaks = truePeak ? truePeaksOfFrames(channels, look) : null;
   let previous = 1;
   for (let i = 0; i < total; i++) {
-    let level = 0;
-    if (i < length) for (const channel of channels) level = Math.max(level, Math.abs(channel[i]));
+    let level = peaks ? peaks[i] : 0;
+    if (!peaks && i < length) for (const channel of channels) level = Math.max(level, Math.abs(channel[i]));
     const wanted = level > ceiling ? ceiling / level : 1;
     previous = wanted < previous ? wanted : Math.min(wanted, previous + (1 - previous) / release);
     need[i] = previous;
@@ -109,12 +111,12 @@ export function floatMasterLimit(ceilingCentiDb, rate, channels) {
 }
 
 /** The master of a float mix in ample 3 (FloatMaster.RenderFloat): the float limiter, the result stays float (no dither, no rounding). */
-export const floatMasterRender = (channels, ceilingCentiDb, rate) => floatMasterLimit(ceilingCentiDb, rate, channels);
+export const floatMasterRender = (channels, ceilingCentiDb, rate, truePeak = false) => floatMasterLimit(ceilingCentiDb, rate, channels, truePeak);
 
 /** The master of a float mix (FloatMaster.Render): limit, then one dithered rounding per channel; gives Int16Array channels. */
-export function floatMaster(channels, ceilingCentiDb, rate, seed, firstFrame) {
+export function floatMaster(channels, ceilingCentiDb, rate, seed, firstFrame, truePeak = false) {
   // a frame whose two sides are equal gets the noise of the left side on both (FloatTake.DitherPair): a centred sound stays the same on both sides
-  const limited = floatMasterLimit(ceilingCentiDb, rate, channels), out = limited.map((channel, c) => ditherChannel(channel, seed, c, firstFrame));
+  const limited = floatMasterLimit(ceilingCentiDb, rate, channels, truePeak), out = limited.map((channel, c) => ditherChannel(channel, seed, c, firstFrame));
   if (out.length === 2) for (let i = 0; i < out[0].length; i++) if (limited[1][i] === limited[0][i]) out[1][i] = out[0][i];
   return out;
 }

@@ -36,7 +36,7 @@ public sealed class HoverPopupTests
     private static (CodeEditor Editor, Window Window) Editor(double width, bool noteView = false)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec)), HoverDetailsDelay = 0, FoldWideNotes = noteView, NoteHints = noteView };
+        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions()), HoverDetailsDelay = 0, FoldWideNotes = noteView, NoteHints = noteView };
         Window win = new() { Width = width, Height = 320, Content = editor };
         win.Show();
         editor.Text = Song;

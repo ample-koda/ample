@@ -234,7 +234,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass.audio -> audio",
           "}",
           ""
@@ -459,7 +458,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass.audio -> audio",
           "}",
           ""
@@ -621,7 +619,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass-reverb.audio -> audio",
           "}",
           ""
@@ -713,7 +710,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass-reverb.audio -> audio",
           "}",
           ""
@@ -819,7 +815,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass.audio -> audio",
           "}",
           ""
@@ -891,7 +886,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.audio -> audio",
           "}",
           ""
@@ -989,7 +983,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass-reverb.audio -> audio",
           "}",
           "layout bass 10 20",
@@ -1018,7 +1011,7 @@
       },
       "text": "composition \"mix\" { ample 3  tempo 100  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\ndrums bass at 1 for 4 {\r\n  pattern hat:x.x.x.x.x.x.x.x.\r\n}\r\n\r\ncompressor bass-compressor {\r\n  ratio 4   # keep\r\n  from bass.audio -> audio\r\n}\r\n\r\nreverb bass-reverb {\r\n  mix 30 %\r\n  from bass-compressor.audio -> audio\r\n}\r\n\r\nmixer mix {\r\n  inputs 2\r\n  from beat.audio -> audio1\r\n  from bass-reverb.audio -> audio2\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\n",
       "result": {
-        "text": "composition \"mix\" { ample 3  tempo 100  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\ndrums bass at 1 for 4 {\r\n  pattern hat:x.x.x.x.x.x.x.x.\r\n}\r\n\r\ncompressor bass-compressor {\r\n  ratio 4   # keep\r\n  from bass.audio -> audio\r\n}\r\n\r\nreverb bass-reverb {\r\n  mix 30 %\r\n  from bass-compressor.audio -> audio\r\n}\r\n\r\nmixer mix {\r\n  inputs 2\r\n  from beat.audio -> audio1\r\n  from bass-delay.audio -> audio2\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\ndelay bass-delay {\r\n  enabled on\r\n  time 250 ms\r\n  sync off\r\n  feedback 35%\r\n  mix 0 %\r\n  channels auto\r\n  crop own\r\n  curves follow\r\n  from bass-reverb.audio -> audio\r\n}\r\n",
+        "text": "composition \"mix\" { ample 3  tempo 100  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\ndrums bass at 1 for 4 {\r\n  pattern hat:x.x.x.x.x.x.x.x.\r\n}\r\n\r\ncompressor bass-compressor {\r\n  ratio 4   # keep\r\n  from bass.audio -> audio\r\n}\r\n\r\nreverb bass-reverb {\r\n  mix 30 %\r\n  from bass-compressor.audio -> audio\r\n}\r\n\r\nmixer mix {\r\n  inputs 2\r\n  from beat.audio -> audio1\r\n  from bass-delay.audio -> audio2\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\ndelay bass-delay {\r\n  enabled on\r\n  time 250 ms\r\n  sync off\r\n  feedback 35%\r\n  mix 0 %\r\n  channels auto\r\n  crop own\r\n  from bass-reverb.audio -> audio\r\n}\r\n",
         "selection": {
           "kind": "block",
           "names": [
@@ -1094,7 +1087,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass.audio -> audio",
           "}",
           ""
@@ -1194,7 +1186,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass-reverb.audio -> audio",
           "}",
           ""
@@ -2784,7 +2775,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass.audio -> audio",
           "}",
           ""
@@ -2875,7 +2865,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass-reverb.audio -> audio",
           "}",
           ""
@@ -2980,7 +2969,6 @@
           "  mix 0 %",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass-send-reverb.through -> audio",
           "}",
           ""
@@ -3073,7 +3061,6 @@
           "  mix 30%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from bass.audio -> audio",
           "}",
           "layout bass-delay 400 40",

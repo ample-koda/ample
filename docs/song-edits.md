@@ -200,8 +200,10 @@ input it plays into (`{"bus":"mix","input":"in2"}`, left out for a line without 
 | `clip.add` | `block`, `at`, `length`, `bars` | Adds a clip to a block; it may not lie on another one. A block without a placement plays its own `bars`, or all `bars` of the song, already: a clip on those is refused. |
 | `clip.place` | `block`, `at`, `length` | Gives a block that plays the whole song its first placement. |
 | `clip.to-line` | `block`, `part`, `source`, `bus`, `to`, `alone`, `bars` | Moves a clip (0 is the first) to another line; see below. |
+| `clip.paste` | `block`, `at`, `copied` (the song at the Copy or Cut), `part`, `restart?` (false), `cut?` (false) | Pastes that clip. Still there: a new clip of its length, or with `restart` it is played again (`clip.repeat`). Gone, or with `cut`: it sounds as it did, with its name. On its own bar the placement goes back; on other bars its notes are written there, as `clip.repeat` does. Refused when the notes, or what they are made of, changed since, on bars of another meter, and for a block that makes its own sound and does not begin again in every clip. |
 | `clip.copy-block` | `block`, `bus` | Copies a block onto the bus of its line. The `summary` says what the copy is called. |
 | `clip.repeat` | `block`, `at`, `bars?` (as long as the part), `part?` (0), `shared?` (false), `into?`, `restart?` (false) | A copy of a clip that sounds; see below. With `into`, a part that is there and silent gets the notes, and `at` and `bars` are left out. |
+| `clip.arrange` | `block`, `clips` (`[{ clip, at, bars, moved }]`), `seen` (`[{ at, bars }]`) | The clips a block should have, all of them, on whole bars: one that is left out goes. `moved: true`: the clip was moved and takes its notes along; without it another bar only hides or shows bars. `seen`: the clips that the numbers belong to, when another edit of the same list can have changed them already. The clips that stay keep their sound, also when the first one goes or moves; see below. |
 | `clip.layout` | `block`, `clips` (`[{ clip, bar, beat?, beats, skip? }]`) | The clips a block should have, all of them, with places inside a bar. `clip` is the clip that is there and that this one plays, `bar` and `beat` where it begins (quarter notes into the bar, from 0), `beats` how long it is and `skip` what it leaves out at its start. Clips that all lie on whole bars become the placement of the block; else see below |
 | `clip.unique` | `block`, `part?` (0) | Gives one clip of a line whose notes begin again in every clip notes of its own: the clip leaves the line, and a copy of the notes, the instrument and its effects plays it on a free input of the same mixer, as loud. |
 
@@ -220,6 +222,28 @@ keeps it. `clip.repeat` writes what is needed for the bars of the copy to play w
 
 The `summary` says which it became. A copy in front of the first clip moves the notes of the clips that are there along, and is refused when a curve of the line counts from its first
 bar. A clip without a note in it gets the warning L015.
+
+**The first clip goes or moves** (`clip.arrange`). A block counts its notes from its first clip. When another bar becomes the first one, the notes are written on the bars where the
+clips need them, and a clip that nobody touched sounds as it did. A clip that is moved (`moved`) takes its notes
+along; an edge that is dragged only hides or shows bars, also that of the first clip: its notes get `offset -2bars`, stay in the text, and are heard
+again when the edge is drawn back. Where that cannot be done, what is cut off is gone and it is told: "Bars 1 to 2 of a are gone." So it is when a clip
+that hides bars goes behind another: "The bars that a hid at its start are gone." A clip that is put over another one plays on the bars that
+are free, and what it loses there is told: "Bars 9 to 10 of b lie under c and are gone." When all clips move
+alike, only the placement changes. A clip of notes that goes past the end of every instrument that plays it is told:
+"riff at bar 13 is not heard: lead ends at bar 12." A new clip in front of the first one (`clip.add`, `clip.to-line`) plays the notes from their first bar, and the clips behind it stay as they were.
+
+- The midi-clip is read by this line only: a list, a plain melody and chords are written there; a pipeline gets `|> bars(..)`. Nothing is said, because nothing else changed.
+- Another block reads it too: the line gets a clip `<notes>-clips` that reads the bars it needs, or with ticks (`ppq`) a copy `<notes>-own`. The summary names it.
+- The clips of the midi-clip or of a note effect change: everything behind it, up to the instruments, begins with it, and the summary names what had other bars.
+- Gaps that the notes have of their own, and the bars that a note effect lets through, stay on their bars.
+- Notes that begin again in every clip (`placements restart`) stay as they are, and their clips go along with those of the line.
+
+Where it cannot be kept, the edit is made and the summary says what plays something else: an `auto(...)` curve of the line, a block that makes its own sound (a sound file, a sequencer), other notes the block hears (the `choke` of a sampler), bars
+of another meter, an instrument without a clip that plays the midi-clip. An `lfo(...)` or a noise that runs on from the start of the block is not looked at. `clip.to-line` uses the same rule
+for the line that a clip leaves, and `clip.paste` puts a first clip that was cut back into the notes it came from.
+
+The FL Studio manual calls a clip a window over data that is kept elsewhere. That deleting the first of two then leaves the second one as it was is our conclusion, not a line of that manual;
+this rule does the same.
 
 **Places inside a bar** (`clip.layout`). The language places a block on whole bars. When one of the clips does not fit that, a midi-clip `<notes>-clips` comes between the notes and the instrument and reads the pattern
 once for every clip, each with `shift(..., of=clip)`; the instrument gets the bars in which something sounds. When all clips are on whole bars again, it goes. A block that makes its own sound gets a `shift` block with

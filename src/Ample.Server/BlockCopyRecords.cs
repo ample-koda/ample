@@ -29,33 +29,97 @@ internal static partial class BlockCopyRecords
     private const int MostSong = 1_000_000;
     private static readonly TimeSpan Kept = TimeSpan.FromDays(1);
 
+    /// <summary>Removes a file; a seam for a file that cannot be removed (in use by another program).</summary>
+    // per flow: a test that sets it does not change what another test, running beside it, removes with
+    private static readonly AsyncLocal<Action<string>?> RemoveSeam = new();
+
+    internal static Action<string> Remove
+    {
+        get => RemoveSeam.Value ?? File.Delete;
+        set => RemoveSeam.Value = value;
+    }
+
     internal static string FolderOf(string home) => Path.Combine(home, "block-copies");
+
+    /// <summary>
+    /// The upkeep: a record holds a whole song, so none stays longer than it can be pasted (one day), nor more than <see cref="Most"/>; a half-written file that
+    /// is older than that goes too.
+    /// Only files with the name of a record or of its temporary file are touched, and nothing when the folder is a link. Run at the
+    /// start of a server, at every copy and when an old record is asked for. Never an error: what cannot be removed now
+    /// goes at a later upkeep. A file is judged by its own time, so one that another AMPLE wrote a moment ago stays.
+    /// </summary>
+    internal static void Tidy(string home, DateTimeOffset now)
+    {
+        try
+        {
+            DirectoryInfo place = new(FolderOf(home));
+            if (!place.Exists || IsLink(place)) return;   // a link leads to somebody else's folder: nothing there is ours to remove
+            DateTime oldest = (now - Kept).UtcDateTime;
+            List<FileInfo> records = [];
+            foreach (FileInfo file in place.GetFiles())
+            {
+                // only what this class writes: a record, or the temporary file of one. Any other file in the folder is not ours
+                Match own = Own().Match(file.Name);
+                if (!own.Success || IsLink(file)) continue;
+                if (file.LastWriteTimeUtc <= oldest) TryRemove(file.FullName);
+                else if (!own.Groups[1].Success) records.Add(file);
+            }
+
+            foreach (FileInfo old in records.OrderByDescending(f => f.LastWriteTimeUtc).Skip(Most)) TryRemove(old.FullName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // the folder cannot be read now
+        }
+    }
+
+    private static bool IsLink(FileSystemInfo entry) => entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
+
+    private static void TryRemove(string file)
+    {
+        try
+        {
+            Remove(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // in use or not ours: a later upkeep takes it
+        }
+    }
 
     /// <summary>Keeps a copy and gives the line that stands for it, to put above the text; empty for a song too large to keep.</summary>
     internal static string Keep(string home, string folder, string project, string text, string song, IReadOnlyList<string> blocks, DateTimeOffset now)
     {
         if (song.Length > MostSong) return string.Empty;
         string id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), place = FolderOf(home);
+        string? temp = null;
         try
         {
-            // it holds a song: the folder is its owner's alone, and so is the file before anything is written into it
+            // it holds a song: the folder is its owner's alone, also one that was there already, and so is the file before anything is written into it
+            const UnixFileMode Alone = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
             if (OperatingSystem.IsWindows()) Directory.CreateDirectory(place);
-            else Directory.CreateDirectory(place, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            string file = Path.Combine(place, id + ".json"), temp;
+            else Directory.CreateDirectory(place, Alone);
+            if (IsLink(new DirectoryInfo(place))) return string.Empty;   // not our folder: no song goes through a link, and its mode is not ours to set
+            if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(place) != Alone) File.SetUnixFileMode(place, Alone);
+
+            string file = Path.Combine(place, id + ".json");
             using (FileStream stream = AtomicFile.CreateTemp(file, out temp))
             {
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 JsonSerializer.Serialize(stream, new BlockCopyRecord(Path.GetFullPath(folder), project, Hash(text), song, blocks, now));
             }
 
+            File.SetLastWriteTimeUtc(temp, now.UtcDateTime);   // the time of the copy, by the clock that decides how long it is good
             AtomicFile.MoveOrDelete(temp, file, overwrite: true);
-            foreach (FileInfo old in new DirectoryInfo(place).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).Skip(Most)) old.Delete();
+            temp = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (temp is not null) TryRemove(temp);   // no half song stays behind
             return string.Empty;   // the copy still pastes as text
         }
 
+        Tidy(home, now);   // after the copy is kept, and never its error
         return $"# ample-copy {id}\n";
     }
 
@@ -70,9 +134,17 @@ internal static partial class BlockCopyRecords
         if (!Id().IsMatch(id)) return null;
         try
         {
-            using FileStream stream = File.OpenRead(Path.Combine(FolderOf(home), id + ".json"));
-            BlockCopyRecord? record = JsonSerializer.Deserialize<BlockCopyRecord>(stream);
-            return record is not null && now - record.At < Kept && record.Text == Hash(text) ? record : null;
+            if (IsLink(new DirectoryInfo(FolderOf(home)))) return null;
+            string file = Path.Combine(FolderOf(home), id + ".json");
+            BlockCopyRecord? record;
+            using (FileStream stream = File.OpenRead(file)) record = JsonSerializer.Deserialize<BlockCopyRecord>(stream);
+            if (record is not null && now - record.At >= Kept)
+            {
+                TryRemove(file);   // too old to paste: its song is not kept any longer
+                return null;
+            }
+
+            return record is not null && record.Text == Hash(text) ? record : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -84,6 +156,10 @@ internal static partial class BlockCopyRecords
 
     [GeneratedRegex(@"\A# ample-copy ([0-9a-f]{32})\r?\n", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Line();
+
+    // a record, or (group 1) the temporary file that AtomicFile makes for one
+    [GeneratedRegex(@"\A[0-9a-f]{32}\.json(\.[0-9a-f]{8,12}\.ample-tmp)?\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Own();
 
     [GeneratedRegex(@"\A[0-9a-f]{32}\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Id();

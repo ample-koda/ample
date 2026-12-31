@@ -15,6 +15,9 @@ public sealed record SoundWord(string Parameter, string New, string Legacy, int 
     /// <summary>Gets whether the two readings differ for this block in this song; null when the block alone tells.</summary>
     public Func<BlockNode, SongFacts, bool>? DiffersInSong { get; init; }
 
+    /// <summary>Gets whether the song makes the two readings differ for a block of which the block alone does not tell it; null when there is no such block.</summary>
+    public Func<BlockNode, SongFacts, bool>? DiffersThroughSong { get; init; }
+
     /// <summary>
     /// Gets a value indicating whether the reading changes the samples of the block itself, so a take is named after it where it differs. False for a reading that only changes how many bars
     /// a block has: the bars of the take say that.
@@ -81,8 +84,15 @@ public sealed record SoundWord(string Parameter, string New, string Legacy, int 
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(song);
-        return Types.Contains(block.Type) && Differs(block) && DiffersInSong?.Invoke(block, song) != false ? With(block) : block;
+        return Types.Contains(block.Type) && Sounds(block, song) ? With(block) : block;
     }
+
+    /// <summary>Whether the two readings can sound different for a block in its song.</summary>
+    /// <param name="block">The block, of one of <see cref="Types"/>.</param>
+    /// <param name="song">The facts of the song.</param>
+    /// <returns>True when they can.</returns>
+    public bool Sounds(BlockNode block, SongFacts song) =>
+        (Differs(block) && DiffersInSong?.Invoke(block, song) != false) || DiffersThroughSong?.Invoke(block, song) == true;
 
     private BlockNode With(BlockNode block) => block.Parameters.Any(p => p.Name == Parameter)
         ? block
@@ -100,7 +110,8 @@ public static class SoundWords
 {
     /// <summary>Gets the words, in the order they came.</summary>
     public static IReadOnlyList<SoundWord> All { get; } = [DelayTime.Word, OpenLength.Word, NoteSteps.Word, KeyInput.Word, StepGrid.Word, WidthControl.Word, LongNotes.Word,
-        BowLoop.Word, HighNotes.Word, ToneLevel.Word, LastNotes.Word, FreePhase.Word, ClapRender.Word, SfzKeys.Word, PulseOffset.Word];
+        BowLoop.Word, HighNotes.Word, ToneLevel.Word, LastNotes.Word, FreePhase.Word, ClapRender.Word, SfzKeys.Word, PulseOffset.Word, TruePeakFilter.Word, VoicePeaks.Word,
+        GapNotes.Word, InputPlaces.Word, FileRead.Word, TiedNotes.Word];
 
     /// <summary>Whether a line of a block is one of the words.</summary>
     /// <param name="type">The block type.</param>
@@ -109,14 +120,30 @@ public static class SoundWords
     public static bool IsLine(string type, string name) => All.Any(w => w.IsLine(type, name));
 
     /// <summary>
-    /// A block that got other values than its song wrote (a variant): the build had already carried the song to the current version, without a word for what the song did not have. The
-    /// words the new values need are added here, so the variant sounds as it does once it is written into the song.
+    /// A block of a carried song that gets other values than its text has (a variant, a knob that is tried live), as the build would read it with those values
+    /// written. The song was carried without a word for what it did not have, so the older words and names the new values need are added. A value can also move the
+    /// block to another version (an option of ample 4, <see cref="VoiceOptions"/>): then its text is read again, without the older words it had or with those it needs.
     /// </summary>
-    /// <param name="block">The block with its new values.</param>
-    /// <param name="writtenFor">The version its song is written for.</param>
-    /// <returns>The block, with the older words it needs.</returns>
-    public static BlockNode Keep(BlockNode block, int writtenFor) =>
-        All.Where(w => writtenFor < w.From).Aggregate(block, (b, w) => w.KeepLegacy(b));
+    /// <param name="block">The block, as the build reads it.</param>
+    /// <param name="songVersion">The version the text of its song is written for (<see cref="AmpleVersions.Of(ProjectInfo?)"/>).</param>
+    /// <param name="values">Gives a copy of a block with the new values; null when they do not fit it.</param>
+    /// <returns>The block with its new values; null when they do not fit it.</returns>
+    public static BlockNode? With(BlockNode block, int songVersion, Func<BlockNode, BlockNode?> values)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(values);
+        if (values(block) is not { } changed) return null;
+        int read = AmpleVersions.OfBlockText(changed, songVersion);
+        if (read == AmpleVersions.OfBlockText(block, songVersion))
+        {
+            BlockNode named = read < KitDefaults.BalancedFrom ? KitDefaults.Keep(changed, read) : changed;
+            return All.Where(w => read < w.From).Aggregate(named, (b, w) => w.KeepLegacy(b));
+        }
+
+        if (values(block.AsWritten ?? block) is not { } text) return null;
+        BlockNode again = AmpleVersions.UpgradeBlock(read >= AmpleVersions.CurveCallSpaceFrom ? CurveCalls.Canonical(text) : text, read);
+        return AmpleVersions.WithParameters(changed, again.Parameters, again.Sections);
+    }
 
     /// <summary>The new readings that are heard in a block: what its take is named after, next to its parameters. An older song, which says the older words, keeps the names of its takes.</summary>
     /// <param name="block">The block, as the build reads it.</param>

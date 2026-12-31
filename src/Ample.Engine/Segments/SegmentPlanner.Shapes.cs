@@ -70,6 +70,8 @@ internal sealed partial class SegmentPlanner
     private long PlacedShift(BlockNode owner, FromLine from)
     {
         if (owner.Type == "join") return JoinStartOf(owner, from);   // a join places its inputs one after the other, not at a bar
+        // a send without a placement puts its sounds on their own bars (InputPlaces), counted from the bar where it begins
+        if (owner.Type == "send") return -(long)BuildEngine.InputShift(doc, spec, owner, from) * Bar;
         int placed = BuildEngine.PlacedAt(doc, spec, owner, from);
         return placed > 0 ? (long)(placed - 1) * Bar : 0;
     }
@@ -82,7 +84,7 @@ internal sealed partial class SegmentPlanner
     /// </summary>
     private long EffectShift(BlockNode block)
     {
-        if (BlockTiming.IsTimeline(block) || InstrumentLike(block)) return 0;
+        if (BlockTiming.IsTimeline(block) || InstrumentLike(block) || (block.Type == "send" && block.Parts.Count == 0)) return 0;   // a send: ReadShift, per sound
         long shift = 0;
         foreach (FromLine f in block.Froms.Where(f => !f.Disabled))
         {

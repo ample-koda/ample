@@ -66,8 +66,17 @@ async function call(method, path, body, signal, keepalive = false) {
     if (r.status === 401 && p.code !== 'AMP5458') reportAuthLost();
     throw new ApiError({ ...p, status: r.status });
   }
-  return r.status === 204 ? null : r.json();
+  if (r.status === 204) return null;
+  const answer = await r.json();
+  // A save says beside its answer when no checkpoint can be made, for as long as that holds; told here, so no caller of a save can lose it. The field is
+  // there when the save looked (null: all is well, the line goes) and left out when it did not (a save that asked for no checkpoint): the line stays then.
+  if (method === 'POST' && SAVES.includes(path) && answer && 'warning' in answer) {
+    document.dispatchEvent(new CustomEvent('ample:no-checkpoint', { detail: answer.warning || '' }));
+  }
+  return answer;
 }
+
+const SAVES = ['/api/doc/save', '/api/wc/save'];
 
 const inflight = new Map();
 

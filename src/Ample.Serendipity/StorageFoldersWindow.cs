@@ -160,9 +160,10 @@ public sealed class StorageFoldersWindow : Window
     private Border Card(StorageFolder folder)
     {
         StackPanel inside = new();
-        TextBlock path = new() { Text = folder.Shown, FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        string there = UserFolderText.Shown(folder.Shown);
+        TextBlock path = new() { Text = there, FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         inside.Children.Add(path);
-        if (folder.LeadsShown is { } leads) inside.Children.Add(Words($"Link to {leads}", new Thickness(0, 2, 0, 0)));
+        if (folder.LeadsShown is { } leads) inside.Children.Add(Words($"Link to {UserFolderText.Shown(leads)}", new Thickness(0, 2, 0, 0)));
         (string text, string brush) = StorageFoldersInfo.State(folder);
         StackPanel marks = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 8) };
         TextBlock purpose = new() { Text = StorageFoldersInfo.Purpose(folder) + "  ·  " };
@@ -173,8 +174,8 @@ public sealed class StorageFoldersWindow : Window
         marks.Children.Add(state);
         inside.Children.Add(marks);
 
-        TextBox target = new() { Text = folder.Use == StorageFolderUse.Replace ? folder.Target ?? string.Empty : string.Empty, VerticalContentAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(target, $"Folder to use in place of {folder.Shown}");
+        TextBox target = new() { Text = folder.Use == StorageFolderUse.Replace ? UserFolderText.Shown(folder.Target) : string.Empty, VerticalContentAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(target, $"Folder to use in place of {UserFolderText.Shown(folder.Shown)}");
         Button browse = new() { Content = "Browse…", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
         browse.Click += (_, _) => Browse(target);
         DockPanel other = new() { Margin = new Thickness(22, 0, 0, 8) };
@@ -207,7 +208,7 @@ public sealed class StorageFoldersWindow : Window
         {
             StorageFolderUse use = radios.First(r => r.Button.IsChecked == true).Use;
             if (use != StorageFolderUse.Replace) return new StorageFolderChoice(folder.Path, use);
-            if (target.Text.Trim().Length > 0) return new StorageFolderChoice(folder.Path, use, target.Text.Trim());
+            if (target.Text.Trim().Length > 0) return new StorageFolderChoice(folder.Path, use, UserFolderText.Real(target.Text));
             target.Focus();
             return null;
         });
@@ -219,7 +220,7 @@ public sealed class StorageFoldersWindow : Window
     private void Browse(TextBox target)
     {
         Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Choose the folder to use on this computer" };
-        if (dialog.ShowDialog(this) == true) target.Text = dialog.FolderName;
+        if (dialog.ShowDialog(this) == true) target.Text = UserFolderText.Shown(dialog.FolderName);
     }
 
     private void Save()

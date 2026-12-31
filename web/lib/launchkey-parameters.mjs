@@ -3,6 +3,8 @@
 // control is left out: an encoder would write one number over it.
 import { denormalize, keepsDecimals, knobPrecision, normalize } from './studio-math.js';
 import { laneCount, laneOf, sendOf } from './mixer-lanes.mjs';
+import { isDead, sectionParameters } from './launchkey-sections.mjs';
+import { withUnit } from './numfield-model.js';
 
 const LOW_DB = -60, HIGH_DB = 12, OFF_DB = -60;
 const clean = (value) => String(value ?? '').trim().replace(/^"+|"+$/g, '').trim();
@@ -15,7 +17,7 @@ function numeric(node, p, written) {
   const { min, max } = p, log = min > 0 && max / min >= 50;   // a frequency or a time: every turn the same ratio
   const unit = p.unit && !/\s/.test(p.unit) && p.unit !== p.name ? p.unit : '';   // "GM program" or the name of the parameter is a label, not a unit
   const precision = knobPrecision(p.unit ?? '', min, p.step, keepsDecimals(node.tpl, p.name));
-  const textOf = (value) => `${Number(value.toFixed(precision.commit)) || 0}${unit ? ` ${unit}` : ''}`;
+  const textOf = (value) => withUnit(Number(value.toFixed(precision.commit)) || 0, unit);   // "%" right after the number, as every writer of the Studio and the page
   const now = [written, clean(p.default)].map(number).find(Number.isFinite) ?? min;
   return {
     norm: normalize(now, min, max, log ? 'log' : 'linear'),
@@ -37,21 +39,22 @@ function choice(node, p, written) {
   };
 }
 
-/** The parameters of a block: numbers that can follow a curve first, then the other numbers, then the choices; each in the order of the template. */
+/** The parameters of a block: numbers that can follow a curve first, then the other numbers, then what its sections have, then the choices; each in the order of the template. */
 export function blockParameters(node, template) {
   if (!node || !template) return [];
   const found = [];
   for (const p of template.parameters ?? []) {
     if (p.affectsOutput === false || p.name.endsWith('seed') || (p.name === 'inputs' && ['mixer', 'bus'].includes(node.tpl))) continue;
     if (p.options?.some((word) => word.includes('legacy'))) continue;   // how an old song sounded: not something to play with
-    if (node.hasSections && ['size', 'decay', 'mix'].includes(p.name)) continue;   // the sections of a 2.0 block replace them
+    if (isDead(node, p.name)) continue;   // its sections replace it: a turn would not be heard
     const written = clean(node.params?.[p.name]);
     if (moves(written)) continue;
     const isNumber = p.kind === 'number' && Number.isFinite(p.min) && p.max > p.min, isChoice = p.kind === 'choice' && p.options?.length > 1;
     if (!isNumber && !isChoice) continue;
     const made = isNumber ? numeric(node, p, written) : choice(node, p, written);
-    found.push({ rank: isChoice ? 2 : p.automatable ? 0 : 1, key: `parameter\n${node.id}\n${p.name}`, title: node.title || node.id, name: p.label || p.name, ...made });
+    found.push({ rank: isChoice ? 3 : p.automatable ? 0 : 1, key: `parameter\n${node.id}\n${p.name}`, title: node.title || node.id, name: p.label || p.name, ...made });
   }
+  found.push(...sectionParameters(node, template).map((one) => ({ rank: 2, ...one })));
   return found.sort((a, b) => a.rank - b.rank);
 }
 

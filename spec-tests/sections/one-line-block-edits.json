@@ -1,0 +1,275 @@
+{
+ "about": "An option of a section is set in a block that stands on one line, indented or not, short or over the line limit: the block goes over several lines in the same edit, and its other settings and sections stay. lines is the song, header the line of the block, want the song after. Held by web/lib/test/sections-one-line-block.test.mjs and tests/Ample.Language.Tests/SectionsOneLineBlockTests.cs.",
+ "cases": [
+  {
+   "name": "not indented, short",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b { osc 1 { wave saw; level -6 dB } release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b {",
+    "  osc 1 { wave saw; level -12 dB }",
+    "  release 200 ms",
+    "}",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "four spaces of indent, short",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "    synth b { osc 1 { wave saw; level -6 dB } release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "    synth b {",
+    "      osc 1 { wave saw; level -12 dB }",
+    "      release 200 ms",
+    "    }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "not indented, a line over the limit",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b { osc 1 { wave saw; level -6 dB }                                                                                                    release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b {",
+    "  osc 1 { wave saw; level -12 dB }",
+    "  release 200 ms",
+    "}",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "four spaces of indent, a line over the limit",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "    synth b { osc 1 { wave saw; level -6 dB }                                                                                                    release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "    synth b {",
+    "      osc 1 { wave saw; level -12 dB }",
+    "      release 200 ms",
+    "    }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "a tab of indent, a line over the limit",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "\tsynth b { osc 1 { wave saw; level -6 dB }                                                                                                    release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "\tsynth b {",
+    "\t  osc 1 { wave saw; level -12 dB }",
+    "\t  release 200 ms",
+    "\t}",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "indented, an option is added",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b { osc 1 { wave saw }  release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b {",
+    "    osc 1 { wave saw  level -12 dB }",
+    "    release 200 ms",
+    "  }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "indented, an option is removed",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b { osc 1 { wave saw; level -6 dB }  release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b {",
+    "    osc 1 { wave saw; }",
+    "    release 200 ms",
+    "  }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "indented, a section in a section",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b { osc 1 { wave saw  unison { voices 7  detune 18 } }  release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1.unison",
+   "option": "voices",
+   "value": "5",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b {",
+    "    osc 1 { wave saw  unison { voices 5  detune 18 } }",
+    "    release 200 ms",
+    "  }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "indented, two sections: the second changes and the first stays",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b { osc 1 { wave saw }  osc 2 { wave square; level -6 dB }  release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc2",
+   "option": "level",
+   "value": "-9 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b {",
+    "    osc 1 { wave saw }",
+    "    osc 2 { wave square; level -9 dB }",
+    "    release 200 ms",
+    "  }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "indented, a comment behind the block",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b { osc 1 { wave saw; level -6 dB }  release 200 ms }   # mine",
+    "synth z { release 100 ms }"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth b {",
+    "    # mine",
+    "    osc 1 { wave saw; level -12 dB }",
+    "    release 200 ms",
+    "  }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "indented, behind an indented block over several lines",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth a {",
+    "    osc 1 { wave saw }",
+    "  }",
+    "  synth b { osc 1 { wave saw; level -6 dB }  release 200 ms }",
+    "synth z { release 100 ms }"
+   ],
+   "header": 4,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "  synth a {",
+    "    osc 1 { wave saw }",
+    "  }",
+    "  synth b {",
+    "    osc 1 { wave saw; level -12 dB }",
+    "    release 200 ms",
+    "  }",
+    "synth z { release 100 ms }"
+   ]
+  },
+  {
+   "name": "a section line of a block over several lines stays a line",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b {",
+    "  osc 1 { wave saw; level -6 dB }",
+    "  release 200 ms",
+    "}"
+   ],
+   "header": 1,
+   "path": "osc1",
+   "option": "level",
+   "value": "-12 dB",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b {",
+    "  osc 1 { wave saw; level -12 dB }",
+    "  release 200 ms",
+    "}"
+   ]
+  },
+  {
+   "name": "a section in a section line of a block over several lines",
+   "lines": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b {",
+    "  osc 1 { wave saw  unison { voices 7  detune 18 } }",
+    "  release 200 ms",
+    "}"
+   ],
+   "header": 1,
+   "path": "osc1.unison",
+   "option": "voices",
+   "value": "5",
+   "want": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 1 }",
+    "synth b {",
+    "  osc 1 { wave saw  unison { voices 5  detune 18 } }",
+    "  release 200 ms",
+    "}"
+   ]
+  }
+ ]
+}

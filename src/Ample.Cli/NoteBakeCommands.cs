@@ -31,20 +31,21 @@ internal static class NoteBakeCommands
                 BakeOutcome outcome = parse.GetValue(detach)
                     ? NoteBake.Detach(text, spec, parse.GetValue(block)!, modules.NoteOptions())
                     : NoteBake.Bake(text, spec, parse.GetValue(block)!, parse.GetValue(stage), parse.GetValue(file), modules.NoteOptions());
+                Ample.Audio.IO.ProjectText.Check(path);   // before the bake writes its file
                 if (outcome.FilePath is not null)
                 {
                     string target = Ample.Audio.Engine.EngineFiles.Resolve(folder, outcome.FilePath);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.WriteAllText(target, outcome.FileContent);
+                    Ample.Audio.IO.ProjectText.Write(target, outcome.FileContent!);
                 }
 
-                File.WriteAllText(path, outcome.Text);
+                Ample.Audio.IO.ProjectText.Write(path, outcome.Text);
                 output.WriteLine(parse.GetValue(detach) ? $"{outcome.Notes} notes written as plain notes." : $"stage {outcome.Stage}: {outcome.Notes} notes, {outcome.NotesHash[..19]}…");
                 return 0;
             }
             catch (Exception ex) when (ex is NoteBakeException or AmpleException or IOException or UnauthorizedAccessException)
             {
-                output.WriteLine(ex is NoteBakeException bake ? $"{bake.Code}: {bake.Message}" : ex.Message);
+                output.WriteLine(ex switch { NoteBakeException bake => $"{bake.Code}: {bake.Message}", AmpleException a => $"{a.DiagnosticCode}: {a.Message}", _ => ex.Message });
                 return 1;
             }
         });
@@ -62,7 +63,7 @@ internal static class NoteBakeCommands
                 if (parse.GetValue(pick))
                 {
                     (string picked, int count) = NoteBake.PickSeeds(text, () => System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue) * 1_048_576L + System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_048_576));
-                    File.WriteAllText(path, picked);
+                    Ample.Audio.IO.ProjectText.Write(path, picked);
                     output.WriteLine($"{count} random-seed() picked and written into the song.");
                     return 0;
                 }
@@ -85,7 +86,7 @@ internal static class NoteBakeCommands
             }
             catch (Exception ex) when (ex is NoteBakeException or AmpleException or IOException or UnauthorizedAccessException)
             {
-                output.WriteLine(ex is NoteBakeException bake ? $"{bake.Code}: {bake.Message}" : ex.Message);
+                output.WriteLine(ex switch { NoteBakeException bake => $"{bake.Code}: {bake.Message}", AmpleException a => $"{a.DiagnosticCode}: {a.Message}", _ => ex.Message });
                 return 1;
             }
         });

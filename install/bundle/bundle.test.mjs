@@ -93,7 +93,7 @@ test('the pin is refused until it is filled, and every field is checked', { skip
 
 test('the committed pin is either empty (the bundle then refuses to build) or complete', () => {
   const pin = JSON.parse(read('dotnet-runtime.json'));
-  if (!pin.version) return;
+  if (!pin.version) return assert.deepEqual([pin.sha512, pin.size], ['', 0], 'a pin without a version has no hash and no size');
   assert.match(pin.version, /^9\.0\.\d{1,3}$/);
   assert.match(pin.sha512, /^[0-9A-F]{128}$/);
   assert.ok(pin.size > 10 * 1024 * 1024);

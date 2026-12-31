@@ -281,6 +281,30 @@ public sealed class SpeechStreamTests
         Assert.Equal((await TakeAsync(good))[0], Play(bad, 512));
     }
 
+    // a fault of a kind nobody counted on, on the thread that makes the takes, ended the program (without the catch this test ends the test host)
+    [Fact]
+    public async Task A_fault_of_any_kind_is_a_take_that_failed_and_the_next_one_is_made()
+    {
+        SpeechUnitMemo memo = new();
+        RenderRequest good = Request(Block("one two three"));
+        using SpeechStream bad = SpeechStream.Of(good with { Inputs = new Dictionary<string, byte[]>(good.Inputs, new OnlyHere()) }, memo)!;
+        Assert.False(await bad.Finished.WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.True(bad.Failed);
+        using SpeechStream next = Ready(good, memo);
+        Assert.True(next.Ready);
+    }
+
+    // the inputs of a request that can be read on the thread of the test only: the thread that makes the take gets an exception of another kind
+    private sealed class OnlyHere : IEqualityComparer<string>
+    {
+        private readonly Thread here = Thread.CurrentThread;
+
+        public bool Equals(string? x, string? y) => string.Equals(x, y, StringComparison.Ordinal);
+
+        public int GetHashCode(string obj) =>
+            ReferenceEquals(here, Thread.CurrentThread) ? StringComparer.Ordinal.GetHashCode(obj) : throw new NotSupportedException("not on this thread");
+    }
+
     [Fact]
     public void The_audio_thread_allocates_nothing_also_while_a_new_voice_comes_in()
     {

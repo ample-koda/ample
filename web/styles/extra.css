@@ -1588,3 +1588,17 @@ dialog.folder-consent[open]{display:flex;flex-direction:column}
 .mixlufs .mixlufs-s::after,.mixlufs .mixlufs-i::after{content:' LUFS';font-size:10px;font-weight:400}
 .mixlufs .mixpeakval::after{content:' dB';font-size:10px;font-weight:400}
 .mixlufs div{min-width:64px}
+/* AMPLE Flux and AMPLE Redux: the small marks in their colours and the names as the wordmarks write them
+   (docs/brand, tools/brand/make-flux-redux-logos.mjs) */
+.brand-mark{width:15px;height:15px;vertical-align:-3px;margin-right:5px;flex:none}
+.brand-line{margin-left:auto;color:var(--dim);font-size:11px;white-space:nowrap}
+.brand-name{font-weight:300;letter-spacing:.09em;color:var(--dim)}
+.brand-name b{font-weight:700;margin-left:.2em;background:linear-gradient(90deg,#2de2ff,#ff4fd8);color:transparent}
+.brand-name b{-webkit-background-clip:text;background-clip:text}
+/* on a light fill the bright colours cannot be told from it: the same hues, deeper (mark 3.0 and name 4.5 at the least; brand-marks.test.mjs counts them) */
+:root[data-theme="light"] .brand-name b{background-image:linear-gradient(90deg,#087896,#b81492)}
+:root[data-theme="light"] #brand-flow stop:first-child{stop-color:#087896}
+:root[data-theme="light"] #brand-flow stop:last-child{stop-color:#b81492}
+:root[data-theme="light"] .brand-mark circle:not([fill="currentColor"]){fill:#0a7f6e}
+#sb-flux{display:inline-flex;align-items:center}
+#sb-flux:has(#sb-branch:empty){display:none}

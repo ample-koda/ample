@@ -146,7 +146,7 @@ public sealed class DangerousActWindow : Window
         auto.Text = model.Backup.AutoLine ?? string.Empty;
         auto.Visibility = model.Backup.AutoLine is null ? Visibility.Collapsed : Visibility.Visible;
         backUp.Visibility = model.Backup.Folder is null ? Visibility.Collapsed : Visibility.Visible;
-        backUp.ToolTip = model.Backup.Folder is { } folder ? "Into " + folder : null;
+        backUp.ToolTip = model.Backup.Folder is { } folder ? "Into " + UserFolderText.Shown(folder) : null;
         backUp.IsEnabled = model.CanBackUp;
         typed.IsEnabled = reason.IsEnabled = !model.Busy;
         cancel.IsEnabled = !model.Running;

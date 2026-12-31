@@ -303,8 +303,30 @@ public sealed class LiveStageTests : IAsyncLifetime, IDisposable
         Assert.True(voice.Ended);
     }
 
+    [Fact]
+    public void Without_a_sound_device_the_keys_say_so()
+    {
+        StudioAudioOutput closed = StudioAudioOutput.ForTests();
+        closed.Dispose();   // no device opens any more
+        using LiveInstruments live = new(closed, Spec) { Playhead = () => 0 };
+        // the keys are there, without a sound: a key is what tries the device again
+        Assert.NotNull(live.ForSong(LiveTarget.Melody, Parser.Parse(Song(), Spec, new ParseOptions()), Spec, Root, "low", 0, session, Path.Combine(Root, "live.amplet"), Song()));
+        Assert.Equal((LiveStage.Failed, LiveInstruments.NoDevice), (live.StageOf(LiveTarget.Melody), live.InsteadOf(LiveTarget.Melody)));
+    }
+
+    // a plugin whose window is open runs all the time: that is no note of the keys
+    [Fact]
+    public void An_open_window_is_no_note_that_sounds()
+    {
+        using LiveShared engine = new(new Shared { IsReady = true, Sounds = true, KeySounds = false }, Rate);
+        Assert.True(engine.Busy);
+        Assert.False(engine.NoteSounds);
+    }
+
     private sealed class Shared : ISharedKeys
     {
+        public bool KeySounds { get; init; }
+
         public bool IsReady { get; set; }
 
         public bool HasFailed { get; set; }
@@ -313,7 +335,7 @@ public sealed class LiveStageTests : IAsyncLifetime, IDisposable
 
         public bool InSong => false;
 
-        public bool Sounds => false;
+        public bool Sounds { get; init; }
 
         public void NoteOn(int pitch, int velocity, long ticks)
         {

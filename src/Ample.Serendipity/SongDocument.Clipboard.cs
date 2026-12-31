@@ -1,6 +1,6 @@
-using Ample.Audio.Engine;
 using System.IO;
 using System.Windows;
+using Ample.Audio.Engine;
 using Ample.Language;
 
 namespace Ample.Serendipity;
@@ -12,6 +12,9 @@ namespace Ample.Serendipity;
 public sealed partial class SongDocument
 {
     private bool pasting;
+
+    /// <summary>What was ticked or cleared in the windows Paste special of this Studio, until it closes: one person, one desk.</summary>
+    internal static PasteChoicesMemory PasteChoices { get; } = new();
 
     /// <summary>Copies blocks: their text to the clipboard of the computer, and the song beside it in this Studio.</summary>
     /// <param name="chosen">The blocks.</param>
@@ -143,7 +146,7 @@ public sealed partial class SongDocument
             if (special || result.Plan.Code.Count > 0 || result.Plan.SoundChoices.Count > 0)
             {
                 IReadOnlyList<string> chosen = board.SelectedBlocks;
-                PasteSpecialModel model = new(work, chosen.Count == 1 ? chosen[0] : null);
+                PasteSpecialModel model = new(work, chosen.Count == 1 ? chosen[0] : null, PasteChoices);
                 if (PasteSpecialWindow.Ask(Window.GetWindow(this), model, System.IO.Path.GetFileName(Path), lastPlayBar) is not { } wanted)
                 {
                     StatusChanged?.Invoke("Nothing was pasted.");
@@ -215,6 +218,6 @@ public sealed partial class SongDocument
     private SongEditContext ContextOf(string text)
     {
         AmpleDocument model = ModelNow();
-        return new(session.Spec, t => string.Equals(t, text, StringComparison.Ordinal) ? model : session.Parse(t)) { ParseWith = session.ParseWith };
+        return new(session.Spec, t => string.Equals(t, text, StringComparison.Ordinal) ? model : session.Parse(t), session.NoteOptions) { ParseWith = session.ParseWith };
     }
 }

@@ -164,7 +164,7 @@ export const OFFLINE_LIMITS_DB = {
   'width~image': -80,
   normalize: -80, 'normalize~limit-on': -150, 'normalize~limit-max-gain': -150,
   'gate~ratio-knee': -100, 'gate~hysteresis-ahead': -100, 'gate~rms-link-mix': -100, 'gate~key-curve': -100,
-  'limiter~gain-knee': -70, 'limiter~true-peak-clip': -70, 'limiter~auto-link-mix': -70, 'limiter~key-slow': -70,
+  'limiter~gain-knee': -70, 'limiter~true-peak-clip': -70, 'limiter~true-peak-legacy': -70, 'limiter~true-peak-ample2': -70, 'limiter~auto-link-mix': -70, 'limiter~key-slow': -70,
   'peq~slopes': -87, 'peq~bandpass-tilt': -74, 'peq~bands78-midside': -85, 'peq~dynamic': -85, 'peq~band-curve': -86,
   'peq~linear': -80, 'peq~linear-midside': -80, 'peq~linear-curve': -80, 'peq~linear-dynamic': -80, 'eq~shapes': -80, 'eq~mid-curve': -70,
   'compressor~knee': -79, 'compressor~mode-nectar': -200, 'compressor~reduction-db': -200, 'compressor~knee-db': -200, 'compressor~knee-linear': -200,

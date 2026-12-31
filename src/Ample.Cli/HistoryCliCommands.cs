@@ -12,13 +12,73 @@ using Ample.Storage.Takes;
 
 namespace Ample.Cli;
 
-/// <summary>The history commands: history, checkpoint, tag, fork, go, peek, merge, promote, drop, cleanup.</summary>
+/// <summary>
+/// The commands of AMPLE Flux, the source control of AMPLE: history, checkpoint, tag, fork, go, peek, merge, promote, drop, cleanup. Each is a
+/// command of its own (<c>ample checkpoint</c>, as before) and the same command under <c>ample flux</c>, which adds <c>status</c>.
+/// </summary>
 internal static class HistoryCliCommands
 {
     private static readonly PhysicalFileSystem Fs = new();
     private static readonly SystemClock Clock = new();
 
-    internal static IReadOnlyList<Command> Create(TextWriter output)
+    /// <summary>The name and the line of AMPLE Flux, as the help shows them.</summary>
+    internal const string FluxLine = "AMPLE FLUX — Try anything, keep everything.";
+
+    /// <summary>The commands at the top (as before) and the same ones under <c>flux</c>.</summary>
+    internal static IReadOnlyList<Command> Create(TextWriter output) => [.. Verbs(output), Flux(output)];
+
+    // ample flux: the same commands, made a second time (a command has one place in the tree), so they cannot differ from the ones at the top
+    private static Command Flux(TextWriter output)
+    {
+        Option<string?> project = new("--project") { Description = "The project folder (default: the current folder)." };
+        Command status = new("status", "Says the branch you work on, its newest checkpoint and whether there are changes without a checkpoint.") { project };
+        status.SetAction(async (p, t) => await StatusAsync(output, p.GetValue(project), t));
+
+        Command flux = new("flux", $"{FluxLine} The source control of AMPLE: checkpoints, branches, tags and merges of a project.") { status };
+        foreach (Command verb in Verbs(output)) flux.Subcommands.Add(verb);
+        return flux;
+    }
+
+    // Status only reads: the project and its history are opened to read, so asking makes no file, no lock and no history (the other commands open the history
+    // to write, which makes the first checkpoint of a project that has none).
+    private static async Task<int> StatusAsync(TextWriter output, string? projectFolder, CancellationToken cancellationToken)
+    {
+        try
+        {
+            string root = Path.GetFullPath(projectFolder ?? Directory.GetCurrentDirectory());
+            using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, root, readOnly: true, cancellationToken);
+            if (HistoryService.OpenForReading(Fs, Clock, root) is not { } h)
+            {
+                if (!HistoryService.HasNone(Fs, root))
+                {
+                    (bool completes, string reason) = HistoryService.WhyNotRead(Fs, root);
+                    output.WriteLine(completes
+                        ? $"The history of this project cannot be read yet: {reason}. `ample history` completes it. Nothing was changed."
+                        : $"The history of this project could not be read ({reason.TrimEnd('.', ' ')}). Nothing was changed.");
+                    return 1;
+                }
+
+                output.WriteLine("No history yet: this project has no checkpoint. `ample flux checkpoint -m \"...\"` makes the first one.");
+                return 0;
+            }
+
+            IReadOnlyList<NodeInfo> log = h.Log(h.CurrentLine, 1);
+            NodeInfo? newest = log.Count > 0 ? log[0] : null;
+            output.WriteLine($"Working on: {h.CurrentLine}");
+            output.WriteLine(newest is null ? "Newest checkpoint: none" : $"Newest checkpoint: {Short(newest.NodeId)}  {newest.At:u}  {newest.Message}");
+            output.WriteLine(await h.IsDirtyAsync(cancellationToken)
+                ? "Changes without a checkpoint: yes (ample flux checkpoint -m \"...\" keeps them)"
+                : "Changes without a checkpoint: no");
+            return 0;
+        }
+        catch (AmpleException ex)
+        {
+            output.WriteLine($"{ex.DiagnosticCode}: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static IReadOnlyList<Command> Verbs(TextWriter output)
     {
         Option<string?> project = new("--project") { Description = "The project folder (default: the current folder)." };
         Option<string> reason = new("--reason") { Description = "Why (recorded in the black box).", DefaultValueFactory = _ => string.Empty };
@@ -167,7 +227,11 @@ internal static class HistoryCliCommands
             Description = "A block (or file) that both branches changed: keep it as it is here.",
             AllowMultipleArgumentsPerToken = true,
         };
-        Command merge = new("merge", "Shows what a branch brings into the open one, block by block; --yes does it.") { branch, project, take, keep, yes };
+        Option<bool> withErrors = new("--with-errors")
+        {
+            Description = "Merge also when the merged song has errors that neither branch had (they are listed first).",
+        };
+        Command merge = new("merge", "Shows what a branch brings into the open one, block by block; --yes does it.") { branch, project, take, keep, withErrors, yes };
         merge.SetAction(async (p, t) => await WithHistory(output, p.GetValue(project), async (h, _, context) =>
         {
             MergeSides sides = await h.ReadMergeAsync(p.GetValue(branch)!, t);
@@ -194,11 +258,20 @@ internal static class HistoryCliCommands
             string[] unknown = [.. taken.Concat(kept).Where(n => !plan.Choices.Any(c => n == c.What || n == c.Path + ":" + c.What))];
             if (unknown.Length > 0) throw new AmpleException("AMP5243", $"Not changed on both branches: {string.Join(", ", unknown)}.");
             IReadOnlyDictionary<string, string> merged = plan.Files(new HashSet<MergeChoice>(plan.Choices.Where(c => Names(taken, c))));
-            foreach (string error in plan.NewErrors(merged)) output.WriteLine($"  error    {error}");
+            IReadOnlyList<string> errors = plan.NewErrors(merged);
+            foreach (string error in errors) output.WriteLine($"  error    {error}");
             if (!p.GetValue(yes)) return 0;
             if (open > 0)
             {
                 output.WriteLine($"Nothing was merged: {open.ToString(CultureInfo.InvariantCulture)} to choose.");
+                return 1;
+            }
+
+            // --yes says "do what the preview shows", not "also with a song that is broken by it": that is asked for by its own name, by a person and by a script alike
+            if (errors.Count > 0 && !p.GetValue(withErrors))
+            {
+                string count = errors.Count == 1 ? "1 new error" : errors.Count.ToString(CultureInfo.InvariantCulture) + " new errors";
+                output.WriteLine($"Nothing was merged: the merged song has {count}. Repair them on one of the branches, or merge with --with-errors.");
                 return 1;
             }
 

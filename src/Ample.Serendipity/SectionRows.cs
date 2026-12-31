@@ -86,7 +86,35 @@ public static class SectionRows
     public static bool IsFlatReplaced(BlockNode? block, string type, string option) =>
         IsFlatReplaced(type, option) || (block is not null && ReverbVersions.SectionModelOf(block) is not null && ReverbVersions.NectarParameters.Contains(option))
         || (block is not null && DistortionVersions.ModelOf(block) is not null && DistortionVersions.FlatParameters.Contains(option))
-        || (block is not null && BitcrusherVersions.ModelOf(block) is not null && BitcrusherVersions.FlatParameters.Contains(option));
+        || (block is not null && BitcrusherVersions.ModelOf(block) is not null && BitcrusherVersions.FlatParameters.Contains(option))
+        || (block is not null && TakenOver(block, option));
+
+    /// <summary>Whether a flat option does nothing in the block as it is: the block has sections, and they replace it.</summary>
+    /// <param name="block">The block, or null.</param>
+    /// <param name="option">The flat option.</param>
+    /// <returns>True when nothing is heard of it.</returns>
+    public static bool IsDead(BlockNode? block, string option) => block is { Sections.Count: > 0 } && IsFlatReplaced(block, block.Type, option);
+
+    // an option that is read until a section writes the same value
+    private static bool TakenOver(BlockNode block, string option)
+    {
+        bool Has(string section, string name) => Sections.Find(block.Sections, section)?.Parameters.LastOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } and not "default";
+        switch (block.Type)
+        {
+            case "chorus":
+                return ChorusVersions.IsEnsemble(block) ? ChorusVersions.FlatParameters.Contains(option) : option == "period" && Has("lfo", "rate");
+            case "delay":
+                bool taps = Number(Sections.Find(block.Sections, "taps")?.Parameters.LastOrDefault(p => p.Name == "count")?.Value ?? string.Empty) > 0;
+                if (option == "feedback") return taps;
+                return option is "time" or "sync" && (taps ? Has("taps", "time") : Has("echo", "left") && Has("echo", "right"));
+            case "eq":
+                return option is "low" or "mid" or "high" ? Has(option, "gain") : option is "low_hz" or "high_hz" && Has(option[..^3], "hz");
+            case "peq":
+                return option.Length > 6 && option.StartsWith("band", StringComparison.Ordinal) && option[5] == '_' && Has(option[..5], option[6..]);
+            default:
+                return false;
+        }
+    }
 
     /// <summary>The written options of a block's sections as path to value (<c>room.time</c> to <c>2.8 s</c>), for the panels that draw from them.</summary>
     /// <param name="block">The block.</param>

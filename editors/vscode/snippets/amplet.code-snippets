@@ -110,7 +110,6 @@
       "  channels ${7:auto}",
       "  tuning ${8:exact}",
       "  math ${9:exact}",
-      "  sfz-keys ${10:control}",
       "}",
       "$0"
     ]
@@ -200,7 +199,6 @@
       "  fit ${7:0 %}",
       "  repeat ${8:1}",
       "  crop ${9:own}",
-      "  step-grid ${10:beat}",
       "}",
       "$0"
     ]
@@ -289,8 +287,7 @@
       "  normalize ${8:on}",
       "  channels ${9:auto}",
       "  crop ${10:own}",
-      "  ring-out ${11:on}",
-      "  math ${12:exact}",
+      "  math ${11:exact}",
       "}",
       "$0"
     ]
@@ -372,9 +369,6 @@
       "  mix ${6:30%}",
       "  channels ${7:auto}",
       "  crop ${8:own}",
-      "  ring-out ${9:on}",
-      "  curves ${10:follow}",
-      "  long-time ${11:exact}",
       "}",
       "$0"
     ]
@@ -447,7 +441,6 @@
       "  mix ${8:100%}",
       "  channels ${9:auto}",
       "  crop ${10:own}",
-      "  curves ${11:follow}",
       "}",
       "$0"
     ]
@@ -486,11 +479,8 @@
       "  humanize ${7:0}",
       "  nudge ${8:10 %}",
       "  feel ${9:all}",
-      "  placements ${10:continue}",
-      "  channels ${11:auto}",
-      "  math ${12:exact}",
-      "  open-length ${13:content}",
-      "  sfz-keys ${14:control}",
+      "  channels ${10:auto}",
+      "  math ${11:exact}",
       "}",
       "$0"
     ]
@@ -648,7 +638,6 @@
       "  bigness ${6:100 %}",
       "  mix ${7:100 %}",
       "  crop ${8:own}",
-      "  ring-out ${9:on}",
       "}",
       "$0"
     ]
@@ -668,7 +657,6 @@
       "  release ${7:150 ms}",
       "  channels ${8:auto}",
       "  crop ${9:own}",
-      "  key-input ${10:used}",
       "}",
       "$0"
     ]
@@ -742,7 +730,6 @@
       "  channels ${8:auto}",
       "  tuning ${9:exact}",
       "  math ${10:exact}",
-      "  sfz-keys ${11:control}",
       "}",
       "$0"
     ]
@@ -767,13 +754,10 @@
     "body": [
       "import-audio ${1:import-audio} {",
       "  loop ${2:off}",
-      "  placements ${3:continue}",
-      "  tail-bars ${4:0}",
-      "  file-start ${5:exact}",
-      "  crossfade_curve ${6:equal-power}",
-      "  fingerprint ${7:content}",
-      "  channels ${8:auto}",
-      "  math ${9:exact}",
+      "  crossfade_curve ${3:equal-power}",
+      "  fingerprint ${4:content}",
+      "  channels ${5:auto}",
+      "  math ${6:exact}",
       "}",
       "$0"
     ]
@@ -806,7 +790,6 @@
       "  lookahead ${5:5 ms}",
       "  channels ${6:auto}",
       "  crop ${7:own}",
-      "  key-input ${8:used}",
       "}",
       "$0"
     ]
@@ -914,7 +897,6 @@
       "  target ${3:-14 LUFS}",
       "  channels ${4:auto}",
       "  tail ${5:on}",
-      "  last-notes ${6:ring}",
       "}",
       "$0"
     ]
@@ -1113,10 +1095,9 @@
       "midi ${1:midi} {",
       "  track ${2:all}",
       "  bars ${3:8}",
-      "  placements ${4:continue}",
-      "  limiter ${5:soft}",
-      "  channels ${6:auto}",
-      "  meter ${7:song}",
+      "  limiter ${4:soft}",
+      "  channels ${5:auto}",
+      "  meter ${6:song}",
       "}",
       "$0"
     ]
@@ -1132,14 +1113,7 @@
       "  melody-lengths ${3:note-values}",
       "  scale ${4:none}",
       "  bars ${5:8}",
-      "  loop-count ${6:exact}",
-      "  helper-bars ${7:meter}",
-      "  placements ${8:continue}",
-      "  bends ${9:joined}",
-      "  pressure_events ${10:channel}",
-      "  open-length ${11:content}",
-      "  note-steps ${12:exact}",
-      "  long-notes ${13:full}",
+      "  pressure_events ${6:channel}",
       "}",
       "$0"
     ]
@@ -1233,7 +1207,6 @@
       "  low-cut ${24:0 Hz}",
       "  gain ${25:0 dB}",
       "  math ${26:exact}",
-      "  bow-loop ${27:steady}",
       "}",
       "$0"
     ]
@@ -1445,7 +1418,6 @@
       "  gain ${54:0 dB}",
       "  tuning ${55:exact}",
       "  math ${56:exact}",
-      "  high-notes ${57:held}",
       "}",
       "$0"
     ]
@@ -1465,7 +1437,6 @@
       "  channels ${7:auto}",
       "  tuning ${8:exact}",
       "  math ${9:exact}",
-      "  sfz-keys ${10:control}",
       "}",
       "$0"
     ]
@@ -1500,9 +1471,7 @@
     "body": [
       "plugin-effect ${1:plugin-effect} {",
       "  tail ${2:0}",
-      "  vst3-host ${3:fixed}",
-      "  clap-render ${4:offline}",
-      "  gain ${5:0 dB}",
+      "  gain ${3:0 dB}",
       "}",
       "$0"
     ]
@@ -1515,9 +1484,7 @@
     "body": [
       "plugin-instrument ${1:plugin-instrument} {",
       "  tail ${2:0}",
-      "  vst3-host ${3:fixed}",
-      "  clap-render ${4:offline}",
-      "  gain ${5:0 dB}",
+      "  gain ${3:0 dB}",
       "}",
       "$0"
     ]
@@ -1563,8 +1530,6 @@
       "  mix ${6:25%}",
       "  channels ${7:auto}",
       "  crop ${8:own}",
-      "  ring-out ${9:on}",
-      "  curves ${10:follow}",
       "}",
       "$0"
     ]
@@ -1643,8 +1608,6 @@
       "  gain ${7:0 dB}",
       "  channels ${8:auto}",
       "  math ${9:exact}",
-      "  free-phase ${10:song}",
-      "  sfz-keys ${11:control}",
       "}",
       "$0"
     ]
@@ -1687,7 +1650,6 @@
       "send ${1:send} {",
       "  levels ${2:-12 -12 -12 -12}",
       "  channels ${3:auto}",
-      "  open-length ${4:content}",
       "}",
       "$0"
     ]
@@ -1700,14 +1662,8 @@
     "body": [
       "sequencer ${1:sequencer} {",
       "  gain ${2:0 dB}",
-      "  swing ${3:0}",
-      "  placements ${4:continue}",
-      "  channels ${5:auto}",
-      "  meter ${6:song}",
-      "  bends ${7:joined}",
-      "  math ${8:exact}",
-      "  tone-level ${9:headroom}",
-      "  sfz-keys ${10:control}",
+      "  channels ${3:auto}",
+      "  math ${4:exact}",
       "}",
       "$0"
     ]
@@ -1722,9 +1678,8 @@
       "  enabled ${2:on}",
       "  seconds ${3:0}",
       "  beats ${4:0}",
-      "  of ${5:sound}",
-      "  channels ${6:auto}",
-      "  crop ${7:own}",
+      "  channels ${5:auto}",
+      "  crop ${6:own}",
       "}",
       "$0"
     ]
@@ -1832,8 +1787,6 @@
       "  ties ${11:join}",
       "  channels ${12:auto}",
       "  math ${13:exact}",
-      "  free-phase ${14:song}",
-      "  pulse-offset ${15:none}",
       "}",
       "$0"
     ]
@@ -2057,7 +2010,6 @@
       "  width ${3:100}",
       "  channels ${4:auto}",
       "  crop ${5:own}",
-      "  width-control ${6:follow}",
       "}",
       "$0"
     ]

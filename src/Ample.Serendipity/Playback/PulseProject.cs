@@ -35,6 +35,7 @@ public sealed class PulseProject : IFuseProject
     private readonly Dictionary<string, Job> queue = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PulseTake> states = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (Job Job, CancellationTokenSource Stop)> running = new(StringComparer.Ordinal);   // the background builds now
+    private int ending;   // builds of an older text that still run after a newer build of their block took their entry (under the gate)
     private string text = string.Empty;
     private int holds;   // the trees being made (Hold)
     private readonly Dictionary<string, WaveSource> ready = new(StringComparer.Ordinal);   // block + port: found or built for the text now
@@ -482,7 +483,7 @@ public sealed class PulseProject : IFuseProject
         for (int tries = 0; tries < 8; tries++)
         {
             long at = (swap.LineAfter ?? BranchLine) is { } line ? line(swap.Frame) : NextLine();   // H1: a branch on a clock of its own
-            if (!swap.ComeIn(made, at, FadeInFrames))
+            if (!swap.ComeIn(made, at, FadeInFrames, join: true))
             {
                 Thread.Sleep(50);
                 continue;
@@ -527,7 +528,7 @@ public sealed class PulseProject : IFuseProject
     // branch is retired whenever it is no longer the one the swap plays, also when the tree went after the line: the swap no longer holds it then.
     private async Task RetireAfterLineAsync(SwapInput swap, FuseChainVoice old, FuseChainVoice made, long at)
     {
-        while (swap.Frame <= at && !swap.Retired) await HandOverTick().ConfigureAwait(false);
+        while ((swap.Frame <= at || (swap.Plays(old) && !ReferenceEquals(swap.Current, old))) && !swap.Retired) await HandOverTick().ConfigureAwait(false);
         if (!swap.Retired && ReferenceEquals(swap.Current, made)) made.Heard?.Invoke();   // not when it was taken back (H7)
         if (!ReferenceEquals(swap.Current, old)) old.RetireAll();
     }
@@ -796,6 +797,11 @@ public sealed class PulseProject : IFuseProject
 
     /// <summary>Gets when the one pass ended (a diagnostic).</summary>
     internal DateTime? PassEnded { get; private set; }
+
+    /// <summary>Whether all that a branch waits for (<see cref="BeginWaits"/>) is there now.</summary>
+    /// <param name="waits">What it waits for.</param>
+    /// <returns>True when it can be made with its real sound.</returns>
+    internal bool IsThere(IReadOnlySet<string> waits) => waits.All(Answered);
 
     // whether what a branch waits for is there now (the pass of the text has ended, the notes were handed on, the take was built)
     private bool Answered(string wait)
@@ -1160,7 +1166,8 @@ public sealed class PulseProject : IFuseProject
             bool before = lastGood.TryGetValue(key, out WaveSource? old) && Usable(old) is not null;
             heard = before ? old! : new WaveSource(block, SilentPrefix + key);
             states[StateName(block)] = before ? PulseTake.Stale : PulseTake.Rendering;
-            if (!pending && !running.ContainsKey(key))
+            // a build of an older text that still runs (it was told to stop) is not the build of this text: without a job of its own the newest take was never made
+            if (!pending && !(running.TryGetValue(key, out var busy) && busy.Job.Text == text))
             {
                 queue[key] = new Job(songPath, text, block, port, order);
                 JobsQueued++;
@@ -1363,11 +1370,12 @@ public sealed class PulseProject : IFuseProject
         int jobs = FuseWorkers.Pressed ? 1 : BackgroundJobs;   // the live tree is behind: one build at a time makes room for it
         lock (gate)
         {
-            if (holds > 0 || running.Count >= jobs || queue.Count == 0) return false;
+            if (holds > 0 || running.Count + ending >= jobs || queue.Count == 0) return false;
             key = queue.OrderBy(j => j.Value.Order.Distance).ThenBy(j => j.Value.Order.Size).ThenBy(j => j.Key, StringComparer.Ordinal).First().Key;
             job = queue[key];
             queue.Remove(key);
             stop = new CancellationTokenSource();
+            if (running.ContainsKey(key)) ending++;   // the build of an older text of this block: it has no entry from here on, and still has its place
             running[key] = (job, stop);
         }
 
@@ -1375,9 +1383,10 @@ public sealed class PulseProject : IFuseProject
         RunAside(async () =>
         {
             WaveSource? built = null;
+            BuildRun? log = null;
             try
             {
-                BuildRun? log = OpenRun?.Invoke(job.Block);
+                log = OpenRun?.Invoke(job.Block);
                 Background.Value = share;   // Z116: its share of the cores, so the live tree and the GC keep up
                 (built, _) = await inner.BuildBlockAsync(job.Path, job.Text, job.Block, job.Port, stop.Token, log).ConfigureAwait(false);
             }
@@ -1386,13 +1395,19 @@ public sealed class PulseProject : IFuseProject
 #pragma warning restore CA1031
             {
                 built = null;   // a failed build stays RENDER; the next Play or edit asks again
+                log?.Fail(ex is OperationCanceledException ? "Build stopped." : "Build failed: " + ex.Message, stopped: ex is OperationCanceledException);
                 if (ex is not OperationCanceledException) LastError = job.Block + ": " + ex.GetType().Name + ": " + ex.Message;
+            }
+            finally
+            {
+                log?.Close();   // one that is left open would stay in the status bar
             }
 
             bool mine;
             lock (gate)
             {
                 if (running.TryGetValue(key, out var now) && ReferenceEquals(now.Stop, stop)) running.Remove(key);
+                else ending--;
                 mine = !stop.IsCancellationRequested && job.Text == text && built is not null;
                 if (mine)
                 {

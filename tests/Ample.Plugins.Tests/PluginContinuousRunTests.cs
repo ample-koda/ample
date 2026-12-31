@@ -284,18 +284,22 @@ public sealed class PluginContinuousRunTests : IDisposable
         Assert.Equal([("7", 0.2)], Params(blocks.Events[0]));
     }
 
-    // Pins: an effect goes on with other values while its delay stays the same; the delay is read at the start only, so with another one, or one it cannot tell, it starts again
+    // Pins: a plugin goes on with other values while its delay stays the same; the delay is read at the start only, so with another one, or one it cannot tell, it starts again.
+    // An instrument went on with the delay of its start
     [Theory]
-    [InlineData(64, 1)]
-    [InlineData(65, 2)]
-    [InlineData(-1, 2)]
-    [InlineData(null, 2)]
-    public async Task Other_values_of_an_effect_start_it_again_only_when_its_delay_changes(int? settled, int programs)
+    [InlineData("effect", 64, 1)]
+    [InlineData("effect", 65, 2)]
+    [InlineData("effect", -1, 2)]
+    [InlineData("effect", null, 2)]
+    [InlineData("instrument", 64, 1)]
+    [InlineData("instrument", 65, 2)]
+    [InlineData("instrument", -1, 2)]
+    public async Task Other_values_of_a_plugin_start_it_again_only_when_its_delay_changes(string kind, int? settled, int programs)
     {
         List<FakePluginEffectBlocks> started = [];
-        Renderer renderer = new(Foreign("effect"), started) { Latency = 64, Settled = settled };
+        Renderer renderer = new(Foreign(kind), started) { Latency = 64, Settled = settled };
         using ContinuousRuns runs = new();
-        RenderRequest one = Knob("0.5", "plugin-effect"), two = Knob("0.8", "plugin-effect");
+        RenderRequest one = Knob("0.5", "plugin-" + kind), two = Knob("0.8", "plugin-" + kind);
         runs.Return("p", renderer.RunKey(one), await runs.BorrowAsync(renderer, one, CancellationToken.None));
         using IContinuousRun edited = await runs.BorrowAsync(renderer, two, CancellationToken.None);
         Assert.Equal(programs, started.Count);
@@ -421,6 +425,22 @@ public sealed class PluginContinuousRunTests : IDisposable
         Assert.Equal(2, started.Count);
     }
 
+    // Pins: the programs that wait for blocks that left the song counted as spare ones, so a block that plays got none and its first edit was slow
+    [Fact]
+    public async Task A_program_of_a_block_that_left_the_song_takes_no_place_of_a_spare_one()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        using ContinuousRuns runs = new() { Clock = new TimerClock() };
+        foreach (string name in new[] { "a", "b" }) Assert.True(await runs.SpareAsync(renderer, Named(name), most: 2));
+        Assert.False(await runs.SpareAsync(renderer, Named("c"), most: 2));
+        runs.OfSong(["b", "c", "d"]);
+        Assert.True(await runs.SpareAsync(renderer, Named("c"), most: 2));
+        Assert.False(await runs.SpareAsync(renderer, Named("d"), most: 2));
+        Assert.Equal(3, started.Count);
+        Assert.DoesNotContain(started, b => b.Disposed);
+    }
+
     // Pins: an edit while the spare run starts waits for it and starts no third one
     [Fact]
     public async Task An_edit_waits_for_the_spare_run_that_is_on_its_way()
@@ -470,6 +490,172 @@ public sealed class PluginContinuousRunTests : IDisposable
         Assert.True(Assert.Single(started).Disposed);
     }
 
+    // Pins: a run that could not take the settings of an edit because something failed was lost while its program ran on
+    [Fact]
+    public async Task A_run_that_fails_to_take_an_edit_is_ended()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5");
+        FailingRun fails = new();
+        runs.Return("p", "another key", fails);
+        Assert.Equal("no state", (await Assert.ThrowsAsync<IOException>(() => runs.BorrowAsync(renderer, one, CancellationToken.None))).Message);
+        Assert.Equal(1, fails.Ended);
+        (await runs.BorrowAsync(renderer, one, CancellationToken.None)).Dispose();   // the next edit starts a new one
+        Assert.True(Assert.Single(started).Disposed);
+    }
+
+    // a start that fails leaves its place free, and nobody waits for it
+    [Fact]
+    public async Task A_spare_run_that_does_not_start_gives_its_place_back()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        using ContinuousRuns runs = new();
+        Renderer broken = new(Knobs("instrument"), started) { Gate = Task.FromException(new IOException("it stopped")) };
+        for (int time = 0; time < 2; time++) await Assert.ThrowsAsync<IOException>(() => runs.SpareAsync(broken, Knob("0.5"), most: 1));
+        Assert.True(await runs.SpareAsync(new Renderer(Knobs("instrument"), started), Named("other"), most: 1));
+        Assert.Single(started);
+    }
+
+    // the limit counts what is on its way, also when many ask at once
+    [Fact]
+    public async Task Many_that_ask_at_once_get_no_more_spare_runs_than_the_limit()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Renderer renderer = new(Knobs("instrument"), started) { Gate = gate.Task };
+        RenderRequest[] asked = [.. Enumerable.Range(0, 24).Select(i => Named("b" + (i % 6)))];
+        ContinuousRuns runs = new();
+        using Barrier together = new(asked.Length);
+        Task<bool>[] all = [.. asked.Select(r => Task.Factory.StartNew(
+            () =>
+            {
+                together.SignalAndWait();
+                return runs.SpareAsync(renderer, r, most: 3);
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).Unwrap())];
+        while (all.Count(t => t.IsCompleted) < asked.Length - 3) await Task.Yield();
+        runs.Dispose();   // Stop, while all three start
+        gate.SetResult();
+        Assert.Equal(3, (await Task.WhenAll(all)).Count(got => got));
+        Assert.Equal(3, started.Count);
+        Assert.All(started, s => Assert.True(s.Disposed));
+    }
+
+    // Pins: the program of a block that was removed or renamed ran on until Stop or another song
+    [Fact]
+    public async Task The_program_of_a_block_that_left_the_song_ends_after_a_while()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        TimerClock clock = new();
+        using ContinuousRuns runs = new() { Clock = clock };
+        runs.OfSong(["p", "other"]);
+        RenderRequest one = Knob("0.5"), other = Named("other");
+        IContinuousRun plays = await runs.BorrowAsync(renderer, other, CancellationToken.None);
+        runs.Return("p", renderer.RunKey(one), await runs.BorrowAsync(renderer, one, CancellationToken.None));
+        runs.OfSong(["other"]);
+        clock.Advance(ContinuousRuns.KeepsGone / 2);
+        runs.OfSong(["p", "other"]);   // an Undo
+        clock.Advance(ContinuousRuns.KeepsGone);
+        await Task.WhenAll(runs.Leaving);
+        Assert.False(started[1].Disposed);
+
+        runs.OfSong([]);
+        clock.Advance(ContinuousRuns.KeepsGone);
+        await Task.WhenAll(runs.Leaving);
+        Assert.True(started[1].Disposed);
+        Assert.False(started[0].Disposed);   // the session of before still plays with it
+        runs.Return("other", renderer.RunKey(other), plays);
+        clock.Advance(ContinuousRuns.KeepsGone);
+        await Task.WhenAll(runs.Leaving);
+        Assert.True(started[0].Disposed);
+    }
+
+    // Pins: ten blocks that were removed kept ten plugin programs, each with the memory of its plugin
+    [Fact]
+    public async Task Only_the_newest_programs_wait_for_a_block_that_left_the_song()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        TimerClock clock = new();
+        using ContinuousRuns runs = new() { Clock = clock };
+        string[] names = [.. Enumerable.Range(0, ContinuousRuns.MostGone + 2).Select(n => "b" + n)];
+        foreach (string name in names) runs.Return(name, renderer.RunKey(Named(name)), await runs.BorrowAsync(renderer, Named(name), CancellationToken.None));
+        for (int left = 1; left <= names.Length; left++) runs.OfSong(names.Skip(left));   // one after the other
+        Assert.True(SpinWait.SpinUntil(() => started.Count(b => b.Disposed) == 2, 5000));
+        Assert.Equal([true, true, false, false, false, false], started.Select(b => b.Disposed));
+
+        // one that comes back is found again, and waits its whole time when it leaves once more
+        runs.OfSong([names[^1]]);
+        clock.Advance(ContinuousRuns.KeepsGone / 2);
+        runs.OfSong([]);
+        clock.Advance(ContinuousRuns.KeepsGone / 2);
+        Assert.True(SpinWait.SpinUntil(() => started.Count(b => b.Disposed) == 5, 5000));
+        Assert.False(started[^1].Disposed);
+        clock.Advance(ContinuousRuns.KeepsGone / 2);
+        await Task.WhenAll(runs.Leaving);
+        Assert.True(started[^1].Disposed);
+    }
+
+    // a clock whose timers go off when the test moves it
+    private sealed class TimerClock : TimeProvider
+    {
+        private readonly List<Timer> timers = [];
+        private TimeSpan now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Timer made = new(() => callback(state)) { Due = now + dueTime };
+            timers.Add(made);
+            return made;
+        }
+
+        public void Advance(TimeSpan by)
+        {
+            now += by;
+            Timer[] due = [.. timers.Where(t => t.Due <= now)];
+            timers.RemoveAll(due.Contains);
+            foreach (Timer timer in due) timer.Go();
+        }
+
+        private sealed class Timer(Action what) : ITimer
+        {
+            public required TimeSpan Due { get; init; }
+
+            public void Go() => what();
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+                // it goes off once
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class FailingRun : IContinuousRun
+    {
+        public int Ended { get; private set; }
+
+        public int BlockFrames => 2048;
+
+        public int LatencyFrames => 0;
+
+        public bool Retune(RenderRequest request, bool same) => throw new IOException("no state");
+
+        public void Begin(RenderRequest request, int length, long frame) => throw new NotSupportedException();
+
+        public float[] Play(float[]? input, float[]? key) => throw new NotSupportedException();
+
+        public void Dispose() => Ended++;
+    }
+
     private RenderRequest Named(string name)
     {
         RenderRequest request = Knob("0.5");
@@ -512,8 +698,9 @@ public sealed class PluginContinuousRunTests : IDisposable
         public Task<IContinuousRun> StartRunAsync(RenderRequest request, CancellationToken cancellationToken) => PluginContinuousRun.StartAsync(plugin, request, async _ =>
         {
             await Gate;
-            started.Add(new FakePluginEffectBlocks(Latency) { SettledLatency = Settled });
-            return started[^1];
+            FakePluginEffectBlocks made = new(Latency) { SettledLatency = Settled };
+            lock (started) started.Add(made);
+            return made;
         });
     }
 

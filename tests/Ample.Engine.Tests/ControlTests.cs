@@ -120,12 +120,14 @@ public sealed class ControlTests
         Assert.Equal(2, r.Control.SeedHistory("drums", "seed").Count);
     }
 
+    // Pins: a clean-up that already runs can drop a take a moment before it is selected. The select went through and the take stayed dropped, so its sound went
+    // with the files of that clean-up.
     [Fact]
-    public async Task Variants_are_reproducible_selectable_keepable_and_discardable()
+    public async Task A_take_that_a_clean_up_just_dropped_is_a_take_again_when_it_is_selected()
     {
         using ControlRig r = await ControlRig.CreateAsync();
         AmpleDocument doc = Doc();
-        IReadOnlyList<TakeRecord> made = await r.Control.RequestVariantsAsync(doc, "drums", 3);
+        MadeVariants made = await r.Control.RequestVariantsAsync(doc, "drums", 3);
         Assert.Equal(3, made.Select(t => t.TakeId).Distinct().Count());
         for (int i = 0; i < 3; i++)
         {
@@ -136,6 +138,95 @@ public sealed class ControlTests
 
         int attempts = r.Bank.ListAttempts().Count;
         IReadOnlyList<TakeRecord> again = await r.Control.RequestVariantsAsync(doc, "drums", 3);
+        Assert.Equal(made.Select(t => t.TakeId), again.Select(t => t.TakeId));
+        Assert.Equal(attempts, r.Bank.ListAttempts().Count);
+
+        r.Bank.TombstoneMany([made[1].TakeId], "storage clean-up");
+        await r.Control.SelectTakeAsync("drums", made[1].TakeId);
+        Assert.False(r.Bank.GetTake(made[1].TakeId).Tombstoned);
+        Assert.Equal(made[1].TakeId, r.Control.SelectedTake("drums"));
+    }
+
+    // Pins: the first repair read "dropped" from the reason and the time of the drop joined together, which is nothing when either is empty: such a take passed
+    // for one that was not dropped and was selected while dropped.
+    [Fact]
+    public async Task A_dropped_take_without_a_reason_or_a_time_also_comes_back_when_it_is_selected()
+    {
+        using ControlRig r = await ControlRig.CreateAsync();
+        AmpleDocument doc = Doc();
+        MadeVariants made = await r.Control.RequestVariantsAsync(doc, "drums", 3);
+        Assert.Equal(3, made.Select(t => t.TakeId).Distinct().Count());
+        for (int i = 0; i < 3; i++)
+        {
+            StoredPlan plan = r.Bank.GetPlan(made[i].PlanId);
+            Assert.Equal("variant", plan.Plan.Intent);
+            Assert.Equal(SeedDeriver.Derive(7, "block", "drums", "variant", (ulong)i), plan.Plan.Seeds.Single().Value);
+        }
+
+        int attempts = r.Bank.ListAttempts().Count;
+        IReadOnlyList<TakeRecord> again = await r.Control.RequestVariantsAsync(doc, "drums", 3);
+        Assert.Equal(made.Select(t => t.TakeId), again.Select(t => t.TakeId));
+        Assert.Equal(attempts, r.Bank.ListAttempts().Count);
+
+        using (Microsoft.Data.Sqlite.SqliteConnection c = r.Bank.OpenConnection())
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand drop = c.CreateCommand();
+            drop.CommandText = "UPDATE takes SET tombstoned = 1, tombstone_reason = NULL, tombstone_at = NULL WHERE take_id = $id";
+            drop.Parameters.AddWithValue("$id", made[1].TakeId);
+            Assert.Equal(1, drop.ExecuteNonQuery());
+        }
+
+        Assert.True(r.Bank.GetTake(made[1].TakeId).Tombstoned);
+        await r.Control.SelectTakeAsync("drums", made[1].TakeId);
+        Assert.False(r.Bank.GetTake(made[1].TakeId).Tombstoned);
+    }
+
+    // When the files went already there is nothing to select: it is refused, and what was selected stays.
+    [Fact]
+    public async Task A_take_whose_sound_a_clean_up_removed_cannot_be_selected()
+    {
+        using ControlRig r = await ControlRig.CreateAsync();
+        AmpleDocument doc = Doc();
+        MadeVariants made = await r.Control.RequestVariantsAsync(doc, "drums", 3);
+        Assert.Equal(3, made.Select(t => t.TakeId).Distinct().Count());
+        for (int i = 0; i < 3; i++)
+        {
+            StoredPlan plan = r.Bank.GetPlan(made[i].PlanId);
+            Assert.Equal("variant", plan.Plan.Intent);
+            Assert.Equal(SeedDeriver.Derive(7, "block", "drums", "variant", (ulong)i), plan.Plan.Seeds.Single().Value);
+        }
+
+        int attempts = r.Bank.ListAttempts().Count;
+        IReadOnlyList<TakeRecord> again = await r.Control.RequestVariantsAsync(doc, "drums", 3);
+        Assert.Equal(made.Select(t => t.TakeId), again.Select(t => t.TakeId));
+        Assert.Equal(attempts, r.Bank.ListAttempts().Count);
+
+        await r.Control.SelectTakeAsync("drums", made[0].TakeId);
+        r.Bank.TombstoneMany([made[1].TakeId], "storage clean-up");
+        List<string> removed = [];
+        r.Bank.RemoveDataOfDroppedTakesMany([.. r.Bank.GetTake(made[1].TakeId).Data.Select(d => d.DataId)], null, removed);
+        Assert.NotEmpty(removed);
+        Assert.Equal("AMP5223", (await Assert.ThrowsAsync<AmpleException>(async () => await r.Control.SelectTakeAsync("drums", made[1].TakeId))).DiagnosticCode);
+        Assert.Equal(made[0].TakeId, r.Control.SelectedTake("drums"));
+        Assert.True(r.Bank.GetTake(made[1].TakeId).Tombstoned);
+    }
+
+    [Fact]
+    public async Task Variants_are_reproducible_selectable_keepable_and_discardable()
+    {
+        using ControlRig r = await ControlRig.CreateAsync();
+        AmpleDocument doc = Doc();
+        MadeVariants made = await r.Control.RequestVariantsAsync(doc, "drums", 3);
+        Assert.Equal(3, made.Select(t => t.TakeId).Distinct().Count());
+        for (int i = 0; i < 3; i++)
+        {
+            StoredPlan plan = r.Bank.GetPlan(made[i].PlanId);
+            Assert.Equal("variant", plan.Plan.Intent);
+            Assert.Equal(SeedDeriver.Derive(7, "block", "drums", "variant", (ulong)i), plan.Plan.Seeds.Single().Value);
+        }
+
+        int attempts = r.Bank.ListAttempts().Count;
+        MadeVariants again = await r.Control.RequestVariantsAsync(doc, "drums", 3);
         Assert.Equal(made.Select(t => t.TakeId), again.Select(t => t.TakeId));
         Assert.Equal(attempts, r.Bank.ListAttempts().Count);
 
@@ -179,7 +270,7 @@ public sealed class ControlTests
     public async Task A_frozen_take_is_used_without_rendering_and_missing_data_is_reported_not_re_rendered()
     {
         using ControlRig r = await ControlRig.CreateAsync();
-        IReadOnlyList<TakeRecord> made = await r.Control.RequestVariantsAsync(Doc(), "drums", 2);
+        MadeVariants made = await r.Control.RequestVariantsAsync(Doc(), "drums", 2);
         await r.Control.SelectTakeAsync("drums", made[1].TakeId);
         AmpleDocument baked = Doc(EngineRig.Hello.Replace("drums drums at 1 for 4 {", "drums drums at 1 for 4 bake {", StringComparison.Ordinal));
         Assert.Equal(FreezeLevel.Take, ControlService.LevelOf(baked.Blocks.Single(b => b.Name == "drums")));

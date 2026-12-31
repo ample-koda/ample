@@ -41,6 +41,8 @@ public static partial class SettingsCatalog
             ["Theme"] = new("look.theme", Look, "dark light colors colours skin"),
             ["Plugin windows in the Studio frame"] = new("look.plugin-windows", Look, "vst clap"),
             ["Icons in tabs"] = new("look.tab-icons", Look),
+            ["User folder in paths"] = new("look.user-folder", Look, "account name privacy home ~ recent projects"),
+            ["Own text for the user folder"] = new("look.user-folder-text", Look, "account name privacy home"),
             ["Header of song windows"] = new("look.floating-header", Look, "float title bar"),
             ["Always reopen the last project"] = new("start.reopen-last", General, "startup project chooser last song tabs"),
             ["Splash at start"] = new("start.splash", Look, "startup logo koda screen"),

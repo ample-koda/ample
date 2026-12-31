@@ -106,6 +106,8 @@ public sealed class SectionTwinTests
     [InlineData("reverb", "  room { model nectar }\n  nectar { shape tank  wet 0.5 }\n", false)]
     [InlineData("limiter", "  ceiling -3 dB\n  release 80 ms\n  lookahead 3 ms\n  input { gain 6 dB }\n  time { attack 1.5 ms  hold 4 ms  curve linear }\n", false)]
     [InlineData("limiter", "  ceiling -6 dB\n  lookahead 2 ms\n  input { gain 9 dB }\n  detector { true-peak on  oversample 4  link 70 % }\n  clip { amount 40 %  shape sine }\n", false)]
+    [InlineData("limiter", "  true-peak-filter ample-legacy-v0.3.2\n  ceiling -6 dB\n  lookahead 2 ms\n  input { gain 9 dB }\n"
+        + "  detector { true-peak on  oversample 4  link 70 % }\n  clip { amount 40 %  shape sine }\n", false)]
     [InlineData("limiter", "  ceiling -2 dB\n  release 150 ms\n  input { gain 10 dB }\n  time { auto-release on  curve slow }\n  curve { knee 3 dB }\n  output { mix 80  auto-gain on }\n", false)]
     [InlineData("limiter", "  ceiling -12 dB\n  lookahead 1 ms\n  key { low-cut 100 Hz  high-cut 5000 Hz }\n  time { curve fast }\n", true)]
     [InlineData("limiter", "  ceiling -4 dB\n  lookahead 0 ms\n  input { gain 7 dB }\n  detector { true-peak on  oversample 8 }\n  clip { amount 100 % }\n", true)]

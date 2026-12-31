@@ -172,6 +172,54 @@ public sealed class CheckCommandTests : IDisposable
         Assert.Equal(0, Run("fmt", path, "--check").Code);
     }
 
+    // the commands that write over a text file of a project, each with the same three files: with the mark and CRLF, without, and Latin-1
+    [Theory]
+    [InlineData("fmt")]
+    [InlineData("seeds --pick")]
+    [InlineData("tracker fmt")]
+    [InlineData("tracker set")]
+    public void A_command_keeps_the_mark_adds_none_and_refuses_a_file_that_is_not_utf8(string command)
+    {
+        bool tracker = command.StartsWith("tracker", StringComparison.Ordinal);
+        string song = tracker
+            ? File.ReadAllText(Path.Combine(Ample.Testing.RepoRoot.Folder, "spec-tests", "tracker-block", "fixtures", "tiny.ampletracker"))
+                .Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\"Tiny\"", "\"caf\u00e9\"", StringComparison.Ordinal) + "\n\n\n"
+            : "composition   \"caf\u00e9\"{ample 1  tempo 90 master-seed 1}\nmidi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100\" |> humanize(timing=2ticks, seed=random-seed())\n}\n";
+        byte[] mark = System.Text.Encoding.UTF8.GetPreamble();
+        foreach (string kind in new[] { "mark", "plain", "latin1" })
+        {
+            string path = Path.Combine(folder, kind + (tracker ? ".ampletracker" : ".amplet"));
+            byte[] before = kind switch
+            {
+                "mark" => [.. mark, .. System.Text.Encoding.UTF8.GetBytes(song.Replace("\n", "\r\n", StringComparison.Ordinal))],
+                "plain" => System.Text.Encoding.UTF8.GetBytes(song),
+                _ => System.Text.Encoding.Latin1.GetBytes(song),
+            };
+            File.WriteAllBytes(path, before);
+
+            (int code, string said) = command switch
+            {
+                "fmt" => Run("fmt", path),
+                "seeds --pick" => Run("seeds", path, "--pick"),
+                "tracker fmt" => Run("fmt", path),
+                _ => Run("tracker", "set", path, "--command", "{\"op\":\"song-set\",\"key\":\"title\",\"value\":\"Small\"}"),
+            };
+
+            byte[] after = File.ReadAllBytes(path);
+            if (kind == "latin1")
+            {
+                Assert.True(code != 0, said);
+                Assert.Contains("AMP5257", said, StringComparison.Ordinal);
+                Assert.Equal(before, after);
+                continue;
+            }
+
+            Assert.True(code == 0, said);
+            Assert.NotEqual(before, after);
+            Assert.Equal(kind == "mark", after.AsSpan().StartsWith(mark));
+        }
+    }
+
     [Fact]
     public void A_missing_file_is_reported()
     {

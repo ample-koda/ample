@@ -20,8 +20,8 @@ public sealed partial class SettingsWindow
             foreach ((string folder, string source) in all)
             {
                 bool on = chosen.Any(c => string.Equals(c, folder, StringComparison.OrdinalIgnoreCase));
-                CheckBox box = new() { Content = folder + "  (" + source + ")", IsChecked = on, Margin = new Thickness(0, 1, 0, 1) };
-                System.Windows.Automation.AutomationProperties.SetName(box, "Search " + folder);
+                CheckBox box = new() { Content = UserFolderText.Shown(folder) + "  (" + source + ")", IsChecked = on, Margin = new Thickness(0, 1, 0, 1) };
+                System.Windows.Automation.AutomationProperties.SetName(box, "Search " + UserFolderText.Shown(folder));
                 box.Click += (_, _) =>
                 {
                     List<string> now = [.. ForeignPlugins.Folders().Where(c => !string.Equals(c, folder, StringComparison.OrdinalIgnoreCase))];

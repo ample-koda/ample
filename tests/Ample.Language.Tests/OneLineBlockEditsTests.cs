@@ -10,7 +10,7 @@ public sealed class OneLineBlockEditsTests
     private const string Clip = "midi-clip a at 1 for 1 { notes 1:0:1:60:100 }\n";
     private const string Master = "master out { from lead.audio -> audio }\n";
 
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Corpus.Spec, new ParseOptions { RequireProjectLine = false });
 

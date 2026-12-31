@@ -15,7 +15,7 @@ public static class CurveBars
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(block);
-        return OnSongTime(document, block, []) ? 1 : Origin(document, block, []);
+        return OnSongTime(document, block, []) ? 1 : BlockOrigin.Of(block, document.Blocks, AmpleVersions.Of(document));
     }
 
     /// <summary>The bars a curve on a block is heard for: the length of a placed block, else the bars of the song.</summary>
@@ -35,15 +35,17 @@ public static class CurveBars
     /// How much later than its own time a block is heard, in bars. The Playlist lays the clip of a block that makes its own sound inside a bar with a shift block behind it that says
     /// <c>of clip</c> (<see cref="PlacedClips"/>). The curves of the block count in its own time, so they are heard that much later as well: what draws a curve, reads its value at
     /// a place of the song, or writes the moves of a knob at the places where they were heard, counts this in. 0 for every other block, and in a song whose bars are not all as long
-    /// (the Playlist writes no such shift there). The web has it as <c>blockLate</c> in <c>web/lib/range-take.mjs</c>; spec-tests/nectar/curve-bars.json holds both (<c>late</c>).
+    /// (the Playlist writes no such shift there). A midi-clip that hides bars at its start (<see cref="ClipWindow"/>) hides those of its curves too: the bars that are left are heard that much
+    /// earlier. The web has it as <c>blockLate</c> in <c>web/lib/range-take.mjs</c>; spec-tests/nectar/curve-bars.json holds both (<c>late</c>).
     /// </summary>
     /// <param name="document">The song.</param>
     /// <param name="block">The block.</param>
-    /// <returns>The bars, 0 or more for a clip that begins inside its bar.</returns>
+    /// <returns>The bars: above 0 for a clip that begins inside its bar, below 0 for one that hides bars.</returns>
     public static double Late(AmpleDocument document, BlockNode block)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(block);
+        if (ClipWindow.Hidden(block) is > 0 and int hidden) return -hidden;
         if (PlacedClips.Shift(document, block.Name) is not { } shift) return 0;
         ClipBars meter = ClipBars.Of(document.Project, 1);
         if (!meter.Same || meter.First <= 0) return 0;
@@ -59,17 +61,6 @@ public static class CurveBars
         }
 
         return false;
-    }
-
-    private static int Origin(AmpleDocument document, BlockNode block, HashSet<string> seen)
-    {
-        for (BlockNode? at = block; at is not null; at = Feeding(document, at, "in", "render_in", "notes"))
-        {
-            if (at.Type is "mixer" or "bus" or "master" || !seen.Add(at.Name)) return 1;
-            if (at.Parts.Count > 0) return at.Parts.Min(p => p.At);
-        }
-
-        return 1;
     }
 
     private static BlockNode? Feeding(AmpleDocument document, BlockNode block, params string[] inputs)

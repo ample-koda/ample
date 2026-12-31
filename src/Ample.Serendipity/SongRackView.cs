@@ -45,6 +45,11 @@ internal interface ISongRackHost
     /// <summary>Writes the level or the pan of the mixer input.</summary>
     void SetStrip(RackRow row, bool pan, double value);
 
+    /// <summary>A double click on the pan or level of a row: its default, unless a curve or a control moves it.</summary>
+    /// <param name="row">The row.</param>
+    /// <param name="pan">True for the pan.</param>
+    void ResetStrip(RackRow row, bool pan);
+
     /// <summary>Opens the menu of the volume or the pan of a row.</summary>
     /// <param name="row">The row.</param>
     /// <param name="pan">Whether it is the pan.</param>
@@ -618,12 +623,13 @@ internal sealed partial class SongRackView : FrameworkElement
             case Part.Pan or Part.Level or Part.Mix when row.Mixer is { } mixer && !row.Inside && !locked && !right:
                 (double? level, int? pan) = host.Strip(row);
                 double? from = hit.Part == Part.Mix ? mixer.Lane : hit.Part == Part.Pan ? pan : level;
-                if (from is not { } start) return;   // a curve moves it: it is changed there
                 if (hit.Part != Part.Mix && e.ClickCount == 2)
                 {
-                    host.SetStrip(row, hit.Part == Part.Pan, 0);
+                    host.ResetStrip(row, hit.Part == Part.Pan);
                     return;
                 }
+
+                if (from is not { } start) return;   // a curve moves it: it is changed there
 
                 drag = new Drag(hit.Row, hit.Part, e.ChangedButton) { Y = e.GetPosition(this).Y, From = start, Value = start };
                 CaptureMouse();

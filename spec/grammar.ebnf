@@ -165,7 +165,7 @@ postfix       = { "." , identifier , [ "(" , [ argument , { "," , argument } ] ,
 quantity      = [ "+" ] , number , [ unit ] ;   (* 3, 0.5beat, 2bars, -4dB, 500ms, 25%; a signed number after a value is read as an addition or subtraction *)
 unit          = letter , { letter } | "%" ;
 list          = "[" , [ argument , { "," , argument } , [ "," ] ] , "]" | "[" , identifier , "]" ;   (* [name] is the symbol itself, used where a hyphenated name is ambiguous *)
-reference     = identifier , "." , identifier ;   (* block.output, as in theme.notes *)
+reference     = ( identifier | string ) , "." , identifier ;   (* block.output, as in theme.notes; "my riff".notes for a name that needs quotes *)
 call          = identifier , "(" , [ argument , { "," , argument } ] , ")" ;
 argument      = identifier , "=" , argument | range | expression ;   (* interval=+7, a named argument *)
 range         = binary , ( ".." | "..=" ) , binary ;   (* ".." is half-open, "..=" includes the end *)

@@ -282,6 +282,7 @@ internal sealed class LiteBuildCache
     {
         if (!Directory.Exists(folder)) return;
         string temp = Path.Combine(folder, "index-" + Guid.NewGuid().ToString("N") + ".tmp");
+        // security-ok: the index of a cache
         File.WriteAllText(temp, JsonSerializer.Serialize(index, Json));
         Ample.Audio.IO.AtomicFile.MoveOver(temp, Path.Combine(folder, IndexName));   // the rename is atomic: a reader sees the old or the new index, never half of one
     }

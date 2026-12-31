@@ -274,6 +274,7 @@ public sealed class PluginProcess : IDisposable
         JsonObject answer = await session.ExpectAsync("state", cancellationToken).ConfigureAwait(false);
         StateBusy = IsBusy(answer);
         LastValues = ValuesOf(answer);
+        LastUntaken = answer["untaken"] is JsonArray keys ? [.. keys.OfType<JsonValue>().Select(k => k.TryGetValue(out string? key) ? key : null).OfType<string>()] : [];
         return PluginState.DecodeFromPlugin(answer["data"] is JsonValue v && v.TryGetValue(out string? text) ? text : null);
     }
 
@@ -287,6 +288,9 @@ public sealed class PluginProcess : IDisposable
 
     /// <summary>Gets what every knob said with the last state, by its key; none from a plugin that does not say.</summary>
     public IReadOnlyDictionary<string, double> LastValues { get; private set; } = NoValues;
+
+    /// <summary>Gets the keys whose value the plugin had not taken when it gave its last state.</summary>
+    public IReadOnlyCollection<string> LastUntaken { get; private set; } = [];
 
     private static readonly Dictionary<string, double> NoValues = [];
 

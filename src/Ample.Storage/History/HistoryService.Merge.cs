@@ -27,16 +27,18 @@ public sealed partial class HistoryService
     {
         LineInfo source = ActiveLine(from), target = ActiveLine(CurrentLine);
         if (source.Name == target.Name) throw new AmpleException("AMP5243", $"{from} is the open branch. Open the branch that gets the changes first.");
-        string? start = Parted(target.Head, source.Head);
+        string? start = Parted(target.Head, source.Head, out bool several);
         return new MergeSides(
             source.Name,
             source.Head,
             target.Name,
             target.Head,
-            start is null ? null : await PeekAsync(start, cancellationToken).ConfigureAwait(false),
+            // no single start: with none every difference is shown, a choice where both have the part and an arrival where only the other has it
+            start is null || several ? null : await PeekAsync(start, cancellationToken).ConfigureAwait(false),
             await OnDiskAsync(cancellationToken).ConfigureAwait(false),
             await PeekAsync(source.Head, cancellationToken).ConfigureAwait(false),
-            start == source.Head);
+            start == source.Head)
+        { SeveralStarts = several };
     }
 
     /// <summary>
@@ -48,10 +50,15 @@ public sealed partial class HistoryService
     /// <param name="cancellationToken">Stops it before it starts.</param>
     /// <returns>The new checkpoint.</returns>
     /// <exception cref="AmpleException">AMP5244: a branch or a file changed since it was read. Nothing is written then.</exception>
-    public async ValueTask<NodeInfo> MergeAsync(MergeSides sides, IReadOnlyDictionary<string, string> files, CancellationToken cancellationToken = default)
+    public ValueTask<NodeInfo> MergeAsync(MergeSides sides, IReadOnlyDictionary<string, string> files, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sides);
         ArgumentNullException.ThrowIfNull(files);
+        return WholeAsync(() => MergeLockedAsync(sides, files, cancellationToken), cancellationToken);
+    }
+
+    private async ValueTask<NodeInfo> MergeLockedAsync(MergeSides sides, IReadOnlyDictionary<string, string> files, CancellationToken cancellationToken)
+    {
         LineInfo target = ActiveLine(sides.To);
         bool sameHeads = CurrentLine == sides.To && ActiveLine(sides.From).Head == sides.FromHead && target.Head == sides.ToHead;
         if (!sameHeads || !SameFiles(await OnDiskAsync(cancellationToken).ConfigureAwait(false), sides.Mine))
@@ -64,7 +71,7 @@ public sealed partial class HistoryService
         if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
         {
             string message = $"Automatic checkpoint before {sides.From} was merged into {sides.To}";
-            await Bus.RunWithStartRecordAsync(
+            await LockedWithStartAsync(
                 "history.checkpoint",
                 Json(new { message, line = sides.To, auto = true }),
                 async start => await AdvanceAsync(sides.To, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
@@ -79,7 +86,19 @@ public sealed partial class HistoryService
         }
 
         NodeInfo? made = null;
-        await Bus.RunWithStartRecordAsync("history.merge", Json(new { from = sides.From, to = sides.To, head = sides.FromHead }), async start =>
+        try
+        {
+            await MergeNowAsync().ConfigureAwait(false);
+        }
+        catch (FilesChangedException)
+        {
+            // a save landed after the comparison above: the result was worked out without it, so the person looks again; the save is in the folder
+            throw new AmpleException("AMP5244", $"{sides.From} or {sides.To} changed since the merge was shown. Look at it again, then merge.");
+        }
+
+        return made!;
+
+        async ValueTask MergeNowAsync() => await LockedWithStartAsync("history.merge", Json(new { from = sides.From, to = sides.To, head = sides.FromHead }), async start =>
         {
             string message = $"Merged {sides.From} into {sides.To}";
             // the disk holds what the merge was worked out from: a file that is not in the result any more was taken out by it, a module too
@@ -90,7 +109,6 @@ public sealed partial class HistoryService
                 async () => made = await AdvanceAsync(sides.To, "merge", message, ids, start.Seq, cancellationToken, other: sides.FromHead).ConfigureAwait(false),
                 cancellationToken).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
-        return made!;
     }
 
     private async ValueTask<Dictionary<string, string>> OnDiskAsync(CancellationToken cancellationToken)
@@ -108,14 +126,21 @@ public sealed partial class HistoryService
         a.Count == b.Count && a.All(f => b.TryGetValue(f.Key, out string? text) && text == f.Value);
 
     // the newest checkpoint that both have behind them, also through a merge or a promote; null when there is none
-    private string? Parted(string a, string b)
+    private string? Parted(string a, string b) => Parted(a, b, out _);
+
+    // several: there is a second checkpoint behind both that the newest one does not have behind it (each branch took an older state of the other). Neither is
+    // "the" place where they parted, and which one is taken decides what counts as changed
+    private string? Parted(string a, string b, out bool several)
     {
         IReadOnlyList<NodeInfo> all = AllNodes();
         Dictionary<string, string> others = all.Where(n => n.OtherId is not null).ToDictionary(n => n.NodeId, n => n.OtherId!, StringComparer.Ordinal);
         Dictionary<string, string> restores = all.Where(n => n.RestoredId is not null).ToDictionary(n => n.NodeId, n => n.RestoredId!, StringComparer.Ordinal);
         Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         HashSet<string> first = Behind(byId, others, restores, a), second = Behind(byId, others, restores, b);
-        return all.LastOrDefault(n => first.Contains(n.NodeId) && second.Contains(n.NodeId))?.NodeId;   // a checkpoint is always made after the ones behind it
+        first.IntersectWith(second);
+        string? newest = all.LastOrDefault(n => first.Contains(n.NodeId))?.NodeId;   // a checkpoint is always made after the ones behind it
+        several = newest is not null && !first.IsSubsetOf(Behind(byId, others, restores, newest));
+        return newest;
     }
 
     // What a branch has behind it is what its files were made from. A restore put the files of an older checkpoint back, so behind it is that checkpoint and not the ones
@@ -149,16 +174,28 @@ public sealed partial class HistoryService
             foreach ((string node, string of) in Query(c, "SELECT node_id, of_id FROM h_node_restores", r => (r.GetString(0), r.GetString(1)))) restores[node] = of;
         });
 
-        // a restore from before they were remembered: its message says so, and the newest checkpoint behind it with the same files is the one it put back
+        // A restore from before they were remembered (or made by an older AMPLE since): its message says so and names what it put back, by its note or, without one, by
+        // the first characters of its id. Among the checkpoints with the same files the one that the message names goes first: behind the restore, else anywhere before
+        // it (a restore can put back a checkpoint of another branch). Without a name that fits, the newest behind it with the same files is it. A guess that takes
+        // a newer checkpoint than the true one keeps a merge between the two counting, so the name is asked first.
         NodeInfo[] old = [.. all.Where(n => n.Kind == "checkpoint" && n.Message.StartsWith(RestoredWord, StringComparison.Ordinal) && !restores.ContainsKey(n.NodeId))];
         if (old.Length == 0) return restores;
         Dictionary<string, NodeInfo> byId = all.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         Dictionary<string, string> states = new(StringComparer.Ordinal);   // made once per checkpoint, whatever the number of old restores
         string State(NodeInfo n) => states.TryGetValue(n.NodeId, out string? known) ? known : states[n.NodeId] = StateOf(n);
+        Dictionary<string, int> place = new(StringComparer.Ordinal);
+        for (int i = 0; i < all.Count; i++) place[all[i].NodeId] = i;
         foreach (NodeInfo n in old)
         {
-            string state = State(n);
-            if (Up(byId, n.NodeId).Skip(1).FirstOrDefault(before => State(before) == state) is { } same) restores[n.NodeId] = same.NodeId;
+            string state = State(n), shown = n.Message[RestoredWord.Length..];
+            bool Named(NodeInfo b) => b.Message.Length > 0
+                ? string.Equals(b.Message, shown, StringComparison.Ordinal)
+                : b.NodeId.Replace("node:", string.Empty, StringComparison.Ordinal).StartsWith(shown, StringComparison.Ordinal) && shown.Length >= 8;
+            List<NodeInfo> behind = [.. Up(byId, n.NodeId).Skip(1).Where(before => State(before) == state)];
+            NodeInfo? same = behind.FirstOrDefault(Named)
+                ?? all.Take(place[n.NodeId]).LastOrDefault(before => Named(before) && State(before) == state)
+                ?? behind.FirstOrDefault();
+            if (same is not null) restores[n.NodeId] = same.NodeId;
         }
 
         return restores;

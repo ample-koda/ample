@@ -63,7 +63,7 @@ public sealed class FloatingHeader : UserControl
         all.Children.Add(neon);
         if (Kind == FloatingHeaders.Menus)
         {
-            Border bar = new() { Child = MenuMirror.Bar(main.MainMenu), Padding = new Thickness(4, 1, 4, 1) };
+            Border bar = new() { Child = Menus(), Padding = new Thickness(4, 1, 4, 1) };
             bar.SetResourceReference(Border.BackgroundProperty, "MenuBarBack");
             DockPanel.SetDock(bar, Dock.Top);
             all.Children.Add(bar);
@@ -82,6 +82,7 @@ public sealed class FloatingHeader : UserControl
 
         DockPanel inside = new();
         PositionSlider position = PositionLine();
+        release.Add(position.Cancel);   // a header that goes while its line is held ends the drag: the main window would wait for a release that never comes
         position.Margin = new Thickness(-10, full ? 2 : 0, -10, 0);
         DockPanel.SetDock(position, Dock.Bottom);
         inside.Children.Add(position);
@@ -120,6 +121,16 @@ public sealed class FloatingHeader : UserControl
         hints.SongName = name;
         hints.Mode = main.Hints.Mode;
         if (hints.RestText != main.Hints.RestText) hints.RestText = main.Hints.RestText;
+    }
+
+    /// <summary>The menus of the main window for this window. A menu that opens makes the document of this window the active one first, however it was opened
+    /// (the mouse, its access key, UI automation): the full header has them in the title row, outside this control.</summary>
+    /// <returns>The menu bar.</returns>
+    internal Menu Menus()
+    {
+        Menu menus = MenuMirror.Bar(main.MainMenu);
+        menus.AddHandler(MenuItem.SubmenuOpenedEvent, new RoutedEventHandler((_, _) => activate()));
+        return menus;
     }
 
     /// <summary>Lets go of the main window (the window closes, or gets another header).</summary>
@@ -295,6 +306,9 @@ public sealed class FloatingHeader : UserControl
         position.SetBinding(RangeBase.MaximumProperty, new Binding(nameof(Slider.Maximum)) { Source = main.Position, Mode = BindingMode.OneWay });
         position.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = main.Position, Mode = BindingMode.OneWay });
         position.SetBinding(RangeBase.ValueProperty, new Binding(nameof(Slider.Value)) { Source = main.Position, Mode = BindingMode.TwoWay });
+        // the keys and UI automation seek without a press of the mouse: the document of this window is the active one before the main window seeks
+        position.PreviewKeyDown += (_, _) => activate();
+        position.UiaSeek += _ => activate();
         main.ConnectSeek(position);
         return position;
     }

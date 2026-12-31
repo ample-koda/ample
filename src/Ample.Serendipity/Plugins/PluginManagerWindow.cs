@@ -12,7 +12,7 @@ public sealed class PluginManagerWindow : Window
     private readonly TextBox folders = new() { AcceptsReturn = true, Height = 90, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ListBox found = new();
     private readonly TextBox problems = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 80 };
-    private readonly TextBlock status = new() { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Gray };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Gray };
     private readonly Button add = new() { Content = "Add folder…", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
     private readonly Button scan = new() { Content = "Scan", Padding = new Thickness(10, 2, 10, 2) };
     private readonly Button project = new() { Content = "Settings in this project…", Padding = new Thickness(10, 2, 10, 2), Visibility = Visibility.Collapsed };
@@ -36,7 +36,7 @@ public sealed class PluginManagerWindow : Window
         MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "Back");
-        folders.Text = string.Join(Environment.NewLine, ForeignPlugins.Folders());
+        folders.Text = string.Join(Environment.NewLine, ForeignPlugins.Folders().Select(UserFolderText.Shown));
         System.Windows.Automation.AutomationProperties.SetName(folders, "Scan folders");
         System.Windows.Automation.AutomationProperties.SetName(found, "Plugins");
         System.Windows.Automation.AutomationProperties.SetName(scan, "Scan");
@@ -106,7 +106,7 @@ public sealed class PluginManagerWindow : Window
     {
         found.ItemsSource = PluginCatalog.Plugins.Select(p =>
             $"{p.Name} {p.Version}  ·  {p.Id}  ·  {(p.Foreign is { } f ? f.Format + " " + f.Bits + "-bit" : "Standard")}  ·  {p.Kind}  ·  {p.Params.Count} parameters").ToList();
-        problems.Text = string.Join(Environment.NewLine, PluginCatalog.Problems);
+        problems.Text = UserFolderText.InText(string.Join(Environment.NewLine, PluginCatalog.Problems));
         WindowAside.Start(this, FillWaitingAsync, "list of the plugin files", ex => status.Text = "The plugin files could not be listed: " + ex.Message);
     }
 
@@ -236,12 +236,16 @@ public sealed class PluginManagerWindow : Window
             throw new NotSupportedException();
     }
 
+    // the folders of the box as they really are, one on each line
+    private string Typed() => string.Join(Environment.NewLine,
+        folders.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(UserFolderText.Real));
+
     // the chosen folders come under the ones that are there, and are searched at once
     private async Task PickFoldersAsync()
     {
         Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Plugin folders", Multiselect = true };
         if (dialog.ShowDialog(this) != true) return;
-        folders.Text = WithFolders(folders.Text, dialog.FolderNames);
+        folders.Text = string.Join(Environment.NewLine, WithFolders(Typed(), dialog.FolderNames).Split(Environment.NewLine).Select(UserFolderText.Shown));
         await ScanAsync().ConfigureAwait(true);
     }
 
@@ -268,12 +272,12 @@ public sealed class PluginManagerWindow : Window
         status.Text = "Scanning…";
         try
         {
-            ForeignPlugins.SetFolders(folders.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            ForeignPlugins.SetFolders(Typed().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             await Task.Run(PluginCatalog.Scan).ConfigureAwait(true);
             Fill();
             status.Text = found.Items.Count + " plugins";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             status.Text = "The folders could not be saved: " + ex.Message;
         }

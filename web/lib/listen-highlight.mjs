@@ -14,6 +14,7 @@ import { activeWordsAt, rawSpan, sampleAt } from './speech-timing.mjs';
 import { ClipBars } from './clip-bars.mjs';
 import { parseGridLenient } from './drum-grid.mjs';
 import { SOUND_LEGACY } from './sound-words.mjs';
+import { escapes } from './quotes.mjs';
 
 const DECLARATION = /^[\t ]*[A-Za-z0-9_.-]+\s+("(?:\\.|[^"\\])*"|[A-Za-z0-9_-]+)[^\n]*\{/gm;
 const MICRO = 1e6;
@@ -53,7 +54,8 @@ export function blockSpan(text, name) {
     for (let i = open; i < text.length; i++) {
       const c = text[i];
       if (inComment) { if (c === '\n') inComment = false; continue; }
-      if (inString) { if (c === '\\') i++; else if (c === '"') inString = false; continue; }
+      if (escapes(text, i, inString)) { i++; continue; }
+      if (inString) { if (c === '"') inString = false; continue; }
       if (c === '"') inString = true;
       else if (c === '#') inComment = true;
       else if (c === '{') depth++;

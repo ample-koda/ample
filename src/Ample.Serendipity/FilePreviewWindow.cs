@@ -27,7 +27,7 @@ public sealed class FilePreviewWindow : Window
     private readonly Button play = new() { Padding = new Thickness(14, 3, 14, 3), MinWidth = 82 };
     private readonly TextBlock time = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), FontFamily = new FontFamily("Consolas") };
     private readonly CheckBox repeat = new() { Content = "Repeat", VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly Controls.PathTextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     private readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly Action? beforePlay;
     private readonly CancellationTokenSource reading = new();
@@ -44,6 +44,7 @@ public sealed class FilePreviewWindow : Window
         openNow = source.Open;
         player = new TakePlayer("preview " + source.Title);
         string name = source.Title;
+        // path-ok: the name of the file only
         Title = (source.FilePath is null ? "Listen: " : "Preview: ") + name;
         repeat.IsChecked = source.Repeat;
         status.Text = source.Note;

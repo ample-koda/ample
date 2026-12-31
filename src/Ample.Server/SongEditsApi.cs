@@ -88,7 +88,7 @@ internal static class SongEditsApi
         }
 
         string text = Str(b, "text");
-        SongEditContext context = new(s.Spec, t => s.Parse(new DocSession("text", t))) { Cancellation = c.RequestAborted };
+        SongEditContext context = new(s.Spec, t => s.Parse(new DocSession("text", t)), s.NoteOptions) { Cancellation = c.RequestAborted };
         List<object> plans = [];
         foreach (JsonElement take in takes.EnumerateArray())
         {
@@ -113,7 +113,7 @@ internal static class SongEditsApi
             throw new AmpleException("AMP5285", "The field 'ops' is required: a list of edits.");
         }
 
-        SongEditContext context = new(s.Spec, t => s.Parse(new DocSession(path, t))) { Cancellation = cancellationToken };
+        SongEditContext context = new(s.Spec, t => s.Parse(new DocSession(path, t)), s.NoteOptions) { Cancellation = cancellationToken };
         SongEditResult result = SongEdits.RunAll(text, [.. ops.EnumerateArray()], context);
         return result.Ok ? result : throw new AmpleException("AMP5286", result.Error!);
     }

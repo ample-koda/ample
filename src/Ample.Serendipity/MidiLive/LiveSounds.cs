@@ -110,11 +110,14 @@ public static class LiveSounds
     /// <summary>The words for an instrument that could not be made.</summary>
     /// <param name="block">The block.</param>
     /// <param name="projectRoot">The project, or null.</param>
+    /// <param name="refused">What the maker said (<see cref="Ample.Audio.Streaming.TwinRefusal"/>), or null.</param>
     /// <returns>The text.</returns>
-    public static string NotMade(BlockNode block, string? projectRoot = null)
+    public static string NotMade(BlockNode block, string? projectRoot = null, string? refused = null, string? lacks = null)
     {
         ArgumentNullException.ThrowIfNull(block);
-        return WhyNot(block, projectRoot) ?? $"{block.Name} ({block.Type}) cannot be read";
+        // samples that are not on this computer go first: the maker says nothing about them, or names every folder it looked in
+        if ((lacks ?? Ample.Audio.Engine.SampleSet.MissingOf(block, projectRoot)) is { Length: > 0 } missing) return $"{block.Name} ({block.Type}): {missing}";
+        return WhyNot(block, projectRoot) ?? (refused is null ? $"{block.Name} ({block.Type}) has no live sound" : $"{block.Name} ({block.Type}) has no live sound: {refused}");
     }
 
     /// <summary>The own sound of the keyboard.</summary>
@@ -161,6 +164,49 @@ public static class LiveSounds
         }
 
         return System.Text.Json.JsonSerializer.Serialize(parts);
+    }
+
+    /// <summary>
+    /// What comes after an instrument as the song writes it: the blocks of its way with their curves, and the controls that steer them with all they read.
+    /// </summary>
+    /// <param name="instrument">The instrument; its own values are not in it.</param>
+    /// <param name="way">The way.</param>
+    /// <param name="doc">The song.</param>
+    /// <param name="spec">The templates.</param>
+    /// <returns>The text.</returns>
+    public static string WayText(string instrument, AmpleDocument way, AmpleDocument doc, SpecData spec)
+    {
+        ArgumentNullException.ThrowIfNull(way);
+        ArgumentNullException.ThrowIfNull(doc);
+        List<string> parts = [];
+        HashSet<string> seen = new([instrument], StringComparer.Ordinal);
+        Queue<(string Block, bool Steers)> todo = new(way.Blocks.Select(b => (b.Name, false)));
+        while (todo.TryDequeue(out (string Block, bool Steers) at))
+        {
+            if (!seen.Add(at.Block) || doc.Blocks.FirstOrDefault(b => b.Name == at.Block) is not { } block) continue;
+            Write(block, parts);
+            foreach (FromLine f in block.Froms)
+            {
+                parts.Add(f.Block + "." + f.Output + ">" + f.Input + (f.Disabled ? " off" : string.Empty));
+                if (at.Steers) todo.Enqueue((f.Block, true));
+            }
+
+            foreach (ControlLines.Line line in ControlLines.Of(block, spec)) todo.Enqueue((line.Block, true));
+        }
+
+        return System.Text.Json.JsonSerializer.Serialize(parts);
+    }
+
+    /// <summary>The drum-voice blocks a kit can take its voices from.</summary>
+    /// <param name="block">The instrument.</param>
+    /// <param name="doc">The song.</param>
+    /// <returns>Their text; empty for another instrument.</returns>
+    public static string KitText(BlockNode block, AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        List<string> parts = [];
+        if (IsDrums(block)) foreach (BlockNode voices in doc.Blocks.Where(b => b.Type == "drum-voice" && b.Name != block.Name)) Write(voices, parts);
+        return string.Join('\n', parts);
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<LiveSoundFontChoice, (int Program, double Gain)> Heard = new();
@@ -220,9 +266,24 @@ public static class LiveSounds
             return made;
         }
 #pragma warning disable CA1031 // a block that cannot be made live (a missing file, a value that does not read) plays the own sound instead; its build says what is wrong
-        catch (Exception)
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
+            if (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                Ample.Audio.Streaming.TwinRefusal.Say(ex.Message);
+                return null;
+            }
+
+            // a fault of the program: its own text is for the log
+            Ample.Audio.Streaming.TwinRefusal.Say("an unexpected error, see the Build Log");
+            string name = sound.Block?.Name ?? string.Empty;
+            if (FuseChainHost.OpenLog?.Invoke(name, "Live") is { } run)
+            {
+                run.Note("warn", $"The live sound could not be made: {ex.GetType().Name}: {ex.Message}", name);
+                run.Close();
+            }
+
             return null;
         }
     }
@@ -324,13 +385,16 @@ public static class LiveSounds
     private static void Write(BlockNode block, List<string> parts)
     {
         parts.Add(block.Type + " " + block.Name);
-        foreach (Parameter p in block.Parameters) parts.Add(p.Name + " " + p.Value);
+        foreach (Parameter p in Sorted(block.Parameters)) parts.Add(p.Name + " " + p.Value.Trim().Trim('"'));
         foreach (SectionNode s in block.Sections.SelectMany(s => s.All().Prepend(s)))
         {
             parts.Add(s.Path);
-            foreach (Parameter p in s.Parameters) parts.Add(p.Name + " " + p.Value);
+            foreach (Parameter p in Sorted(s.Parameters)) parts.Add(p.Name + " " + p.Value.Trim().Trim('"'));
         }
 
         if (block.Blob is { } blob) parts.Add(blob);
     }
+
+    // the line a value stands on says nothing about the sound: a knob that was heard and then written is the same one. Of one name the order stays
+    private static IEnumerable<Parameter> Sorted(IEnumerable<Parameter> values) => values.OrderBy(p => p.Name, StringComparer.Ordinal);
 }

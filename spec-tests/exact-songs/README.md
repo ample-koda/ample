@@ -24,7 +24,11 @@ The eleven of 2026-12-27 (`bow-loop`, `high-notes`, `key-input`, `last-notes`, `
 `tone-level` and `width-control`) are the `-a3` songs, which say `takes 16` themselves, with `math exact` in the blocks that take the word. Recorded on linux-x64.
 
 `free-phase-exact` (2026-12-27) is made the same way from `free-phase-a3`; its row is the PCM that `ample-v0.3.2` gave the old song on linux-x64.
-`pulse-offset-exact` (2026-12-29) is made the same way from `pulse-offset-a3`.
+`pulse-offset-exact` (2026-12-29) is made the same way from `pulse-offset-a3`, `voice-peaks-exact` (2026-12-30) from `voice-peaks-a3`, and
+`tied-notes-exact` (2026-12-30) from `tied-notes-a3`.
+`kit-names-exact` and `gm-ties-exact` (2026-12-31) are made the same way from their `-a3` songs; every drum block of `kit-names-a3` said `math exact`
+already, so its row is the PCM of the old song. Recorded on linux-x64.
+`gap-notes-exact` and `gap-notes-guitar-exact` (2026-12-31) come from their `-a3` songs, with `takes 16` added to the header.
 
 The songs read the sound files of the old songs (`files/hits.wav`, `files/tone-48k.wav`): the tool copies `spec-tests/old-songs/files` next to every song, so this folder holds no copy. `gm-exact` reads `pack:musescore-general` and `drums-level-exact` the CC0 pack `pack:free/big-rusty-drums/kit`: the machine needs these packs installed (`ample packs install`).
 

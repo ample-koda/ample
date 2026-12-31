@@ -10,12 +10,18 @@ import { documentTarget, sameTarget, staleTargetMessage } from '../lib/edit-targ
 
 // the copy of this page: the text that went to the clipboard, and the song as it was then.
 // unsent: the clipboard of the computer did not get it, so a Paste here takes this copy until something else is copied (in this page or after leaving it).
-// It is kept for the tab (sessionStorage), so a Cut whose clipboard failed can still be pasted after a reload.
+// It is kept for the tab (sessionStorage), so a Cut whose clipboard failed can still be pasted after a reload. A Cut takes nothing away when neither the
+// clipboard of the computer nor the tab holds the copy: what is only in the memory of the page is gone at a reload.
 const KEPT = 'ample.board-copy';
 let kept = (() => { try { return JSON.parse(sessionStorage.getItem(KEPT) || 'null'); } catch { return null; } })();
+// false: the tab does not have this copy (too big, or no storage); the page still has it
 function keep(copy) {
   kept = copy;
-  try { sessionStorage.setItem(KEPT, JSON.stringify(copy)); } catch { /* too big for the tab: the page still has it */ }
+  try { sessionStorage.setItem(KEPT, JSON.stringify(copy)); return true; } catch { return false; }
+}
+// a new copy that the tab cannot take must not leave the one before it to come back after a reload
+function forget() {
+  try { sessionStorage.removeItem(KEPT); } catch { /* no storage: nothing was kept */ }
 }
 function sent() {
   if (!kept?.unsent) return;
@@ -41,13 +47,14 @@ const chosen = () => {
 const broken = () => (S.peek ? 'You are looking at history: nothing can be changed.'
   : readOnly() ? 'The song has errors: the blocks cannot be changed until they are fixed.' : null);
 const places = (blocks) => Object.fromEntries(blocks.filter((n) => Number.isFinite(n.x)).map((n) => [n.id, [n.x, n.y]]));
-const ask = (at, body) => api.post('/api/text/blocks', { module: at.target.kind === 'module', ...body });
+// the server is told the document and the version a paste is made for: a paste that brings files is written there and onto that version, or not at all
+const ask = (at, body) => api.post('/api/text/blocks', { module: at.target.kind === 'module', path: at.target.path, baseVersion: at.version, ...body });
 
 // writes what the server worked out, but only into the document it was asked in and onto the version it worked from; one change that Undo takes back
 async function write(at, answer) {
   if (!sameTarget(at.target, documentTarget(S))) throw new Error(staleTargetMessage(at.target));
   if (shownDoc()?.version !== at.version || shownDoc()?.text !== at.text) throw new Error('the song changed in the meantime: nothing was changed, try again');
-  if (!(await applyText(answer.text, { target: at.target }))) return false;
+  if (!(await applyText(answer.text, { target: at.target, paste: answer.paste }))) return false;
   if (answer.names && sameTarget(at.target, documentTarget(S))) {
     S.selSet = new Set(answer.names);
     S.sel = answer.names.at(-1);
@@ -110,6 +117,8 @@ async function toClipboardLater(text) {
 }
 
 const NOT_SENT = ' The clipboard of the computer could not be written: Paste on this page takes them until something else is copied.';
+const PAGE_ONLY = ' The clipboard of the computer could not be written and this tab cannot keep the copy: Paste takes them only until the page is reloaded.';
+const NOT_CUT = 'Nothing was cut: the clipboard of the computer could not be written and this tab cannot keep a copy, so the blocks would be gone at a reload.';
 
 // Copy and Cut: the server makes the copy, the clipboard gets it, and only then does a Cut take the blocks away, as one step of Undo
 function take(cut) {
@@ -120,10 +129,16 @@ function take(cut) {
   const written = toClipboardLater(answered.then((answer) => answer.clipboard));
   const done = inTurn(async () => {
     const answer = await answered, inClipboard = await written;
-    keep({ ...copy, clipboard: answer.clipboard, unsent: !inClipboard });
+    const before = kept;
+    const inTab = keep({ ...copy, clipboard: answer.clipboard, unsent: !inClipboard });
+    if (!inTab) forget();
+    // a refused Cut leaves no copy in the page either: a Paste would put blocks that are still there in a second time
+    if (cut && !inClipboard && !inTab) { if (before) keep(before); else kept = null; toast(NOT_CUT); return; }
     if (cut && !(await write(at, answer))) return;
-    if (cut) keep({ ...kept, afterCut: answer.text });
-    toast(answer.message + (inClipboard ? '' : NOT_SENT));
+    // when this larger one does not fit, the page goes on with the one the tab has, so a reload changes nothing
+    const without = kept;
+    if (cut && !keep({ ...without, afterCut: answer.text }) && inTab) kept = without;
+    toast(answer.message + (inClipboard ? '' : inTab ? NOT_SENT : PAGE_ONLY));
   });
   return done.finally(() => { copying--; });
 }

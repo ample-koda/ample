@@ -21,13 +21,24 @@ public sealed class GlueLateStateTests
         { "0.2", "", "0=0.2" },
     };
 
+    /// <summary>Gets the same cases for VST3, where a parameter has one queue in a block: of two values at one frame only the later one reaches the plugin.</summary>
+    public static TheoryData<string, string, string> CasesOfVst3 => new()
+    {
+        { "", "30=0.7", "30=0.7" },
+        { "0.2", "30=0.7", "0=0.2 30=0.7" },
+        { "0.2", "10=0.5 40=0.7", "0=0.2 10=0.5 40=0.7" },
+        { "", "10=0.5 40=0.7 40=0.3", "10=0.5 40=0.3" },
+        { "0.2", "0=0.5 63=0.7", "0=0.5 63=0.7" },
+        { "0.2", "", "0=0.2" },
+    };
+
     // Pins: every value of the block was also set at its start, the last one of each parameter (#3618)
     [Theory]
     [MemberData(nameof(Cases))]
     public void The_values_of_a_block_keep_their_frames_after_a_late_state(string earlier, string scheduled, string reached) => Keep("clap", earlier, scheduled, reached);
 
     [WindowsTheory("the window of a VST3 plugin is one of Windows")]
-    [MemberData(nameof(Cases))]
+    [MemberData(nameof(CasesOfVst3))]
     public void The_values_of_a_block_keep_their_frames_after_a_late_state_of_a_VST3_plugin(string earlier, string scheduled, string reached) =>
         Keep("vst3", earlier, scheduled, reached);
 
@@ -90,6 +101,7 @@ public sealed class GlueLateStateTests
                 glue.OpenWindow();
                 glue.Wait("gui.size");
                 FakeVst3Plugin.Menu = closes;
+                FakeVst3Plugin.Carried = 0.1;
                 Set(glue, 0.9);   // the window shows it
             }
 

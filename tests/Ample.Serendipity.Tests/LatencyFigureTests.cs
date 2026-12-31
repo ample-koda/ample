@@ -57,11 +57,21 @@ public sealed class LatencyFigureTests
     public void The_line_for_the_metrics_has_no_names_and_leaves_out_what_is_not_known()
     {
         const string device = "{0.0.0.00000000}.{speakers-of-somebody}";
-        LoopbackNote note = new() { RoundTripMs = 21.4, SpreadMs = 0.3, DeviceId = device, Mode = "small", BufferMs = 3 };
-        OutputLatencyReport report = new(OutputShare.Shared, 0, 3, 6, 0, 2, 1);
-        JsonElement Line(string mode) =>
-            JsonDocument.Parse(AudioMetrics.Line(report, Figures(0), note, mode, device, 48000, DateTimeOffset.UnixEpoch, Plugins)).RootElement;
-        JsonElement line = Line("small");
+        LoopbackNote note = new()
+        {
+            RoundTripMs = 21.4,
+            SpreadMs = 0.3,
+            DeviceId = device,
+            Mode = "small",
+            BufferMs = 3,
+            Version = LoopbackNote.Newest,
+            Share = OutputShare.Shared,
+            QueueMs = 6,
+            Rate = 48000,
+        };
+        JsonElement Line(OutputShare share) => JsonDocument.Parse(AudioMetrics.Line(
+            new OpenOutput(1, device, 48000, true, false, false, new(share, 0, 3, 6, 0, 2, 1)), Figures(0), note, "small", DateTimeOffset.UnixEpoch, Plugins)).RootElement;
+        JsonElement line = Line(OutputShare.Shared);
         Assert.DoesNotContain("somebody", line.GetRawText(), StringComparison.Ordinal);
         Assert.Equal(8, line.GetProperty("device").GetString()!.Length);
         JsonElement values = line.GetProperty("values"), kinds = line.GetProperty("kinds");
@@ -73,7 +83,7 @@ public sealed class LatencyFigureTests
             values.GetProperty("plugin_restarts").GetInt32(), values.GetProperty("plugin_missed_frames").GetInt32()));
         Assert.False(values.TryGetProperty("output_ms", out _));
         Assert.False(values.TryGetProperty("total_keys_ms", out _));   // a part is missing: no total for a comparison
-        Assert.False(Line("exclusive").GetProperty("values").TryGetProperty("round_trip_ms", out _));   // measured in another mode
+        Assert.False(Line(OutputShare.Exclusive).GetProperty("values").TryGetProperty("round_trip_ms", out _));   // measured in another mode
     }
 
     [Theory]

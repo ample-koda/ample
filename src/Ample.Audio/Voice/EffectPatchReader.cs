@@ -492,9 +492,11 @@ public static partial class SynthPatchReader
 /// <param name="Listen">The output is the sound the detector hears.</param>
 /// <param name="Mix">The level of the limited sound: a percent or a curve.</param>
 /// <param name="AutoGain">Takes the gain in off again after limiting.</param>
+/// <param name="PeakTaps">The length of the kernel that finds the peaks between the samples (<see cref="TruePeakFilter"/>).</param>
 public sealed record LimiterPatch(
     string Gain = "0 dB", double AttackMs = 5, double HoldMs = 0, bool AutoRelease = false, string Curve = "smooth", double KneeDb = 0, bool TruePeak = false, int Oversample = 4,
-    double Link = 1, double ClipAmount = 0, string ClipShape = "tanh", double KeyLowCutHz = 0, double KeyHighCutHz = 0, bool Listen = false, string Mix = "100", bool AutoGain = false);
+    double Link = 1, double ClipAmount = 0, string ClipShape = "tanh", double KeyLowCutHz = 0, double KeyHighCutHz = 0, bool Listen = false,
+    string Mix = "100", bool AutoGain = false, int PeakTaps = Ample.Audio.Engine.TruePeak.LongTaps);
 
 public static partial class SynthPatchReader
 {
@@ -502,8 +504,9 @@ public static partial class SynthPatchReader
     /// <param name="block">The name of the block (for the messages).</param>
     /// <param name="sections">The sections written in the block.</param>
     /// <param name="specs">What the template says about them.</param>
+    /// <param name="legacyPeaks">Whether the block says the short kernel of ample 3 (<see cref="TruePeakFilter"/>).</param>
     /// <returns>The settings.</returns>
-    public static LimiterPatch ReadLimiter(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs)
+    public static LimiterPatch ReadLimiter(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, bool legacyPeaks = false)
     {
         ArgumentNullException.ThrowIfNull(sections);
         ArgumentNullException.ThrowIfNull(specs);
@@ -514,7 +517,7 @@ public static partial class SynthPatchReader
             input.Text("gain"), time.Num("attack"), time.Num("hold"), time.Choice("auto-release") == "on", time.Choice("curve"), curve.Num("knee"),
             detector.Choice("true-peak") == "on", int.Parse(detector.Choice("oversample"), CultureInfo.InvariantCulture), ReadPercent(detector, "link"),
             ReadPercent(clip, "amount"), clip.Choice("shape"), key.Num("low-cut"), key.Num("high-cut"), key.Choice("listen") == "on", output.Text("mix"),
-            output.Choice("auto-gain") == "on");
+            output.Choice("auto-gain") == "on", legacyPeaks ? Engine.TruePeak.ShortTaps : Engine.TruePeak.LongTaps);
     }
 }
 

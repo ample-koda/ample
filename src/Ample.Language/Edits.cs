@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 
 namespace Ample.Language;
 
@@ -86,7 +85,7 @@ public static partial class Edits
         }
 
         // a file name without quotes (old.it) looks like an output of a block, but it is a path
-        if (name != "file" && existing is not null && NotePipeline.IsPropertyExpression(existing.Value) && !NotePipeline.IsPropertyExpression(value))
+        if (name != "file" && existing is not null && !b.ControlRefs.Any(r => r.Parameter == name) && NotePipeline.IsPropertyExpression(existing.Value) && !NotePipeline.IsPropertyExpression(value))
         {
             return EditResult.Refuse($"AMP2081: {block}.{name} is driven by an expression ({existing.Value.Trim()}). Choose what to do with the value {value}: override (keep the expression, use this value), bake (freeze what the expression gives), literal (drop the expression) or expression (edit the expression): use setPropertyValue with that mode.");
         }
@@ -245,11 +244,7 @@ public static partial class Edits
         SpecData? effective = doc.Spec ?? spec;
         if (effective is null || !effective.Templates.TryGetValue(b.Type, out TemplateSpec? template)) return null;
         if (template.Sections.Count == 0 || !Sections.VersionTakes(b.Version, template.SectionsSince) || b.CloseLine < 0) return null;
-        int digits = path.Length;
-        while (digits > 0 && char.IsAsciiDigit(path[digits - 1])) digits--;
-        string kind = path[..digits], label = path[digits..];
-        SectionSpec? found = template.Sections.FirstOrDefault(s => s.Kind == kind && (label.Length > 0 ? s.Label == "number" : s.Label == "none"));
-        if (found is null || (label.Length > 0 && (label.Length > 3 || label[0] == '0'))) return null;
+        if (SectionFor(template, path) is not var (found, kind, label)) return null;
         if (found.Options is { Count: > 0 } options && options.All(o => o.Name != option)) return EditResult.Refuse($"The section {kind} has no option {option}.");
         if (value.Contains('\n', StringComparison.Ordinal) || value.IndexOfAny(['{', '}']) >= 0) return EditResult.Refuse("That value cannot be written in a section.");
         // after the last section of the same kind with a lower number, else after the last section, else after the last option of the block
@@ -258,6 +253,24 @@ public static partial class Edits
         int after = before?.CloseLine ?? (b.Sections.Count > 0 ? b.Sections.Max(s => s.CloseLine) : b.Parameters.Count > 0 ? b.Parameters.Max(p => p.EndLine) : b.Line);
         string header = label.Length > 0 ? kind + " " + label : kind;
         return EditResult.Of(InsertLineAfter(doc, after, $"  {header} {{ {option} {value.Trim()} }}"));
+    }
+
+    /// <summary>
+    /// The section of the top level that a path names, when the template has it: the kind and the number (<c>band7</c>) or the kind alone. What a write adds and what a knob that
+    /// is heard drafts are the same sections.
+    /// </summary>
+    /// <param name="template">The template of the block.</param>
+    /// <param name="path">The path of the section.</param>
+    /// <returns>The section, its kind and its number (empty for one without), or null.</returns>
+    public static (SectionSpec Spec, string Kind, string Label)? SectionFor(TemplateSpec template, string path)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(path);
+        int digits = path.Length;
+        while (digits > 0 && char.IsAsciiDigit(path[digits - 1])) digits--;
+        string kind = path[..digits], label = path[digits..];
+        SectionSpec? found = template.Sections.FirstOrDefault(s => s.Kind == kind && (label.Length > 0 ? s.Label == "number" : s.Label == "none"));
+        return found is null || (label.Length > 0 && (label.Length > 3 || label[0] == '0')) ? null : (found, kind, label);
     }
 
     /// <summary>Removes one simple parameter line so clearing a file field does not leave an empty value.</summary>
@@ -362,19 +375,12 @@ public static partial class Edits
         }
 
         List<string> text = [$"{type} {Quote(name)}{(string.IsNullOrWhiteSpace(version) ? string.Empty : " pinned@" + version.Trim())} {{"];
-        text.AddRange(t.Parameters.Where(p => p.Value.Length > 0 && !SaysNothing(type, p.Key)).Select(p => $"  {p.Key} {p.Value}"));
+        text.AddRange(t.NewLines.Select(p => $"  {p.Key} {p.Value}"));
         if (starter && type == "tracker") text.AddRange(["  source {", .. TrackerStarter.Lines(name).Select(l => "    " + l), "  }"]);
         text.Add("}");
         int lastContent = LastContentLine(doc);
         return EditResult.Of(lastContent >= 0 ? InsertLineAfter(doc, lastContent, string.Join('\n', text)) : new TextEdit(1, 1, 1, 1, string.Join('\n', text) + "\n"));
     }
-
-    // words that came with Nectar and whose default says what a block does without them: a new block is as short as it was
-    private static bool SaysNothing(string type, string name) => (type != "tracker" && name == ClipPlaces.Parameter) || name is TiedBends.Parameter or LoopCount.Parameter or HelperBars.Parameter
-        || name is FileStart.Parameter or EchoRing.Parameter or TailBars.Parameter
-        || SoundWords.IsLine(type, name)
-        || (type == "sequencer" && name == SequencerSwing.Word)   // a tracker has no swing
-        || (type == "shift" && name == PlacedClips.Mark);
 
     /// <summary>Adds the text of whole blocks (for example a placed library bundle) after the last block of the song.</summary>
     public static EditResult InsertBlocks(AmpleDocument doc, string text)
@@ -526,18 +532,12 @@ public static partial class Edits
     private static int FindPlacement(string header, int open)
     {
         bool quoted = false;
-        bool escaped = false;
         for (int i = 0; i + 3 < open; i++)
         {
+            if (Quotes.Escape(header, ref i, quoted)) continue;
             char c = header[i];
-            if (quoted)
-            {
-                if (escaped) escaped = false;
-                else if (c == '\\') escaped = true;
-                else if (c == '"') quoted = false;
-                continue;
-            }
-            if (c == '"') { quoted = true; continue; }
+            if (c == '"') { quoted = !quoted; continue; }
+            if (quoted) continue;
             if (c == ' ' && header.AsSpan(i + 1, 2).SequenceEqual("at") && char.IsWhiteSpace(header[i + 3])) return i + 1;
         }
         return -1;
@@ -1055,6 +1055,7 @@ public static partial class Edits
         bool inString = false;
         for (int i = open; i < code.Length && close < 0; i++)
         {
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (code[i] == '"') inString = !inString;
             else if (!inString && code[i] == '(') depth++;
             else if (!inString && code[i] == ')' && --depth == 0) close = i;
@@ -1085,14 +1086,24 @@ public static partial class Edits
         return new EditResult([.. Queries.HelperOccurrences(doc, h).Select(l => new TextEdit(l.Line, l.Col, l.Line, l.EndCol, newName))], null);
     }
 
-    /// <summary>Renames a block: its header, every from line that reads it and its layout line.</summary>
-    public static EditResult RenameBlock(AmpleDocument doc, string oldName, string newName)
+    /// <summary>Renames a block: its header, every from line that reads it, its layout line, and with the language data every value and kit voice that names it.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="oldName">The name of the block.</param>
+    /// <param name="newName">Its new name.</param>
+    /// <param name="spec">The language data, to follow the values that read the block; without it (and without the data of the song itself) only cables are followed.</param>
+    /// <returns>The edits, or why it is refused.</returns>
+    public static EditResult RenameBlock(AmpleDocument doc, string oldName, string newName, SpecData? spec)
     {
-        if (OnLines(doc, null, d => RenameBlock(d, oldName, newName)) is { } spread) return spread;
+        if (OnLines(doc, null, d => RenameBlock(d, oldName, newName, spec)) is { } spread) return spread;
         BlockNode? b = Find(doc, oldName);
         if (b is null)
         {
             return EditResult.Refuse($"There is no block named \"{oldName}\".");
+        }
+
+        if (newName.Contains('"', StringComparison.Ordinal))
+        {
+            return EditResult.Refuse("The name of a block cannot have a quote (\") in it: a formula that reads the block could not name it.");
         }
 
         if (Find(doc, newName) is not null)
@@ -1122,6 +1133,52 @@ public static partial class Edits
                 string raw = LayoutRaw(t);
                 int p = doc.Lines[i].IndexOf(raw, doc.Lines[i].IndexOf("layout", StringComparison.Ordinal) + 6, StringComparison.Ordinal);
                 edits.Add(new TextEdit(i + 1, p + 1, i + 1, p + 1 + raw.Length, Quote(newName)));
+            }
+        }
+
+        // a value that reads an output of the block (notes riff.notes |> ..., cutoff 600 + 3000 * sweep.level) and a voice of a kit (kit synth:snap) name it too: the
+        // one reading of the language finds them, so a kind of reader that is added there is followed here. It asks the language data which outputs a block has.
+        if ((doc.Spec ?? spec) is { } data)
+        {
+            Func<string, string, bool> reads = BlockMentions.Reads(doc, data);
+            foreach (BlockNode other in doc.Blocks.Where(x => x.CloseLine >= x.Line))
+            {
+                foreach ((int line, BlockMention m) in BlockMentions.Of(doc, other, data, reads))
+                {
+                    if (m.Kind != BlockMentionKind.Link && m.Block == oldName) edits.Add(new TextEdit(line + 1, m.Column + 1, line + 1, m.Column + 1 + m.Length, Quote(newName)));
+                }
+            }
+
+            // a constant or a helper of the song stands outside every block and may read one too (let motif = theme.notes |> transpose(+7))
+            using Quotes.Scope reading = Quotes.For(doc.Project?.Ample ?? AmpleVersions.Unstated);   // the quotes as the version of this song reads them
+            IReadOnlyList<bool> note = Comments.InNoteLanguage(string.Join('\n', doc.Lines));
+            bool view = false, group = false, song = false;
+            for (int i = 0; i < doc.Lines.Count; i++)
+            {
+                // without its comment: a comment behind a brace does not hide the brace
+                string t = (NotePipeline.CommentStart(doc.Lines[i], note: i < note.Count && note[i]) is >= 0 and int hash ? doc.Lines[i][..hash] : doc.Lines[i]).Trim();
+                if (doc.Blocks.Any(x => i >= x.Line && i <= Math.Max(x.Line, x.CloseLine))) continue;
+                // the view block as the parser follows it: only a group line opens (a title that is a lone brace does not), and a brace alone on its line closes
+                // the group or, outside one, the view; what stands below is song again
+                if (view || t == "view {")
+                {
+                    if (!view) view = true;
+                    else if (t == "}") (view, group) = (group, false);
+                    else if (t.Length > 0 && t[0] != '#') group |= ViewBlock.CheckLine(t, group).Opens;
+                    continue;
+                }
+
+                // the lines of the composition name no block
+                if (!song)
+                {
+                    song = t.EndsWith('}');
+                    continue;
+                }
+
+                foreach (BlockMention m in BlockMentions.InLine(doc.Lines[i], reads))
+                {
+                    if (m.Kind != BlockMentionKind.Link && m.Block == oldName) edits.Add(new TextEdit(i + 1, m.Column + 1, i + 1, m.Column + 1 + m.Length, Quote(newName)));
+                }
             }
         }
 
@@ -1216,7 +1273,12 @@ public static partial class Edits
     }
 
     /// <summary>Quotes a name when it is not a plain identifier.</summary>
-    public static string Quote(string name) => name.Length > 0 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? name : JsonSerializer.Serialize(name);
+    public static string Quote(string name) => name.Length > 0 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+        ? name
+        // the escapes that Parser.Unquote reads: it knows no \u0000
+        : "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
+            .Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal)
+            .Replace("\t", "\\t", StringComparison.Ordinal) + "\"";
 
     private static string LayoutRaw(string trimmed)
     {
@@ -1224,7 +1286,7 @@ public static partial class Edits
         if (rest.StartsWith('"'))
         {
             int end = 1;
-            while (end < rest.Length && !(rest[end] == '"' && rest[end - 1] != '\\'))
+            while (end < rest.Length && (Quotes.Escape(rest, ref end, quoted: true) || rest[end] != '"'))
             {
                 end++;
             }

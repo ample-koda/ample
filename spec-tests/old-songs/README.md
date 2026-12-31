@@ -22,4 +22,11 @@ The other songs are made from `ample-v0.2.2`, which reads `ample 1` and `ample 2
 
 The songs `long-time`, `open-length`, `note-steps`, `key-input`, `step-grid`, `width-control`, `long-notes`, `bow-loop`, `high-notes`, `tone-level`, `last-notes` and `free-phase` (`-a3`) each hold the step from ample 3 to 4 of the parameter they are named after (`SoundWords` in `src/Ample.Language`; `SoundWordTests` builds them too). Their rows are of `ample-v0.3.2`.
 `free-phase-a3` (a synth with a free LFO in a clip that begins in bar 4) has rows for linux-x64 and win-x64, rendered by `ample-v0.3.2` on 2026-12-27 (both give the same PCM).
+`tied-notes-a3` (two merged clips with the same tie numbers at a `choke` input) has rows for linux-x64 and win-x64, rendered by `ample-v0.3.2` on 2026-12-30 (both give the same PCM).
+`gm-ties-a3` (two notes with one tie number over a bar line in a `gm` channel, with the small `files/plain.sf2` of `spec-tests/sf2-twin`) has no row yet: the released binary was not at hand.
 `pulse-offset-a3` (narrow pulses, one with a moving width, and an operator with a pulse) has rows for linux-x64 and win-x64, rendered by `ample-v0.3.2` on 2026-12-29.
+`gap-notes-a2` (a synth) and `gap-notes-a3` (a sampler), with an empty bar between two clips in the notes and in the instrument, have rows for linux-x64 and win-x64,
+rendered by `ample-v0.3.2` on 2026-12-30. `gap-notes-guitar-a3` (a guitar whose last strum rings through the empty bar) has the same rows, rendered on 2026-12-31.
+`files/strings/c3.wav` (3 seconds, mono, 11025 Hz: a decaying tone with overtones, for a guitar) was made by a script of our own for these songs; it comes from no pack and no recording.
+`voice-peaks-a3` (drum voices over full scale in a block, a kit, a kit made of a block, and struck by notes) has rows for linux-x64 and win-x64, rendered by `ample-v0.3.2` on 2026-12-30.
+`kit-names-a3` (the 909 without a name in `kit`, `fallback`, `map`, a `source` and a `drum-voice` block used as a kit) has rows for linux-x64 and win-x64, rendered by `ample-v0.3.2` on 2026-12-30.

@@ -42,6 +42,35 @@ public static class StructuredMidiNotes
     /// <summary>Maximum number of note entries accepted for one parameter.</summary>
     public const int MaximumNotes = 100_000;
 
+    /// <summary>
+    /// The first entry that is not a note on its own (it cannot be read, or it does not end inside its bar), with its number from 1 and how many
+    /// such entries there are. Null when every entry is right on its own or the text as a whole is refused (too long, too many entries).
+    /// </summary>
+    /// <param name="value">Space-separated note entries.</param>
+    /// <param name="ticksPerQuarter">The ticks of a quarter note.</param>
+    /// <param name="meter">The bars of the clip.</param>
+    /// <param name="overBars">Whether a note may end after its bar (<see cref="OverBarNotes"/>).</param>
+    /// <returns>The entry, its number and the count, or null.</returns>
+    public static (string Entry, int Number, int Count)? FirstInvalid(string value, int ticksPerQuarter, ClipBars meter, bool overBars = false)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(meter);
+        value = value.Trim().Trim('"');
+        if (value.Length > MaximumTextLength) return null;
+        string[] entries = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (entries.Length > MaximumNotes) return null;
+        (string Entry, int Number)? first = null;
+        int count = 0;
+        for (int i = 0; i < entries.Length; i++)
+        {
+            if (TryParse(entries[i], ticksPerQuarter, out _, meter) || (overBars && OverBarNotes.Is(entries[i], ticksPerQuarter, meter))) continue;
+            first ??= (entries[i], i + 1);
+            count++;
+        }
+
+        return first is null ? null : (first.Value.Entry, first.Value.Number, count);
+    }
+
     /// <summary>Parses five-field notes or notes with MIDI channel, bank, program and optional tie metadata.</summary>
     /// <param name="value">Space-separated note entries.</param>
     /// <param name="notes">Parsed notes, empty when the parameter is empty or invalid.</param>

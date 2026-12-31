@@ -77,7 +77,7 @@ public static class LiteLanguage
             LiteChannel lite = new(channel, files, share, lim);
             Func<string, string?> read = Reader(files);
             LspHostLimits host = new(cancellation => checks.EnterAsync(keys, cancellation), checks.Allowance, MaxQueuedMessages, lim.MaxTextBytes, lim.MaxTextBytes * 8, "AMPL905");
-            await new LspServer(spec, "/help", parseOptions: text => ModuleService.EditorOptions(text, spec, read), hostLimits: host)
+            await new LspServer(spec, () => ModuleService.NoteOptions(read), "/help", parseOptions: text => ModuleService.EditorOptions(text, spec, read), hostLimits: host)
                 .RunAsync(lite, context.RequestAborted).ConfigureAwait(false);
             return Results.Empty;
         });

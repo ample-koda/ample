@@ -509,3 +509,21 @@ test('the browser list of effects with a window is the list of templates that ha
     .map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))).filter((t) => t.parameters.some((p) => p.name === 'crop')).map((t) => t.id).sort();
   assert.deepEqual([...WINDOW_TYPES].sort(), withCrop);
 });
+
+test('a block whose sounds the build lays on their first frames plays its built take', () => {
+  const nodes = [{ id: 'pad', tpl: 'synth', params: {} }, { id: 'kick', tpl: 'synth', params: {} }, { id: 'pump', tpl: 'compressor', params: {} }];
+  const links = [{ from: 'pad', to: 'pump', type: 'audio', inName: 'in' }, { from: 'kick', to: 'pump', type: 'audio', inName: 'key' }];
+  const plan = (takes, onFirstFrames) => planChain({ nodes, links, target: 'pump', takeOf: (id) => takes[id], onFirstFrames });
+  const all = { pad: 't1', kick: 't2', pump: 't3' };
+  assert.equal(plan(all, () => false).items.at(-1).kind, 'effect');
+  assert.deepEqual(plan(all, (id) => id === 'pump').items.map((i) => [i.id, i.kind, i.take]), [['pump', 'source', 't3']]);
+  assert.match(plan({ pad: 't1', kick: 't2' }, () => true).reason, /Build pump first/);
+});
+
+test('a send that lays its sounds on their first frames plays both outputs of its built take', () => {
+  const nodes = [node('pad', 'synth'), node('snd', 'send'), node('mix', 'mixer')];
+  const links = [link('pad', 'snd', 'in1'), { ...link('snd', 'mix', 'in1'), outName: 'through' }, { ...link('snd', 'mix', 'in2'), outName: 'send' }];
+  const plan = planChain({ nodes, links, target: 'mix', takeOf: (id) => `t-${id}`, onFirstFrames: (id) => id === 'snd' });
+  assert.deepEqual(plan.items.map((i) => [i.id, i.kind, i.role]), [['snd', 'source', 'through'], ['snd:send', 'source', 'send'], ['mix', 'sum', undefined]]);
+  assert.deepEqual(plan.items.at(-1).inputs, [{ from: 'snd', lane: 0 }, { from: 'snd:send', lane: 1 }]);
+});

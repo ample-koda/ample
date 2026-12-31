@@ -583,7 +583,7 @@ public static class KnobLearn
         mapping.Device is not { } own || device is null || own == device || !connected.Contains(own);
 
     private static LearnTarget? Parameter(LearnTarget target) =>
-        target.Command is not null ? null : target.Chosen is { } knob ? Song?.Chosen(knob) : target;
+        target.Command is not null ? null : target.Chosen is { } knob ? Song?.Chosen(knob) : Song is { } from ? from.Home(target) : target;
 
     // the places are over the range of the song, so a mapping means the same with the panel of its block open and closed
     private static double? PlaceOf(LearnTarget target)

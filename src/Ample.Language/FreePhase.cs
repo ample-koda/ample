@@ -25,7 +25,7 @@ public static class FreePhase
     public static readonly SoundWord Word = new(Parameter, Song, Legacy, SongFrom, new HashSet<string>(StringComparer.Ordinal) { "synth", "sampler" }, HasFreePhase)
     {
         NamesTheTake = false,
-        DiffersInSong = (block, song) => BlockOrigin.Of(block, song.Blocks, []) > 1,
+        DiffersInSong = (block, song) => BlockOrigin.Of(block, song.Blocks, song.Version) > 1,
     };
 
     /// <summary>Whether a block has a free LFO, oscillator or operator in its sections.</summary>
@@ -47,7 +47,7 @@ public static class FreePhase
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(blocks);
         if (!Word.Types.Contains(block.Type) || Word.IsLegacy(block) || !HasFreePhase(block)) return null;
-        int origin = BlockOrigin.Of(block, blocks, []);
+        int origin = BlockOrigin.Of(block, blocks, AmpleVersions.Current);
         return origin > 1 ? origin : null;
     }
 }

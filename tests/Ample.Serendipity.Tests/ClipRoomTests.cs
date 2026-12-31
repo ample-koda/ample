@@ -115,7 +115,7 @@ Song(places, again), Spec);
     public void A_copy_over_a_part_of_a_clip_is_written(string places, int part, int by, string header)
     {
         string text = Song(places, again: true);
-        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec));
+        SongEditContext context = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
         SongEditResult made = ClipRepeats.Repeat(text, context, "riser", 1 + by, null, part, restart: true);
         if (header.Contains("7 for 2", StringComparison.Ordinal)) Assert.False(made.Ok);   // the short clip would lie inside the copy
         else Assert.Contains("riser " + header, made.Text, StringComparison.Ordinal);

@@ -31,6 +31,9 @@ public sealed record ProjectSettingsForm(string BudgetGb, string FullDetailDays,
 
     /// <summary>Gets from how many lines on they are folded, as typed; null leaves what there is.</summary>
     public string? ManyLinesFrom { get; init; }
+
+    /// <summary>Gets what live play does when a part is not ready in time (<see cref="ProjectLiveNotReady"/>); null leaves what there is.</summary>
+    public string? LiveNotReady { get; init; }
 }
 
 /// <summary>The words under the Safe mode option; the web page shows the same text (<c>web/app/projects.js</c>).</summary>
@@ -168,6 +171,7 @@ public static class ProjectSettingsRules
             PluginKeys = settings.PluginKeys,
             ManyLines = settings.ManyLines,
             ManyLinesFrom = settings.ManyLinesFrom.ToString(CultureInfo.InvariantCulture),
+            LiveNotReady = settings.LiveNotReady,
         };
     }
 
@@ -224,6 +228,13 @@ public static class ProjectSettingsRules
         if (form.SafePluginMode is { } safe) made = made with { SafePluginMode = safe };
         if (form.PluginKeys is { } keys) made = made with { PluginKeys = ProjectPluginKeys.Known(keys) };
         if (form.ManyLines is { } many) made = made with { ManyLines = ProjectManyLines.Known(many) };
+        if (form.LiveNotReady is { } late)
+        {
+            // a value that is not one of the choices is refused, never written
+            if (!ProjectLiveNotReady.All.Contains(late)) return (null, ProjectLiveNotReady.Label + ": choose one of the values.", null);
+            made = made with { LiveNotReady = late };
+        }
+
         if (form.ManyLinesFrom is { } typed)
         {
             if (!int.TryParse(typed.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int from) || from is < ProjectManyLines.LeastFrom or > ProjectManyLines.MostFrom)

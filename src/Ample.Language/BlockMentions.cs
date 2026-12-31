@@ -57,8 +57,9 @@ public static partial class BlockMentions
         foreach (Match m in OutputOf().Matches(said))
         {
             Group name = m.Groups[1];
-            if (InCable(name.Index) || !reads(name.Value, m.Groups[2].Value)) continue;
-            found.Add(new(BlockMentionKind.Value, name.Value, m.Groups[2].Value, name.Index, name.Length, name.Index, name.Index + name.Length));
+            string block = Parser.Unquote(name.Value);
+            if (InCable(name.Index) || !reads(block, m.Groups[2].Value)) continue;
+            found.Add(new(BlockMentionKind.Value, block, m.Groups[2].Value, name.Index, name.Length, name.Index, name.Index + name.Length));
         }
 
         foreach (Match m in VoiceOf().Matches(said))
@@ -108,9 +109,33 @@ public static partial class BlockMentions
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(spec);
-        HashSet<int> files = [.. FileLines(block, (document.Spec ?? spec).Templates.GetValueOrDefault(block.Type))];
+        TemplateSpec? kind = (document.Spec ?? spec).Templates.GetValueOrDefault(block.Type);
+        if (block.CloseLine == block.Line) return OnOneLine(document.Lines[block.Line], reads, kind).Select(m => (block.Line, m));
+        HashSet<int> files = [.. FileLines(block, kind)];
         return Lines(document.Lines, block.Type, block.Line, block.CloseLine).SelectMany(i =>
             InLine(document.Lines[i], reads).Where(m => m.Kind != BlockMentionKind.Value || !files.Contains(i)).Select(m => (i, m)));
+    }
+
+    /// <summary>The blocks that a block on one line names: each statement behind its brace is read as a line of a longer block is.</summary>
+    /// <param name="line">The line with the whole block.</param>
+    /// <param name="reads">See <see cref="InLine"/>.</param>
+    /// <param name="kind">The template of the block, to know which setting holds the name of a file; null: none.</param>
+    /// <returns>The places in the line, from left to right; none when the line is not a block on one line.</returns>
+    public static IReadOnlyList<BlockMention> OnOneLine(string line, Func<string, string, bool> reads, TemplateSpec? kind)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(reads);
+        if (OneLineBlock.Read(line) is not { Problem: null } form) return [];
+        List<BlockMention> found = [];
+        foreach (Statement item in form.Items)
+        {
+            int word = item.Text.AsSpan().IndexOfAny(' ', '\t');
+            bool file = word > 0 && kind is not null && kind.ParameterSpecs.TryGetValue(item.Text[..word], out TemplateParameterSpec? of) && of.Kind == "file";
+            found.AddRange(InLine(item.Text, reads).Where(m => m.Kind != BlockMentionKind.Value || !file)
+                .Select(m => m with { Column = m.Column + item.Column, From = m.From + item.Column, To = m.To + item.Column }));
+        }
+
+        return found;
     }
 
     /// <summary>The question "has this block this output" for the blocks and instances of a song.</summary>
@@ -168,7 +193,7 @@ public static partial class BlockMentions
         """(?:^|(?<=;))\s*from\s+("(?:[^"\\]|\\.)*"|[A-Za-z_][\w-]*)\.("(?:[^"\\]|\\.)*"|[A-Za-z_][\w-]*)\s*->""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Cable();
 
-    [GeneratedRegex(@"(?<![\w./\\:-])([A-Za-z_][\w-]*)\.([A-Za-z][\w-]*)(?![\w.-])", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<![\w./\\:-])([A-Za-z_][\w-]*|""[^""]*"")\.([A-Za-z][\w-]*)(?![\w.-])", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex OutputOf();
 
     /// <summary>The blocks whose sound a block plays by their name (<c>source synth:bell</c>, <c>kit synth:snap</c>), in its options and in those of its sections.</summary>
@@ -185,10 +210,10 @@ public static partial class BlockMentions
     {
         ArgumentNullException.ThrowIfNull(block);
         return block.Parameters.Concat(block.Sections.SelectMany(s => s.Parameters)).Select(p => Comments.WithoutTrailing(p.Value))
-            .SelectMany(v => OutputOf().Matches(v).Concat(VoiceOf().Matches(v)).Select(m => m.Groups[1].Value));
+            .SelectMany(v => OutputOf().Matches(v).Concat(VoiceOf().Matches(v)).Select(m => Parser.Unquote(m.Groups[1].Value)));
     }
 
-    [GeneratedRegex(@"(?<![\w-])synth:([A-Za-z_][\w-]*)(?!\.ampledrum)(?![\w-])", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<![\w-])synth:([A-Za-z_][\w-]*(?:/[\w-]+)*)(?!\.ampledrum)(?![\w/-])", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex VoiceOf();
 
     [GeneratedRegex(@"^\s*fill\s", RegexOptions.None, matchTimeoutMilliseconds: 1000)]

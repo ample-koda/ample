@@ -177,4 +177,19 @@ public sealed class TrackerNoteTakeTests
             Assert.Equal(steps.LastOrDefault(s => s.Frame <= frame).Value, row.Values[i]);
         }
     }
+
+    // the clip has no bar 2. Without a word the notes go on in the time of the block; a tracker that begins again reads them from their first bar at every placement.
+    [Theory]
+    [Trait("Speed", "Slow")]
+    [InlineData("", "at 5 for 3, 9 for 3", "1 3")]
+    [InlineData("  placements restart\n", "at 5 for 3, 9 for 3", "1 3 5 7")]
+    [InlineData("  placements restart\n", "at 5 for 4", "1 3 4")]
+    public async Task A_gap_of_the_clip_is_silent_in_a_tracker(string word, string place, string bars)
+    {
+        using TrackerRig rig = await TrackerRig.CreateAsync("tiny");
+        const string Clip = "midi-clip c at 1 for 1, 3 for 2 {\n  notes 1:0:1:72:100 2:0:1:72:100 3:0:1:72:100 4:0:1:72:100\n}\nmaster m {\n  from t.audio -> audio\n}\n";
+        float[] sound = await rig.SoundAsync(TrackerSongs.Song("tiny", "  from c.notes -> notes\n  play notes\n  instrument 1\n" + word, place, more: Clip));
+        int bar = TrackerSongs.Bar;
+        Assert.Equal(bars, string.Join(' ', Enumerable.Range(0, (sound.Length / 2 / bar)).Where(b => !TrackerRig.Silent(sound.AsSpan(2 * b * bar, 2 * 1_000))).Select(b => b + 1)));
+    }
 }

@@ -8,6 +8,7 @@ import { exp10 } from './engine-math.mjs';   // EngineMath of the build in every
 import { gainFromCentiDb, hundredths } from './fixed-math.mjs';
 import { panGainsQ15 } from './live-pan-auto.mjs';
 import { floatMaster, floatMasterRender } from './float-take.mjs';
+import { truePeaksOfFrames } from './true-peak.mjs';
 import { floatAll } from './float-all.mjs';
 import { cutTail } from './master-tail.mjs';
 import { LISTED_INPUTS, channelCurves, channelList, panMoves, sendLevel } from './mix-channels.mjs';
@@ -179,6 +180,23 @@ export async function sendAudioBuffers(inputs, options, signal) {
   return { through, send: await mixAudioBuffers(sendInputs, { channels: options.channels }, signal) };
 }
 
+/** Whether a master says true-peak on (MasterTruePeak.IsOn): its ceiling holds the peaks between the samples too. */
+export const masterHoldsTruePeak = (params) => String(params?.['true-peak'] ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim() === 'on';
+
+/**
+ * The 16-bit limiter of the master (AudioEffects.LimitAudio): 5 ms look-ahead, 100 ms release. With truePeak the level of every frame is its true peak, rounded up to a whole step; it
+ * rings a little into the silence after the sound, so the limiter runs on that far and the result is cut again.
+ */
+export async function wholeMasterAudio(audio, ceiling, truePeak, signal) {
+  const params = { ceiling, release: 100, lookahead: 5 };
+  if (!truePeak) return limiterAudio(audio, params, signal);
+  const length = audio.channels[0].length, after = Math.max(1, Math.trunc(5 * audio.sampleRate / 1000));
+  const padded = audio.channels.map((channel) => { const copy = new Float32Array(length + after); copy.set(channel); return copy; });
+  const key = truePeaksOfFrames(audio.channels, after).map((level) => Math.ceil(level * 32768) / 32768);
+  const limited = await limiterAudio({ sampleRate: audio.sampleRate, channels: padded }, params, signal, { sampleRate: audio.sampleRate, channels: [key] });
+  return { ...limited, channels: limited.channels.map((channel) => channel.slice(0, length)) };
+}
+
 /**
  * Limits before slicing, like the server master; target is a loudness reference only. takes float (options.floatTakes): the float limiter and one dithered rounding.
  * options.tailEnd: the first frame after the last bar of a master with its tail on (tailPlays); the limited audio is cut where it is quiet after it (MasterTail.Cut).
@@ -186,8 +204,7 @@ export async function sendAudioBuffers(inputs, options, signal) {
 export async function masterAudioBuffer(audio, options, tempo, signal) {
   if (options.enabled === 'off') return audio;
   const ceiling = Math.max(-12, Math.min(0, serverDb(options.limiter, -1)));
-  const limited = options.floatTakes === true ? floatMasterAudio(audio, options, tempo)
-    : await limiterAudio(audio, { ceiling, release: 100, lookahead: 5 }, signal);
+  const limited = options.floatTakes === true ? floatMasterAudio(audio, options, tempo) : await wholeMasterAudio(audio, ceiling, masterHoldsTruePeak(options), signal);
   let first = Math.max(1, Number.parseInt(options.slice_from, 10) || 1);
   let end = Number.parseInt(options.slice_to, 10) || Math.ceil(audio.channels[0].length / (audio.sampleRate * (barBeats() * 60) / tempo));
   if (end < first) throw new Error('The master slice ends before it starts.');
@@ -203,7 +220,7 @@ export async function masterAudioBuffer(audio, options, tempo, signal) {
 function floatMasterAudio(audio, options, tempo) {
   const ceiling = Math.max(-1200, Math.min(0, hundredths(options.limiter ?? '-1', -100)));
   const samplesPerBar = Math.floor(audio.sampleRate * (barBeats() * 60) / tempo), firstFrame = ((options.firstBar ?? 1) - 1) * samplesPerBar;
-  if (floatAll()) return { sampleRate: audio.sampleRate, channels: floatMasterRender(audio.channels, ceiling, audio.sampleRate) };   // ample 3: the master keeps floats
-  const rounded = floatMaster(audio.channels, ceiling, audio.sampleRate, 0, firstFrame);
+  if (floatAll()) return { sampleRate: audio.sampleRate, channels: floatMasterRender(audio.channels, ceiling, audio.sampleRate, masterHoldsTruePeak(options)) };   // ample 3: the master keeps floats
+  const rounded = floatMaster(audio.channels, ceiling, audio.sampleRate, 0, firstFrame, masterHoldsTruePeak(options));
   return { sampleRate: audio.sampleRate, channels: rounded.map((channel) => Float32Array.from(channel, (v) => v / 32768)) };
 }

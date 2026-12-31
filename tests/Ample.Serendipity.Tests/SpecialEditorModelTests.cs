@@ -139,7 +139,7 @@ public sealed class SpecialEditorModelTests
             "{\"format\":1,\"id\":\"a\",\"name\":\"n\",\"source\":\"{{other}}\",\"settings\":[]}")!.AsObject()));
         string song = "composition \"s\" { ample 1  tempo 100  master-seed 1 }\ndrums kit at 1 for 2 {\n}\n";
         SongEditResult made = TemplateEdits.Insert(
-            song, new SongEditContext(Spec, text => Parser.Parse(text, Spec)), t.Source, t.Settings, new Dictionary<string, string> { ["swing"] = "20" }, 5);
+            song, new SongEditContext(Spec, text => Parser.Parse(text, Spec), () => new ParseOptions()), t.Source, t.Settings, new Dictionary<string, string> { ["swing"] = "20" }, 5);
         string text = made.Text!;
         Assert.Equal(["kit-2", "v"], made.Selection!.Names);
         Assert.Contains("drums kit-2 at 5 for 4 {", text, StringComparison.Ordinal);
@@ -245,7 +245,7 @@ public sealed class SpecialEditorModelTests
     [Fact]
     public void The_typed_arguments_of_the_note_language_are_offered_by_the_shared_language_queries()
     {
-        SongLanguage language = new(Spec, t => Parser.Parse(t, Spec));
+        SongLanguage language = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
         string text = "composition \"p\" { ample 1  tempo 100  master-seed 3 }\nmidi-clip m at 2 for auto {\n  notes walk(C, ";
         (IReadOnlyList<CodeCompletion> items, _) = language.Complete(text, 3, 17);
         Assert.Contains(items, i => i.Label == "dorian");

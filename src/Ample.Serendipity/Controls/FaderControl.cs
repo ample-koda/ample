@@ -14,6 +14,8 @@ public sealed class FaderControl : FrameworkElement
     private double position;
     private bool dragging, alt, horizontal;
     private double pressedAt;   // the place before the press
+    private double held;   // how far beside the middle of the cap it was grabbed
+    private bool moved;
     private double dragStart, dragStartPosition;
 
     /// <summary>Initializes a new instance of the <see cref="FaderControl"/> class.</summary>
@@ -97,16 +99,29 @@ public sealed class FaderControl : FrameworkElement
         Focus();
         Point p = e.GetPosition(this);
         double length = Horizontal ? ActualWidth : ActualHeight;
-        double along = Horizontal ? p.X : length - p.Y;
+        Press(Horizontal ? p.X : length - p.Y, length);
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    // how near the middle of the cap a press takes the cap; further away is the track
+    private const double Grab = 10;
+
+    /// <summary>A press: on the cap it is taken where it is; on the track the cap comes to the pointer.</summary>
+    /// <param name="along">The distance from the low end.</param>
+    /// <param name="length">The length of the control.</param>
+    internal void Press(double along, double length)
+    {
         pressedAt = position;
-        position = PositionAt(along, length);
+        double cap = Pad + (position * Math.Max(1, length - (2 * Pad)));
+        held = Math.Abs(along - cap) <= Grab ? along - cap : 0;
+        if (Math.Abs(along - cap) > Grab) position = PositionAt(along, length);
         dragging = true;
+        moved = position != pressedAt;
         dragStart = along;
         dragStartPosition = position;
-        CaptureMouse();
         InvalidateVisual();
-        Moving?.Invoke(position);
-        e.Handled = true;
+        if (moved) Moving?.Invoke(position);
     }
 
     /// <inheritdoc />
@@ -116,10 +131,20 @@ public sealed class FaderControl : FrameworkElement
         if (!dragging) return;
         Point p = e.GetPosition(this);
         double length = Horizontal ? ActualWidth : ActualHeight;
-        double along = Horizontal ? p.X : length - p.Y;
-        bool fine = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        position = fine ? Math.Clamp(dragStartPosition + ((along - dragStart) / Math.Max(1, length - (2 * Pad)) * FineFactor), 0, 1) : PositionAt(along, length);
+        Drag(Horizontal ? p.X : length - p.Y, length, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+    }
+
+    /// <summary>The cap that is held follows the pointer, at the distance it was grabbed at.</summary>
+    /// <param name="along">The distance from the low end.</param>
+    /// <param name="length">The length of the control.</param>
+    /// <param name="fine">Whether Shift is held.</param>
+    internal void Drag(double along, double length, bool fine)
+    {
+        if (!dragging || (!moved && along == dragStart)) return;   // the capture of the mouse tells of a move that is none
+        position = fine ? Math.Clamp(dragStartPosition + ((along - dragStart) / Math.Max(1, length - (2 * Pad)) * FineFactor), 0, 1)
+            : along == dragStart ? dragStartPosition : PositionAt(along - held, length);
         InvalidateVisual();
+        moved |= position != pressedAt;
         Moving?.Invoke(position);
     }
 
@@ -127,10 +152,30 @@ public sealed class FaderControl : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        LetGo();
+    }
+
+    /// <summary>The cap is let go.</summary>
+    internal void LetGo()
+    {
         if (!dragging) return;
         dragging = false;
         ReleaseMouseCapture();
-        Committed?.Invoke(position);
+        Ended();
+    }
+
+    /// <summary>Raised when a move ends where it began: nothing is written, and what was heard of it is taken back.</summary>
+    public event Action? Returned;
+
+    /// <summary>Gets or sets a value indicating whether the place that is shown is not the written value (outside the range): any move is then a change.</summary>
+    public bool Differs { get; set; }
+
+    // a recording keeps a movement that came back
+    private void Ended()
+    {
+        if (position != pressedAt || (moved && (Differs || KnobTape.IsOpen))) Committed?.Invoke(position);
+        else if (moved) Returned?.Invoke();
+        moved = false;
     }
 
     /// <summary>Something else took the mouse (a menu, another window): the turn ends here, and what was turned is written.</summary>
@@ -140,7 +185,7 @@ public sealed class FaderControl : FrameworkElement
         base.OnLostMouseCapture(e);
         if (!dragging) return;
         dragging = false;
-        if (position != pressedAt) Committed?.Invoke(position);
+        Ended();
     }
 
     /// <inheritdoc />
@@ -149,11 +194,13 @@ public sealed class FaderControl : FrameworkElement
         base.OnKeyDown(e);
         double step = e.Key is Key.Up or Key.Right ? 0.02 : e.Key is Key.Down or Key.Left ? -0.02 : 0;
         if (step == 0) return;
-        position = Math.Clamp(position + step, 0, 1);
+        e.Handled = true;
+        double next = Math.Clamp(position + step, 0, 1);
+        if (next == position && !Differs) return;   // at an end
+        position = next;
         InvalidateVisual();
         Moving?.Invoke(position);
         Committed?.Invoke(position);
-        e.Handled = true;
     }
 
     private void DrawRecessed(DrawingContext dc, double x, double top, double bottom, double cap)

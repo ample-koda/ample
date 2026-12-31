@@ -61,6 +61,12 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
     /// <summary>Gets or sets the state the plugin gives when it is asked for one.</summary>
     public byte[]? State { get; set; }
 
+    /// <summary>Gets or sets what every knob says when the plugin is asked for its state.</summary>
+    public Dictionary<string, double> Says { get; set; } = [];
+
+    /// <inheritdoc/>
+    public IReadOnlyDictionary<string, double> LastValues => Says;
+
     /// <summary>Gets the state that was loaded into the plugin, or null.</summary>
     public byte[]? LoadedState { get; private set; }
 

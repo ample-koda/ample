@@ -50,6 +50,20 @@ internal readonly struct SeqClock(RenderRequest r, (long Quarters, long Over) me
     /// <returns>Always so in a song with one meter.</returns>
     public bool Has(int bar, long at) => r.Span is not { } span || at < (long)Math.Round(span.Clock.BeatsInBar(bar + 1) * NotePipeline.Beat);
 
+    /// <summary>A note as a piece of a tie, on the time of the song in millionths of a quarter note; what is past the end of a shorter bar is cut off, as it is played.</summary>
+    /// <param name="bar">The bar of the take, from 0.</param>
+    /// <param name="note">The note as it is written.</param>
+    /// <returns>The piece.</returns>
+    public TiedNotes.Piece Piece(int bar, StructuredMidiNote note)
+    {
+        if (r.Span is not { } span) return TiedNotes.PieceOf(note, 0, bar * micro);
+        long start = 0;
+        for (int b = 1; b <= bar; b++) start += (long)Math.Round(span.Clock.BeatsInBar(b) * NotePipeline.Beat);
+        TiedNotes.Piece piece = TiedNotes.PieceOf(note, 0, start);
+        long end = start + (long)Math.Round(span.Clock.BeatsInBar(bar + 1) * NotePipeline.Beat);
+        return piece with { Length = Math.Max(1, Math.Min(piece.Length, end - piece.Start)) };
+    }
+
     /// <summary>The first frame and the frames of a note.</summary>
     /// <param name="bar">The bar of the take, from 0.</param>
     /// <param name="at">Its place in the bar, in millionths of a quarter note.</param>

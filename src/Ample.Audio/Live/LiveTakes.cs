@@ -23,7 +23,9 @@ public sealed class LiveTakes : LivePreparedEngine
     private const double FadeSeconds = 0.01;
     private const double QuietSeconds = 0.5;   // a released note that is silent this long is over
 
-    private readonly LiveTakeMaker make;
+    private const double LevelSeconds = 0.02;   // a level that is turned glides this long
+
+    private Source source;   // of the values of now: a note that sounds keeps the one it was struck with
     private readonly bool releases;
     private readonly bool followsVelocity;
     private readonly IReadOnlyList<int> ahead;
@@ -33,6 +35,7 @@ public sealed class LiveTakes : LivePreparedEngine
     private readonly int[] wheel = new int[17];
     private readonly int fade;
     private readonly int margin;
+    private readonly int glide;
     private double phase;
     private long struck;
     private int nextAhead;
@@ -46,19 +49,21 @@ public sealed class LiveTakes : LivePreparedEngine
     /// <param name="ahead">Pitches whose take is asked for before they are played, for a maker that keeps them.</param>
     /// <param name="ownThread">Whether a thread of its own makes the notes.</param>
     /// <param name="ticksPerSecond">The ticks of a second; 0 for the clock of the machine.</param>
+    /// <param name="level">The level of the block that is in every take (its gain as a factor), or 0 when it is not known: other values then need another sound.</param>
     public LiveTakes(
         LiveTakeMaker make, int rate, bool mono, bool releases = true, bool followsVelocity = true, IReadOnlyList<int>? ahead = null,
-        bool ownThread = true, long ticksPerSecond = 0)
+        bool ownThread = true, long ticksPerSecond = 0, double level = 0)
         : base(rate, ticksPerSecond)
     {
         ArgumentNullException.ThrowIfNull(make);
-        this.make = make;
+        source = new Source(make, level);
         this.releases = releases;
         this.followsVelocity = followsVelocity;
         this.ahead = ahead ?? [];
         Mono = mono;
         fade = Math.Max(1, (int)(Rate * FadeSeconds));
         margin = (int)(Rate * Margin);
+        glide = Math.Max(1, (int)(Rate * LevelSeconds));
         for (int i = 0; i < voices.Length; i++) voices[i] = new Voice();
         if (ownThread) StartWorker();
     }
@@ -66,14 +71,43 @@ public sealed class LiveTakes : LivePreparedEngine
     /// <inheritdoc/>
     public override bool Mono { get; }
 
+    /// <summary>
+    /// Whether <see cref="Become"/> can play the values of another: both say their level, and the block gives the same kind of take.
+    /// </summary>
+    /// <param name="next">The instrument made from the block now.</param>
+    /// <returns>True when it can.</returns>
+    public bool CanBecome(LiveTakes next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        return Volatile.Read(ref source).Level > 0 && Volatile.Read(ref next.source).Level > 0
+            && next.Mono == Mono && next.releases == releases && next.followsVelocity == followsVelocity && next.Rate == Rate && ahead.Count + next.ahead.Count == 0;
+    }
+
+    /// <summary>
+    /// Plays the same block with other values from the next key on (not on the audio thread). A note that sounds goes on as it was struck, its release too, and glides
+    /// to the level of now.
+    /// </summary>
+    /// <param name="next">The instrument made from the block now; only its maker is used, so it can be disposed of.</param>
+    /// <returns>False when it cannot: this one plays on as it was.</returns>
+    public bool Become(LiveTakes next)
+    {
+        if (!CanBecome(next)) return false;
+        Volatile.Write(ref source, Volatile.Read(ref next.source));
+        return true;
+    }
+
     /// <inheritdoc/>
-    protected override object? Prepare(int pitch, int velocity) => make(pitch, velocity, -1);
+    protected override object? Prepare(int pitch, int velocity)
+    {
+        Source from = Volatile.Read(ref source);
+        return from.Make(pitch, velocity, -1) is { } take ? new Made(take, from) : null;
+    }
 
     /// <inheritdoc/>
     protected override bool Ahead()
     {
         if (nextAhead >= ahead.Count) return false;
-        (make(ahead[nextAhead++], 100, -1) as IDisposable)?.Dispose();
+        (Volatile.Read(ref source).Make(ahead[nextAhead++], 100, -1) as IDisposable)?.Dispose();
         return nextAhead < ahead.Count;
     }
 
@@ -82,7 +116,7 @@ public sealed class LiveTakes : LivePreparedEngine
     {
         if (item is not Voice v) return;
         // the audio thread wrote these before it asked, and leaves them alone until the answer is taken
-        IStreamingInstrument? ending = make(v.Pitch, v.Velocity, v.EndAt);
+        IStreamingInstrument? ending = v.From!.Make(v.Pitch, v.Velocity, v.EndAt);
         if (ending is ISeekableInstrument seekable && v.EndAt > 1)
         {
             // up to one frame before the place, and that frame rendered here: the silent steps of a long note are not made on the audio thread
@@ -97,7 +131,7 @@ public sealed class LiveTakes : LivePreparedEngine
     /// <inheritdoc/>
     protected override void Start(int channel, int pitch, int velocity)
     {
-        if (Item is not IStreamingInstrument take) return;
+        if (Item is not Made { Take: { } take, From: { } from }) return;
         foreach (Voice v in voices)
         {
             if (v.On && v.Held && v.Channel == channel && v.Pitch == pitch) Release(v);
@@ -105,7 +139,9 @@ public sealed class LiveTakes : LivePreparedEngine
 
         Voice free = Free();
         Clear(free);
-        (free.Take, free.Channel, free.Pitch, free.Velocity, free.Order) = (take, channel, pitch, velocity, ++struck);
+        (free.Take, free.From, free.Channel, free.Pitch, free.Velocity, free.Order) = (take, from, channel, pitch, velocity, ++struck);
+        free.Turned = free.TurnTo = TurnOf(from);
+        free.TurnLeft = 0;
         free.Level = followsVelocity ? 1 : velocity / 100.0;
         free.On = free.Held = true;
     }
@@ -189,6 +225,13 @@ public sealed class LiveTakes : LivePreparedEngine
         }
     }
 
+    // from the level a note was struck at to the one of now
+    private double TurnOf(Source from)
+    {
+        double now = Volatile.Read(ref source).Level;
+        return now == from.Level || from.Level <= 0 ? 1 : now / from.Level;
+    }
+
     private void Release(Voice v)
     {
         v.Held = false;
@@ -248,6 +291,11 @@ public sealed class LiveTakes : LivePreparedEngine
         double from = v.Gain, to = mode == LivePressure.Volume ? LiveExpression.PressureGain(pressed) : 1, slope = (to - from) / frames;
         double open = mode == LivePressure.Filter ? LiveExpression.PressureLowPass(pressed) : 1;
         v.Gain = to;
+        double turnTo = TurnOf(v.From!), turned = v.Turned;
+        if (turnTo != v.TurnTo) (v.TurnTo, v.TurnLeft) = (turnTo, glide);
+        v.Turned = v.TurnLeft <= frames ? turnTo : turned + ((turnTo - turned) * frames / v.TurnLeft);
+        v.TurnLeft = Math.Max(0, v.TurnLeft - frames);
+        double turn = (v.Turned - turned) / frames;
         int sides = v.Take!.Channels == 1 ? 1 : 2;
         bool plain = ratio == 1;
         if (plain) v.Part = 0;
@@ -271,7 +319,7 @@ public sealed class LiveTakes : LivePreparedEngine
             double r = plain ? v.NowRight : v.BeforeRight + ((v.NowRight - v.BeforeRight) * v.Part);
             v.LowLeft += (l - v.LowLeft) * open;
             v.LowRight += (r - v.LowRight) * open;
-            double g = (from + (slope * (i + 1))) * v.Level / 32768;
+            double g = (from + (slope * (i + 1))) * v.Level * (turned + (turn * (i + 1))) / 32768;
             if (v.FadeLeft > 0) g *= v.FadeLeft / (double)fade;
             Add(interleaved, i * channels, channels, v.LowLeft * g, v.LowRight * g);
             if (v.FadeLeft > 0 && --v.FadeLeft == 0)
@@ -336,11 +384,27 @@ public sealed class LiveTakes : LivePreparedEngine
         public static readonly NoRelease Instance = new();
     }
 
+    private sealed record Source(LiveTakeMaker Make, double Level);
+
+    // the take of a note and what made it: its release is made by the same
+    private sealed record Made(IStreamingInstrument Take, Source From) : IDisposable
+    {
+        public void Dispose() => (Take as IDisposable)?.Dispose();
+    }
+
     private sealed class Voice
     {
         public object? Answer;   // the take that ends, from the thread to the audio thread
 
         public IStreamingInstrument? Take { get; set; }
+
+        public Source? From { get; set; }
+
+        public double Turned { get; set; } = 1;
+
+        public double TurnTo { get; set; } = 1;
+
+        public int TurnLeft { get; set; }
 
         public IStreamingInstrument? Ending { get; set; }
 

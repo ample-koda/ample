@@ -1,0 +1,130 @@
+composition "A key from another bar: crossfade" { ample 3  takes 16  tempo 120  master-seed 7 }
+
+midi-clip tune at 1 for 8 {
+  notes 1:0:3:48:100 2:0:3:48:100 3:0:3:48:100 4:0:3:48:100 5:0:3:48:100 6:0:3:48:100 7:0:3:48:100 8:0:3:48:100
+}
+
+synth main at 1 for 8 {
+  wave sine
+  from tune.notes -> notes
+}
+
+midi-clip high at 5 for 4 {
+  notes 1:0:3:55:100 2:0:3:55:100 3:0:3:55:100 4:0:3:55:100
+}
+
+synth pad at 5 for 4 {
+  wave sine
+  from high.notes -> notes
+}
+
+midi-clip hits at 5 for 4 {
+  notes 1:0:2:60:110 3:0:3:60:110
+}
+
+synth kick at 5 for 4 {
+  wave sine
+  from hits.notes -> notes
+}
+
+midi-clip steps at 1 for 8 {
+  notes 1:0:2:62:110 6:0:3:62:110
+}
+
+synth beat at 1 for 8 {
+  wave sine
+  from steps.notes -> notes
+}
+
+bus group {
+  from kick.audio -> audio1
+  from beat.audio -> audio2
+}
+
+send feed {
+  from kick.audio -> audio1
+}
+
+delay echo {
+  time 1/8
+  feedback 30 %
+  mix 50 %
+  from feed.send -> audio
+}
+
+send again {
+  from feed.through -> audio1
+}
+
+crossfade late {
+  start 2
+  length 4
+  from main.audio -> a
+  from kick.audio -> b
+}
+
+crossfade early {
+  start 2
+  length 4
+  from pad.audio -> a
+  from beat.audio -> b
+}
+
+crossfade together {
+  start 2
+  length 4
+  from pad.audio -> a
+  from kick.audio -> b
+}
+
+crossfade bus {
+  start 2
+  length 4
+  from pad.audio -> a
+  from group.audio -> b
+}
+
+crossfade placed at 5 for 4 {
+  start 2
+  length 4
+  from pad.audio -> a
+  from group.audio -> b
+}
+
+crossfade sent {
+  start 2
+  length 4
+  from main.audio -> a
+  from feed.send -> b
+}
+
+crossfade echoed {
+  start 2
+  length 4
+  from main.audio -> a
+  from echo.audio -> b
+}
+
+crossfade twice {
+  start 2
+  length 4
+  from pad.audio -> a
+  from again.through -> b
+}
+
+mixer sum {
+  gains "-12 -12 -12 -12 -12 -12 -12 -12"
+  from late.audio -> audio1
+  from early.audio -> audio2
+  from together.audio -> audio3
+  from bus.audio -> audio4
+  from placed.audio -> audio5
+  from sent.audio -> audio6
+  from echoed.audio -> audio7
+  from twice.audio -> audio8
+}
+
+master out {
+  tail off
+  from sum.audio -> audio
+}

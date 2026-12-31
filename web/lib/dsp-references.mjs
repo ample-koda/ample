@@ -223,6 +223,9 @@ export function testSignal(seconds = 2, rate = RATE) {
  */
 export const AMPLE_TWO_CASES = {
   'distortion~ample2': { drive: '13 dB', mode: 'hard', tone: '16000', level: '-2', mix: '100' },
+  // the song does not write true-peak-filter: the step of each side does
+  'limiter~true-peak-ample2': { ceiling: '-3 dB', release: '120 ms', lookahead: '4 ms',
+    $sections: '  input { gain 8 dB }\n  detector { true-peak on  oversample 4 }\n  clip { amount 50 %  shape sine }' },
 };
 
 export const CONFORMANCE_PARAMS = {
@@ -328,7 +331,8 @@ export const CONFORMANCE_PARAMS = {
   'distortion~4x-soft-mix': { drive: '24 dB', tone: '9000', mix: '60', oversample: '4x' },
   'distortion~legacy': { drive: '13 dB', mode: 'hard', tone: '16000', level: '-2', mix: '100', oversample: 'ample-legacy-v0.2.2' },
   // an ample 2 song (#2517): the song writes AMPLE_TWO_CASES; the vector keeps what the twin reads after the 2 -> 3 steps (stepParams)
-  ...Object.fromEntries(Object.entries(AMPLE_TWO_CASES).map(([key, written]) => [key, stepParams(key.split('~')[0], written, { version: 2 })])),
+  ...Object.fromEntries(Object.entries(AMPLE_TWO_CASES).map(([key, written]) => [key,
+    stepParams(key.split('~')[0], written, { version: 2, sections: '$sections' in written })])),
   'chorus~decimals': { depth: '5.5', period: '1500.5 ms', mix: '40.5' },
   'flanger~decimals': { depth: '2.5 ms', period: '2000.5 ms', feedback: '50.5', mix: '40.5' },
   'phaser~decimals': { period: '2500.5 ms', mix: '40.5' },
@@ -434,6 +438,8 @@ export const CONFORMANCE_PARAMS = {
   'limiter~gain-knee': { ceiling: '-6 dB', release: '80 ms', lookahead: '6 ms',
     $sections: ['  input { gain 9 dB }', '  curve { knee 6 dB }', '  time { attack 3 ms  hold 20 ms  curve linear }'].join(NL) },
   'limiter~true-peak-clip': { ceiling: '-3 dB', release: '120 ms', lookahead: '4 ms',
+    $sections: ['  input { gain 8 dB }', '  detector { true-peak on  oversample 4 }', '  clip { amount 50 %  shape sine }'].join(NL) },
+  'limiter~true-peak-legacy': { ceiling: '-3 dB', release: '120 ms', lookahead: '4 ms', 'true-peak-filter': 'ample-legacy-v0.3.2',
     $sections: ['  input { gain 8 dB }', '  detector { true-peak on  oversample 4 }', '  clip { amount 50 %  shape sine }'].join(NL) },
   'limiter~auto-link-mix': { ceiling: '-9 dB', release: '200 ms', lookahead: '10 ms',
     $sections: ['  input { gain 6 dB }', '  detector { link 40 % }', '  time { auto-release on  curve fast }', '  output { mix 70 %  auto-gain on }'].join(NL) },

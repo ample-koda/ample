@@ -303,7 +303,7 @@ public static partial class BuiltInRenderers
     /// <summary>The chords of a bar: one symbol, or several joined by <c>.</c> (<c>Am.F</c> is two chords of two beats) that share the bar evenly.</summary>
     private static IEnumerable<(int Bar, int[] Notes, double Beat, double Beats)> ChordBars(RenderRequest r, List<string> chords) => ClipPlaces.Of(r.Block) is { } places
         ? ClipPlaces.ChordBars(places, ClipLoopOf(r), chords.Count)
-            .Where(b => b.Bar >= r.FirstBar && b.Bar < r.FirstBar + r.BarCount)
+            .Where(b => b.Bar >= r.FirstBar && b.Bar < r.FirstBar + r.BarCount && r.ActiveBars.Contains(b.Bar))
             .SelectMany(b => ClipShorthand.ChordsOfBar(chords, b.Source, r.BeatsOf(b.Bar), ClipChords.IsLegacy(r.Block)).Select(c => (b.Bar, c.Notes, c.Beat, c.Beats)))
         : r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount)
             .Where(b => ClipLoopOf(r) is not { } loop || loop.Allows(b - r.FirstBar, chords.Count))
@@ -492,7 +492,7 @@ public static partial class BuiltInRenderers
             bool hasStructuredNotes = structuredParameter is not null;
             string melody = r.Block.Parameters.FirstOrDefault(p => p.Name == "melody")?.Value.Trim().Trim('"') ?? string.Empty;
             ClipBars meter = r.Span is { } span ? span.Clock.ClipBars() : ClipBars.Of(r.BeatsPerBar);
-            IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(r.Block);   // placements restart
+            IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(r.Block, unplaced: r.BarCount);   // placements restart, or hidden bars at the start (ClipWindow)
             if (hasStructuredNotes)
             {
                 if (!StructuredMidiNotes.TryParse(structured, ppq, out IReadOnlyList<StructuredMidiNote> notes, meter))
@@ -503,7 +503,6 @@ public static partial class BuiltInRenderers
                 bool joins = TiedBends.Joins(r.Block, AmpleVersions.OfBlock(r.Block, r.AmpleVersion));
                 IReadOnlyDictionary<StructuredMidiNote, (decimal From, decimal To)>? bends = joins ? TiedBends.Parts(notes, meter.Start) : null;
                 bool onNote = joins && r.Span is null && r.BeatsPerBar != 4;   // outside 4/4 a bend says that it lies on its note; in 4/4 the notes are the bytes they were
-                HashSet<(int, int)> seenTies = [];   // a note cut at a bar line has the same tie id in each piece; every piece after the first continues it (it is not struck again)
                 List<StructuredMidiNote> inClip = [.. notes.Where(n => n.Bar >= r.FirstBar && n.Bar < r.FirstBar + (places is null ? r.BarCount : ClipPlaces.Longest(places)))];
                 IEnumerable<(StructuredMidiNote Note, int Copy, int Offset)> played = ClipLoopOf(r) is { } noteLoop
                     // the one rule, also used by the note pipeline
@@ -512,24 +511,39 @@ public static partial class BuiltInRenderers
                 if (places is not null)
                 {
                     // the notes with their loop once for every placement; a cut note has its own pieces in each
-                    List<(StructuredMidiNote Note, int Copy, int Offset)> once = [.. played];
+                    IReadOnlyList<(StructuredMidiNote Note, int Copy, int Offset)> once = [.. played];
+                    if (places[0].From > 0)
+                    {
+                        long At((StructuredMidiNote Note, int Copy, int Offset) n) => meter.Start(n.Note.Bar + n.Offset) + n.Note.BeatMicrobeats;
+                        once = ClipWindow.WithoutHeld(once, meter.Start(places[0].From + 1),
+                            n => (At(n), At(n) + n.Note.LengthMicrobeats, n.Note.TieId >= 0 ? (n.Note.TieId, n.Note.Pitch, n.Copy) : null));
+                    }
+
                     played = ClipPlaces.Apply(places, once, n => n.Note.Bar + n.Offset - 1)
                         .Select(n => (n.Note.Note, (n.Place * StructuredMidiNotes.MaximumNotes) + n.Note.Copy, n.Note.Offset + n.Offset))
                         .Where(n => n.Item1.Bar + n.Item3 < r.FirstBar + r.BarCount);
                 }
 
+                List<(StructuredMidiNote Written, StructuredMidiNote Note, int Copy, int Offset)> pieces = [];
                 foreach ((StructuredMidiNote written, int copy, int offset) in played)
                 {
                     // a copy of the loop that falls in a shorter bar: a note past its end is left out, one over its end is cut there
                     StructuredMidiNote note = written;
-                    if (!meter.Same && offset > 0 && note.BeatMicrobeats + (long)note.LengthMicrobeats > meter.Length(note.Bar + offset))
+                    if (!meter.Same && offset != 0 && note.BeatMicrobeats + (long)note.LengthMicrobeats > meter.Length(note.Bar + offset))
                     {
                         long room = meter.Length(note.Bar + offset) - note.BeatMicrobeats;
                         if (room <= 0) continue;
                         note = note with { LengthMicrobeats = (int)room, LengthTicks = Math.Max(1, room * note.TicksPerQuarter / StructuredMidiNotes.MicrobeatsPerBeat) };
                     }
 
-                    bool continuation = note.TieId >= 0 && !seenTies.Add((note.TieId, copy));
+                    pieces.Add((written, note, copy, offset));
+                }
+
+                // a note cut at a bar line has the same tie number in each piece; a piece that goes on with another one is not struck again
+                bool[] goesOn = TiedNotes.GoOn([.. pieces.Select(p => TiedNotes.PieceOf(p.Note, p.Copy, meter.Start(p.Note.Bar + p.Offset)))], !TiedNotes.Word.IsNew(r.Block, r.AmpleVersion));
+                for (int k = 0; k < pieces.Count; k++)
+                {
+                    (StructuredMidiNote written, StructuredMidiNote note, _, int offset) = pieces[k];
                     writer.WriteStartObject();
                     writer.WriteNumber("bar", note.Bar + offset);
                     writer.WriteNumber("pitch", note.Pitch);
@@ -540,7 +554,7 @@ public static partial class BuiltInRenderers
                     writer.WriteNumber("ticks", note.LengthTicks);
                     writer.WriteNumber("ppq", note.TicksPerQuarter);
                     if (note.Channel >= 0) { writer.WriteNumber("channel", note.Channel); writer.WriteNumber("bank", note.Bank); writer.WriteNumber("program", note.Program); }
-                    if (continuation) writer.WriteBoolean("tie", true);
+                    if (goesOn[k]) writer.WriteBoolean("tie", true);
                     // Per-note extension values pass through only when set; the sampler renderers consume pan, fine, release, cut and slide.
                     if (note.Pan != 0) writer.WriteNumber("pan", note.Pan);
                     if (note.Fine != 0) writer.WriteNumber("fine", note.Fine);
@@ -1965,12 +1979,13 @@ public static partial class BuiltInRenderers
             // the limiter parameter is the ceiling: peaks above it are pulled down (look-ahead, no clipping); quieter music passes untouched
             string text = r.Block.Parameters.FirstOrDefault(p => p.Name == "limiter")?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault("limiter") ?? "-1 dB";
             int ceiling = Math.Clamp(Decibels.Hundredths(text, -100), -1200, 0);
+            bool truePeak = MasterTruePeak.IsOn(r.Block);
             // a float mix (ample 2) is limited in float and rounded to 16 bits here, once, with TPDF dither; the master is seed-free, so the noise is the same in every song
             byte[] limited = floating
-                ? FloatMaster.RenderFloat(data, ceiling)
+                ? FloatMaster.RenderFloat(data, ceiling, truePeak)
                 : FloatTake.Is(data)
-                ? FloatMaster.Render(data, ceiling, r.Seed, (long)(r.FirstBar - 1) * r.SamplesPerBar)
-                : AudioEffects.LimitAudio(data, ceiling);
+                ? FloatMaster.Render(data, ceiling, r.Seed, (long)(r.FirstBar - 1) * r.SamplesPerBar, truePeak)
+                : AudioEffects.LimitAudio(data, ceiling, truePeak: truePeak);
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("master", Slice(r, limited))]);
         }
 

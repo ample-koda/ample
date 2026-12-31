@@ -34,6 +34,7 @@ import { download, drawPeaks, peaksOf, playerState, seekTake, stop, toggle, play
 import { liveEffectGraph } from './studio/preview/audio.js';
 import { previewSongBars } from '../lib/master-tail.mjs';
 import { songVersion } from '../lib/drum-grid.mjs';
+import { playedNode } from '../lib/ample-steps.mjs';
 import { renderComponentUi } from './component-ui.js';
 import { removalOrder } from '../lib/block-removal.mjs';
 import { isBlockLocked } from '../lib/block-lock.mjs';
@@ -831,10 +832,15 @@ function nodeEl(n) {
   if (!n.proxy) {
     if (n.tpl === 'volume') {
       d.classList.add('volume-node');
-      const params = { ...n.params };
+      const params = { ...n.params }, played = () => playedNode({ ...n, params }, S.doc?.project).params;
       // the faders are made when they are shown: in the window that opens from the block (the block itself shows the levels in one line)
       const makeControls = () => {
-      const controls = volumeControls({ block: n.id, params, readOnly: readOnly() || n.flags.includes('lock'), preview: (name, value) => { params[name] = value; if (playerState().auditionBlock === n.id) updateLivePreview(params); }, commit: (name, value) => edit([{ type: 'setParameter', block: n.id, name, value }]), commitMany: (values) => edit(values.map(({ name, value }) => ({ type: 'setParameter', block: n.id, name, value }))) }, () => S.build.takes?.[n.id]);
+      const controls = volumeControls({
+        block: n.id, params, readOnly: readOnly() || n.flags.includes('lock'),
+        preview: (name, value) => { params[name] = value; if (playerState().auditionBlock === n.id) updateLivePreview(played()); },
+        commit: (name, value) => edit([{ type: 'setParameter', block: n.id, name, value }]),
+        commitMany: (values) => edit(values.map(({ name, value }) => ({ type: 'setParameter', block: n.id, name, value }))),
+      }, () => S.build.takes?.[n.id]);
       const preview = el('button', { type: 'button', className: 'volume-live', textContent: '▶ Live preview', title: 'Play the built upstream audio with these live volume controls', disabled: !!(n.disabledBy || n.flags.includes('disabled')) });
       const syncPreview = (state) => { const playing = state.auditionBlock === n.id && state.playing; preview.textContent = playing ? '■ Stop preview' : '▶ Live preview'; preview.setAttribute('aria-pressed', String(playing)); };
       const unsubscribePreview = onPlayer(syncPreview), disposeMeters = controls.dispose;
@@ -853,7 +859,7 @@ function nodeEl(n) {
           if (!takeId) throw new Error('Build the upstream audio first.');
           const blob = await api.effectPreview({ path: S.path, block: n.id, takeId, fromMs: 0, toMs: 30_000, params: { ...params, enabled: 'off' } });
           if (!preview.isConnected) return;
-          await playLivePreview(blob, (context, input, output) => liveEffectGraph(context, input, output, 'volume', params, S.doc?.project?.tempo));
+          await playLivePreview(blob, (context, input, output) => liveEffectGraph(context, input, output, 'volume', played(), S.doc?.project?.tempo));
           setAuditionBlock(n.id);
         } catch (error) { toast(error.message); }
         finally { preview.disabled = false; }

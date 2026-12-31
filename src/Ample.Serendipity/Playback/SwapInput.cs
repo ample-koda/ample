@@ -19,6 +19,9 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     private int retired;
     private int fadeFrames;   // the audio thread's: the fade in of the branch that came in last, and how far it is
     private int fadeDone;
+    private FuseChainVoice? leaving;   // the branch that went out and is still heard under the one that came in, until the fade is over
+    private int[] leavingFrames = [];
+    private int silentFrames = SilentAfter;   // how many frames in a row were silent up to here
     private volatile bool anyFrame;   // set by the thread that makes the tree or asks for whole frames, read by the one that pulls
     private volatile bool keptWhole;
 
@@ -27,6 +30,11 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
 
     /// <summary>Gets the branch that plays now.</summary>
     public FuseChainVoice Current => Volatile.Read(ref current);
+
+    /// <summary>Gets whether a branch is heard here: it plays, or it fades out under the one that came in. Until then nobody may retire it.</summary>
+    /// <param name="branch">The branch.</param>
+    /// <returns>True while it is heard.</returns>
+    public bool Plays(FuseChainVoice branch) => ReferenceEquals(Current, branch) || ReferenceEquals(Volatile.Read(ref leaving), branch);
 
     /// <summary>Gets whether the swap was retired (its tree went): a branch set after that is never heard (E2, #2551).</summary>
     public bool Retired => Volatile.Read(ref retired) == 1;
@@ -74,8 +82,12 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     /// <param name="branch">The branch.</param>
     /// <param name="at">The song frame.</param>
     /// <param name="fade">Frames the branch is faded in over from that frame (<c>pulse.come-in fade</c>); 0: none.</param>
+    /// <param name="join">
+    /// Whether the branch that plays goes on under it for a moment when it sounds there (10 ms, or the fade): the same block with other values would click. Not
+    /// for a branch that ends where this one begins (the lap of a clip): it has nothing to give there.
+    /// </param>
     /// <returns>Whether it will come in there.</returns>
-    public bool ComeIn(FuseChainVoice branch, long at, int fade)
+    public bool ComeIn(FuseChainVoice branch, long at, int fade, bool join = false)
     {
         ArgumentNullException.ThrowIfNull(branch);
         if (at < Frame && !AtAnyFrame) return false;
@@ -83,7 +95,7 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         if (whole) branch.KeepWholeUnder();
         branch.SeekTo(at);
         branch.ReadAs(Current);   // what is rendered ahead above the swap is ahead of this branch too
-        Next set = new(branch, at, wantsFloat && branch.GiveFloat(), Math.Max(0, fade), whole);
+        Next set = new(branch, at, wantsFloat && branch.GiveFloat(), Math.Max(0, fade), whole, join ? new int[(fade > 0 ? fade : sampleRate / JoinShare) * channels] : null);
         Volatile.Write(ref next, set);
         if (at >= Frame || AtAnyFrame) return true;
         Interlocked.CompareExchange(ref next, null, set);   // the frame went by while it was set
@@ -111,9 +123,14 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         bool late = Whole && !n.Whole;   // it was moved before anything above it asked for whole frames
         if (late) n.Branch.KeepWholeUnder();
         if (late || at != n.At) n.Branch.SeekTo(at);
+        // a branch that is silent there leaves nothing to fade, and the first note of the new one keeps its attack
+        bool joins = n.Join is { Length: > 0 } && silentFrames < SilentAfter && at == n.At && !AtAnyFrame && !Whole;
+        leavingFrames = joins ? n.Join! : [];
+        leavingFloat = currentFloat;
+        Volatile.Write(ref leaving, joins ? Current : null);   // before the new one is there: it is heard all the time
         Volatile.Write(ref current, n.Branch);   // from this very frame on (the old one is retired by whoever set it); not when taken back (H7)
         currentFloat = n.Float;
-        fadeFrames = n.Fade;
+        fadeFrames = joins ? leavingFrames.Length / channels : n.Fade;
         fadeDone = 0;
     }
 
@@ -127,7 +144,12 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         int got = Current.Pull(into, Math.Max(1, want));
         if (wantsFloat && !currentFloat && got > 0) FloatBits.Widen(into[..(got * Channels)]);
         if (fadeDone < fadeFrames && got > 0) FadeIn(into, got, wantsFloat);
-        if (got > 0) Interlocked.Add(ref frame, got);
+        if (got > 0)
+        {
+            silentFrames = SilentAtEnd(into, got);
+            Interlocked.Add(ref frame, got);
+        }
+
         return got;
     }
 
@@ -147,6 +169,10 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     /// <inheritdoc/>
     public void SeekTo(long songFrame)
     {
+        // a jump is no join: the branch that came in is full at once
+        if (leaving is not null) fadeDone = fadeFrames;
+        End();
+        silentFrames = SilentAfter;
         if (Volatile.Read(ref next) is { } n && (AtAnyFrame || songFrame >= n.At) && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
         {
             if (Whole && !n.Whole) n.Branch.KeepWholeUnder();
@@ -174,18 +200,67 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     private void FadeIn(Span<int> into, int got, bool floats)
     {
         int n = Math.Min(got, fadeFrames - fadeDone);
+        Span<int> under = Leaving(n, floats);
         for (int f = 0; f < n; f++)
         {
             double gain = (double)(fadeDone + f) / fadeFrames;
             for (int c = 0; c < channels; c++)
             {
                 int i = (f * channels) + c;
-                into[i] = floats ? BitConverter.SingleToInt32Bits((float)(BitConverter.Int32BitsToSingle(into[i]) * gain)) : (int)Math.Round(into[i] * gain);
+                if (floats)
+                {
+                    double old = under.IsEmpty ? 0 : BitConverter.Int32BitsToSingle(under[i]) * (1 - gain);
+                    into[i] = BitConverter.SingleToInt32Bits((float)((BitConverter.Int32BitsToSingle(into[i]) * gain) + old));
+                }
+                else
+                {
+                    into[i] = (int)Math.Round((into[i] * gain) + (under.IsEmpty ? 0 : under[i] * (1 - gain)));
+                }
             }
         }
 
         fadeDone += n;
+        if (fadeDone >= fadeFrames) End();
     }
 
-    private sealed record Next(FuseChainVoice Branch, long At, bool Float, int Fade, bool Whole);
+    // the next frames of the branch that goes out; what it does not have is silence
+    private Span<int> Leaving(int frames, bool floats)
+    {
+        if (leaving is not { } old) return [];
+        Span<int> own = leavingFrames.AsSpan(0, frames * channels);
+        own.Clear();
+        for (int done = 0; done < frames;)
+        {
+            int got = old.Pull(own[(done * channels)..], frames - done);
+            if (got <= 0) break;
+            if (floats && !leavingFloat) FloatBits.Widen(own.Slice(done * channels, got * channels));
+            done += got;
+        }
+
+        return own;
+    }
+
+    // how many frames up to here were silent: under half a step of 16 bits (the tail of a reverb in floats is never exactly 0)
+    private int SilentAtEnd(ReadOnlySpan<int> pulled, int frames)
+    {
+        int silent = 0;
+        for (; silent < Math.Min(frames, SilentAfter); silent++)
+        {
+            foreach (int v in pulled.Slice((frames - 1 - silent) * channels, channels))
+            {
+                if (wantsFloat ? Math.Abs(BitConverter.Int32BitsToSingle(v)) >= HalfStep : v != 0) return silent;
+            }
+        }
+
+        return Math.Min(SilentAfter, silent < frames ? silent : silentFrames + frames);
+    }
+
+    private void End() => Volatile.Write(ref leaving, null);
+
+    private bool leavingFloat;
+    private const int JoinShare = 100;   // a hundredth of a second
+    private const float HalfStep = 0.5f / 32768;
+    private const int SilentAfter = 64;   // a tone goes through 0 for a frame or two: that is not silence
+
+    private sealed record Next(FuseChainVoice Branch, long At, bool Float, int Fade, bool Whole, int[]? Join);
 }

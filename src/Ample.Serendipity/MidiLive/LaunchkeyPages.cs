@@ -79,7 +79,8 @@ public static class LaunchkeyPages
     public static IReadOnlyList<LaunchkeyParameter> PageOf(string type, IReadOnlyList<LaunchkeyParameter> parameters)
     {
         ArgumentNullException.ThrowIfNull(parameters);
-        string[] first = Order.GetValueOrDefault(type) ?? [];
+        string[] names = [.. parameters.Select(NameOf)];
+        string[] first = names.Any(n => n.Contains('.', StringComparison.Ordinal)) ? [.. LaunchkeySections.First(type, names)] : Order.GetValueOrDefault(type) ?? [];
         int Place(LaunchkeyParameter p) => Array.IndexOf(first, NameOf(p)) is var at and >= 0 ? at : first.Length;
         return [.. parameters.Where(p => !NeverOnAnEncoder(type, NameOf(p))).OrderBy(Place)];
     }

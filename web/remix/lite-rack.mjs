@@ -5,6 +5,7 @@ import { levelOf, parseGrid } from '../lib/drum-grid.mjs';
 import { collapsePattern, expandPattern, hasComment, isOpener, withoutComment } from '../lib/drum-pattern-block.mjs';
 import { NAMED, formatDrums, parseDrums, stepsOfBlock, stepsPerBeat, toggleSolo } from '../lib/stepseq-model.js';
 import { barBeats, compositionFact, setBarBeatsFromText } from '../lib/meter.mjs';
+import { braceBalance } from '../lib/sections.mjs';
 import { parseSong } from '../lib/pattern-model.mjs';
 import { spreadSong } from '../lib/one-line-block.mjs';
 
@@ -32,8 +33,7 @@ function blocksOf(lines, pattern) {
     if (!match) continue;
     let depth = 0, end = i;
     for (let j = i; j < lines.length; j++) {
-      const code = withoutComment(lines[j].text);
-      for (const c of code.replace(/"[^"]*"/g, '')) { if (c === '{') depth++; else if (c === '}') depth--; }
+      depth += braceBalance(withoutComment(lines[j].text));
       end = j;
       if (depth <= 0) break;
     }

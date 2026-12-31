@@ -21,6 +21,7 @@ internal static class DocsCommands
             HelpResult result = HelpGenerator.Build(root, CliApplication.Describe(), CliVersionInfo.Version);
             string target = parse.GetValue(outOption) ?? root.Combine(DefaultHelpFile.Split('/'));
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
+            // security-ok: the built help file
             File.WriteAllText(target, result.Html, new UTF8Encoding(false));
             output.WriteLine($"Wrote {target} ({result.Pages.Count} pages, {result.Html.Length / 1024} KB).");
             foreach (string problem in result.Problems)

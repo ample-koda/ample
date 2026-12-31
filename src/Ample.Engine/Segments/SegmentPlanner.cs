@@ -337,7 +337,8 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
 
     // the notes an instrument gets, or the clip whose levels are on a drums block (its hits are its own pattern)
     private byte[]? NotesBytes(BlockNode block) =>
-        block.Froms.SingleOrDefault(f => !f.Disabled && f.Input == StreamingInstruments.NotesInput(block.Type)) is { } from ? notes[from.Block] : null;
+        block.Froms.SingleOrDefault(f => !f.Disabled && f.Input == StreamingInstruments.NotesInput(block.Type)) is { } from
+            ? Ample.Audio.Engine.PlayedNotes.WithStops(block, Ample.Audio.Engine.PlayedNotes.Of(block, notes[from.Block]), doc) : null;
 
     // the files the block's sample set reads, looked at once per planner (a planner is made per song state; a file that changes later is a new planner)
     private string SampleFiles(BlockNode block) =>
@@ -517,7 +518,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
     // the notes of a clip, or the hits of a drum block that cut a group (worked out once from its pattern)
     private byte[]? CutBytes(FromLine feed)
     {
-        if (feed.Output == "notes") return notes.TryGetValue(feed.Block, out byte[]? clip) ? clip : null;
+        if (feed.Output == "notes") return notes.TryGetValue(feed.Block, out byte[]? clip) ? Ample.Audio.Engine.PlayedNotes.Cutting(feed.Input, clip, doc.Blocks) : null;
         return shared.Cuts.GetOrCompute(feed.Block + "." + feed.Output, () => doc.Blocks.FirstOrDefault(b => b.Name == feed.Block) is not { } drum ? null
             : StreamingInstruments.CutsOf(drum, spec.Templates[drum.Type], feed.Output, Timing(1, songBars) with { ClockStart = BuildEngine.ClockStartOf(doc, drum, Rate) },
                 BuiltBars(drum), BuildEngine.RenderSeed(doc, drum), ProjectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks)));

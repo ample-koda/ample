@@ -5,7 +5,7 @@ public sealed class ClipJoinTests
 {
     private const string Head = "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\n";
 
-    private static SongEditContext Context => new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec));
+    private static SongEditContext Context => new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec), () => new ParseOptions());
 
     private static SongEditResult Joined(string places, string more, params int[] starts) =>
         ClipJoin.Join(Head + $"synth s {places} {{\n  wave saw\n{more}}}\n", Context, "s", starts);

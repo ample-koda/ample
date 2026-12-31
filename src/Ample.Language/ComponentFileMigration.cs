@@ -53,7 +53,10 @@ public static class ComponentFileMigration
         }
 
         string body = string.Join('\n', written);
-        string migrated = Stamp(body, AmpleVersions.Current);
+        // from ample 4 a backslash in a text takes the next character: what the old reading left out is written out, as in a song
+        string kept = from < AmpleVersions.QuoteRuleFrom ? QuoteMigration.Rewrite(body) : body;
+        string migrated = Stamp(kept, AmpleVersions.Current);
+        if (from < AmpleVersions.QuoteRuleFrom) SameTexts(Stamp(body, from), migrated);
         if (from < AmpleVersions.Current) Verify(normal, migrated, spec, from);
         return new ComponentMigrationPlan(from, Math.Max(from, AmpleVersions.Current), migrated, Diff(lines, migrated.Split('\n')), sealedFile);
     }
@@ -251,9 +254,11 @@ public static class ComponentFileMigration
         string args = line[(open + 1)..close];
         foreach ((string name, (string was, string now)) in site.Replace)
         {
-            Match m = Regex.Match(args, @"(?<![\w-])" + Regex.Escape(name) + @"\s*=\s*" + Regex.Escape(was) + @"(?=\s*(,|$))", RegexOptions.None, TimeSpan.FromSeconds(1));
+            Match m = Regex.Match(args, @"(?<![\w-])" + Regex.Escape(name) + @"\s*=\s*(""?)" + Regex.Escape(was) + @"\1(?=\s*(,|$))", RegexOptions.None, TimeSpan.FromSeconds(1));
             if (!m.Success) throw new InvalidOperationException($"Not migrated: the value of {name} on line {number} is not written as a plain {was}; an upgrade step cannot rewrite it.");
-            args = args[..m.Index] + m.Value[..m.Value.IndexOf(was, StringComparison.Ordinal)] + now + args[(m.Index + m.Length)..];
+            // a word that became two (kit=909 is now "909 modern") is a string
+            bool quoted = m.Groups[1].Length > 0 || (now.Contains(' ', StringComparison.Ordinal) && !was.Contains(' ', StringComparison.Ordinal));
+            args = args[..m.Groups[1].Index] + (quoted ? "\"" + now + "\"" : now) + args[(m.Index + m.Length)..];
         }
 
         if (site.Add.Count > 0)
@@ -276,6 +281,7 @@ public static class ComponentFileMigration
         bool quoted = false;
         for (int i = open; i < line.Length; i++)
         {
+            if (Quotes.EscapeFrom4(line, ref i, quoted)) continue;
             char c = line[i];
             if (c == '"') quoted = !quoted;
             else if (quoted) continue;
@@ -302,6 +308,34 @@ public static class ComponentFileMigration
 
         return "ample " + version.ToString(CultureInfo.InvariantCulture) + "\n" + text;
     }
+
+    // the same lines read by the version before and after: every declaration must say the same: its ports, properties and process, its attributes and what its doc
+    // comments say (a Notes component makes no graph to compare)
+    private static void SameTexts(string old, string migrated)
+    {
+        if (!old.Contains('\\', StringComparison.Ordinal)) return;   // only a backslash is read another way
+        List<(string Where, string Text)> want = Texts(Read(old.Split('\n'))), got = Texts(Read(migrated.Split('\n')));
+        for (int i = 0; i < Math.Max(want.Count, got.Count); i++)
+        {
+            if (i < want.Count && i < got.Count && want[i] == got[i]) continue;
+            string was = i < want.Count ? want[i].Text : "nothing", now = i < got.Count ? got[i].Text : "nothing";
+            string where = (i < want.Count ? want[i] : got[i]).Where;
+            throw new InvalidOperationException($"Not migrated: {where} reads {now} instead of {was} after the migration; the file is left as it is.");
+        }
+    }
+
+    private static List<(string Where, string Text)> Texts(ComponentFile file) =>
+        [.. file.Definitions.SelectMany(d => d.Properties.Select(p => (d.Name, $"{p.Name}: {p.Type} = {p.Default}"))
+            .Concat(d.ProcessBody.Select(l => (d.Name, l.Trim())))
+            .Concat(d.Inputs.Concat(d.Outputs).Select(p => (d.Name, $"{p.Name}: {p.Type}{(p.Optional ? " optional" : string.Empty)} = {p.Fallback}")))
+            .Concat(d.Inputs.Concat(d.Outputs).Select(p => (p.Attributes, p.Doc)).Concat(d.Properties.Select(p => (p.Attributes, p.Doc))).Append((d.Attributes, d.Doc))
+                .Select(x => (d.Name, $"{string.Join(' ', x.Attributes.Select(a => a.Name + "(" + string.Join(", ", a.Args) + ")"))} {Said(x.Doc)}")))
+            .Concat(d.Requires.Select(r => (d.Name, r)))
+            .Append((d.Name, $"{d.Deprecation?.Message} {d.Deprecation?.Replacement}"))
+            .Prepend((d.Name, d.Id)))];
+
+    private static string Said(DocComment? doc) => doc is null ? string.Empty
+        : string.Join('\n', doc.Params.Select(p => p.ToString()).Concat(doc.Examples).Prepend(doc.Deprecated ?? string.Empty).Prepend(doc.Returns ?? string.Empty).Prepend(doc.Summary));
 
     // the check of the migration: every audio component of the migrated file builds the graph that the old file gave once the steps carried it
     private static void Verify(string old, string migrated, SpecData spec, int from)

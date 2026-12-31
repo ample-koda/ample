@@ -62,8 +62,9 @@ public static class TimeLength
     /// <param name="parsed">The song.</param>
     /// <param name="plan">What the chain plays.</param>
     /// <param name="deviceRate">The rate it plays at.</param>
+    /// <param name="last">The last block of the chain too: its take also ends there, for a sum that reads it.</param>
     /// <returns>The frames of each, by its block.</returns>
-    public static IReadOnlyDictionary<string, long> Echoes(SpecData spec, string projectRoot, AmpleDocument parsed, FusePlan plan, int deviceRate)
+    public static IReadOnlyDictionary<string, long> Echoes(SpecData spec, string projectRoot, AmpleDocument parsed, FusePlan plan, int deviceRate, bool last = false)
     {
         ArgumentNullException.ThrowIfNull(parsed);
         ArgumentNullException.ThrowIfNull(plan);
@@ -73,7 +74,7 @@ public static class TimeLength
         int Bars(string block) => parsed.Blocks.FirstOrDefault(b => b.Name == block) is { } n
             ? BuildEngine.RenderedBars(n, parsed, files ??= BuildFiles.Of(projectRoot, StudioSession.FindAmpleRoot()), spec) : 0;
         string below = plan.Source;
-        foreach (string live in plan.Live.SkipLast(1))
+        foreach (string live in plan.Live.SkipLast(last ? 0 : 1))
         {
             BlockNode node = parsed.Blocks.First(b => b.Name == live);
             if (EchoRing.Types.Contains(node.Type)) rings[live] = RingFrames(node, below, parsed, version, FusePlan.TimingOf(parsed, deviceRate), Bars);

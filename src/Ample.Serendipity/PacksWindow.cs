@@ -23,8 +23,11 @@ public sealed class PacksWindow : Window
     private readonly PackFetch fetch;
     private readonly Button install = new() { Content = "Install the General MIDI SoundFont", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 10, 0, 0) };
     private readonly Button stop = new() { Content = "Stop", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 10, 0, 0), Visibility = Visibility.Collapsed };
-    private readonly TextBlock progress = new() { Margin = new Thickness(12, 6, 12, 0), TextWrapping = TextWrapping.Wrap };
+    private readonly Controls.PathTextBlock progress = new() { Margin = new Thickness(12, 6, 12, 0), TextWrapping = TextWrapping.Wrap };
     private CancellationTokenSource? running;
+
+    /// <summary>The packs of this computer were looked at again: one came, or another folder was chosen.</summary>
+    internal event Action? PacksRead;
 
     /// <summary>Fetches one pack: its name, the AMPLE home, what is told of the progress, and the cancellation. Why it was not installed, or null.</summary>
     internal delegate Task<string?> PackFetch(string pack, string home, Action<int, string> progress, CancellationToken token);
@@ -80,6 +83,7 @@ public sealed class PacksWindow : Window
 
     internal void Refresh()
     {
+        PacksRead?.Invoke();
         list.Children.Clear();
         foreach (DoctorCheck c in PackReport.Here(projectRoot))
         {

@@ -115,6 +115,8 @@ public partial class MainWindow
     /// <summary>Applies the settings after a change in the settings window, and keeps them.</summary>
     internal void SettingsChanged()
     {
+        UserFolderText.Use(settings.UserFolder);
+        ShowUserFolder();
         ApplyTabIcons();
         ApplyAudioDevice();
         ApplyPlayerWave();

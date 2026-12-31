@@ -11,7 +11,7 @@ public sealed class TemplateEditsTests
         + "volume swell at 5 for 4 disabled {\n  gain auto(5:-8, 8.5:-3)\n  from beat.audio -> audio\n}\n\n"
         + "mixer mix {\n  from swell.audio -> audio1\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
 
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     [Fact]
     public void No_shared_case_leaves_an_error_that_the_song_did_not_have()

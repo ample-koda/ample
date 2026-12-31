@@ -209,6 +209,33 @@ public sealed class BlackBoxTests
         }
     }
 
+    // A kind is text to every reader: a record of a kind this AMPLE never heard of (one of a newer AMPLE, or a new one such as variants.back) is listed, checked,
+    // found as interrupted and resolved like any other. AMPLE 0.3.1 reads it the same way (its Journal and ReduxEntries take the kind as text).
+    [Fact]
+    public async Task A_record_of_a_kind_nobody_knows_is_listed_checked_found_and_resolved_as_any_other()
+    {
+        InMemoryFileSystem fs = new();
+        using Journal j = await Open(fs);
+        CommandBus bus = new(j, new CommandContext(fs, Root, new FakeClock(T0)), "user");
+        await bus.RunAsync("never.heard.of", "{\"block\":\"drums\"}", () => ValueTask.CompletedTask);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await bus.RunAsync("never.heard.of", "{}", () => throw new InvalidOperationException("boom")));
+        await j.AppendAsync("user", "never.heard.of", "start", "crashed", "{\"block\":\"bass\"}");
+
+        IReadOnlyList<JournalRecord> all = await j.ReadAllAsync();
+        Assert.Equal(["start", "ok", "start", "failed", "start"], all.Select(r => r.Phase));
+        Assert.All(all, r => Assert.Equal("never.heard.of", r.Kind));
+        VerifyReport report = await j.VerifyAsync();
+        Assert.Equal(5, report.Records);
+        Assert.Null(report.BadSeq);
+        Assert.Equal(5, (await JournalPeek.NewestAsync(fs, Root, "never.heard", 10)).Count);
+
+        InterruptedCommand interrupted = Assert.Single(await j.FindInterruptedAsync());
+        Assert.Equal("never.heard.of", interrupted.Start.Kind);
+        await bus.ResolveAsync(interrupted, "abandoned");
+        Assert.Empty(await j.FindInterruptedAsync());
+        Assert.Equal("resolved", (await j.ReadAllAsync())[^1].Phase);
+    }
+
     [Fact]
     public async Task The_bus_journals_before_applying_keeps_the_pre_image_and_records_failures()
     {

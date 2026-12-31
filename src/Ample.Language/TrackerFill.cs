@@ -483,6 +483,7 @@ public static partial class TrackerFill
         {
             NotePipeline.Context context = song?.Invoke() ?? new NotePipeline.Context();
             string text = fill.Expression.Trim();
+            // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
             bool quoted = text.Length > 1 && text[0] == '"' && text.IndexOf('"', 1) == text.Length - 1;
             if (quoted)
             {

@@ -107,6 +107,7 @@
       "name": "ring-out",
       "type": "text",
       "default": "on",
+      "unwritten": true,
       "kind": "choice",
       "options": [
         "on",

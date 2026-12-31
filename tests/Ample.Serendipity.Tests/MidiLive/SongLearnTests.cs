@@ -82,6 +82,7 @@ public sealed class SongLearnTests
         Assert.Equal(("voice.kick.cutoff", "8000Hz..20000Hz"), (end.Name, end.Value));
         Assert.Equal("4000 ms", Find(doc, "kit", "voice.kick.decay")!.At(1).Value);
         Assert.Equal("0 %", Find(doc, "kit", "voice.kick.tone")!.At(0).Value);
+        Assert.Equal(("voice.kick.gain", "24 dB"), (Find(doc, "kit", "voice.kick.gain")!.At(1).Name, Find(doc, "kit", "voice.kick.gain")!.At(1).Value));
         Assert.Null(Find(doc, "kit", "voice.snare.decay"));
     }
 
@@ -147,7 +148,7 @@ public sealed class SongLearnTests
         {
             string name = Path.GetRelativePath(root, file).Replace('\\', '/');
             if (name.StartsWith("obj/", StringComparison.Ordinal) || name.StartsWith("bin/", StringComparison.Ordinal)) continue;
-            int count = made.Matches(File.ReadAllText(file)).Count;
+            int count = made.Count(File.ReadAllText(file));
             if (count > 0) found[name] = count;
         }
 

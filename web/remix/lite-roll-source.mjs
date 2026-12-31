@@ -6,11 +6,14 @@ import { barBeats, compositionFact, setBarBeatsFromText } from '../lib/meter.mjs
 import { SongPlaces } from '../lib/song-places.mjs';
 import { readSongTimeline } from '../lib/song-timeline.mjs';
 import { collapse, rewrite } from '../lib/note-lines.mjs';
+import { OVER_BAR_FROM, tiedOverBars } from '../lib/over-bar-notes.mjs';
+import { BarTicks } from '../lib/bar-ticks.mjs';
+import { songVersionOf } from '../lib/statements.mjs';
 import { spreadSong } from '../lib/one-line-block.mjs';
 
 const HEADER = /^(\s*)midi-clip\s+("[^"]*"|\S+)(?:\s+(?:stable|pinned|live)(?:@\S+)?)?(?:\s+at\s+(\d+)\s+for\s+(\d+))?\s*\{\s*$/;   // the class word is the pre-release form
 const NOTES = /^(\s*)notes(\s+)(.*)$/;
-const BARS = /^\s*bars\s+(\d+)\s*$/;
+const BARS = /^\s*bars\s+(\d+)\s*$/, TICKS = /^\s*ppq\s+"?(\d+)/, MICRO = 1_000_000;
 
 /**
  * The midi-clip blocks of a song text.
@@ -31,7 +34,7 @@ export function findClips(text) {
   const starts = [];
   let offset = 0;
   for (const line of lines) { starts.push(offset); offset += line.length + 1; }
-  const clips = [];
+  const clips = [], ticks = new Map();
   for (let i = 0; i < lines.length; i++) {
     const header = HEADER.exec(lines[i].replace(/\r$/, ''));
     if (!header) continue;
@@ -45,6 +48,8 @@ export function findClips(text) {
       if (/^\s*\}\s*$/.test(body)) { depth--; continue; }
       const bars = BARS.exec(body);
       if (bars) clip.bars = Number(bars[1]);
+      const own = depth === 1 && TICKS.exec(body);
+      if (own) ticks.set(clip, Number(own[1]));
       const notes = NOTES.exec(body);
       if (notes && depth === 1) {
         clip.hasNotes = true;
@@ -72,6 +77,13 @@ export function findClips(text) {
   if (song?.entries.length) {   // later tempos or meters: the bars and the seconds of a clip are those of the place where it starts
     const project = { ...song.project, timeline: song.entries }, places = new SongPlaces(project);
     for (const clip of clips) Object.assign(clip, { clipBars: ClipBars.of(project, clip.at), places: places.from(clip.at) });
+  }
+  if (songVersionOf(lines) >= OVER_BAR_FROM) {   // a note over its bar: the roll shows and writes it as tied pieces
+    for (const clip of clips) {
+      if (!clip.rollable || (ticks.get(clip) ?? MICRO) !== MICRO) continue;
+      const time = clip.clipBars ? new BarTicks(clip.clipBars, MICRO) : BarTicks.ofBeats(barBeats(), MICRO);
+      clip.value = tiedOverBars(clip.value, MICRO, time) ?? clip.value;
+    }
   }
   return clips;
 }

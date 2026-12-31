@@ -78,4 +78,24 @@ public sealed class PluginLiveParamTests
         Assert.Equal(("k", 299.0, 0), Params(fake.Calls.First(c => Params(c.Events).Count > 0).Events)[^1]);
         Assert.False(twin.Failed);
     }
+
+    // Pins: reading the place of a state and writing the later one were two steps, so of two states at once the older place could stay
+    [Fact]
+    public void Of_two_states_at_once_the_later_place_stays()
+    {
+        for (int round = 0; round < 20_000; round++)
+        {
+            PluginParamChanges changes = new();
+            changes.Write("k", 1, 5);
+            using Barrier start = new(2);
+            Parallel.Invoke(() => Drop(9), () => Drop(2));
+            Assert.False(changes.TryRead(out _, out _), $"round {round}: a value of before the later state came out");
+
+            void Drop(long place)
+            {
+                start.SignalAndWait();
+                changes.DropBefore(place);
+            }
+        }
+    }
 }

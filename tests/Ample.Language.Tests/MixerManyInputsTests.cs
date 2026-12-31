@@ -3,7 +3,7 @@ namespace Ample.Language.Tests;
 /// <summary>A mixer or bus takes up to 512 inputs: the names audio17 to audio512, gain17 and pan17 and up, the wider template, and the edits that grow a mixer.</summary>
 public sealed class MixerManyInputsTests
 {
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Corpus.Spec, new ParseOptions { RequireProjectLine = false });
 

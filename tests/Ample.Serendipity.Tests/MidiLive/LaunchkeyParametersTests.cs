@@ -182,7 +182,7 @@ public sealed class LaunchkeyParametersTests
         Assert.All(sends, s => Assert.Equal((0, "Off"), (s.Knob.Norm, s.Knob.Text)));
         LaunchkeyWrite half = sends[1].At(0.5);
         Assert.Equal(("mix", "reverb", -30, 1, "-30 dB"), (half.Block, half.Name, half.SendDb, half.Lane, half.Text));
-        SongEditResult made = SendEdits.Level(Song, new SongEditContext(Spec, Parse), half.Block, half.Lane, half.Name, half.SendDb!.Value);
+        SongEditResult made = SendEdits.Level(Song, new SongEditContext(Spec, Parse, () => new ParseOptions()), half.Block, half.Lane, half.Name, half.SendDb!.Value);
         Assert.Null(made.Error);
         IReadOnlyList<LaunchkeyParameter> after = LaunchkeyParameters.Sends(Parse(made.Text!), Spec);
         Assert.Equal((0.5, "-30 dB"), (after.Single(s => s.Knob.Name == "b reverb").Knob.Norm, after.Single(s => s.Knob.Name == "b reverb").Knob.Text));
@@ -205,6 +205,62 @@ public sealed class LaunchkeyParametersTests
     [InlineData(7, 3, 3)]
     public void The_first_turn_loops_the_bar_of_the_playhead(double beats, double beatsPerBar, int bar) =>
         Assert.Equal(new LoopRange(bar, bar), LaunchkeyStudio.FirstLoop(beats, beatsPerBar));
+
+    private const string Sectioned = """
+        composition "t" { ample 4  tempo 100  master-seed 5 }
+
+        midi-clip c at 1 for 2 {
+          notes "1:0:1:60:100"
+        }
+
+        synth lead {
+          osc 1 { wave saw }
+          filter 1 { type lowpass  cutoff 400 Hz }
+          amp { attack 220 ms }
+          from c.notes -> notes
+        }
+
+        delay echo {
+          loop { high-cut 4000 Hz }
+          from lead.audio -> audio
+        }
+        """;
+
+    // Pins: the encoders listed the flat options of a block with sections, at values the block does not play
+    [Fact]
+    public void A_synth_with_sections_has_the_options_of_its_sections_at_the_values_it_plays()
+    {
+        LaunchkeyParameter[] page = [.. LaunchkeyPages.PageOf("synth", LaunchkeyParameters.OfBlock(Parse(Sectioned), Spec, "lead"))];
+        Assert.Equal(
+            ["filter1.cutoff", "filter1.resonance", "amp.attack", "amp.decay", "amp.sustain", "amp.release", "osc1.fine", "gain"], page.Take(8).Select(LaunchkeyPages.NameOf));
+        Assert.Equal(("400 Hz", "220 ms", "200 ms", "100%"), (page[0].Knob.Text, page[2].Knob.Text, page[3].Knob.Text, page[4].Knob.Text));
+        Assert.DoesNotContain(page.Select(LaunchkeyPages.NameOf), n => SynthVersions.OneParameters.Contains(n));
+        string[] echo = [.. LaunchkeyParameters.OfBlock(Parse(Sectioned), Spec, "echo").Select(LaunchkeyPages.NameOf)];
+        Assert.Contains("mix", echo);   // a delay with sections reads it
+        Assert.Contains("loop.high-cut", echo);
+    }
+
+    [Fact]
+    public void A_synth_without_an_envelope_section_has_its_envelope_on_the_encoders()
+    {
+        AmpleDocument doc = Parse(Sectioned.ReplaceLineEndings("\n").Replace("  amp { attack 220 ms }\n", string.Empty, StringComparison.Ordinal));
+        LaunchkeyParameter attack = LaunchkeyParameters.OfBlock(doc, Spec, "lead").Single(p => LaunchkeyPages.NameOf(p) == "amp.attack");
+        Assert.Equal("2 ms", attack.Knob.Text);
+        EditResult written = Edits.SetParameter(doc, "lead", "amp.attack", attack.At(0.9).Value, Spec);
+        Assert.True(written.Ok);
+    }
+
+    [Theory]
+    [InlineData("lead", "cutoff", "filter1.cutoff")]
+    [InlineData("lead", "attack", "amp.attack")]
+    [InlineData("lead", "detune", null)]   // no unison: the fine tune of an oscillator is something else
+    [InlineData("lead", "gain", "gain")]
+    [InlineData("echo", "mix", "mix")]
+    public void A_mapping_to_a_flat_option_goes_to_the_one_in_its_section(string block, string name, string? home)
+    {
+        BlockNode node = Parse(Sectioned).Blocks.Single(b => b.Name == block);
+        Assert.Equal(home, LaunchkeySections.HomeOf(node, Spec.Templates[node.Type], name));
+    }
 
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false });
 }

@@ -99,6 +99,9 @@ public sealed partial class TimelineView : FrameworkElement
     private double? rulerPress;        // where a press on the ruler started (x), until it is a click or a loop drag
     private int selectedPart = -1;
     private Drag? dragging;
+    private long heldRevision;         // the text at the press of the drag (TextRevision)
+    private AmpleDocument? shownSong;   // the song the lanes were made from
+    private (string Block, int At)? gap;   // where the chosen clip was that was deleted: none is chosen, the arrows begin there
 
     /// <summary>Initializes a new instance of the <see cref="TimelineView"/> class.</summary>
     public TimelineView()
@@ -114,8 +117,11 @@ public sealed partial class TimelineView : FrameworkElement
     /// <summary>Delete was pressed on a selected clip: the block and the index of its part (the song removes it as one edit).</summary>
     public event Action<string, int>? PartRemoveRequested;
 
-    /// <summary>A part was moved or resized: block, part index, new start bar (1-based) and new length in bars. Raised once, when a drag ends.</summary>
-    public event Action<string, int, int, int>? PartChanged;
+    /// <summary>
+    /// A part was moved or resized: block, part index, new start bar (1-based), new length in bars and whether it was moved (else an edge was dragged).
+    /// Raised once, when a drag ends.
+    /// </summary>
+    public event Action<string, int, int, int, bool>? PartChanged;
 
     /// <summary>The ruler was clicked: play from this bar (1-based, with a fraction).</summary>
     public event Action<double>? SeekRequested;
@@ -133,6 +139,18 @@ public sealed partial class TimelineView : FrameworkElement
         loop = range;
         InvalidateVisual();
     }
+
+    /// <summary>Raised with a line for the person, for the status line of the window.</summary>
+    public event Action<string>? Said;
+
+    /// <summary>Gets or sets what counts the changes of the text: it tells whether the song is still that of the press of a drag.</summary>
+    internal Func<long> TextRevision { get; set; } = () => 0;
+
+    /// <summary>Gets or sets what shows the song as its text is now: the view gets a change a moment later.</summary>
+    internal Action? ReadNow { get; set; }
+
+    /// <summary>Gets or sets the song as its text is now; a key counts from it, see <see cref="ReadBeforeKey"/>.</summary>
+    internal Func<AmpleDocument?>? SongNow { get; set; }
 
     /// <summary>A clip was double-clicked: the block's name.</summary>
     public event Action<string>? BlockOpened;
@@ -158,6 +176,7 @@ public sealed partial class TimelineView : FrameworkElement
     /// <param name="controlBlocks">The blocks that make a control (they get a lane with their curve), or null for none.</param>
     public void Show(AmpleDocument doc, IReadOnlyList<string>? controlBlocks = null)
     {
+        shownSong = doc;
         lanes = [.. doc.Blocks.Where(b => b.Parts.Count > 0).Select(b => new Lane(b.Name, b.Type, [.. b.Parts], TakeStart(doc, b), ClipPlaces.Flows(b)))];
         controls = [.. (controlBlocks ?? []).Where(c => lanes.All(l => l.Name != c))];
         slice = MasterSlice.Read(doc);
@@ -170,7 +189,15 @@ public sealed partial class TimelineView : FrameworkElement
             clipShapes.Clear();   // the same clip can lie on other times now
         }
 
-        if (dragging is { } d && (d.Lane >= lanes.Count || lanes[d.Lane].Name != d.Block || d.Part >= lanes[d.Lane].Parts.Count)) dragging = null;
+        // a clip is held by its lane and its number, which can be another clip in this song
+        if (dragging is { } d && (d.Lane >= lanes.Count || lanes[d.Lane].Name != d.Block || d.Part >= lanes[d.Lane].Parts.Count
+            || lanes[d.Lane].Parts[d.Part].At != d.OrigAt || lanes[d.Lane].Parts[d.Part].Length != d.OrigLength))
+        {
+            dragging = null;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            Said?.Invoke(PlaylistView.SongChanged);
+        }
+
         if (SelectedBlock is { } block)
         {
             if (lanes.Find(l => l.Name == block) is { } lane)
@@ -368,6 +395,7 @@ public sealed partial class TimelineView : FrameworkElement
         if (SelectedBlock == block) return;
         SelectedBlock = block is not null && lanes.Any(l => l.Name == block) ? block : null;
         selectedPart = -1;
+        gap = null;
         InvalidateVisual();
     }
 
@@ -733,10 +761,49 @@ public sealed partial class TimelineView : FrameworkElement
         }
 
         Select(chosen.Name, hit.Part);
-        Part part = chosen.Parts[hit.Part];
-        dragging = new Drag(hit.Lane, hit.Part, chosen.Name, hit.Mode, BarAt(at.X), part.At, part.Length, part.At, part.Length);
+        HoldClip(at);
         CaptureMouse();
         InvalidateVisual();
+    }
+
+    // the clip under the mouse is held from here on
+    internal void HoldClip(Point at)
+    {
+        if (ClipAt(at) is not { } hit) return;
+        Part part = lanes[hit.Lane].Parts[hit.Part];
+        heldRevision = TextRevision();
+        dragging = new Drag(hit.Lane, hit.Part, lanes[hit.Lane].Name, hit.Mode, BarAt(at.X), part.At, part.Length, part.At, part.Length);
+    }
+
+    internal void DragClip(Point at)
+    {
+        if (dragging is not { } d) return;
+        int delta = (int)Math.Round(BarAt(at.X) - d.GrabBar);
+        (int nextAt, int nextLength) = d.Mode switch
+        {
+            DragMode.Move => ArrangementKeys.Moved(d.OrigAt, d.OrigLength, delta),
+            DragMode.Start => StartDrag(d, delta),
+            _ => ArrangementKeys.Resized(d.OrigAt, d.OrigLength, delta),
+        };
+        (nextAt, nextLength) = InRoom(lanes[d.Lane].Parts, d.Part, (d.OrigAt, d.OrigLength), (nextAt, nextLength), lanes[d.Lane].Flows);
+        if (nextAt == d.At && nextLength == d.Length) return;
+        dragging = d with { At = nextAt, Length = nextLength };
+        InvalidateVisual();
+    }
+
+    internal void DropClip()
+    {
+        if (dragging is not null && TextRevision() != heldRevision) ReadNow?.Invoke();   // ends the drag when the clip is another one now
+        Drag? done = dragging;
+        dragging = null;   // cleared before the capture is released, so OnLostMouseCapture does not see a drag
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        InvalidateVisual();
+        if (done is not { } d || (d.At == d.OrigAt && d.Length == d.OrigLength)) return;
+        long before = TextRevision();
+        Lane lane = lanes[d.Lane];
+        PartChanged?.Invoke(d.Block, d.Part, d.At, d.Length, d.Mode == DragMode.Move);
+        // the clip stands where it was put until the song is read again, so a next drag that begins before that holds the right place
+        if (TextRevision() != before) lane.Parts[d.Part] = lane.Parts[d.Part] with { At = d.At, Length = d.Length };
     }
 
     /// <inheritdoc/>
@@ -793,22 +860,9 @@ public sealed partial class TimelineView : FrameworkElement
             return;
         }
 
-        if (dragging is { } d)
+        if (dragging is not null)
         {
-            int delta = (int)Math.Round(BarAt(at.X) - d.GrabBar);
-            (int nextAt, int nextLength) = d.Mode switch
-            {
-                DragMode.Move => ArrangementKeys.Moved(d.OrigAt, d.OrigLength, delta),
-                DragMode.Start => StartDrag(d, delta),
-                _ => ArrangementKeys.Resized(d.OrigAt, d.OrigLength, delta),
-            };
-            (nextAt, nextLength) = InRoom(lanes[d.Lane].Parts, d.Part, (d.OrigAt, d.OrigLength), (nextAt, nextLength), lanes[d.Lane].Flows);
-            if (nextAt != d.At || nextLength != d.Length)
-            {
-                dragging = d with { At = nextAt, Length = nextLength };
-                InvalidateVisual();
-            }
-
+            DragClip(at);
             return;
         }
 
@@ -871,11 +925,7 @@ public sealed partial class TimelineView : FrameworkElement
             return;
         }
 
-        Drag? done = dragging;
-        dragging = null;   // cleared before the capture is released, so OnLostMouseCapture does not see a drag
-        if (IsMouseCaptured) ReleaseMouseCapture();
-        if (done is { } d && (d.At != d.OrigAt || d.Length != d.OrigLength)) PartChanged?.Invoke(d.Block, d.Part, d.At, d.Length);
-        InvalidateVisual();
+        DropClip();
     }
 
     /// <inheritdoc/>
@@ -906,6 +956,36 @@ public sealed partial class TimelineView : FrameworkElement
         InvalidateVisual();
     }
 
+    // A key counts from the song as its text is now. The view gets the song after the check, so a second key soon after the first would ask for the same goal again.
+    private void ReadBeforeKey()
+    {
+        if (SongNow?.Invoke() is { } now && !ReferenceEquals(now, shownSong)) ReadNow?.Invoke();
+    }
+
+    internal void DeleteChosen()
+    {
+        ReadBeforeKey();
+        if (SelectedBlock is { } block && selectedPart >= 0) RemovePart(block, selectedPart);
+    }
+
+    // the chosen clip that goes is let go, so a second Delete does nothing
+    private void RemovePart(string block, int part)
+    {
+        int? at = lanes.Find(l => l.Name == block) is { } lane && part < lane.Parts.Count ? lane.Parts[part].At : null;
+        long before = TextRevision();
+        PartRemoveRequested?.Invoke(block, part);
+        if (TextRevision() == before || SelectedBlock != block || selectedPart < part) return;
+        if (selectedPart > part)
+        {
+            selectedPart--;
+            return;
+        }
+
+        Select(block, -1);
+        gap = at is { } was ? (block, was) : null;
+        InvalidateVisual();
+    }
+
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -929,7 +1009,7 @@ public sealed partial class TimelineView : FrameworkElement
         else if (e.Key is Key.Delete or Key.Back)
         {
             // the selected clip is removed (one edit, through the song; the last clip of a block is refused there); handled so a window-wide Delete does not remove the block
-            if (SelectedBlock is { } block && selectedPart >= 0) PartRemoveRequested?.Invoke(block, selectedPart);
+            DeleteChosen();
             e.Handled = true;
         }
         else if (e.Key == Key.Enter && SelectedBlock is { } opened)
@@ -978,6 +1058,7 @@ public sealed partial class TimelineView : FrameworkElement
     private void Select(string? block, int part)
     {
         selectedPart = part;
+        gap = null;
         System.Windows.Automation.AutomationProperties.SetItemStatus(this,
             block is null ? string.Empty : part >= 0 ? $"clip {block} {part + 1}" : "block " + block);   // what UI Automation reads as the state
         if (SelectedBlock == block) return;
@@ -1009,8 +1090,9 @@ public sealed partial class TimelineView : FrameworkElement
 
     // keyboard: Tab and Shift+Tab go through the clips lane by lane (past the last one the focus leaves), Left and Right go to the clip before or after in the lane,
     // Up and Down to the nearest clip of the lane above or below
-    private bool KeyboardSelect(Key key, ModifierKeys mods)
+    internal bool KeyboardSelect(Key key, ModifierKeys mods)
     {
+        ReadBeforeKey();
         List<((int Lane, int Part) Item, Rect Box)> boxes = [.. ClipBoxes()];
         if (boxes.Count == 0) return false;
         int lane = SelectedBlock is null ? -1 : lanes.FindIndex(l => l.Name == SelectedBlock);
@@ -1026,6 +1108,12 @@ public sealed partial class TimelineView : FrameworkElement
         if (mods != ModifierKeys.None || key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return false;
         if (current is not { } now)
         {
+            if (gap is { } left && left.Block == SelectedBlock && lane >= 0)
+            {
+                ChooseFrom(key, boxes, lane, left.At);
+                return true;
+            }
+
             ChooseClip(boxes.OrderBy(b => b.Item.Lane).ThenBy(b => b.Box.X).First().Item);
             return true;
         }
@@ -1037,6 +1125,20 @@ public sealed partial class TimelineView : FrameworkElement
         return true;
     }
 
+    // the arrows after a Delete: in the lane the clip behind that place or before it, up and down the nearest of another lane
+    private void ChooseFrom(Key key, List<((int Lane, int Part) Item, Rect Box)> boxes, int lane, int at)
+    {
+        if (key is Key.Left or Key.Right)
+        {
+            List<((int Lane, int Part) Item, Rect Box)> side = [.. boxes.Where(b => b.Item.Lane == lane && (key == Key.Right ? b.Box.X >= at : b.Box.X < at)).OrderBy(b => b.Box.X)];
+            if (side.Count > 0) ChooseClip(side[key == Key.Right ? 0 : side.Count - 1].Item);
+            return;
+        }
+
+        NavDirection direction = key == Key.Up ? NavDirection.Up : NavDirection.Down;
+        if (KeyboardNav.Nearest(boxes.Select(b => (((int Lane, int Part)?)b.Item, b.Box)), new Rect(at, lane * 10, 0.5, 1), direction) is { } target) ChooseClip(target);
+    }
+
     /// <summary>Chooses the block of the lane whose name was pressed; the lane of a control too.</summary>
     /// <param name="y">Where it was pressed.</param>
     internal void PressHeader(double y)
@@ -1046,7 +1148,7 @@ public sealed partial class TimelineView : FrameworkElement
         InvalidateVisual();
     }
 
-    private void ChooseClip((int Lane, int Part)? clip)
+    internal void ChooseClip((int Lane, int Part)? clip)
     {
         if (clip is not { } c)
         {

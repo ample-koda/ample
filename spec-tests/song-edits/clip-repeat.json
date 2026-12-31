@@ -1687,7 +1687,6 @@
      "}",
      "midi-clip bassClip-own at 15 for 4 {",
      "  melody \"a2:4 f2:4 c3:4 g2:4\"",
-     "",
      "}",
      "",
      "synth bass at 1 for 4 {",
@@ -1785,6 +1784,216 @@
    ],
    "result": {
     "error": "This is the only clip of the line, so nothing else changes with it."
+   }
+  },
+  {
+   "name": "notes read twice go past bars of another meter from ample 4 on",
+   "op": {
+    "type": "clip.repeat",
+    "block": "lead",
+    "at": 25,
+    "bars": 8,
+    "shared": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  meter 3/4 at 17  meter 4/4 at 21  master-seed 1 }",
+    "",
+    "let up = 5",
+    "",
+    "midi-clip theme {",
+    "  chords Am F C G",
+    "  bars 8",
+    "}",
+    "",
+    "midi-clip riff {",
+    "  notes theme.notes |> transpose(up)",
+    "  bars 8",
+    "}",
+    "",
+    "synth lead at 1 for 8 {",
+    "  from riff.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  from lead.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  meter 3/4 at 17  meter 4/4 at 21  master-seed 1 }",
+     "",
+     "let up = 5",
+     "",
+     "midi-clip theme {",
+     "  chords Am F C G",
+     "  bars 8",
+     "}",
+     "",
+     "midi-clip riff {",
+     "  notes theme.notes |> transpose(up)",
+     "  bars 8",
+     "}",
+     "",
+     "synth lead at 1 for 8, 25 for 8 {",
+     "  from riff-again.notes -> notes",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  from lead.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "",
+     "midi-clip riff-again {",
+     "  notes riff.notes |> remove(bars(25..=32)) |> merge(riff.notes |> bars(1..=8) |> shift(24bars))",
+     "  bars 32",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "lead"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "notes read twice with the old steps do not go past bars of another meter",
+   "op": {
+    "type": "clip.repeat",
+    "block": "lead",
+    "at": 25,
+    "bars": 8,
+    "shared": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  meter 3/4 at 17  meter 4/4 at 21  master-seed 1 }",
+    "",
+    "let up = 5",
+    "",
+    "midi-clip theme {",
+    "  chords Am F C G",
+    "  bars 8",
+    "}",
+    "",
+    "midi-clip riff {",
+    "  notes theme.notes |> transpose(up)",
+    "  note-steps ample-legacy-v0.3.2",
+    "  bars 8",
+    "}",
+    "",
+    "synth lead at 1 for 8 {",
+    "  from riff.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  from lead.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The bars there are not as long as the bars of riff that are played again (another meter), so it would not sound the same."
+   }
+  },
+  {
+   "name": "notes read twice do not go onto bars of another meter",
+   "op": {
+    "type": "clip.repeat",
+    "block": "lead",
+    "at": 17,
+    "bars": 8,
+    "shared": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  meter 3/4 at 17  meter 4/4 at 21  master-seed 1 }",
+    "",
+    "let up = 5",
+    "",
+    "midi-clip theme {",
+    "  chords Am F C G",
+    "  bars 8",
+    "}",
+    "",
+    "midi-clip riff {",
+    "  notes theme.notes |> transpose(up)",
+    "  bars 8",
+    "}",
+    "",
+    "synth lead at 1 for 8 {",
+    "  from riff.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  from lead.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The bars there are not as long as the bars of riff that are played again (another meter), so it would not sound the same."
+   }
+  },
+  {
+   "name": "nor with the old steps",
+   "op": {
+    "type": "clip.repeat",
+    "block": "lead",
+    "at": 17,
+    "bars": 8,
+    "shared": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  meter 3/4 at 17  meter 4/4 at 21  master-seed 1 }",
+    "",
+    "let up = 5",
+    "",
+    "midi-clip theme {",
+    "  chords Am F C G",
+    "  bars 8",
+    "}",
+    "",
+    "midi-clip riff {",
+    "  notes theme.notes |> transpose(up)",
+    "  note-steps ample-legacy-v0.3.2",
+    "  bars 8",
+    "}",
+    "",
+    "synth lead at 1 for 8 {",
+    "  from riff.notes -> notes",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  from lead.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The bars there are not as long as the bars of riff that are played again (another meter), so it would not sound the same."
    }
   }
  ]

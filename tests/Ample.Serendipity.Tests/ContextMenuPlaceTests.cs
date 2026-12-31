@@ -45,7 +45,7 @@ public sealed class ContextMenuPlaceTests
     private static (Rect Menu, Rect Line, int CaretLine, bool Scrolls) Open(double windowTop, double windowHeight, Func<CodeEditor, int> lineOf, double fontSize = 12)
     {
         Rect area = SystemParameters.WorkArea;
-        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec)) };
+        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions()) };
         Window win = new() { Width = 700, Height = windowHeight, Left = area.Left + 20, Top = windowTop, Content = editor, WindowStartupLocation = WindowStartupLocation.Manual };
         win.Show();
         editor.Text = Song;

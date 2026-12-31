@@ -82,7 +82,9 @@ internal static class TakesApi
             return Results.File(mp3, "audio/mpeg", take.Take.TakeId + ".mp3");
         }
 
-        throw new AmpleException("AMP5285", "Download format must be wav or mp3.");
+        throw new AmpleException("AMP5285", format.Length == 0
+            ? "Say the download format: add ?format=wav or ?format=mp3."
+            : $"There is no download format '{format}': use ?format=wav or ?format=mp3.");
     }
 
     /// <summary>Writes the audio of a take to a file in the project, or returns it as a download. (POST /api/takes/{id}/export)</summary>

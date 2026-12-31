@@ -1,0 +1,28 @@
+{
+ "$comment": "A note that ends after its bar, for both languages: `notes` as written, `tied` the pieces it is read as (null: not a note, so an error). `meter` holds the bar a length starts at and its quarter notes.",
+ "rows": [
+  {"id": "two beats from beat 3 of 4/4", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:2:60:100", "tied": "1:3:1:60:100;tie=0 2:0:1:60:100;tie=0"},
+  {"id": "ends on the bar line: nothing to do", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:1:60:100 2:0:4:62:90", "tied": "1:3:1:60:100 2:0:4:62:90"},
+  {"id": "over two bar lines", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:2:8:60:100", "tied": "1:2:2:60:100;tie=0 2:0:4:60:100;tie=0 3:0:2:60:100;tie=0"},
+  {"id": "3/4", "meter": [[1, 3]], "ppq": 1000000, "notes": "1:2:2:60:100", "tied": "1:2:1:60:100;tie=0 2:0:1:60:100;tie=0"},
+  {"id": "7/8", "meter": [[1, 3.5]], "ppq": 1000000, "notes": "1:3:1:60:100", "tied": "1:3:0.5:60:100;tie=0 2:0:0.5:60:100;tie=0"},
+  {"id": "over a change of meter from 4/4 to 3/4", "meter": [[1, 4], [2, 3]], "ppq": 1000000, "notes": "1:3:5:60:100", "tied": "1:3:1:60:100;tie=0 2:0:3:60:100;tie=0 3:0:1:60:100;tie=0"},
+  {"id": "decimals", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3.75:0.500001:60:100", "tied": "1:3.75:0.25:60:100;tie=0 2:0:0.250001:60:100;tie=0"},
+  {"id": "a tie number that is taken is not used again", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:0:4:50:90;tie=0 2:0:1:50:90;tie=0 1:3:2:60:100 1:3:2:64:100", "tied": "1:0:4:50:90;tie=0 2:0:1:50:90;tie=0 1:3:1:60:100;tie=1 2:0:1:60:100;tie=1 1:3:1:64:100;tie=2 2:0:1:64:100;tie=2"},
+  {"id": "its own tie stays", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:2:60:100;tie=7", "tied": "1:3:1:60:100;tie=7 2:0:1:60:100;tie=7"},
+  {"id": "the ninth field stays", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:2:60:100:2:0:5:7", "tied": "1:3:1:60:100:2:0:5:7 2:0:1:60:100:2:0:5:7"},
+  {"id": "channel, bank and program", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:2:60:100:2:0:5", "tied": "1:3:1:60:100:2:0:5;tie=0 2:0:1:60:100:2:0:5;tie=0"},
+  {"id": "marks go with every piece", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:2:60:100;pan=-20;bend=200;xcurve=auto(0:0,2:100)", "tied": "1:3:1:60:100;pan=-20;bend=200;xcurve=auto(0:0,2:100);tie=0 2:0:1:60:100;pan=-20;bend=200;xcurve=auto(0:0,2:100);tie=0"},
+  {"id": "quotes stay", "meter": [[1, 4]], "ppq": 1000000, "notes": "\"1:3:2:60:100\"", "tied": "\"1:3:1:60:100;tie=0 2:0:1:60:100;tie=0\""},
+  {"id": "ticks", "meter": [[1, 4]], "ppq": 480, "notes": "1:1440:960:60:100", "tied": "1:1440:480:60:100;tie=0 2:0:480:60:100;tie=0"},
+  {"id": "ticks in 7/8", "meter": [[1, 3.5]], "ppq": 480, "notes": "1:1440:480:60:100", "tied": "1:1440:240:60:100;tie=0 2:0:240:60:100;tie=0"},
+  {"id": "a start outside its bar", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:4:1:60:100", "tied": null},
+  {"id": "a start outside a bar of 3/4", "meter": [[1, 3]], "ppq": 1000000, "notes": "1:3:1:60:100", "tied": null},
+  {"id": "a pitch that is no pitch", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:2:128:100", "tied": null},
+  {"id": "a length of nothing", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:0:60:100", "tied": null},
+  {"id": "a length that is no number of beats", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:02:60:100", "tied": null},
+  {"id": "more pieces than a clip can hold", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:0:4000000:60:100", "tied": null},
+  {"id": "a number that is too long", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:99999999999999999999:60:100", "tied": null},
+  {"id": "one good and one bad entry", "meter": [[1, 4]], "ppq": 1000000, "notes": "1:3:2:60:100 1:9:1:60:100", "tied": null}
+ ]
+}

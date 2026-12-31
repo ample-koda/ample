@@ -1,5 +1,5 @@
-using Ample.Audio.Engine;
 using System.IO;
+using Ample.Audio.Engine;
 using Ample.Docs;
 using Ample.Language;
 
@@ -12,7 +12,7 @@ public sealed class BlockComponentPasteTests : IDisposable
     private const string Empty = "composition \"b\" { ample 4  tempo 120  master-seed 1 }\n";
 
     private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
-    private static readonly SongEditContext Context = new(Spec, Parse);
+    private static readonly SongEditContext Context = new(Spec, Parse, () => new ParseOptions());
 
     private readonly string temp = Directory.CreateTempSubdirectory("ample-block-files-").FullName;
 
@@ -55,12 +55,12 @@ public sealed class BlockComponentPasteTests : IDisposable
             return work?.Plan(work.Usual) ?? BlockPasteResult.Refuse(error);
         }
 
-        BlockPasteResult result = Paste(new SongEditContext(two.Spec, two.Parse) { ParseWith = two.ParseWith });
+        BlockPasteResult result = Paste(new SongEditContext(two.Spec, two.Parse, () => new ParseOptions()) { ParseWith = two.ParseWith });
         if (refused is null)
         {
             Assert.Null(result.Plan.Error);
             Assert.Equal("fx.amplec", Assert.Single(result.Copies).Destination);
-            Assert.NotNull(Paste(new SongEditContext(two.Spec, two.Parse)).Plan.Error);   // a host that cannot read it with its rules does not paste it
+            Assert.NotNull(Paste(new SongEditContext(two.Spec, two.Parse, () => new ParseOptions())).Plan.Error);   // a host that cannot read it with its rules does not paste it
         }
         else
         {

@@ -347,7 +347,7 @@ export function openImportDialog(path) {
   const plan = el('div', { id: 'tx-plan' });
   const place = el('div', { id: 'tx-samples' });   // the question where the samples go, once the package turns out to have some; it stays when an answer is refused
   const result = el('div', { id: 'tx-import-result' });
-  const folder = el('input', { id: 'tx-new-folder', type: 'text', value: state.newFolder, 'aria-label': 'Folder of the new project', 
+  const folder = el('input', { id: 'tx-new-folder', type: 'text', value: state.newFolder, 'aria-label': 'Folder of the new project',
     oninput: (e) => { state.newFolder = e.target.value.trim(); if (state.fresh) lock(); }, onchange: () => { if (state.fresh) load(); } });
   const embedded = el('input', { id: 'tx-prefer-embedded', type: 'checkbox', onchange: (e) => { state.embedded = e.target.checked; load(); } });
   const buttons = foot;
@@ -403,7 +403,9 @@ export function openImportDialog(path) {
       buttons.replaceChildren(el('button', { type: 'button', textContent: 'Close', onclick: () => box.close() }));
     } catch (error) {
       for (const control of open) control.disabled = false;
-      result.replaceChildren(el('div', { className: 'tx-error' }, [el('b', { textContent: 'The import did not happen' }), el('p', { textContent: `${error.code ? `${error.code}: ` : ''}${error.message}` })]));
+      result.replaceChildren(el('div', { className: 'tx-error' }, [
+        el('b', { textContent: 'The import did not happen' }),
+        el('p', { textContent: `${error.code ? `${error.code}: ` : ''}${error.message}` })]));
       if (error.code === 'AMP5447') load();   // the new plan, for the person to look at
     } finally { busy = false; }
   };
@@ -420,7 +422,8 @@ export function openImportDialog(path) {
       plan.prepend(el('div', { className: o.newProject && remaining.length ? 'tx-warn' : 'tx-hint', id: 'tx-new-plan' }, [
         el('b', { textContent: remaining.length ? 'Best-effort compatible project' : 'The new project' }),
         el('p', { textContent: `Below is what goes into the new project in ${state.newFolder}. This project is not changed.` }),
-        ...(remaining.length ? [el('p', { textContent: 'The package is not exactly what this AMPLE would make, so the new project is a best effort: exact where the files are identical, converted where AMPLE has an explicit rule, and the differences below stay.' }),
+        ...(remaining.length ? [el('p', { textContent: 'The package is not exactly what this AMPLE would make, so the new project is a best effort: '
+          + 'exact where the files are identical, converted where AMPLE has an explicit rule, and the differences below stay.' }),
           el('ul', {}, remaining.map((d) => el('li', { textContent: `${d.severity}: ${d.message} — ${d.impact}` })))] : [])]));
       buttons.replaceChildren(
         el('button', { id: 'tx-proceed', type: 'button', className: 'primary', textContent: remaining.length ? 'Proceed with best-effort compatible project' : 'Create the project',

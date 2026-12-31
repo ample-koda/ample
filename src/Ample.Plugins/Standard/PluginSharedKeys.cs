@@ -86,6 +86,9 @@ public sealed class PluginSharedKeys : ISharedKeys
     /// <inheritdoc/>
     public bool Sounds => Volatile.Read(ref notes) is { } mine && (mine.KeysNeed || mine.Window);
 
+    /// <inheritdoc/>
+    public bool KeySounds => Volatile.Read(ref notes) is { } mine && mine.KeysNeed;
+
     /// <summary>Gets how often the output found nothing while a key sounded.</summary>
     internal int Underruns => Volatile.Read(ref underruns);
 

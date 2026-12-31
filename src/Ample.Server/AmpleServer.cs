@@ -129,6 +129,8 @@ public static class AmpleServer
             builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
             WebApplication app = builder.Build();
             startedApp = app;
+            // the songs of copies that are too old to paste do not stay in AMPLE's folder (never an error)
+            BlockCopyRecords.Tidy(options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome(), DateTimeOffset.UtcNow);
             AuthService? auth = null;
             if (options.AllowAll && !options.Login && !options.LiteOnly)
             {
@@ -321,6 +323,7 @@ public static class AmpleServer
                 // the project layers of every parse come from the one rule of the editors (ModuleService.EditorOptions), as /api/doc and the Studio
                 await new Ample.Lsp.LspServer(
                     session.Spec,
+                    session.NoteOptions,
                     "/help",
                     session.SettingHints(),
                     text =>
@@ -409,7 +412,8 @@ public static class AmpleServer
           "/lib/file-refs.mjs" or "/lib/log-view.mjs" or "/vendor/codemirror-ample.js" or
           "/lib/listen-session.mjs" or "/lib/listen-cancel.mjs" or "/lib/listen-loop.mjs" or "/lib/listen-segments.mjs" or "/lib/listen-highlight.mjs"
           or "/lib/sound-words.mjs" or "/lib/delay-time.mjs" or "/lib/clip-bars.mjs" or "/lib/bar-ticks.mjs" or "/lib/song-places.mjs" or "/lib/listen-remix.mjs"
-          or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs" or "/lib/auto-points.mjs" or "/lib/note-curves.mjs" or "/lib/chord-voicings.mjs" or "/lib/drum-grid.mjs"
+          or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs" or "/lib/auto-points.mjs" or "/lib/note-curves.mjs" or "/lib/over-bar-notes.mjs"
+          or "/lib/chord-voicings.mjs" or "/lib/drum-grid.mjs"
           or "/app/value-details.js" or "/lib/tip-place.mjs" or "/lib/quick-fixes.mjs" or "/lib/preview-tone.mjs"
           or "/app/note-view.js" or "/lib/note-view-model.mjs" or "/lib/note-lines.mjs" or "/lib/line-actions.mjs"
           or "/lib/drum-kit-names.mjs" or "/lib/drum-kits-table.mjs" or "/lib/take-precision.mjs"
@@ -417,7 +421,8 @@ public static class AmpleServer
           or "/lib/automation-shapes.mjs" or "/lib/block-header.mjs" or "/lib/deterministic-math.mjs" or "/lib/doc-comments.mjs" or "/lib/fixed-math.mjs" or "/lib/helper-bars.mjs"
           or "/lib/live-pan-auto.mjs" or "/lib/note-catalog.mjs" or "/lib/note-frames.mjs" or "/lib/note-lang.mjs" or "/lib/note-pipeline.mjs"
           or "/lib/note-random.mjs" or "/lib/note-typed.mjs" or "/lib/observation-config.mjs" or "/lib/sha256.mjs" or "/lib/swing.mjs"
-          or "/lib/unit-values.mjs" or "/lib/one-line-block.mjs" or "/lib/sections.mjs"
+          or "/lib/unit-values.mjs" or "/lib/one-line-block.mjs" or "/lib/sections.mjs" or "/lib/quotes.mjs" or "/lib/string-literal.mjs"
+          or "/lib/statements.mjs"
           or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs" or "/lib/zip.mjs"
           or "/lib/menu-shell.mjs" or "/lib/thing-menu.mjs" or "/lib/menu-plan.gen.mjs" or "/lib/plain-hints.mjs" or "/lib/touch-gestures.mjs" or "/styles/menu.css"
           or "/lib/stepseq-model.js" or "/lib/pattern-model.mjs" or "/lib/workflow.mjs" or "/app/workflow.js"

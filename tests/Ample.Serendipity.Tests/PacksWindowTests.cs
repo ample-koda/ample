@@ -43,14 +43,18 @@ public sealed class PacksWindowTests
             progress(40, "A drums: 20 of 50 MB");
             return answer.Task;
         });
+        int read = 0;
+        window.PacksRead += () => read++;
         Task first = Press(window, Drums), second = Press(window, Drums);
         WpfThread.PumpUntil(() => second.IsCompleted, 0, 60_000);   // one download at a time: the second press does nothing
         Assert.False(first.IsCompleted);
+        Assert.Equal(0, read);
         WpfThread.PumpUntil(() => window.Said == "A drums: 20 of 50 MB (40 %)", 0, 60_000);
         here = true;
         answer.SetResult(null);
         WpfThread.PumpUntil(() => first.IsCompleted, 0, 60_000);
         Assert.Equal(["a-drums"], asked);
+        Assert.Equal(1, read);   // the keys look again
         Assert.StartsWith("A drums is installed and checked.", window.Said, StringComparison.Ordinal);
         Assert.Empty(window.Gets);
     });

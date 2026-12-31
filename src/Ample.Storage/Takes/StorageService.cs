@@ -494,42 +494,20 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         return Classify(LoadData());
     }
 
-    private List<StorageTake> Classify(DataMap data, CancellationToken cancellationToken = default)
+    // What a person or the program does to keep a take, in three kinds. Classify and the second look of a clean-up both read them here: one rule, one function.
+    // The tables of the chosen takes; the same three are asked inside the transaction that drops a take (Takebank.TombstoneManyUnless).
+    internal static readonly string[] ChosenTables =
+    [
+        "SELECT take_id FROM c_selected",
+        "SELECT take_id FROM c_variants",
+        "SELECT old_take FROM c_regen UNION SELECT new_take FROM c_regen",
+    ];
+
+    // chosen takes, variants and regenerations in progress
+    private static List<string> Chosen(SqliteConnection c)
     {
-        StorageSettings settings = Settings;
-        DateTimeOffset now = clock.UtcNow;
-        using SqliteConnection c = TakeDatabase.Open(databasePath);
-        List<(string TakeId, string PlanId, string BlockUuid, string Block, DateTimeOffset Created)> takes = [];
-        using (SqliteCommand cmd = c.CreateCommand())
-        {
-            cmd.CommandText = "SELECT t.take_id, t.plan_id, p.block_uuid, p.json, t.created_at FROM takes t JOIN plans p ON p.plan_id = t.plan_id WHERE t.tombstoned = 0 ORDER BY t.created_at DESC, t.take_id";
-            using SqliteDataReader r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                string block = r.GetString(2);
-                try
-                {
-                    using JsonDocument plan = JsonDocument.Parse(r.GetString(3));
-                    if (plan.RootElement.TryGetProperty("blockPath", out JsonElement bp) && bp.GetString() is { Length: > 0 } name)
-                    {
-                        block = name;
-                    }
-                }
-                catch (JsonException)
-                {
-                    // the uuid is a good enough name
-                }
-
-                takes.Add((r.GetString(0), r.GetString(1), r.GetString(2), block, DateTimeOffset.Parse(r.GetString(4), CultureInfo.InvariantCulture)));
-            }
-        }
-
-        Dictionary<string, string> protectedBy = new(StringComparer.Ordinal);
-        void Protect(string takeId, string reason) => protectedBy.TryAdd(takeId, reason);
-
-        // chosen takes, variants and regenerations in progress
-        foreach (string sql in new[] { "SELECT take_id FROM c_selected", "SELECT take_id FROM c_variants", "SELECT old_take FROM c_regen UNION SELECT new_take FROM c_regen" })
+        List<string> chosen = [];
+        foreach (string sql in ChosenTables)
         {
             try
             {
@@ -538,7 +516,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
                 using SqliteDataReader r = cmd.ExecuteReader();
                 while (r.Read())
                 {
-                    Protect(r.GetString(0), "chosen");
+                    chosen.Add(r.GetString(0));
                 }
             }
             catch (SqliteException ex) when (IsMissingTable(ex))
@@ -547,14 +525,13 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             }
         }
 
-        // finals: the master take each final was cut from
-        foreach (string id in new Ample.Audio.Engine.FinalsStore(projectRoot).TakeIds())
-        {
-            Protect(id, "final");
-        }
+        return chosen;
+    }
 
-        // take ids named in the current sources (baked and pinned takes), in the project's own working files (finals, assistant proposals,
-        // unsaved work) and in every history revision (also of dropped lines). Anything that cannot be read aborts the plan: nothing is deleted on a guess.
+    // take ids named in the current sources (baked and pinned takes), in the project's own working files (finals, assistant proposals,
+    // unsaved work) and in every history revision (also of dropped lines). Anything that cannot be read aborts the plan: nothing is deleted on a guess.
+    private HashSet<string> Named(SqliteConnection c)
+    {
         HashSet<string> named = [];
         foreach (string file in SourceFiles())
         {
@@ -609,6 +586,58 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             // no history yet
         }
 
+        return named;
+    }
+
+    // the takes of a clean-up that something keeps now, whatever was so when the clean-up decided: asked again after the takes were dropped and before a file goes
+    private HashSet<string> KeptNow(IReadOnlyCollection<string> ids)
+    {
+        using SqliteConnection c = TakeDatabase.Open(databasePath);
+        HashSet<string> kept = [.. Chosen(c)];
+        kept.UnionWith(new Ample.Audio.Engine.FinalsStore(projectRoot).TakeIds());
+        kept.UnionWith(Named(c));
+        kept.IntersectWith(ids);
+        return kept;
+    }
+
+    private List<StorageTake> Classify(DataMap data, CancellationToken cancellationToken = default)
+    {
+        StorageSettings settings = Settings;
+        DateTimeOffset now = clock.UtcNow;
+        using SqliteConnection c = TakeDatabase.Open(databasePath);
+        List<(string TakeId, string PlanId, string BlockUuid, string Block, DateTimeOffset Created)> takes = [];
+        using (SqliteCommand cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT t.take_id, t.plan_id, p.block_uuid, p.json, t.created_at FROM takes t JOIN plans p ON p.plan_id = t.plan_id"
+                + " WHERE t.tombstoned = 0 ORDER BY t.created_at DESC, t.take_id";
+            using SqliteDataReader r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string block = r.GetString(2);
+                try
+                {
+                    using JsonDocument plan = JsonDocument.Parse(r.GetString(3));
+                    if (plan.RootElement.TryGetProperty("blockPath", out JsonElement bp) && bp.GetString() is { Length: > 0 } name)
+                    {
+                        block = name;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // the uuid is a good enough name
+                }
+
+                takes.Add((r.GetString(0), r.GetString(1), r.GetString(2), block, DateTimeOffset.Parse(r.GetString(4), CultureInfo.InvariantCulture)));
+            }
+        }
+
+        Dictionary<string, string> protectedBy = new(StringComparer.Ordinal);
+        void Protect(string takeId, string reason) => protectedBy.TryAdd(takeId, reason);
+
+        foreach (string id in Chosen(c)) Protect(id, "chosen");
+        foreach (string id in new Ample.Audio.Engine.FinalsStore(projectRoot).TakeIds()) Protect(id, "final");   // the master take each final was cut from
+        HashSet<string> named = Named(c);
         HashSet<string> live = [.. takes.Select(t => t.TakeId)];
         foreach (string id in named.Where(live.Contains))
         {
@@ -881,6 +910,9 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     // how many takes or files one transaction of a clean-up handles; a stop lands between batches
     private const int CleanBatch = 100;
 
+    /// <summary>A seam for tests (null in production): runs after the clean-up decided what may go and before it drops the next batch of takes.</summary>
+    internal Action? BeforeDrop { get; set; }
+
     private async Task<StorageProgress> RunAsync(StorageCleanPlan plan, IProgress<StorageProgress>? progress, IReadOnlySet<string>? songBlocks, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -904,14 +936,37 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         List<string> left = [];
         int steps = takeIds.Count + blobs.Count;
         // in batches on one connection each: one connection and one commit per take made a big song's clean-up take minutes (2026-12-17)
-        foreach (string[] batch in takeIds.Chunk(CleanBatch))
+        // The decision above is old the moment it is made: a take can be selected, kept, named in a song or a checkpoint, or become the master of a final while the
+        // batches run. Two looks close that. What is chosen in the database is asked again inside the transaction that drops the take, so choosing and dropping are
+        // one step. What a file or a checkpoint names cannot be in that transaction: it is asked once more when all batches are done (also after a cancel or an
+        // error half way), and a take that is kept now comes back before any of its files goes.
+        List<string> dropped = [];
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            bank.TombstoneMany(batch, "storage clean-up");
-            done += batch.Length;
-            progress?.Report(new StorageProgress(done, steps, freed, total));
-            await Task.Yield();
+            foreach (string[] batch in takeIds.Chunk(CleanBatch))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                BeforeDrop?.Invoke();
+                IReadOnlyList<string> skipped = bank.TombstoneManyUnless(batch, "storage clean-up", ChosenTables);
+                dropped.AddRange(batch.Except(skipped));
+                done += batch.Length;
+                progress?.Report(new StorageProgress(done, steps, freed, total));
+                await Task.Yield();
+            }
         }
+        finally
+        {
+            foreach (string id in KeptNow(dropped))
+            {
+                bank.Revive(id);
+                dropped.Remove(id);
+            }
+        }
+
+        // the files of a take that stayed stay too (the removal asks the live takes again for every file; this keeps them out of what is counted as left)
+        HashSet<string> gone = [.. dropped];
+        HashSet<string> stays = [.. takeIds.Where(t => !gone.Contains(t)).SelectMany(map.DataOf)];
+        blobs.RemoveAll(stays.Contains);
 
         foreach (string[] batch in blobs.Chunk(CleanBatch))
         {
@@ -1177,7 +1232,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         return [.. ids];
     }
 
-    private static bool IsMissingTable(SqliteException ex) => ex.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase);
+    private static bool IsMissingTable(SqliteException ex) => Takebank.IsMissingTable(ex);
 
     /// <summary>Scans a file for take ids in chunks (any size). A file that cannot be read aborts the plan: what it names would not be protected.</summary>
     private static void ScanFile(string file, HashSet<string> into)

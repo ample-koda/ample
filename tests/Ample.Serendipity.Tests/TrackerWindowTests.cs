@@ -54,7 +54,7 @@ public sealed class TrackerWindowTests
         };
 
         Drop(rig.Window, Module("mod"), Module("xm"), Module("s3m"));
-        WpfThread.PumpUntil(() => System.Text.RegularExpressions.Regex.Matches(rig.Song.Text, @"(?m)^tracker ").Count == 2, 0);
+        WpfThread.PumpUntil(() => System.Text.RegularExpressions.Regex.Count(rig.Song.Text, @"(?m)^tracker ") == 2, 0);
 
         Assert.Equal(["tune.mod", "tune.xm", "tune.s3m"], asked);
         Assert.Empty(Directory.GetFiles(rig.File(string.Empty), "*.xm", SearchOption.AllDirectories));

@@ -193,7 +193,8 @@ public sealed partial class SongDocument
     // one bar more: the number of bars of the clip, and the longest place where it plays
     private void MakeLonger(string block)
     {
-        int bars = ClipBarsShown(Parsed?.Blocks.FirstOrDefault(b => b.Name == block)) + 1;
+        BlockNode? clip = Parsed?.Blocks.FirstOrDefault(b => b.Name == block);
+        int bars = ClipBarsShown(clip) + 1 - (clip is null ? 0 : ClipWindow.Hidden(clip));   // the bars it hides are in the roll and not in its length
         ApplyEdit(
             (doc, text) =>
             {
@@ -208,7 +209,8 @@ public sealed partial class SongDocument
             $"{block} is {bars} bars long now.");
     }
 
-    /// <summary>The bars a roll shows of a clip: at least four, its longest place in the song, and the number of bars it is written with.</summary>
+    /// <summary>The bars a roll shows of a clip: at least four, its longest place in the song, and the number of bars it is written with;
+    /// the bars it hides at its start come in front of them.</summary>
     /// <param name="node">The clip, or null.</param>
     /// <returns>The bars.</returns>
     internal static int ClipBarsShown(BlockNode? node)
@@ -216,7 +218,7 @@ public sealed partial class SongDocument
         int placed = node?.Parts.Select(p => p.Length).DefaultIfEmpty(4).Max() ?? 4;
         string? text = node?.Parameters.LastOrDefault(p => p.Name == "bars")?.Value.Trim();
         bool read = int.TryParse(UnitValues.Bare(Comments.WithoutTrailing(text ?? string.Empty), "bars"), NumberStyles.None, CultureInfo.InvariantCulture, out int written);
-        return Math.Max(4, Math.Max(placed, read ? Math.Min(written, 512) : 0));
+        return Math.Max(4, Math.Max(placed, read ? Math.Min(written, 512) : 0)) + (node is null ? 0 : ClipWindow.Hidden(node));
     }
 
     // ---------- the layers: notes of other clips and the scale ----------
@@ -281,7 +283,7 @@ public sealed partial class SongDocument
         ClipNotesSource.Written => RollBake.WrittenNotes(doc, node.Name)?.Text,
         // notes in ticks (ppq) are not drawn: the roll reads beats
         _ => node.Parameters.Any(p => p.Name == "ppq" && Comments.WithoutTrailing(p.Value).Trim() != "1000000") ? null
-            : node.Parameters.LastOrDefault(p => p.Name == "notes")?.Value,
+            : ClipWindow.Seen(doc.Project, node),
     };
 
     private void OpenGhostClip(string clip, bool takeBack)

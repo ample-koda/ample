@@ -1381,6 +1381,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         if (s.Kind == StripKind.Fold) return PressFold(s, left, at);
         if (s.Kind == StripKind.Master)
         {
+            if (clickCount == 2 && StudioMaterials.On && MasterMix is { } mix && At(left, Plan.MasterFader).Contains(at) && Refuses(mix, "fader")) return true;
             if (StudioMaterials.On && MasterMix is { FaderMoving: not "control" } sum && At(left, Plan.MasterFader).Contains(at))
             {
                 if (clickCount == 2 && sum.FaderMoving is null)
@@ -1420,6 +1421,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         if (s.HasFader && PanRect(left).Contains(at))
         {
             ShowFaderTip(null);
+            if (clickCount == 2 && Refuses(s, "fader")) return true;
             if (s.FaderMoving == "control") return true;   // read-only; a curve can be turned over: heard, and written only by a recording
             if (clickCount == 2 && s.FaderMoving is null)
             {
@@ -1453,6 +1455,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
 
         if (s.Kind == StripKind.Lane && PanRect(left).Contains(at))
         {
+            if (clickCount == 2 && Refuses(s, "pan")) return true;
             if (s.PanSteered) return true;
             if (clickCount == 2 && !s.PanMoving)
             {
@@ -1464,6 +1467,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
             return true;
         }
 
+        if (clickCount == 2 && FaderRect(left).Contains(at) && Refuses(s, "gain")) return true;
         if (FaderRect(left).Contains(at) && !s.GainSteered)
         {
             if (clickCount == 2 && !s.GainMoving)
@@ -1544,6 +1548,7 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         }
 
         // the live sum takes levels, pans and the fader while it plays (MixSource.Turn); the song is written on release
+        turnedOver = true;
         if (drag != Drag.None)
         {
             previewing = true;
@@ -1588,7 +1593,15 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
             if (ended == Drag.Fader && s.Gain != s.Before) Commit(s, "gain");
             else if (ended == Drag.Pan && s.Pan != s.Before) Commit(s, "pan");
             else if (ended == Drag.Knob && s.Fader != s.Before) Commit(s, "fader");
+            else if (turnedOver && !KnobTape.IsOpen)
+            {
+                // back where it began: a curve is followed again. An input without a value of its own was heard as the list, so that is taken back too
+                KnobTape.Back(s.Block, TapeName(ended, s));
+                if (ListOf(ended, s) is { } list) KnobTape.Back(s.Block, list);
+            }
         }
+
+        turnedOver = false;
 
         if (pending is { } doc) Show(doc);
         InvalidateVisual();
@@ -1606,10 +1619,22 @@ public sealed partial class MixerView : FrameworkElement, ICancelDrag
         else s.Pan = (int)s.Before;
         Drag was = drag;
         EndDrag();   // the value is the one before the drag again: nothing is written
-        string what = was == Drag.Knob ? "fader" : was == Drag.Pan ? "pan" : "gain";
-        KnobTape.Cancel(s.Block, was == Drag.Knob || s.Kind == StripKind.Bus ? what : MixChannels.Name(what, s.Index + 1));   // the tape has each input by itself
+        KnobTape.Cancel(s.Block, TapeName(was, s));
+        if (ListOf(was, s) is { } list) KnobTape.Cancel(s.Block, list);
         return true;
     }
+
+    // the name the tape has a control by: it has each input by itself
+    private static string TapeName(Drag was, Strip s)
+    {
+        string what = was == Drag.Knob ? "fader" : was == Drag.Pan ? "pan" : "gain";
+        return was == Drag.Knob || s.Kind == StripKind.Bus ? what : MixChannels.Name(what, s.Index + 1);
+    }
+
+    // the list a level or a pan of an input is heard as when the input has no value of its own, or null
+    private static string? ListOf(Drag was, Strip s) => was == Drag.Knob || s.Kind != StripKind.Lane ? null : was == Drag.Pan ? "pan" : "gains";
+
+    private bool turnedOver;   // the control that is dragged was told to the sound
 
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)

@@ -5,7 +5,7 @@
 import { audibleLanes } from './live-mixer.mjs';
 import { LISTED_INPUTS, channelList, channelOf } from './mix-channels.mjs';
 import { gainFromCentiDb, hundredths } from './fixed-math.mjs';
-import { limiterAudio } from './clientside-limiter.mjs';
+import { masterHoldsTruePeak, wholeMasterAudio } from './clientside-mix.mjs';
 import { serverDb } from './server-int.mjs';
 import { floatAll } from './float-all.mjs';
 import { cutTail } from './master-tail.mjs';
@@ -74,6 +74,6 @@ export async function masterOnClock(audio, params, songEnd, signal) {
   const written = (name) => String(params?.[name] ?? '').trim().replace(/^"|"$/g, '').trim();
   if (written('enabled') === 'off') return audio;
   if (written('slice_from') !== '' || written('slice_to') !== '') return null;
-  const limited = await limiterAudio(audio, { ceiling: Math.max(-12, Math.min(0, serverDb(params.limiter, -1))), release: 100, lookahead: 5 }, signal);
+  const limited = await wholeMasterAudio(audio, Math.max(-12, Math.min(0, serverDb(params.limiter, -1))), masterHoldsTruePeak(params), signal);
   return written('tail') === 'off' ? limited : cutTail(limited, songEnd);
 }

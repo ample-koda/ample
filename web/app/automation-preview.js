@@ -10,6 +10,7 @@ import { fetchTakeAudio, liveEffectGraph } from './studio/preview/audio.js';
 import { AUTOMATABLE, automationValueAt, liveSupported, liveSupportedText, previewWindow } from '../lib/automation-model.mjs';
 import { songBar } from '../lib/block-activity.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
+import { playedNode } from '../lib/ample-steps.mjs';
 
 const unquote = (text) => String(text ?? '').trim().replace(/^"|"$/g, '');
 
@@ -57,8 +58,7 @@ export function createAutomationPreview({ block, type, name, tempo, totalBars, g
       if (mine !== generation) return false;
       const firstBar = Number(record.plan?.settings?.firstBar) || 1;
       const node = flat().nodes.find((n) => n.id === block);
-      const base = Object.fromEntries(Object.entries(node?.params ?? {}).map(([k, v]) => [k, unquote(v)]));
-      // raw values: the block's version decides what they leave out (a distortion's oversample)
+      const base = Object.fromEntries(Object.entries(playedNode(node ?? { tpl: type }, S.doc?.project).params ?? {}).map(([k, v]) => [k, unquote(v)]));
       const version = blockVersion(node, songVersion(S.doc?.project));
       await playLivePreview(blob, (context, source, output) => liveEffectGraph(context, source, output, type, base, tempo, undefined, null, version));
       if (mine !== generation) return false;

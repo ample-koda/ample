@@ -147,6 +147,18 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "A bar between two clips of this block in which it has no clip. silent: a glide (port) behind it does not hold the note before it: that note rings out, and the first note behind the gap is struck (the default from ample 4). ample-legacy-v0.3.2: the glide holds it through the bar, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

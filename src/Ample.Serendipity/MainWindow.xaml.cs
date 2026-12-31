@@ -40,7 +40,7 @@ public partial class MainWindow : Window
 
     // the build log and the progress in the status bar (plan/native-studio-build-log.md BL1-BL3): the builds write from their threads, this timer reads every 100 ms
     private readonly BuildLog buildLog = new();
-    private readonly DispatcherTimer buildLogTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly BuildLogClock buildLogClock;
     private SongDocument? buildLogSong;
     private readonly DispatcherTimer liveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly TakePlayer audio = new("song");   // the song, on the one output of the Studio (plan/native-studio-fuse.md, Z2)
@@ -58,6 +58,9 @@ public partial class MainWindow : Window
     private double tempo = 120, beatsPerBar = 4;   // of the last build, where it starts
     private ProjectInfo? soundingProject;           // its composition line: what a second is in bars, also over a change of tempo or meter
     private bool seeking;
+
+    /// <summary>Gets a value indicating whether a drag on a position line goes (the sound waits for its release).</summary>
+    internal bool SeekGoing => seeking;
     private bool closeConfirmed;    // the question about unsaved files was answered (or not needed): the window may close
     private string? shotPath;
     private string? shotProject;
@@ -80,8 +83,11 @@ public partial class MainWindow : Window
         using (StartupTrace.Phase("InitializeComponent (the XAML of the window)")) InitializeComponent();
         stage?.Done(Startup.StartStep.Window);
         DressBar();   // AMPLE Metal only (MainWindow.Studio.cs)
+        // the mark of AMPLE Redux beside its name in the menu (docs/brand); the one of AMPLE Flux follows the system that is on (ShowSourceControlMark)
+        ViewReduxItem.Icon = ReduxMark.SmallColour(15);
         AttachWorkflow();   // before the first view asks what it does (MainWindow.Workflow.cs)
         Serendipity.Tracker.TrackerEditorSettings.Use(settings.Tracker);
+        UserFolderText.Use(settings.UserFolder);
         Serendipity.Tracker.TrackerExportWindow.Encoder = format => settings.Export.For(format);
         Title = Product.WindowTitle;   // the one place of the title: not in the XAML, so the stage cannot drift from the version
         BrandMark.Fill(TitleBrand, 14, withStage: true);   // the same name in two sizes in the title bar
@@ -146,6 +152,8 @@ public partial class MainWindow : Window
         Ample.Audio.Engine.ScratchPool.BudgetBytes = settings.Playback.BackgroundBuildMemoryMb * 1024L * 1024;   // the pool of scratch arrays of the engine
         Ample.Engine.Engine.BuildParallelism.ConfigureMemoryShare(Ample.Engine.Engine.BuildParallelism.StudioMemoryShare);
         Playback.FuseBranch.BackgroundMs = PlaybackSettings.RingMs(settings.Playback.StartBufferMs);   // the start buffer of Pulse: how far ahead a heavy branch renders
+        Playback.FuseBranch.OutputMs = () => StudioAudioOutput.Shared.OutputLatency.TotalMilliseconds;   // a short ring holds what the output can ask at once
+        Playback.FuseBranch.NormalOutputMs = () => StudioAudioOutput.Shared.LatencyMs;
         Playback.PulseProject.BackgroundParallelism = settings.Playback.EffectiveBackgroundThreads();   // the setting; changed in Settings it applies at the next start
         WireMemoryRelief();
         ConnectSeek(Lcd);
@@ -306,7 +314,7 @@ public partial class MainWindow : Window
         BuildLogView.LineRequested += line => (buildLogSong ?? ActiveSong)?.GoToLine(line, 1);
         BuildLogView.HelpRequested += OpenHelp;   // the code of a line leads to its help (BL4, Q2)
         BuildLogView.BlockSourceRequested += block => (buildLogSong ?? ActiveSong)?.GoToBlockSource(block);   // H7: a failed block to its line
-        buildLogTimer.Tick += (_, _) => PullBuildLog();
+        buildLogClock = new BuildLogClock(PullBuildLog);
         AssistantView.CurrentFile = () => session is { } open && ActiveDocument is { } doc ? open.RelativePath(doc.Path) : string.Empty;
         AssistantView.StatusChanged += text => { if (text.Length > 0) Status.Text = text; };
         WireAssistantEditors();
@@ -940,20 +948,29 @@ public partial class MainWindow : Window
             ShotWindow(review, shotPath + ".review.png");
             review.Close();
         }
-        // AMPLE_STUDIO_SHOT_MENU=Play opens that menu of the menu bar and draws its dropdown into <out.png>.menu.png (a popup is not in the window's picture)
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_MENU") is { Length: > 0 } menuName
-            && MainMenu.Items.OfType<MenuItem>().FirstOrDefault(m => (m.Header as string ?? System.Windows.Automation.AutomationProperties.GetName(m))
-                ?.Replace("_", string.Empty, StringComparison.Ordinal) == menuName) is { } menu)
+        // AMPLE_STUDIO_SHOT_MENU=Play opens that menu of the menu bar and draws its dropdown into <out.png>.menu.png (a popup is not in the window's picture);
+        // "Project>HistoryMenu" draws the submenu with that name (its text, or its x:Name) inside the menu
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_MENU") is { Length: > 0 } menuName)
         {
-            menu.IsSubmenuOpen = true;
-            menu.UpdateLayout();
-            if (menu.Template.FindName("PART_Popup", menu) is System.Windows.Controls.Primitives.Popup { Child: FrameworkElement drop })
+            static string? NameOf(MenuItem m) => (m.Header as string ?? System.Windows.Automation.AutomationProperties.GetName(m))?.Replace("_", string.Empty, StringComparison.Ordinal);
+            ItemsControl owner = MainMenu;
+            MenuItem? menu = null;
+            foreach (string part in menuName.Split('>', StringSplitOptions.TrimEntries))
+            {
+                menu = owner.Items.OfType<MenuItem>().FirstOrDefault(m => NameOf(m) == part || m.Name == part);
+                if (menu is null) break;
+                menu.IsSubmenuOpen = true;
+                menu.UpdateLayout();
+                owner = menu;
+            }
+
+            if (menu?.Template.FindName("PART_Popup", menu) is System.Windows.Controls.Primitives.Popup { Child: FrameworkElement drop })
             {
                 drop.UpdateLayout();
                 ShotElement(drop, shotPath + ".menu.png");
             }
 
-            menu.IsSubmenuOpen = false;
+            foreach (MenuItem top in MainMenu.Items.OfType<MenuItem>()) top.IsSubmenuOpen = false;
         }
 
         // AMPLE_STUDIO_SHOT_FXCOST=5 measures what the mode light costs the UI thread: the time of every dispatcher operation (layout, render, the
@@ -1070,6 +1087,7 @@ public partial class MainWindow : Window
                 PluginKeysChoice.Forget(closing.ProjectRoot);
             }
 
+            MidiLive.LiveInstruments.Shared.EndBuilds(session);
             session?.Dispose();   // Redux writes what is queued in the background (a project switch must not wait for it)
             MemoryMayBeFreed();
             session = next;
@@ -1097,7 +1115,7 @@ public partial class MainWindow : Window
             AskStorageFolders(next);   // SA-05: folders outside the project need a yes first (MainWindow.Approvals.cs)
             AskPluginApprovals(next);   // finding 81: programs a project names need a yes (MainWindow.Approvals.cs)
             AskStoppedImports(next);   // MainWindow.TxExchange.cs
-            ProjectChipText.Text = Path.GetFileName(next.ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));   // the project in the title bar, as in Visual Studio
+            ShowProjectChip(next.ProjectRoot);   // the project in the title bar, as in Visual Studio
             FillToolbox();
             ShowActive();
             Status.Text = TransportRules.Ready(KeyMap.PlayKeyOf(settings.Shortcuts.Keys));
@@ -1538,6 +1556,10 @@ public partial class MainWindow : Window
             RefreshComponents(doc);
             RefreshLiveSounds();
         }
+        else if (doc is { IsSettled: true, Parsed: { } read })
+        {
+            CurveTurns.Seen(doc.Path, read, CurveTurns.Mark);
+        }
 
         UseMidiOut();
         Trace("listed");
@@ -1671,7 +1693,9 @@ public partial class MainWindow : Window
             }
         }
 
-        bool behind = behindLight.Update(FuseWorkers.ForStudio?.Misses ?? 0, behindClock.Elapsed);
+        long misses = FuseWorkers.ForStudio?.Misses ?? 0;
+        bool behind = behindLight.Update(misses, behindClock.Elapsed);
+        LogRingGaps(misses, playing);
         FuseWorkers.Pressed = behind && playing;   // the background builds make room while the time is red
         TakeSlowRings();
         LcdInfo info = new(playModeNow, starting, playing, cells.Count, cells.Count(c => c == BlockCell.Built), FuseChainHost.Shared is { Recording: true }, behind, onlyMeasures);
@@ -1679,6 +1703,20 @@ public partial class MainWindow : Window
         Lcd.ShowState(visual, cells);
         Hint.SetText(LcdFace(), LcdStateRules.Hint(info, visual, Lcd.PositionText));
     }
+
+    // which block was not there in time, and when: live-gaps.log beside errors.log
+    private void LogRingGaps(long misses, bool playing)
+    {
+        if (FuseWorkers.ForStudio is not { } workers || (misses == gapsLookedAt && !ringGaps.Waits && !workers.AnyGone)) return;
+        gapsLookedAt = misses;
+        IReadOnlyList<RingGapRow> gone = workers.TakeGone();   // before the list of those that play
+        double outputMs = StudioAudioOutput.Shared.OutputLatency.TotalMilliseconds;
+        _ = gapFile.Add(ringGaps.Look(gone, [.. workers.All.Select(RingGaps.RowOf)], DateTime.Now, outputMs, last: !playing));
+    }
+
+    private readonly RingGaps ringGaps = new();
+    private readonly RingGapFile gapFile = new(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(StudioSettings.DefaultPath)!, "live-gaps.log"));
+    private long gapsLookedAt;
 
     private UIElement LcdFace() => (UIElement)Lcd.Content;
 
@@ -2369,7 +2407,7 @@ public partial class MainWindow : Window
     private bool transportPaused;
     private (TransportAct Act, PlayMode Mode, bool Rec, bool Starting, double Tempo, bool Look)? transportShown;
 
-    private bool TransportLoaded => transportLoaded || FuseChainHost.Shared is { Playing: true };
+    internal bool TransportLoaded => transportLoaded || FuseChainHost.Shared is { Playing: true };
 
     private readonly LoadedSound loaded = new();   // the text of the built song in the player
 
@@ -2711,6 +2749,7 @@ public partial class MainWindow : Window
         Status.Text = "Building " + Path.GetFileName(path) + "…";
         BuildRun run = BeginBuildLog(song, Path.GetFileName(path), kind == BuildKind.Live ? "Live build" : play ? "Build and play" : "Build");
         Stream? candidate = null;
+        bool made = false;   // the build ended well: what fails after it is the playing
         try
         {
             BlockBuildRun states = song.BuildStarted(text);   // the cards show what the engine does, batched (not per report)
@@ -2728,6 +2767,7 @@ public partial class MainWindow : Window
             _ = KeepTakesUnderLimitAsync(current);
 
             candidate = outcome.Audio;
+            made = candidate is not null;
             if (!builds.Owns(ticket) || current != session || !OpenDocuments().Contains(song)) return;
             if (current.InProject(path) is not null) song.MarkSaved(text);
             if (outcome.ClockAt is { } clock) song.LastBuildClock = clock;   // what "bake clock values" writes
@@ -2795,8 +2835,9 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is AmpleException or IOException or InvalidOperationException or NAudio.MmException or System.Runtime.InteropServices.COMException)
         {
-            run.Fail("Build or playback failed: " + ex.Message);
-            if (builds.Owns(ticket) && current == session) Say("Build or playback failed: " + ex.Message, ToastKind.Error);
+            string failed = FailedWords(made && play, ex.Message);
+            run.Fail(failed);
+            if (builds.Owns(ticket) && current == session) Say(failed, ToastKind.Error);
         }
         finally
         {
@@ -2808,6 +2849,12 @@ public partial class MainWindow : Window
             }
         }
     }
+
+    /// <summary>What is said when a build or what comes after it throws.</summary>
+    /// <param name="playing">Whether the build had ended well and the sound was going to the device.</param>
+    /// <param name="why">The message of what was thrown.</param>
+    /// <returns>The line.</returns>
+    internal static string FailedWords(bool playing, string why) => (playing ? "Playback failed: " : "Build failed: ") + why;
 
     // a built song went to the player: the transport, the time and the play bar follow it
     private void SoundGoesIn(SongDocument song, Stream sound, string text, long revision, ProjectInfo? project)
@@ -3381,9 +3428,16 @@ public partial class MainWindow : Window
     {
         RefreshTransport();   // a Fuse playback starts and ends without a call here: the button follows it on the next tick
         ShowMasterMeter();
+        if (StoppedByDeadDevice()) return;
         FollowWithMetronome();
         if (FuseChainHost.Shared is { Playing: true } fuse && !audio.Playing)
         {
+            if (StudioAudioOutput.Shared.SongSilent)
+            {
+                StopWithWord("The sound stopped");
+                return;
+            }
+
             ShowFusePosition(fuse);
             return;
         }
@@ -3541,6 +3595,7 @@ public partial class MainWindow : Window
         waiting = Wait.None;
         ShowWaiting(null, null);
         StopLiveLines();   // nor the Playlist's live lines (L1.6)
+        StudioAudioOutput.Shared.ForgetGivenUp();
         StopSolo();   // the song and a block on its own never play together
         FilePreviewWindow.StopAll();   // nor a preview of a sound file
         Explorer.Audition.Stop();
@@ -3593,7 +3648,8 @@ public partial class MainWindow : Window
 
         foreach (string folder in recent)
         {
-            MenuItem item = new() { Header = folder.Replace("_", "__", StringComparison.Ordinal), ToolTip = NewProjectRules.Describe(folder, DateTime.Now) };
+            string shown = UserFolderText.Shown(folder).Replace("_", "__", StringComparison.Ordinal);
+            MenuItem item = new() { Header = shown, ToolTip = NewProjectRules.Describe(folder, DateTime.Now) };
             item.Click += (_, _) => _ = OpenProjectAsync(folder);
             RecentMenu.Items.Add(item);
         }
@@ -3669,13 +3725,12 @@ public partial class MainWindow : Window
     {
         buildLogSong = song;
         BuildRun run = buildLog.Begin(title, kind, DateTimeOffset.Now);
-        buildLogTimer.Start();
-        PullBuildLog();
+        buildLogClock.Start();
         return run;
     }
 
-    // reads the log: new lines into the Build Log, the progress into the status bar; stops itself when no build runs
-    private void PullBuildLog()
+    // reads the log: new lines into the Build Log, the progress into the status bar; False when no build runs, and its clock stops
+    private bool PullBuildLog()
     {
         BuildLogView.Pull();
         if (buildLog.Progress() is { } progress)
@@ -3685,11 +3740,11 @@ public partial class MainWindow : Window
             BuildProgressBar.IsIndeterminate = progress.Total == 0;
             BuildProgressBox.Visibility = Visibility.Visible;
             if (playModeNow == PlayMode.Build && builds.ManualBusy) BuildFx.Show(BuildModeButton, progress.Total == 0 ? null : progress.Fraction);   // the Build segment fills
-            return;
+            return true;
         }
 
         BuildProgressBox.Visibility = Visibility.Collapsed;
-        buildLogTimer.Stop();
+        return false;
     }
 
     private void BuildProgressClick(object sender, System.Windows.Input.MouseButtonEventArgs e) => ShowBuildLog();

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ample.Core.Abstractions;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -90,10 +91,18 @@ internal sealed class AmbienceTake : IFloatFrameSource
             ?? throw ProjectFileMessages.NotInProject($"The audio file '{value}'", value, r.ProjectRoot, ProjectFileWhere.Of(r));
         byte[] bytes = AudioFile.ReadWav(path, cancellationToken);
         short[] sl, sr;
-        bool stereo = ChannelAudio.IsStereo(bytes) && BitConverter.ToInt32(bytes, 24) == r.SampleRate && BitConverter.ToInt16(bytes, 34) == 16;
+        bool exact = !FileRead.Word.IsLegacy(r.Block);   // ample 4: every file keeps its channels; @ample:file-read
+        bool stereo = !exact && ChannelAudio.IsStereo(bytes) && BitConverter.ToInt32(bytes, 24) == r.SampleRate && BitConverter.ToInt16(bytes, 34) == 16;
         try
         {
-            if (stereo)
+            if (exact)
+            {
+                SoundFileReader file = SoundFileReader.Open(bytes, r.SampleRate);
+                stereo = file.Channels == 2;
+                sl = file.Shorts(0, 0, file.Length, stop: cancellationToken);
+                sr = stereo ? file.Shorts(1, 0, file.Length, stop: cancellationToken) : sl;
+            }
+            else if (stereo)
             {
                 StereoBuffer b = StereoWav.Decode(bytes).Buffer;
                 sl = b.Left;

@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace Ample.Serendipity.Startup;
 
 /// <summary>What the person chose.</summary>
@@ -42,7 +40,7 @@ internal enum FolderState
 internal sealed record RecentRow(string Folder, string When)
 {
     /// <summary>Gets the name: that of the folder.</summary>
-    internal string Name => Path.GetFileName(Folder) is { Length: > 0 } name ? name : Folder;
+    internal string Name => UserFolderText.NameOf(Folder);
 
     /// <summary>Gets or sets whether the folder is there.</summary>
     internal FolderState State { get; set; }
@@ -50,9 +48,9 @@ internal sealed record RecentRow(string Folder, string When)
     /// <summary>Gets the line under the name.</summary>
     internal string Line => State switch
     {
-        FolderState.Gone => "Folder not found: " + Folder,
-        FolderState.Looking => "Looking for the folder: " + Folder,
-        _ => Folder,
+        FolderState.Gone => "Folder not found: " + UserFolderText.Shown(Folder),
+        FolderState.Looking => "Looking for the folder: " + UserFolderText.Shown(Folder),
+        _ => UserFolderText.Shown(Folder),
     };
 
     /// <summary>Gets the whole row in words.</summary>

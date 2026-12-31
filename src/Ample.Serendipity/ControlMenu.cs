@@ -125,7 +125,12 @@ public static class ControlMenu
         bool fits = Pasteable(copied, control.Unit);
         lines.Add(new("Paste value", () => control.Set(Math.Clamp(copied!.Value.Value, control.Min, control.Max)), !off && now is not null && fits, string.Empty,
             copied is not { } held ? "Copy a value first" : fits ? CopiedText(held.Value, held.Unit) : $"The copied value is in {(held.Unit.Length > 0 ? held.Unit : "no unit")}"));
-        if (control.Default is { } standard) lines.Add(new("Reset to default", () => control.Set(standard), !off && now is { } v && Math.Abs(v - standard) > 1e-9, "Double-click"));
+        if (control.Default is { } standard)
+        {
+            string? kept = control is { Song: { } holder, Block: { } node, Parameter: { } moved } ? holder.WhyNoReset(node, moved, control.Label) : null;
+            lines.Add(new("Reset to default", () => control.Set(standard), !off && kept is null && now is { } v && Math.Abs(v - standard) > 1e-9,
+                kept is null ? "Double-click" : string.Empty, kept));
+        }
         if (control.More.Count > 0)
         {
             lines.Add(new(null));

@@ -63,7 +63,7 @@ public sealed class MigrationOnDemandTests : IDisposable
     public async Task A_quick_action_that_migrates_carries_its_check()
     {
         using StudioSession session = await OpenAsync();
-        SongLanguage language = new(session.Spec, session.Parse) { MigrationFix = session.MigrationFix };
+        SongLanguage language = new(session.Spec, session.Parse, () => new ParseOptions()) { MigrationFix = session.MigrationFix };
         IReadOnlyList<CodeAction> actions = language.Actions(Old, 1, 1);
         CodeAction migrate = Assert.Single(actions, a => a.Title.StartsWith("Migrate to ample", StringComparison.Ordinal));
         Assert.NotNull(migrate.Check);

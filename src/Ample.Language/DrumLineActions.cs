@@ -154,16 +154,11 @@ public sealed class DrumLineActions : ILineActionProvider
     private static (int Steps, double Beats) Meter(IReadOnlyList<string> lines, int line)
     {
         double beats = 4.0;
-        foreach (string raw in lines)
+        if (AmpleVersions.CompositionOf(lines) is { } c
+            && int.TryParse(c.MeterTop, NumberStyles.None, CultureInfo.InvariantCulture, out int top)
+            && int.TryParse(c.MeterBottom, NumberStyles.None, CultureInfo.InvariantCulture, out int bottom) && bottom > 0)
         {
-            if (CompositionLine.Read(raw.Trim()) is not { } c) continue;
-            if (int.TryParse(c.MeterTop, NumberStyles.None, CultureInfo.InvariantCulture, out int top)
-                && int.TryParse(c.MeterBottom, NumberStyles.None, CultureInfo.InvariantCulture, out int bottom) && bottom > 0)
-            {
-                beats = 4.0 * top / bottom;
-            }
-
-            break;
+            beats = 4.0 * top / bottom;
         }
 
         int head = line;

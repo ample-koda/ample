@@ -2,6 +2,7 @@
 // when its block sings (the notes of its clip at the playhead of the song, with the vowel and the mouth of its curves), and between the notes it grooves on what plays, like Koda.
 // Drag it where you want it, double-click or double-tap to put it away again. Where it stands and whether it is out is remembered per block in this browser only. @ample:delay-llama
 
+import { windowRows } from '../lib/clip-window.mjs';
 import { auraOf, createLlama, SCHEMES } from './llama-art.js';
 import { S, flat, saveSizeSoon } from './store.js';
 import { sizes } from './geometry.js';
@@ -9,6 +10,7 @@ import { showMenu } from './ui.js';
 import { playerState } from './player.js';
 import { outputLevels } from './playback-volume.js';
 import { absolute, parse } from '../lib/notes-model.mjs';
+import { barBeats } from '../lib/meter.mjs';
 import { songPlaces } from './song-time.js';
 import { snapLlama } from '../lib/view-lines.mjs';
 
@@ -155,9 +157,9 @@ export function singerOf(block) {
   if (!node) return null;
   const link = graph.links.find((l) => l.to === block && l.type === 'midi' && !l.disabled), clip = link && graph.nodes.find((n) => n.id === link.from);
   const notesText = clean(clip?.params?.notes), ppq = Number(clip?.params?.ppq) > 0 ? Number(clip.params.ppq) : 1_000_000;
-  const signature = JSON.stringify([notesText, ppq, node.params.vowel, node.params.mouth, node.params.vibrato]);
+  const signature = JSON.stringify([notesText, ppq, clip?.params?.offset, node.params.vowel, node.params.mouth, node.params.vibrato]);
   if (hit?.signature === signature) { hit.version = version; return hit; }
-  const notes = (notesText ? absolute(parse(notesText, ppq)) : []).sort((x, y) => x.at - y.at);
+  const notes = (notesText ? windowRows(absolute(parse(notesText, ppq)), clip.params, barBeats() * ppq) : []).sort((x, y) => x.at - y.at);
   const made = { version, signature, notes, ppq, longest: notes.reduce((m, n) => Math.max(m, n.length), 0), vowel: curveOf(node.params.vowel, 0.5, true), mouth: curveOf(node.params.mouth, 0.6), vibrato: (Number.parseFloat(clean(node.params.vibrato)) || 30) / 100 };
   cache.set(block, made);
   return made;

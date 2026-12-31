@@ -13,9 +13,9 @@ namespace Ample.Serendipity.Tracker;
 /// </summary>
 public sealed partial class TrackerView : UserControl
 {
-    private readonly TextBlock status = new() { Margin = new Thickness(8, 3, 8, 4), TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Controls.PathTextBlock status = new() { Margin = new Thickness(8, 3, 8, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Border readOnly = new() { Padding = new Thickness(10, 5, 10, 5), Visibility = Visibility.Collapsed };
-    private readonly TextBlock broken = new() { Margin = new Thickness(10, 4, 10, 4), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+    private readonly Controls.PathTextBlock broken = new() { Margin = new Thickness(10, 4, 10, 4), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private readonly TextBlock patternTitle = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 0), FontWeight = FontWeights.SemiBold };
     private readonly TabControl side = new() { MinWidth = 260 };
     private readonly List<(string Name, ITrackerPanel Panel)> panels = [];

@@ -7,7 +7,7 @@ namespace Ample.Language.Tests;
 /// <summary>Clips that begin inside a bar (<see cref="PlacedClips"/>, <c>clip.layout</c>): spec-tests/clip-places/cases.json, which web/lib/test/clip-spots.test.mjs reads too.</summary>
 public sealed class ClipSpotTests
 {
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     public static TheoryData<string> Reads() => [.. Cases("read").Select(Name)];
 
@@ -86,6 +86,21 @@ public sealed class ClipSpotTests
     {
         string N(JsonElement c, string field) => c.GetProperty(field).GetDecimal().ToString("0.######", CultureInfo.InvariantCulture);
         return clips.ValueKind == JsonValueKind.Null ? "in the header" : string.Join(' ', clips.EnumerateArray().Select(c => $"{N(c, "bar")}+{N(c, "beat")}:{N(c, "beats")}@{N(c, "from")}"));
+    }
+
+    // the word that is taken out takes its line along: an edit leaves no empty line behind in the block
+    [Fact]
+    public void A_split_of_the_only_clip_of_notes_that_begin_again_leaves_no_empty_line()
+    {
+        const string Song = "composition \"band\" { ample 4  tempo 120  master-seed 3 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:0:1:43:96\n"
+            + "  placements restart\n}\n\nsynth bass at 1 for 4 {\n  from riff.notes -> notes\n}\n\nmaster out {\n  from bass.audio -> audio\n}\n";
+        const string Op = """{"type":"clip.layout","block":"bass","clips":[{"clip":0,"bar":1,"beat":0,"beats":8},{"clip":0,"bar":3,"beat":0,"beats":8,"skip":8}]}""";
+        using JsonDocument json = JsonDocument.Parse(Op);
+        SongEditResult made = SongEdits.Run(Song, json.RootElement, Context);
+        Assert.True(made.Ok, made.Error);
+        Assert.Contains("midi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:0:1:43:96\n}\n", made.Text, StringComparison.Ordinal);
+        Assert.Contains("synth bass at 1 for 2, 3 for 2 {", made.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("placements", made.Text, StringComparison.Ordinal);
     }
 
     private static string Lines(string text) => string.Join('\n', text.Split('\n').Where(l => l.Trim().Length > 0));

@@ -17,7 +17,7 @@
 18  keyword:instrument number:1 string:"Bass"
 19  property:map type:C-0..B-4 number:1
 20  property:map type:C-5..B-9 number:2
-21  property:nna property:continue property:dct property:off property:dca property:cut property:fadeout number:32
+21  property:nna property:continue property:dct property:none property:dca property:cut property:fadeout number:32
 22  property:volume-envelope property:on property:sustain number:1..1 number:0:64 number:20:40 number:60:0
 24  keyword:macros
 25  property:sfx number:0 string:"F0F000z"

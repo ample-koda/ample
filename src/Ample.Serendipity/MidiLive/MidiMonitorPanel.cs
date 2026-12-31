@@ -165,7 +165,8 @@ public sealed class MidiMonitorPanel : UserControl, IStudioPanel
         monitor = new MidiMonitor(ports, log, Stopwatch.GetTimestamp(), Stopwatch.Frequency) { ShowClock = clock.IsChecked == true, BendRange = BendRange };
         lease = ports.Open();
         foreach (MidiPortInfo port in ports.Ports) monitor.Note($"port\t{port.Name}\t{port.Role}\t{(port.HasOutput ? "output" : "no output")}\t{port.Error}");
-        (logText.Text, logText.ToolTip) = (path is null ? "Listening while this panel is open. Log: off" : "Listening while this panel is open. Log: on", path ?? "No log is written");
+        logText.Text = "Listening while this panel is open. Log: " + (path is null ? "off" : "on");
+        logText.ToolTip = path is null ? "No log is written" : UserFolderText.Shown(path);
         timer.Start();
     }
 

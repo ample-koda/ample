@@ -71,7 +71,12 @@ internal static class ControlCommands
         variants.SetAction(async (p, t) => await With(output, p.GetValue(song)!, p.GetValue(project), p.GetValue(root), async (c, doc) =>
         {
             string b = p.GetValue(block)!;
-            await c.RequestVariantsAsync(doc, b, p.GetValue(count), p.GetValue(kind)!, t);
+            MadeVariants made = await c.RequestVariantsAsync(doc, b, p.GetValue(count), p.GetValue(kind)!, t);
+            if (made.CameBack.Count > 0)
+            {
+                output.WriteLine($"{made.CameBack.Count.ToString(CultureInfo.InvariantCulture)} discarded before and asked for again: a candidate again.");
+            }
+
             foreach (VariantInfo v in c.Variants(b))
             {
                 output.WriteLine($"{v.Index.ToString(CultureInfo.InvariantCulture),3}  {v.State,-9}  {v.TakeId}");

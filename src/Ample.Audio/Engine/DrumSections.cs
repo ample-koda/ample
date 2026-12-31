@@ -40,7 +40,7 @@ internal static class DrumSections
             int length = Math.Clamp(Decibels.Hundredths(Text("length"), 0) / 100, 0, MaxLengthMs);
             found[s.Label!.ToLowerInvariant()] = new VoiceOverride(
                 Text("source"),
-                Math.Clamp(Decibels.Hundredths(Text("gain"), 0), -2400, 1200),
+                block.Type == "drum-voice" ? 0 : Math.Clamp(Decibels.Hundredths(Text("gain"), 0), -2400, 1200),   // there it is in the sound itself (DrumVoiceSpec.GainDb)
                 Math.Clamp(Decibels.Hundredths(Text("pan"), 0), -(PanTable.Range * 100), PanTable.Range * 100),
                 pitch,
                 length);

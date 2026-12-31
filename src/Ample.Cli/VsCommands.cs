@@ -40,6 +40,7 @@ internal static class VsCommands
                 if (file == "Ample.ampleproj") text = text.Replace("<AmpleStartupSong>demo.amplet</AmpleStartupSong>",
                     $"<AmpleStartupSong>{System.Security.SecurityElement.Escape(startup)}</AmpleStartupSong>", StringComparison.Ordinal);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                // security-ok: the files of the Visual Studio project, made from our own resources
                 File.WriteAllText(target, text);
                 output.WriteLine($"wrote   {Path.GetRelativePath(root, target)}");
             }

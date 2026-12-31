@@ -42,7 +42,7 @@ public sealed class BuildLog
     private readonly List<BuildLogLine> lines = [];
     private long seq;
     private int runs;
-    private BuildRun? active;
+    private readonly List<BuildRun> open = [];   // the ones that have not ended, oldest first
 
     /// <summary>Grows with every change (a new line, a progress report); the UI redraws only when it moved.</summary>
     public long Version { get; private set; }
@@ -51,13 +51,14 @@ public sealed class BuildLog
     /// <param name="title">What is built (the song file, or a block).</param>
     /// <param name="kind">The kind of build ("Build and play", "Live", "Block").</param>
     /// <param name="clock">The time of day the build starts (for the header line).</param>
+    /// <param name="build">False for a run that is only lines, such as the log of what Fuse does while it plays: it is no progress.</param>
     /// <returns>The build, to report to.</returns>
-    public BuildRun Begin(string title, string kind, DateTimeOffset clock)
+    public BuildRun Begin(string title, string kind, DateTimeOffset clock, bool build = true)
     {
         lock (gate)
         {
             BuildRun run = new(this, ++runs, title);
-            active = run;
+            if (build) open.Add(run);
             AddLocked(run.Id, "header", $"{kind}: {title}, {clock.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)}", null, null, 0);
             return run;
         }
@@ -87,12 +88,16 @@ public sealed class BuildLog
         }
     }
 
-    /// <summary>How far the running build is, or null when none runs.</summary>
+    /// <summary>
+    /// How far the running build is, or null when none runs. A run that opened later for one line, and ended, does not hide it. Of several that run the one with the
+    /// most blocks counts (the build of the song, not of one take in it), and of two alike the newest.
+    /// </summary>
     public BuildProgress? Progress()
     {
         lock (gate)
         {
-            return active is { Ended: false } run ? run.ProgressLocked() : null;
+            open.RemoveAll(r => r.Ended);
+            return Enumerable.Reverse(open).MaxBy(r => r.TotalLocked)?.ProgressLocked();   // the first of the largest
         }
     }
 
@@ -297,6 +302,8 @@ public sealed class BuildRun
             return all;
         }
     }
+
+    internal int TotalLocked => order.Count;
 
     internal BuildProgress ProgressLocked()
     {

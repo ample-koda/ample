@@ -57,13 +57,14 @@ public sealed class KitNamesTests
     public void The_names_differ_per_kit_and_every_name_has_its_ample_default()
     {
         Assert.Equal(["classic", "modern"], DrumKitCatalog.Names["808"].Names.Select(n => n.Name));
-        Assert.Equal(["classic", "modern"], DrumKitCatalog.Names["909"].Names.Select(n => n.Name));
+        Assert.Equal(["classic", "modern", "balanced"], DrumKitCatalog.Names["909"].Names.Select(n => n.Name));
         Assert.Equal(["classic", "modern"], DrumKitCatalog.Names[DrumKitCatalog.Circuit].Names.Select(n => n.Name));
         Assert.Equal(["classic"], DrumKitCatalog.Names["chip"].Names.Select(n => n.Name));
         foreach ((string kit, KitNameTable table) in DrumKitCatalog.Names)
         {
             Assert.Equal("classic", table.DefaultName(1));
-            Assert.Equal(kit == "chip" ? "classic" : "modern", table.DefaultName(AmpleVersions.Current));
+            Assert.Equal(kit == "chip" ? "classic" : "modern", table.DefaultName(3));
+            Assert.Equal(kit == "chip" ? "classic" : kit == "909" ? "balanced" : "modern", table.DefaultName(AmpleVersions.Current));
             // a written name means the same in every ample N today, so the step writes only the name
             foreach ((string name, _) in table.Names) Assert.Equal(table.DefaultVersion(name, 1), table.DefaultVersion(name, AmpleVersions.Current));
         }

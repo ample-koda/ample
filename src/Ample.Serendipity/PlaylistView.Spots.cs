@@ -239,7 +239,7 @@ public sealed partial class PlaylistView
         if (!Spots(block, fine, clips => clips.Select(c => c.Index != index ? Wish(c) : new ClipWish(index, SpotOf(at), LengthOf(length), Math.Max(0, LengthOf(from)))),
             $"{block} now plays from {SaidPlace(at)} for {SaidLength(length)}."))
         {
-            PartChanged?.Invoke(block, index, (int)Math.Round(at), (int)Math.Round(length));
+            PartChanged?.Invoke(block, index, (int)Math.Round(at), (int)Math.Round(length), from == 0);
         }
 
         if (TextRevision() != before) PutClip(block, index, at, length);
@@ -293,9 +293,15 @@ public sealed partial class PlaylistView
 
     private void RemoveClip(string block, int index)
     {
+        PlaylistClip? chosen = SelectedClip();
+        long before = TextRevision();
         // the only clip goes the old way, which says why it cannot
-        if (ClipsOf(block) is { Count: > 1 } && Spots(block, false, clips => clips.Where(c => c.Index != index).Select(Wish), $"Removed clip {index + 1} of {block}.")) return;
-        PartRemoveRequested?.Invoke(block, index);
+        if (ClipsOf(block) is not { Count: > 1 } || !Spots(block, false, clips => clips.Where(c => c.Index != index).Select(Wish), $"Removed clip {index + 1} of {block}."))
+        {
+            PartRemoveRequested?.Invoke(block, index);
+        }
+
+        if (TextRevision() != before) Gone(chosen, block, [index]);
     }
 
     private void CopyClipAfter(string block, int index)

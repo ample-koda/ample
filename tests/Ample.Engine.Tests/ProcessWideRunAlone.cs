@@ -23,3 +23,7 @@ public sealed class RunAloneBuildMemoryDefinition;
 /// piece 3b only the classes that named it were serialized, so a full run could empty the pool under the mixer's allocation test.</summary>
 [CollectionDefinition("Scratch pool (one static pool)", DisableParallelization = true)]
 public sealed class RunAloneScratchPoolDefinition;
+
+/// <summary>The tests that hear the faults of the live threads (LiveFault.Told).</summary>
+[CollectionDefinition("Live faults (process-wide)", DisableParallelization = true)]
+public sealed class RunAloneLiveFaultsDefinition;

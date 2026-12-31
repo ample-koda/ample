@@ -149,7 +149,8 @@ export async function askPasteSpecial({ song, onto, playBar, show }) {
       putBack();
     };
 
-    paste.onclick = () => { result = choices; dialog.close(); };
+    // with the mark of what is shown: the server pastes exactly that, or says that it changed and nothing is pasted
+    paste.onclick = () => { result = { ...choices, confirm: shown.confirm }; dialog.close(); };
     cancel.onclick = close.onclick = () => dialog.close();
     dialog.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || event.target.closest('button, .cm-editor, select')) return;

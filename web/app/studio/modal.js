@@ -1,4 +1,5 @@
 import { channelShown } from '../../lib/mix-channels.mjs';
+import { braceBalance } from '../../lib/sections.mjs';
 import { fieldFor } from '../fields.js';
 import { addWindowChrome, raiseWindow } from '../window-chrome.js';
 import { snapshotBar } from '../live-snapshots.js';
@@ -8,9 +9,12 @@ import { whyNotLive, liveClassOf, hasLocalPreview } from '../../lib/live-class.m
 import { S, flat, songEdits, subscribe } from '../store.js';
 import { sectionsQuestion } from '../../lib/synth-sections.mjs';
 import { blockVersion, songVersion } from '../../lib/drum-grid.mjs';
-import { mathIsExact, playedParams } from '../../lib/ample-steps.mjs';
+import { wordPlayed } from '../../lib/sound-words.mjs';
+import { mathIsExact, playedNode } from '../../lib/ample-steps.mjs';
 import { sampleMath } from '../../lib/sample-math.mjs';
 import { foreignKeys, windowKey } from '../../lib/studio-window-key.mjs';
+import { resetChoice } from '../../lib/kept-values.mjs';
+import { keptReason } from '../automation-actions.js';
 import { knob } from './knob.js';
 import { ask, toast } from '../ui.js';
 import { GROUP_NAMES, SOUNDS, controlGroups, nextSound, soundOf } from '../../lib/instrument-panel.mjs';
@@ -82,6 +86,11 @@ function numericValue(value, unit) {
   return /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : null;
 }
 
+/** The values of the panel as the build plays them: its block with the values it shows now (a block that is not on the board reads as the current song). */
+const played = (state, params) => playedNode({ ...(flat().nodes.find((n) => n.id === state.block) || { tpl: state.type }), params }, S.doc?.project).params;
+/** The live effect takes the values of the panel; with the bypass on it is off. */
+const updateLive = (state) => updateLivePreview(played(state, { ...state.liveParams, ...(state.ab.getAttribute('aria-pressed') === 'true' ? { enabled: 'off' } : {}) }));
+
 function panelState(state) {
   const panel = state;
   const takeId = typeof panel.getTakeId === 'function' ? panel.getTakeId() : panel.takeId;
@@ -93,7 +102,7 @@ function panelState(state) {
       if (name === 'target') return;
       clearTimeout(state.localRefreshTimer); state.denoiseAbort?.abort();
       state.localRefreshTimer = setTimeout(() => playLocalPreview(state, { ...state.liveParams, enabled: state.ab.getAttribute('aria-pressed') === 'true' ? 'off' : 'on' }, true).catch((error) => { if (error.name !== 'AbortError') state.status.textContent = error.message; }), 180);
-    } else updateLivePreview({ ...state.liveParams, ...(state.ab.getAttribute('aria-pressed') === 'true' ? { enabled: 'off' } : {}) });
+    } else updateLive(state);
   };
   return panel === state ? { ...state, takeId, preview } : { ...panel, takeId, preview, commit: state.wrapCommit(panel.commit), commitMany: state.wrapCommitMany(panel.commitMany) };
 }
@@ -171,6 +180,7 @@ function renderBodyNow(state) {
   renderHeader(state);
   const params = panel.getParams();
   state.displayedParams = { ...params }; state.localChanges.clear();
+  const panelVersion = blockVersion(flat().nodes.find((n) => n.id === panel.block), songVersion(S.doc?.project));
   const definitions = panel.definitions.filter((definition) => channelShown(definition.name, params));   // of the 32 values of single mixer inputs only those that are written
   const bespoke = renderStudioPanel(panel.type, { type: panel.type, params, definitions, preview: panel.preview, commit: panel.commit, commitMany: panel.commitMany, block: panel.block, readOnly: panel.readOnly, tempo: panel.tempo, inputBuffer: panel.takeId ? () => decodedInput(`${panel.block}:${panel.takeId}`, () => fetchTakeAudio(panel.takeId)) : null, renderedBuffer: panel.takeId && panel.realPreview ? async (values) => decodePreviewBlob(await panel.realPreview(values, panel.takeId)) : null });
   if (bespoke) { body.append(bespoke); if (panel.type === 'master' && state.masterLevels) bespoke.setMasterLevels(state.masterLevels); }
@@ -194,7 +204,7 @@ function renderBodyNow(state) {
   }
   function addControl(definition) {
     if (definition.name === 'enabled') return; // the header already shows the "Effect enabled" switch
-    const value = params[definition.name] ?? definition.default ?? '';
+    const value = wordPlayed(definition, params[definition.name] ?? definition.default ?? '', panelVersion);
     const controlOptions = { label: definition.label || definition.name, disabled: panel.readOnly, onPreview: (preview) => { if (panel.preview) panel.preview(definition.name, preview); }, onCommit: (next) => panel.commit(definition.name, next) };
     let control;
     if (definition.kind === 'choice' && definition.options?.length) {
@@ -325,7 +335,7 @@ async function playLocalPreview(state, params, preservePosition) {
     const source = { sampleRate: decoded.sampleRate, channels: Array.from({ length: decoded.numberOfChannels }, (_, channel) => decoded.getChannelData(channel)) };
     // the input of a master with its tail on runs on after the last bar (MasterTail): cut it where it is quiet, as the build cuts the master take
     const tail = panel.tail && tailPlays({ ...panel.tail.node, params }, panel.tail.version) ? panel.tail.songBars * barFrames(source.sampleRate, panel.tempo) : undefined;
-    const result = await masterAudioBuffer(source, { ...params, tailEnd: tail }, Number(panel.tempo) || 120, denoiseAbort.signal);
+    const result = await masterAudioBuffer(source, { ...played(state, params), tailEnd: tail }, Number(panel.tempo) || 120, denoiseAbort.signal);
     if (!result.channels[0].length) throw new Error('The master slice contains no input audio.');
     const input = cache.masterLevels || await meterAudio(source, {}, denoiseAbort.signal);
     cache.masterLevels = input;
@@ -347,9 +357,8 @@ async function playLocalPreview(state, params, preservePosition) {
     if (state.liveParams.enabled !== 'off') {
       if (!cache.decoded) cache.decoded = decodePreviewBlob(audio);
       // the maths of the block as the build plays it (#2707): its math line, else the word of its song's version
-      const node = flat().nodes.find((n) => n.id === panel.block) || { tpl: 'denoise' };
-      const M = sampleMath(mathIsExact(playedParams(node, state.liveParams, songVersion(S.doc?.project))));
-      filtered = await renderDenoisePreview(await cache.decoded, state.liveParams, M, denoiseAbort.signal);
+      const values = played(state, state.liveParams), M = sampleMath(mathIsExact(values));
+      filtered = await renderDenoisePreview(await cache.decoded, values, M, denoiseAbort.signal);
     }
     if (state.denoiseAbort === denoiseAbort) state.denoiseAbort = null;
     if (generation !== state.localGeneration || !state.dialog.open) return;
@@ -367,7 +376,7 @@ async function playLocalPreview(state, params, preservePosition) {
 
   const previous = playerState();
   applyPreviewLoop(state);
-  await playLivePreview(audio, (context, source, output) => liveEffectGraph(context, source, output, panel.type, state.liveParams, panel.tempo, impulse, null,
+  await playLivePreview(audio, (context, source, output) => liveEffectGraph(context, source, output, panel.type, played(state, state.liveParams), panel.tempo, impulse, null,
     blockVersion(flat().nodes.find((n) => n.id === panel.block), songVersion(S.doc?.project))));
   setAuditionBlock(panel.block);
   if (generation !== state.localGeneration || !state.dialog.open) return;
@@ -652,7 +661,8 @@ export function blockCode(text, name) {
   if (first < 0) return null;
   let depth = 0, opened = false;
   for (let index = first; index < lines.length; index++) {
-    for (const ch of lines[index]) { if (ch === '{') { depth++; opened = true; } else if (ch === '}') depth--; }
+    depth += braceBalance(lines[index]);   // a brace in a text or a comment is none
+    opened ||= lines[index].includes('{');
     if (!opened && index === first) return lines[first];
     if (opened && depth <= 0) return lines.slice(first, index + 1).join('\n');
   }
@@ -673,7 +683,17 @@ function buildMenu(state, button) {
     if (bar) snapshotHost.append(bar);
     const snapshots = el('button', { type: 'button', className: 'mls-menu-head', role: 'menuitem', 'aria-expanded': 'false', disabled: !bar, title: bar ? 'Store up to four settings of this block (A to D) and morph between them' : 'This block has no live parameters to store', onclick: () => { snapshotHost.hidden = !snapshotHost.hidden; snapshots.setAttribute('aria-expanded', String(!snapshotHost.hidden)); } }, [el('span', { textContent: 'Snapshots' }), el('span', { className: 'mls-menu-chev', 'aria-hidden': 'true', textContent: '›' })]);
     const defaults = panel.definitions.filter((d) => d.name !== 'enabled' && d.default != null && d.default !== '').map((d) => ({ name: d.name, value: String(d.default) }));
-    const reset = item('Reset to defaults', '↺', () => { close(true); if (panel.commitMany) panel.commitMany(defaults); else defaults.forEach((d) => panel.commit(d.name, d.value)); toast('Reset to the default values (one undo step).'); }, { disabled: panel.readOnly || !defaults.length, title: 'Put every parameter of this block back to its default value; Undo brings the old values back' });
+    const reset = item('Reset to defaults', '↺', () => {
+      close(true);
+      // what automation or a control moves keeps what moves it
+      const choice = resetChoice(defaults, (name) => keptReason({ block: panel.block, name }));
+      const label = (name) => panel.definitions.find((d) => d.name === name)?.label || name;
+      const kept = choice.kept.length ? `Kept: ${choice.kept.map((k) => `${label(k.name)} (${k.why})`).join(', ')}.` : '';
+      if (choice.reset.length) {
+        if (panel.commitMany) panel.commitMany(choice.reset); else choice.reset.forEach((d) => panel.commit(d.name, d.value));
+      }
+      toast([choice.reset.length ? 'Reset to the default values (one undo step).' : '', kept].filter(Boolean).join(' '));
+    }, { disabled: panel.readOnly || !defaults.length, title: 'Put every parameter of this block back to its default value; Undo brings the old values back' });
     const help = item('Help', '?', () => { close(true); window.open('https://ample-koda.dev/#/blocks/' + encodeURIComponent(panel.type), '_blank', 'noopener'); }, { title: 'The documentation page of this block (opens in a new tab)' });
     const copy = item('Copy block code', '⎘', async () => {
       close(true);
@@ -742,9 +762,9 @@ export function openStudioPanel(options) {
       if (state.type === 'convolution' && (Array.isArray(changed) ? changed : [changed]).some((name) => name === 'file' || name === 'ir')) {
         const generation = ++state.localGeneration, panel = panelState(state);
         panel.loadImpulse(state.liveParams).then(decodePreviewBlob).then((impulse) => {
-          if (generation === state.localGeneration && state.dialog.open && state.previewMode === 'live') replaceLivePreviewImpulse(impulse, state.liveParams);
+          if (generation === state.localGeneration && state.dialog.open && state.previewMode === 'live') replaceLivePreviewImpulse(impulse, played(state, state.liveParams));
         }).catch((error) => { if (state.status) state.status.textContent = error.message; });
-      } else updateLivePreview({ ...state.liveParams, ...(state.ab.getAttribute('aria-pressed') === 'true' ? { enabled: 'off' } : {}) });
+      } else updateLive(state);
       return;
     }
     clearTimeout(state.localRefreshTimer);
@@ -831,4 +851,7 @@ subscribe(() => {
 // Esc closes the window that was used last (a modal dialog on top of it, such as a question, takes the Esc first)
 // (the window in front is found from the z-order, not from `active`, which is only updated when the close event of the last window has come)
 const topWindow = () => [...windows.values()].filter((w) => w.dialog.open).sort((a, b) => Number(a.dialog.style.zIndex || 0) - Number(b.dialog.style.zIndex || 0)).pop() ?? null;
-document.addEventListener('keydown', (event) => { if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return; topWindow()?.dialog.close(); });
+document.addEventListener('keydown', (event) => { if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return;
+  const top = topWindow();
+  if (top) { event.preventDefault(); top.dialog.close(); }   // the side panel under it stays
+});

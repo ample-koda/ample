@@ -131,7 +131,7 @@ public sealed partial class SongDocument
     private IEnumerable<(string Header, string Gesture, Action Run)> AutomationItems(BlockNode block)
     {
         IReadOnlyList<CurveTarget> targets = [.. AutomationModel.Targets(ComponentTemplates.For(Parsed, block, session.Spec)).Where(t =>
-            !MixChannels.Has(block.Type) || MixChannels.Shown(block, t.Name))];
+            (!MixChannels.Has(block.Type) || MixChannels.Shown(block, t.Name)) && !SectionRows.IsDead(block, t.Name))];
         if (targets.Count > 3)
         {
             yield return ("Automate…", string.Empty, () => ShowAutomationMenu(block.Name, targets, null));   // many: one line with a list of its own

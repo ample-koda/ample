@@ -9,7 +9,7 @@ public sealed class SequenceTextTests
     [Fact]
     public void Every_edit_keeps_the_blank_lines_of_the_sequence()
     {
-        SongEditContext context = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec));
+        SongEditContext context = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec), () => new ParseOptions());
         int checkedCases = 0;
         foreach (SongEditVector v in SongEditVector.All().Where(v => v.File == "sequence.json" && v.Op.GetProperty("type").GetString() != "seq.tidy" && v.Expected is not null))
         {

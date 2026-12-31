@@ -132,7 +132,9 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | limiter~decimals | -81.1 dB (exact) | - |
 | limiter~gain-knee | -88.1 dB (exact) | - |
 | limiter~key-slow | -92.7 dB (exact) | - |
+| limiter~true-peak-ample2 | -92.7 dB (exact) | - |
 | limiter~true-peak-clip | -92.7 dB (exact) | - |
+| limiter~true-peak-legacy | -92.7 dB (exact) | - |
 | macro | -233.1 dB (exact) | - |
 | macro~bend | -230.0 dB (exact) | - |
 | macro~bend-notes | -231.6 dB (exact) | - |

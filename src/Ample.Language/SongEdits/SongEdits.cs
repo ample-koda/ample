@@ -124,9 +124,13 @@ public static class SongEdits
             work += last.Text!.Length;
             SongEditResult next = Run(last.Text!, ops[i], counted);
             if (!next.Ok) return ops.Count == 1 ? next : SongEditResult.Refuse($"Edit {i + 1} of the list was refused, so nothing changed: {next.Error}");
-            last = next with { Selection = next.Selection ?? last.Selection, Summary = next.Summary ?? last.Summary };
+            // the clips of several blocks that are moved or deleted together each have their own sentence
+            bool together = ops[i].TryGetProperty("type", out JsonElement kind) && kind.ValueEquals("clip.arrange");
+            last = next with { Selection = next.Selection ?? last.Selection, Summary = together ? Told(last.Summary, next.Summary) : next.Summary ?? last.Summary };
         }
 
         return last;
     }
+
+    private static string? Told(string? before, string? now) => before is null || now is null || before == now ? now ?? before : before + " " + now;
 }

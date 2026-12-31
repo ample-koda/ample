@@ -237,6 +237,7 @@ function fillOne(layout, fill, issues, song, raw) {
 
 function notesOf(fill, song, report) {
   const options = song ? song() : {}, text = fill.expression.trim(), beatsPerBar = Number(options.beatsPerBar) > 0 ? Number(options.beatsPerBar) : 4;
+  // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
   if (text.length > 1 && text[0] === '"' && text.indexOf('"', 1) === text.length - 1) {
     const body = text.slice(1, -1).trim();
     if (!/^\d/.test(body)) {

@@ -2,7 +2,7 @@
 // block that starts from a kit (`kit 808`) and overrides some voices, and the `voice <lane> { source gain pan note length }` sections of a drums block. Pure: the song text and the
 // text of the files come in, the voices go out. The refusals carry the codes of the server (AMP5353 loop, AMP5354 too deep, AMP5351 not made of voices). @ample:drum-sources
 import { blockVoices, isPath, readVoiceFile } from './drum-voice-file.mjs';
-import { isTableKit, kitVoiceTexts, kitGainDb, explicitKit } from './drum-kit-names.mjs';
+import { isTableKit, kitVoiceTexts, kitGainDb, explicitKit, explicitSource, CURRENT_AMPLE } from './drum-kit-names.mjs';
 import { drumVoiceOf } from './drum-voice.mjs';
 import { hundredths } from './drum-kit-play.mjs';
 import { noteOf } from './drum-sample-set.mjs';
@@ -10,7 +10,8 @@ import { songVersionOf } from './statements.mjs';
 
 export const SYNTH = 'synth:', MAX_DEPTH = 8, MAX_FILES = 32, MAX_LENGTH_MS = 10_000, PAN_RANGE = 32;
 const unquote = (text) => String(text ?? '').trim().replace(/^"+|"+$/g, '').trim();
-const HEADER = /^\s*([A-Za-z][\w-]*)\s+([A-Za-z0-9][\w.-]*)\s*\{/;
+// a type and a name, then what may stand before the brace: its places (`at 1 for 4`), never a text or a comment
+const HEADER = /^\s*([A-Za-z][\w-]*)\s+([A-Za-z0-9][\w.-]*)(?:\s[^{}"#]*)?\{/;
 
 export const isSynth = (value) => String(value).startsWith(SYNTH);
 export const bare = (value) => (isSynth(value) ? String(value).slice(SYNTH.length).trim() : String(value).trim());
@@ -40,8 +41,11 @@ export function songBlocks(text) {
   return found;
 }
 
-/** The `voice` sections of a drums block as DrumSections.Of reads them: a Map of lane (lower case) to { source, gainCentiDb, pan, pitch, lengthMs }. */
-export function sectionsOf(voices) {
+/**
+ * The `voice` sections of a drums block as DrumSections.Of reads them: a Map of lane (lower case) to { source, gainCentiDb, pan, pitch, lengthMs }.
+ * version: the ample version of the block, for the kit a source names without a name (KitDefaults.Keep).
+ */
+export function sectionsOf(voices, version = CURRENT_AMPLE) {
   const found = new Map();
   for (const s of voices) {
     if (s.label == null) continue;
@@ -53,7 +57,7 @@ export function sectionsOf(voices) {
       if (pitch === null) throw new Error(`AMP5351: voice ${s.label}: the note '${note}' is not a note name (C5, F#3) or a number from 0 to 127.`);
     }
     found.set(s.label.toLowerCase(), {
-      source: text('source'),
+      source: version < CURRENT_AMPLE ? explicitSource(text('source'), Math.max(2, version)) : text('source'),   // a block with sections reads as ample 2 or later
       gainCentiDb: Math.max(-2400, Math.min(1200, hundredths(text('gain'), 0))),
       pan: Math.max(-PAN_RANGE * 100, Math.min(PAN_RANGE * 100, hundredths(text('pan'), 0))),
       pitch,
@@ -97,9 +101,9 @@ export function synthRequests(text, voices, rate) {
 /** Everything the voices of a song come from: drum-voice blocks (by name) and the text of the files (null when a file is not there). */
 export function sourcesOf(text, files = new Map()) {
   const blocks = new Map([...songBlocks(text)].filter(([, b]) => b.type === 'drum-voice')), read = new Map();
-  // a drum-voice block without sections in an ample 1 song names the kit as ample 1 played it (AmpleVersions.KeepClassicKitNames)
+  // a kit without a name is the one the song's version played (AmpleVersions.KeepClassicKitNames, KitDefaults.Keep); a block with sections reads as ample 2 or later
   const version = songVersionOf(String(text ?? '').split(/\r?\n/));
-  if (version < 2) for (const b of blocks.values()) if (b.voices.length === 0 && b.kit) b.kit = explicitKit(b.kit, version);
+  if (version < CURRENT_AMPLE) for (const b of blocks.values()) if (b.kit) b.kit = explicitKit(b.kit, b.voices.length > 0 ? Math.max(2, version) : version);
   const fileVoices = (path) => {
     if (!read.has(path)) {
       const { voices, problems } = readVoiceFile(files.get(path));
@@ -188,6 +192,7 @@ export function sectionFolders(voices) {
 // the song of a vector: its other blocks, then the drums block with its lines and voice sections (as tools/gen-dsp-vectors.mjs writes it)
 export function songOf(vector) {
   const lines = Object.entries(vector.params).filter(([k]) => k !== 'tempo').map(([k, v]) => '  ' + k + ' ' + v);
-  return (vector.blocks ?? []).map((b) => b + '\n\n').join('') + 'drums fx {\n  kit ' + vector.kit + '\n' + [...lines, ...(vector.sections ?? []).map((l) => '  ' + l)].join('\n') + '\n}\n';
+  return `composition "vec" { ample ${vector.ample ?? CURRENT_AMPLE} }\n\n` + (vector.blocks ?? []).map((b) => b + '\n\n').join('')
+    + 'drums fx {\n  kit ' + vector.kit + '\n' + [...lines, ...(vector.sections ?? []).map((l) => '  ' + l)].join('\n') + '\n}\n';
 }
 

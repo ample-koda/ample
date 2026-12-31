@@ -29,6 +29,9 @@ public sealed class ControlTests
     [InlineData("lfo(4, 100, 900)", false)]
     [InlineData("1000 Hz", false)]
     [InlineData("0.5", false)]
+    [InlineData("\"my curve\".level * 2", true)]
+    [InlineData("my curve\".level * 2", true)]   // the first quote is gone where a value is read without its quotes
+    [InlineData("\"my curve\"", false)]
     public void An_expression_is_recognised_by_the_block_and_output_it_names(string text, bool expected) =>
         Assert.Equal(expected, ControlExpression.LooksLike(text));
 
@@ -44,6 +47,16 @@ public sealed class ControlTests
         Assert.Equal(2100, ControlExpression.ToInt(e.Evaluate(_ => 500)));    // half way: 600 + 1500
         Assert.Equal(3600, ControlExpression.ToInt(e.Evaluate(_ => 1000)));   // a car: 600 + 3000
         Assert.Equal(e.Evaluate(_ => 333), e.Evaluate(_ => 333));              // the same every time
+    }
+
+    [Theory]
+    [InlineData("\"my curve\".level * 2", "my curve")]
+    [InlineData("600 Hz + 3000 * \"intro/sweep\".level", "intro/sweep")]
+    public void A_name_in_quotes_is_read_as_in_a_cable(string text, string block)
+    {
+        Assert.Equal(text, ControlExpression.Bare(text));
+        Assert.Equal((block, "level"), ControlExpression.TryParse(ControlExpression.Bare(text), out _)!.References.Select(r => (r.Block, r.Output)).Single());
+        Assert.Equal("2 * a.level", ControlExpression.Bare("\"2 * a.level\""));
     }
 
     [Fact]
@@ -62,6 +75,7 @@ public sealed class ControlTests
     [InlineData("traffic")]
     [InlineData("(1 + traffic.level")]
     [InlineData("traffic.")]
+    [InlineData("\"my curve.level")]
     public void A_broken_expression_says_what_is_wrong(string text)
     {
         Assert.Null(ControlExpression.TryParse(text, out string? error));

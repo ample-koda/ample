@@ -63,9 +63,9 @@ public sealed class TiedBendsTests
         SongFacts facts = SongFacts.Of(song.Project, song.Blocks);
         bool Old(SongFacts with) => TiedBends.KeepLegacy(song.Blocks[0], with).Parameters.Any(p => p.Name == TiedBends.Parameter);
         Assert.True(Old(facts));
-        Assert.True(Old(facts with { SequenceBends = (_, _) => null }));   // missing or not readable
-        Assert.True(Old(facts with { SequenceBends = (_, _) => true }));
-        Assert.False(Old(facts with { SequenceBends = (_, _) => false }));
+        Assert.True(Old(facts with { SequenceBends = new((_, _) => null, (_, _) => null) }));   // missing or not readable
+        Assert.True(Old(facts with { SequenceBends = new((_, _) => true, (_, _) => true) }));
+        Assert.False(Old(facts with { SequenceBends = new((_, _) => false, (_, _) => false) }));
     }
 
     [Fact]

@@ -39,7 +39,19 @@ public sealed class InstrumentInputSeekTests
         Assert.Equal(500, twin.Position);
     }
 
-    private sealed class Fake(bool exact) : ISeekableInstrument
+    /// <summary>A twin that its place refuses is closed: one of speech goes on working out its take otherwise.</summary>
+    [Fact]
+    public void A_twin_with_new_values_that_its_place_refuses_is_closed()
+    {
+        FuseChainVoice voice = new(new InstrumentInput(new Fake(exact: true), 48000, 2), []) { SourceBlock = "lead" };
+        Fake taken = new(exact: true), refused = new(exact: true) { Channels = 1 };
+        Assert.True(voice.RetuneInstrument("lead", (_, _) => taken));
+        Assert.False(voice.RetuneInstrument("lead", (_, _) => refused));
+        Assert.True(refused.Closed);
+        Assert.False(taken.Closed);
+    }
+
+    private sealed class Fake(bool exact) : ISeekableInstrument, IDisposable
     {
         public const long Length = 10_000_000;
 
@@ -49,7 +61,11 @@ public sealed class InstrumentInputSeekTests
 
         public string BlockType => "synth";
 
-        public int Channels => 2;
+        public int Channels { get; init; } = 2;
+
+        public bool Closed { get; private set; }
+
+        public void Dispose() => Closed = true;
 
         public long LengthFrames => Length;
 

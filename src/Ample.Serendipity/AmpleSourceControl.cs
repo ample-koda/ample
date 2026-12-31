@@ -13,7 +13,7 @@ public sealed class AmpleSourceControl : ISourceControlProvider
     public string Id => ProviderId;
 
     /// <inheritdoc/>
-    public string Name => "AMPLE history";
+    public string Name => "AMPLE Flux";
 
     /// <inheritdoc/>
     public string Description =>

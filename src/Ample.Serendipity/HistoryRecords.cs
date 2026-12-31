@@ -31,6 +31,12 @@ public sealed record OutlineNode(string NodeId, string? ParentId, string Message
     /// <summary>Gets a value indicating whether this merge counts no more: the files of its branch went back to a checkpoint from before it.</summary>
     public bool Undone { get; init; }
 
+    /// <summary>
+    /// Gets the open branches whose files are made from this merge, or null when the history does not say (a checkpoint that is no merge, or a history that was read
+    /// without it). One branch can have taken a merge back with a restore while another one still holds it.
+    /// </summary>
+    public IReadOnlyList<string>? HeldBy { get; init; }
+
     /// <summary>Gets the name of its AMPLE Redux record ("AR-12"), or null.</summary>
     public string? ReduxRef => Redux is long sequence ? ReduxRecordReference.Compact(sequence) : null;
 }

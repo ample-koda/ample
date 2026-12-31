@@ -17,6 +17,10 @@
     <InternalsVisibleTo Include="Ample.Studio.Shared" />
   </ItemGroup>
   <ItemGroup>
+    <!-- one rule for the Studio and for the program that hosts a plugin, which references nothing -->
+    <Compile Include="../Ample.Plugins.Glue/KeptValues.cs" Link="Standard/KeptValues.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Include="..\..\spec\schema\analysis-*.schema.json" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Standard\known-plugins.json" LogicalName="known-plugins.json" />
   </ItemGroup>

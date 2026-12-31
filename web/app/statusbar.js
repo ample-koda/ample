@@ -7,8 +7,12 @@ import { openPalette, keyHint, onKeys, runCommand } from './keymap.js';
 
 const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
+// why the saves of this project get no checkpoint, or nothing: what the last save answered (api.js). Shown for as long as it holds
+let noCheckpoint = '';
+
 function paint() {
-  set($('#sb-saved'), !S.path ? 'No song open' : S.peek ? 'Read-only' : dirty() ? 'Unsaved changes' : 'Saved');
+  set($('#sb-saved'), !S.path ? 'No song open' : S.peek ? 'Read-only' : dirty() ? 'Unsaved changes' : noCheckpoint ? 'Saved, no checkpoint' : 'Saved');
+  $('#sb-saved').title = noCheckpoint;
   $('#sb-saved').dataset.state = dirty() && !S.peek ? 'changed' : 'saved';
   const branch = S.history?.current;
   set($('#sb-branch'), branch ? `Branch: ${branch}` : '');
@@ -28,6 +32,13 @@ function connection(on) {
 }
 
 export function initStatusBar() {
+  document.addEventListener('ample:no-checkpoint', (event) => {
+    if (event.detail === noCheckpoint) return;
+    noCheckpoint = event.detail;
+    // after the "Saved." of the save that found it, so that it is the line that stays
+    if (noCheckpoint) setTimeout(() => import('./ui.js').then((ui) => ui.toast(noCheckpoint)), 0);
+    paint();
+  });
   // the last message is the text of the toast: it stays here after the toast is gone
   const toast = $('#toast'), message = $('#sb-message');
   // the text is drawn by the style sheet: the toast stays the one place in the page that holds the message

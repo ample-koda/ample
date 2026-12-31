@@ -9,6 +9,9 @@ public sealed class HookedFileSystem(IFileSystem inner) : IFileSystem
     /// <summary>Gets or sets what is called, with the path, just before the text of a file is read whole (not for a peek).</summary>
     public Action<string>? BeforeRead { get; set; }
 
+    /// <summary>Gets or sets what is called, with the path, just before a file is looked at without holding up a save (a peek).</summary>
+    public Action<string>? BeforePeek { get; set; }
+
     /// <summary>Gets or sets what is called, with the path, just before a file is deleted.</summary>
     public Action<string>? BeforeDelete { get; set; }
 
@@ -27,7 +30,11 @@ public sealed class HookedFileSystem(IFileSystem inner) : IFileSystem
     }
 
     /// <inheritdoc />
-    public ValueTask<string> PeekTextAsync(string path, CancellationToken cancellationToken) => inner.PeekTextAsync(path, cancellationToken);
+    public ValueTask<string> PeekTextAsync(string path, CancellationToken cancellationToken)
+    {
+        BeforePeek?.Invoke(path);
+        return inner.PeekTextAsync(path, cancellationToken);
+    }
 
     /// <inheritdoc />
     public bool FileExists(string path) => inner.FileExists(path);

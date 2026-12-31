@@ -13,7 +13,7 @@ const fallback = (reason) => ({ kind: 'fallback', local: false, reason });
 /**
  * Which renderer sounds `note` for the routed instrument `route` ({ node, chain } from resolveRollInstrument).
  * kind is 'synth' | 'piano' | 'bass' | 'sampler' | 'sampler2' (a sampler with sections)
- * | 'guitar' | 'pitched-set' | 'llama' (the Delay Llama voice) | 'gm' (server SoundFont) | 'fallback' (sketch voice, shown as approximate).
+ * | 'synth2' (a synth with sections) | 'guitar' | 'pitched-set' | 'llama' (the Delay Llama voice) | 'gm' (server SoundFont) | 'fallback' (sketch voice, shown as approximate).
  * Keep in step with ample/docs/clientside-preview/inventory.md.
  */
 export function selectPreviewVoice(route, note = {}) {
@@ -21,10 +21,11 @@ export function selectPreviewVoice(route, note = {}) {
   const { tpl, params = {} } = route.node;
   if (tpl === 'delay-llama') return { kind: 'llama', local: true };   // the voice of the engine in the browser (it sings fine and bend itself)
   if (note.slide || note.port || note.rel !== undefined || note.cut !== undefined) return fallback('expression');
-  if (tpl !== 'synth' && (note.pan || note.fine)) return fallback('expression');
+  if ((tpl !== 'synth' || route.node.hasSections) && (note.pan || note.fine)) return fallback('expression');
   const humanize = Number(params.humanize || 0) !== 0;
   if (tpl === 'gm') return { kind: 'gm', local: false, reason: 'server-soundfont' };
-  if (tpl === 'synth') return { kind: 'synth', local: true };
+  // a synth 2.0 through the twin of the 2.0 engine: the live 1.x voice does not know its sections
+  if (tpl === 'synth') return { kind: route.node.hasSections ? 'synth2' : 'synth', local: true };
   // a sampler 2.0 plays the slice or zone of the key through the twin of the 2.0 engine, a plain sampler through the 1.x renderer
   if (tpl === 'sampler') return { kind: route.node.hasSections ? 'sampler2' : 'sampler', local: true };
   if (tpl === 'piano' && (!params.set || params.set === 'felt-piano') && !humanize) return { kind: 'piano', local: true };

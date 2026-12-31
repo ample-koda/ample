@@ -64,6 +64,20 @@ public sealed class PhysicalFileSystem : IFileSystem
     public void DeleteFile(string path) => File.Delete(path);
 
     /// <inheritdoc />
+    public bool TryCreateNew(string path)
+    {
+        try
+        {
+            using FileStream made = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            return true;
+        }
+        catch (IOException) when (File.Exists(path) || Directory.Exists(path))
+        {
+            return false;   // the file system refused: something is there
+        }
+    }
+
+    /// <inheritdoc />
     public void DeleteDirectory(string path, bool recursive) => Directory.Delete(path, recursive);
 
     /// <inheritdoc />

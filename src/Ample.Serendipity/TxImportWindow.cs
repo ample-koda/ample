@@ -34,11 +34,15 @@ public sealed class TxImportWindow : Window
     private readonly StackPanel plan = new();
     private readonly StackPanel changes = new();
     private readonly StackPanel done = new();
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+    private readonly Controls.PathTextBlock status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
     private readonly Button check = new() { Content = "Check", Padding = new Thickness(14, 4, 14, 4) };
     private readonly Button import = new() { Content = "Import", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private readonly Button openIt = new() { Content = "Open the song", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private readonly Dictionary<string, string> overrides = new(StringComparer.Ordinal);
+    private bool bySelf;   // the window sets the way of importing itself, after a plan
+    private int places;   // goes up when another plan is shown, the places are forgotten or the window closes: the boxes of before are not read any more
+    private readonly List<Action> typed = [];   // reads the box of each place of the plan that is shown
+    private readonly Dictionary<string, string> standard = new(StringComparer.Ordinal);   // the place a plan gave a file when no other was asked for
     private readonly StackPanel body = new() { Margin = new Thickness(18, 14, 18, 8) };
     private CancellationTokenSource? running;
     private string? shown;   // the fingerprint of the plan on the screen; null when a choice changed since, and then there is nothing to import
@@ -64,7 +68,7 @@ public sealed class TxImportWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(newFolder, "New project folder");
         System.Windows.Automation.AutomationProperties.SetName(status, "What the import does");
         System.Windows.Automation.AutomationProperties.SetName(samplesFolder, "Folder for the samples");
-        package.Text = packagePath ?? string.Empty;
+        package.Text = UserFolderText.Shown(packagePath);
         Content = Layout();
         Wire();
         ShowIntro();
@@ -153,6 +157,7 @@ public sealed class TxImportWindow : Window
             r.Checked += (_, _) =>
             {
                 CheckFirst();   // a new mode is checked again first
+                if (!bySelf) standard.Clear();   // and may give a file another place; not when the window chose the way itself, with the plan that is shown next
                 newFolderRow.Visibility = newProject.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             };
         }
@@ -162,15 +167,16 @@ public sealed class TxImportWindow : Window
             CheckFirst();
             samples.Visibility = Visibility.Collapsed;   // another package: asked again when it has samples
             asPackage.IsChecked = true;
-            overrides.Clear();
+            ForgetPlaces();
             plan.Children.Clear();
+            typed.Clear();
             ShowIntro();
         };
         foreach (RadioButton r in (RadioButton[])[asPackage, inFolder])
         {
             r.Click += (_, _) =>
             {
-                overrides.Clear();
+                ForgetPlaces();
 
                 // fire-and-forget-ok: RunAsync catches its own failures and shows them in the status line; the song change is shown at once
                 _ = RunAsync(false);
@@ -181,13 +187,32 @@ public sealed class TxImportWindow : Window
         {
             if (samples.Visibility != Visibility.Visible) return;
             CheckFirst();
-            overrides.Clear();
+            ForgetPlaces();
             inFolder.IsChecked = true;
         };
-        foreach (TextBox box in (TextBox[])[songName, newFolder]) box.TextChanged += (_, _) => CheckFirst();
+        songName.TextChanged += (_, _) => CheckFirst();
+        newFolder.TextChanged += (_, _) =>
+        {
+            CheckFirst();
+            standard.Clear();   // another project may give a file another place
+        };
         embedded.Click += (_, _) => CheckFirst();
         Loaded += (_, _) => { if (package.Text.Length > 0) _ = RunAsync(false); };
-        Closed += (_, _) => running?.Cancel();
+        Closed += (_, _) =>
+        {
+            running?.Cancel();
+            places++;   // no row is read after the window is closed
+            typed.Clear();
+        };
+    }
+
+    // another package, or another folder for the samples: the places that were asked for, and those the plan gave by itself, are of before
+    private void ForgetPlaces()
+    {
+        overrides.Clear();
+        standard.Clear();
+        places++;
+        CheckFirst();   // the plan on the screen was made with them
     }
 
     // a choice changed: the plan on the screen, and one that is still being made, are not what an import would do now
@@ -200,7 +225,7 @@ public sealed class TxImportWindow : Window
 
     private void ShowIntro()
     {
-        string name = package.Text.Trim().Length > 0 ? Path.GetFileName(package.Text.Trim()) : "The package";
+        string name = package.Text.Trim().Length > 0 ? Path.GetFileName(UserFolderText.Real(package.Text)) : "The package";
         intro.Text = $"{name} is only read. Nothing is written until you choose Import, and nothing that exists is overwritten. "
             + "A package from somebody else is read as untrusted: its paths never leave the project.";
         Say("Check shows what the import would do here.");
@@ -217,7 +242,7 @@ public sealed class TxImportWindow : Window
     {
         string id = stopped["id"]!.ToString();
         bool can = stopped["canFinish"]!.GetValue<bool>();
-        TextBlock said = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
+        Controls.PathTextBlock said = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
         said.Text = $"The import of {stopped["song"]} stopped halfway." + (can ? string.Empty : " It cannot be finished any more: a file of it is gone, or its place has another file now.");
         StackPanel inside = new();
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
@@ -251,15 +276,15 @@ public sealed class TxImportWindow : Window
     private void Browse()
     {
         Microsoft.Win32.OpenFileDialog dialog = new() { Title = "Choose an .ampletx package", Filter = "AMPLE packages (*.ampletx;*.ampletx.zip)|*.ampletx;*.zip", CheckFileExists = true };
-        if (dialog.ShowDialog(this) == true) package.Text = dialog.FileName;
+        if (dialog.ShowDialog(this) == true) package.Text = UserFolderText.Shown(dialog.FileName);
     }
 
     private TxImportRequest Request()
     {
         string mode = newProject.IsChecked == true ? "new-project" : convert.IsChecked == true ? "convert" : "anyway";
-        string? folder = string.IsNullOrWhiteSpace(newFolder.Text) ? null : newFolder.Text.Trim();
+        string? folder = string.IsNullOrWhiteSpace(newFolder.Text) ? null : UserFolderText.Real(newFolder.Text);
         return new TxImportRequest(
-            package.Text.Trim(),
+            UserFolderText.Real(package.Text),
             mode,
             null,
             mode == "new-project" ? folder : null,
@@ -281,6 +306,8 @@ public sealed class TxImportWindow : Window
             return;
         }
 
+        // A place that was typed and whose box still has the focus (Enter, an access key, automation) is a choice too: it is taken now, and an import waits for a new check
+        foreach (Action take in typed.ToArray()) take();
         if (apply && shown is null) return;
         TxImportRequest request = Request() with { Shown = apply ? shown : null };
         if (request.Mode == "new-project" && request.NewFolder is null)
@@ -359,13 +386,13 @@ public sealed class TxImportWindow : Window
         (bool a, bool c, bool n) = TxText.Options(result);
         if (request.Mode == "convert" && !c && a)
         {
-            anyway.IsChecked = true;
+            (bySelf, anyway.IsChecked, bySelf) = (true, true, false);
             request = request with { Mode = "anyway" };
             said = "Nothing changes in the song, so Import as it is is chosen.";
         }
         else if (request.Mode == "anyway" && !a && c)
         {
-            convert.IsChecked = true;
+            (bySelf, convert.IsChecked, bySelf) = (true, true, false);
             request = request with { Mode = "convert" };
             said = "The song has to change to find its files, so Try to convert is chosen.";
         }
@@ -382,6 +409,10 @@ public sealed class TxImportWindow : Window
     // the plan, as the web dialog shows it: tiles, the differences, the changed song lines and the files
     private void Show(JsonObject result)
     {
+        // The rows of the plan before this one are of before: a box that had the focus, a late event or automation that kept the element can still
+        // raise an event on one, and it would put an older place back or ask for a check of a plan that was just made
+        places++;
+        typed.Clear();
         plan.Children.Clear();
         JsonObject? s = result["summary"] as JsonObject;
         UniformGrid tiles = new() { Columns = 4, Margin = new Thickness(0, 18, -8, 0) };
@@ -454,14 +485,30 @@ public sealed class TxImportWindow : Window
         {
             TextBox box = new() { Text = $"{a?["destination"]}", FontFamily = TxLook.Mono, ToolTip = "The place can be changed before anything is written" };
             System.Windows.Automation.AutomationProperties.SetName(box, "Where to extract " + path);
-            box.LostFocus += (_, _) =>
+            // Three places: the standard one (what the plan gives when nothing is asked), the one that was asked for, and the one this plan chose, which is in the box
+            // and differs from what was asked when another file was there. The plan gives back only the last.
+            string shownPlace = $"{a?["destination"]}";
+            string? asked = overrides.GetValueOrDefault(path);   // nothing is chosen while a plan is made: this is what the plan was made with
+            if (asked is null) standard[path] = shownPlace;
+            int mine = places;
+            void Take()
             {
+                if (mine != places) return;   // a row of a plan whose places were forgotten
                 string wanted = box.Text.Trim();
-                if (wanted.Length == 0 || wanted == $"{a?["destination"]}") return;
-                overrides[path] = wanted;
+                // not known after another way of importing or another project folder, for a file with a change: only a new plan without the change says it
+                string? first = standard.GetValueOrDefault(path) ?? (asked is null ? shownPlace : null);
+                if (wanted.Length == 0 && first is not null) box.Text = wanted = first;   // an empty box is the standard place
+                // the standard place asks for nothing; what this plan shows is what it was asked for; anything else is asked for as typed
+                string? now = wanted.Length == 0 || wanted == first ? null : wanted == shownPlace ? asked : wanted;
+                if (now == overrides.GetValueOrDefault(path)) return;   // a visit without a change
+                if (now is null) overrides.Remove(path);
+                else overrides[path] = now;
                 CheckFirst();
                 Say("The place of " + path + " changed: Check again to see what that does.");
-            };
+            }
+
+            box.LostFocus += (_, _) => Take();
+            typed.Add(Take);
             where = box;
         }
         else

@@ -15,7 +15,7 @@ internal static class PasteSpecialSongs
         + "mixer mix {\n  gains \"0 0 0 0\"\n  from pad.audio -> audio1\n}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
 
     internal static readonly SpecData Spec = SpecRoot.At(RepoRoot.Folder).LoadSpecData();
-    internal static readonly SongEditContext Context = new(Spec, Parse);
+    internal static readonly SongEditContext Context = new(Spec, Parse, () => new ParseOptions());
 
     internal static AmpleDocument Parse(string text) => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false });
 

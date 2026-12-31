@@ -14,7 +14,9 @@
 
 import { ClipBars } from './clip-bars.mjs';
 import { barOfSpot, placedClips, readHolder } from './clip-spots.mjs';
+import { songVersion } from './drum-grid.mjs';
 import { byName } from './fuzzy.mjs';
+import { noteGaps } from './note-gaps.mjs';
 
 /** What a block type is for the walk back. */
 export function kindOf(type, template) {
@@ -256,6 +258,10 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
     return [{ block: name, source: name, index: 0, at: 1, length: bars > 0 ? bars : songBars, auto: false, name: '', implicit: true }];
   };
 
+  // the whole bars inside a clip in which no note begins, because what gives its notes has no clip there: [{ at, length, by }], by the names of those blocks
+  const version = songVersion(doc.project);
+  const silentIn = (c) => (c.fine || c.auto || c.length === null ? [] : noteGaps(blocks, version, c.source, c.at, c.length));
+
   // 9. names, order, groups, status
   const viewNames = view.lineNames || {};
   const status = (line) => {
@@ -270,7 +276,7 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
     const custom = [...line.chain.slice().reverse(), ...line.sources.map((s) => s.block)].find((n) => n && viewNames[n] !== undefined);
     line.name = custom ? viewNames[custom] : computed;
     line.customName = !!custom;
-    line.clips = line.sources.filter((s) => s.block).flatMap((s) => clipsOf(s.block, line).map((c) => ({ ...c, lineId: line.id })));
+    line.clips = line.sources.filter((s) => s.block).flatMap((s) => clipsOf(s.block, line).map((c) => ({ ...c, lineId: line.id, silent: silentIn(c) })));
     line.status = status(line);
     line.sharedNotes = line.noteSides.filter((n) => n.steps.some((s) => sharedNotes.has(s))).map((n) => n.instrument);
   }

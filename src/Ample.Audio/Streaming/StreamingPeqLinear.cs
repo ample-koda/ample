@@ -1,13 +1,35 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using Ample.Audio.Engine;
 
 namespace Ample.Audio.Streaming;
 
+/// <summary>A seam for the tests of a twin with a worker: they hold the worker still or let a filter fail, without a sleep.</summary>
+internal interface IWorkerSeam
+{
+    /// <summary>Gets whether the worker has nothing left to do.</summary>
+    bool WorkerIdle { get; }
+
+    /// <summary>Sets what is called before a filter is made.</summary>
+    /// <param name="hook">Gets the grid point (-1 when the worker starts to look for work) and whether the worker makes it, or null.</param>
+    void BeforeWork(Action<long, bool>? hook);
+
+    /// <summary>Sets what the effect does when a filter is not ready in time (<see cref="LiveNotReady"/>), as the host of live play does when it makes it.</summary>
+    /// <param name="choice">The choice.</param>
+    void WhenNotReady(string choice);
+}
+
 /// <summary>
 /// The live linear phase of the peq 2.0 (L-06): the filters of the build (<see cref="PeqLinear"/>, <see cref="PeqLinearMoving"/>) run in small partitions, so the
 /// sound comes out half a filter and one partition late instead of a whole block of the build. A filter is never worked out on the audio thread, unless a
 /// worker is too late with one that moves (<see cref="IOffThreadEffect"/> counts it).
+/// <para>
+/// What a late or failed worker costs (bands that move): the thread that plays makes the filter itself, the same filter bit for bit, so the sound does
+/// not depend on the worker, live or in a render ahead of the play. It waits for a filter the worker is busy with for at most 2 ms and never for a slot,
+/// a seek or a worker that failed; its cost per late filter is that wait and one design. A filter is made with the values of the turn it was asked in.
+/// A fixed filter is waited for once, when a chain starts, and a turn of it is heard when its filter is ready (the moment is the worker's).
+/// </para>
 /// </summary>
 public static partial class StreamingEffects
 {
@@ -50,7 +72,7 @@ public static partial class StreamingEffects
             return Refused.Linear;   // a band that moves without follow-curves: the build says so
         }
 
-        return refused ? Refused.Instance : new PeqLinearStream(Read, patch, rate, stereo) { Floats = FloatsOf("peq", timing) };
+        return refused ? Refused.Instance : new PeqLinearStream(Read, patch, rate, stereo, LiveNotReady.Of(text)) { Floats = FloatsOf("peq", timing) };
     }
 
     /// <summary>A radix-2 FFT of one size with its tables made once; it allocates nothing when it runs.</summary>
@@ -340,9 +362,12 @@ public static partial class StreamingEffects
     /// <summary>One part of the peq (left, right, mid or side) with bands that move: a filter per grid point of the take, made on a worker.</summary>
     private sealed class PeqMovingPart : IThreadPoolWorkItem
     {
-        private const int Slots = 24, Free = 0, Queued = 1, Running = 2, Done = 3;
+        private const int Slots = 24, Free = 0, Queued = 1, Running = 2, Done = 3, Failed = 4;
 
-        private readonly int grid, middle, rate, ahead;
+        // how long the thread that plays waits for a filter the worker is busy with before it makes the filter itself (2 ms)
+        private static readonly long WaitTicks = Stopwatch.Frequency / 500;
+
+        private readonly int grid, middle, rate, ahead, taps;
         private readonly Slot[] slots;
         private readonly double[][] sound = [.. Enumerable.Range(0, 4).Select(_ => new double[PartitionFft.Part])];
         private readonly (int Lap, long Point)[] sounds = new (int, long)[4];
@@ -352,13 +377,19 @@ public static partial class StreamingEffects
         private PeqRenderer.BandTwo[] heard;   // the bands as the audio thread reads them (the place where a dynamic band listens)
         private (double Attack, double Release)[] times;
         private readonly (double B0, double B1, double B2, double A1, double A2)[] listen;
-        private long asked;
+        private long asked, ring;
         private int lastLap = -1, scheduled;
         private long late, self;
+        private Action<long, bool>? hook;   // tests only (IWorkerSeam)
+        private bool waits, plainAfterJump;
+        private Slot? last;   // the filter that was heard last; when live play does not wait, it stays until a newer one is ready
+        private PeqSpectrum? flat;
 
-        public PeqMovingPart(Func<PeqRenderer.BandTwo[]> read, string quality, int rate, int channels)
+        public PeqMovingPart(Func<PeqRenderer.BandTwo[]> read, string quality, int rate, int channels, string notReady)
         {
             this.rate = rate;
+            taps = PeqLinear.Taps(quality);
+            NotReady = notReady;
             grid = PeqLinearMoving.Grid(quality);
             middle = PeqLinear.Delay(quality);
             (worker, inline, heard) = (new Designer(read(), quality, rate), new Designer(read(), quality, rate), read());
@@ -373,28 +404,56 @@ public static partial class StreamingEffects
 
         public long Late => Interlocked.Read(ref late);
 
+        /// <summary>
+        /// Sets what happens when a filter is not ready (<see cref="LiveNotReady"/>). Wait: the thread that plays waits for it and makes it itself (the
+        /// exact sound, which can stop for a moment). Inexact and dry: it goes on with the filter it heard last, without a wait and without a design, and
+        /// counts it (<see cref="Late"/>); the curve is back at its place with the first filter that is ready again. After a jump the filter heard last is
+        /// of another place: inexact keeps it, dry is the sound itself (at the delay of the filter) until one is ready. Set where the effect is made.
+        /// </summary>
+        public string NotReady
+        {
+            set
+            {
+                waits = value == LiveNotReady.Wait;
+                plainAfterJump = value == LiveNotReady.Dry;
+                if (waits || flat is not null) return;
+                // before the first filter is ready there is nothing heard yet: the sound itself, at the place the filter would give it
+                double[] one = new double[taps + 1];
+                one[taps / 2] = 1;
+                flat = new PeqSpectrum(taps);
+                flat.Set(one);
+            }
+        }
+
         public long Self => Interlocked.Read(ref self);
+
+        public bool Idle => Volatile.Read(ref scheduled) == 0 && Next() is null;
+
+        public void BeforeWork(Action<long, bool>? call) => Volatile.Write(ref hook, call);
 
         public bool Fits(PeqMovingPart other) => heard.Select(b => b.Dynamic != "off").SequenceEqual(other.heard.Select(b => b.Dynamic != "off"));
 
-        /// <summary>The next filters are made from the values of another part; what was asked before stays, so the sound moves from one to the other.</summary>
+        /// <summary>
+        /// The next filters are made from the values of another part; what was asked before stays (a slot keeps the makers it was asked with, also when
+        /// it is made after the turn), so the sound moves from one to the other at the same frame whenever the worker gets to it.
+        /// </summary>
         public void Take(PeqMovingPart fresh)
         {
-            Volatile.Write(ref worker, fresh.worker);
-            (inline, heard, times) = (fresh.inline, fresh.heard, fresh.times);
+            (worker, inline, heard, times) = (fresh.worker, fresh.inline, fresh.heard, fresh.times);
             Array.Copy(fresh.listen, listen, listen.Length);
         }
 
+        // by the thread that pulls, or before anybody does (IStreamingEffect.Reset); only the worker of the filters may be busy meanwhile
         public void Clear()
         {
-            SpinWait spin = default;
             foreach (Slot s in slots)
             {
-                while (Volatile.Read(ref s.State) == Running) spin.SpinOnce();
-                if (Interlocked.CompareExchange(ref s.State, Free, Queued) == Running) while (Volatile.Read(ref s.State) == Running) spin.SpinOnce();
-                Volatile.Write(ref s.State, Free);
+                // a filter the worker is busy with is not waited for: it loses its number, so it is never found, and its slot is asked again later
+                if (Interlocked.CompareExchange(ref s.State, Free, Queued) == Running) (s.Number, s.Lap) = (-1, int.MinValue);
+                else Volatile.Write(ref s.State, Free);
             }
 
+            if (plainAfterJump) last = null;
             lastLap = -1;
             Array.Clear(env);
             foreach (double[] d in det.SelectMany(d => d)) Array.Clear(d);
@@ -480,11 +539,23 @@ public static partial class StreamingEffects
         {
             while (true)
             {
+                Volatile.Read(ref hook)?.Invoke(-1, true);
                 while (Next() is { } s)
                 {
                     if (Interlocked.CompareExchange(ref s.State, Running, Queued) != Queued) continue;
-                    Volatile.Read(ref worker).Make(s.Point, s.Env, s.Filter);
-                    Volatile.Write(ref s.State, Done);
+                    int end = Failed;
+                    try
+                    {
+                        Volatile.Read(ref hook)?.Invoke(s.Point, true);
+                        s.ByWorker!.Make(s.Point, s.Env, s.Filter);
+                        end = Done;
+                    }
+                    catch
+                    {
+                        // an exception here would end the program: the thread that plays makes this filter itself and gets what is wrong where it shows
+                    }
+
+                    Volatile.Write(ref s.State, end);
                 }
 
                 Volatile.Write(ref scheduled, 0);
@@ -520,40 +591,73 @@ public static partial class StreamingEffects
 
         private void Ask(int lap, long point)
         {
-            Slot s = slots[asked % Slots];
-            SpinWait spin = default;
-            while (Volatile.Read(ref s.State) == Running) spin.SpinOnce(-1);
-            if (Interlocked.CompareExchange(ref s.State, Free, Queued) == Running) while (Volatile.Read(ref s.State) == Running) spin.SpinOnce(-1);
-            (s.Number, s.Lap, s.Point) = (asked++, lap, point);
+            // a slot the worker is busy with is left to it and the next one is taken, so asking never waits (the worker holds one slot at a time)
+            // and so is the filter that was heard last when live play does not wait: it stays whole until a newer one is ready
+            Slot s;
+            do
+            {
+                s = slots[ring++ % Slots];
+            }
+            while ((!waits && ReferenceEquals(s, last)) || Interlocked.CompareExchange(ref s.State, Free, Queued) == Running);
+
+            (s.Number, s.Lap, s.Point, s.ByWorker, s.ByCaller) = (asked++, lap, point, worker, inline);
             Array.Copy(env, s.Env, env.Length);
             Volatile.Write(ref s.State, Queued);
             if (Interlocked.CompareExchange(ref scheduled, 1, 0) == 0) ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
         }
 
-        // the filter of a grid point; one that is not ready is made here, or waited for when the worker already makes it
+        // the filter of a grid point, the same one whoever makes it: one that is not ready is made here, and one the worker is busy with is waited for
+        // a short while and then made here as well. The answer is used at once (the next call may give the same memory again).
         private PeqSpectrum Filter(int lap, long point)
         {
+            bool anyLap = ahead > 0;   // without a dynamic band the filter of a grid point is the same in every lap
             Slot? found = null, newest = null;
             foreach (Slot s in slots)
             {
-                if (Volatile.Read(ref s.State) == Free) continue;
+                if (Volatile.Read(ref s.State) == Free || s.Number < 0) continue;
                 if (newest is null || s.Number > newest.Number) newest = s;
-                if (s.Lap == lap && s.Point == point && (found is null || s.Number > found.Number)) found = s;
+                if (s.Point != point || (s.Lap != lap && !anyLap)) continue;
+                bool own = s.Lap == lap, had = found?.Lap == lap;
+                if (found is null || (own && !had) || (own == had && s.Number > found.Number)) found = s;
             }
 
-            Slot use = found ?? newest!;   // laps shorter than the filter can use up the slots: the newest filter then stands in
-            if (Volatile.Read(ref use.State) == Done) return use.Filter;
+            // laps shorter than the filter can use up the slots. A band on a curve then takes the filter of its grid point from another lap (the same
+            // filter); with a dynamic band the level of the lap is gone and the newest filter stands in (the one approximation, see Exact).
+            Slot use = found ?? newest!;
+            int state = Volatile.Read(ref use.State);
+            if (state == Done)
+            {
+                last = use;
+                return use.Filter;
+            }
+
             Interlocked.Increment(ref late);
-            if (Interlocked.CompareExchange(ref use.State, Running, Queued) == Queued)
+            if (!waits) return last?.Filter ?? flat!;   // no wait and no design on the thread that plays
+            if (state is Queued or Failed && Interlocked.CompareExchange(ref use.State, Running, state) == state)
             {
                 Interlocked.Increment(ref self);
-                inline.Make(use.Point, use.Env, use.Filter);
+                try
+                {
+                    Volatile.Read(ref hook)?.Invoke(use.Point, false);
+                    use.ByCaller!.Make(use.Point, use.Env, use.Filter);
+                }
+                catch
+                {
+                    Volatile.Write(ref use.State, Failed);   // never left as running: the next call tries again, and a seek clears it
+                    throw;
+                }
+
                 Volatile.Write(ref use.State, Done);
+                return use.Filter;
             }
 
+            long until = Stopwatch.GetTimestamp() + WaitTicks;
             SpinWait spin = default;
-            while (Volatile.Read(ref use.State) != Done) spin.SpinOnce(-1);
-            return use.Filter;
+            while (Volatile.Read(ref use.State) == Running && Stopwatch.GetTimestamp() < until) spin.SpinOnce(-1);
+            if (Volatile.Read(ref use.State) == Done) return use.Filter;
+            Interlocked.Increment(ref self);
+            Volatile.Read(ref hook)?.Invoke(use.Point, false);
+            return use.ByCaller!.Own(use.Point, use.Env);   // the worker stands still or failed: the same filter, in the caller's own memory
         }
 
         private sealed class Slot(int taps, int bands)
@@ -569,6 +673,11 @@ public static partial class StreamingEffects
             public int Lap { get; set; }
 
             public long Point { get; set; }
+
+            /// <summary>Gets or sets who makes it on the worker and who on the thread that plays: those of the turn it was asked in.</summary>
+            public Designer? ByWorker { get; set; }
+
+            public Designer? ByCaller { get; set; }
         }
 
         // makes the filter of a grid point; used by one thread at a time (its curves keep their place)
@@ -577,7 +686,10 @@ public static partial class StreamingEffects
             private readonly PeqSpectrum last = new(PeqLinear.Taps(quality));
             private PeqRenderer.BandTwo[]? lastBands;
 
-            public void Make(long point, double[] env, PeqSpectrum into)
+            public void Make(long point, double[] env, PeqSpectrum into) => into.CopyFrom(Own(point, env));
+
+            /// <summary>The filter in the designer's own memory, which holds until it makes the next one.</summary>
+            public PeqSpectrum Own(long point, double[] env)
             {
                 long take = point * PeqLinearMoving.Grid(quality);
                 PeqRenderer.BandTwo[] now = new PeqRenderer.BandTwo[bands.Length];
@@ -594,7 +706,7 @@ public static partial class StreamingEffects
                     lastBands = now;
                 }
 
-                into.CopyFrom(last);
+                return last;
             }
 
             private static double[]? One(Func<long, double>? live, long take) => live is null ? null : [live(take)];
@@ -602,7 +714,7 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The peq 2.0 in linear phase as a live twin: left and right, then mid and side, each with its own filter.</summary>
-    private sealed class PeqLinearStream : IRetunableEffect, IFloatStreamingEffect, IInputGatedFloat, IOffThreadEffect
+    private sealed class PeqLinearStream : IRetunableEffect, IFloatStreamingEffect, IInputGatedFloat, IOffThreadEffect, IWorkerSeam
     {
         private const int Left = 0, Right = 1, Mid = 2, Side = 3, FadeParts = 4;
 
@@ -622,7 +734,7 @@ public static partial class StreamingEffects
         private int filled;
         private long expected = -1;
 
-        public PeqLinearStream(Func<List<PeqRenderer.BandTwo>> read, Ample.Audio.Voice.PeqPatch patch, int rate, bool stereo)
+        public PeqLinearStream(Func<List<PeqRenderer.BandTwo>> read, Ample.Audio.Voice.PeqPatch patch, int rate, bool stereo, string notReady)
         {
             (this.rate, this.stereo, quality) = (rate, stereo, patch.Quality);
             middle = PeqLinear.Delay(quality);
@@ -638,7 +750,7 @@ public static partial class StreamingEffects
                 PeqRenderer.BandTwo[] own = Of(bands);
                 if (own.Any(b => b.HzLive is not null || b.GainLive is not null || b.QLive is not null || b.Dynamic != "off"))
                 {
-                    moving[p] = new PeqMovingPart(() => Of(read()), quality, rate, stereo && p < Mid ? 2 : 1);
+                    moving[p] = new PeqMovingPart(() => Of(read()), quality, rate, stereo && p < Mid ? 2 : 1, notReady);
                 }
                 else filters[p] = PeqFilter.Of(own, quality, rate);
             }
@@ -657,6 +769,13 @@ public static partial class StreamingEffects
 
         public string BlockType => "peq";
 
+        // Every sample is made with the filter of its own grid point and of the turn it was asked in, whoever made it and whenever: a late filter is
+        // made by the caller, never replaced by another one, live and in a render alike. Outside the build's sound: the frames that ring on over a
+        // jump, and laps shorter than the filter with a dynamic band (the level of a lap is kept for 24 asks, then the newest filter stands in, the
+        // same one in every run). After MemoryOf frames of one place the sound is the build again (PeqLinearWorkerTests).
+        // That is the effect as it is made by everyone but the host of live play, and by that host for a project that says "wait". A project that says
+        // "dry" or "inexact" (LiveNotReady) trades it for a sound that never stops: a filter that is not ready is not made here, the one heard last goes
+        // on, and it is counted (LateBlocks). The answer stays true: with a worker that keeps up the sound is the same.
         public bool Exact => true;
 
         public int LatencyFrames => (second ? 2 * middle : middle) + PartitionFft.Part;
@@ -664,6 +783,21 @@ public static partial class StreamingEffects
         public long LateBlocks => moving.Sum(m => m?.Late ?? 0);
 
         public long InlineBlocks => moving.Sum(m => m?.Self ?? 0);
+
+        public bool WorkerIdle => moving.All(m => m?.Idle ?? true);
+
+        public void BeforeWork(Action<long, bool>? hook)
+        {
+            foreach (PeqMovingPart? m in moving) m?.BeforeWork(hook);
+        }
+
+        public void WhenNotReady(string choice)
+        {
+            foreach (PeqMovingPart? m in moving)
+            {
+                if (m is not null) m.NotReady = choice;
+            }
+        }
 
         public bool TakesFloat(bool inputFloat) => Floats && (inputFloat || !InputGated);
 

@@ -82,6 +82,49 @@ public sealed class AcceptOwnershipTests : IAsyncLifetime
         Assert.False(File.Exists(Live("samples/two.wav")));
     }
 
+    // a second file of the proposal changes: "b2.txt", with these bytes on the disk
+    private async Task ProposeAlsoAsync(byte[] live, bool removed)
+    {
+        Write(Live("b2.txt"), live);
+        string text = await File.ReadAllTextAsync(Live("b2.txt"));
+        task = NewTask();
+        task.Workspace = Path.Combine(top, "work2");
+        foreach ((string path, string before) in new[] { ("a-old.txt", "before"), ("b-gone.txt", "goes with the proposal"), ("b2.txt", text) }) task.Baseline[path] = before;
+        Put("a-old.txt", "after"u8);
+        Put("b-gone.txt", "goes with the proposal"u8);
+        if (!removed) Put("b2.txt", "after too"u8);
+        session.Ai.Adopt(task);
+        await session.Ai.BuildProposalAsync(task);
+        task.Status = "ready";
+    }
+
+    private static readonly byte[] Latin = [.. "caf"u8, 0xE9];
+
+    [Fact]
+    public async Task An_accept_that_would_write_over_a_file_that_is_not_utf8_writes_nothing_at_all()
+    {
+        await ProposeAlsoAsync(Latin, removed: false);
+
+        AmpleException refused = await Assert.ThrowsAsync<AmpleException>(() => session.Ai.AcceptAsync(task.Id, true, null, CancellationToken.None));
+
+        Assert.Equal("AMP5257", refused.DiagnosticCode);
+        Assert.Equal("before", Text("a-old.txt"));
+        Assert.Equal(Latin, File.ReadAllBytes(Live("b2.txt")));
+        // not written and taken back: the record holds no write of the first file
+        Assert.DoesNotContain(await session.Journal.ReadAllAsync(CancellationToken.None), r => r.Kind == "file.write" && r.PayloadJson.Contains("a-old.txt", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_proposal_that_only_removes_a_file_that_is_not_utf8_is_accepted()
+    {
+        await ProposeAlsoAsync(Latin, removed: true);
+
+        await session.Ai.AcceptAsync(task.Id, true, null, CancellationToken.None);
+
+        Assert.Equal("after", Text("a-old.txt"));
+        Assert.False(File.Exists(Live("b2.txt")));
+    }
+
     [Theory]
     [InlineData(true, "c-new.txt")]
     [InlineData(false, "c-new.txt")]

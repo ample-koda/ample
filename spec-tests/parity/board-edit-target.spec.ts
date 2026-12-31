@@ -24,6 +24,9 @@ freshServerPerTest({ song: SONG, files: { 'modules/generated-midi.module': MODUL
 
 test.beforeEach(async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // The module plays a General MIDI sound. On a machine without that pack the card about missing sounds lies over the board, and closing it closes an open menu:
+  // here no pack is missing (sample-check.spec.ts is about the card)
+  await page.route('**/api/packs/missing*', (route) => route.fulfill({ json: { packs: [] } }));
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
 });
@@ -180,4 +183,122 @@ test('a Copy whose clipboard could not be written gives way to text copied after
   await pasteFromMenu(page);
   await expect(page.locator('#toast')).toContainText(/Paste did not work|older text|cannot/);
   await expect(node(page, 'chords-2')).toHaveCount(0);
+});
+
+// sessionStorage does not take the copy: the quota is full, or the browser has none for this page
+const noRoomInTheTab = (page: Page) => page.addInitScript(() => {
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key: string, value: string) {
+    if (this === sessionStorage && key === 'ample.board-copy' && (window as any).FULL !== false) throw new DOMException('full', 'QuotaExceededError');
+    set.call(this, key, value);
+  };
+});
+
+test('a Cut whose copy can be kept nowhere but in the page takes nothing away, and says why', async ({ page }) => {
+  await deniedClipboard(page);
+  await noRoomInTheTab(page);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await node(page, 'chords').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+x');
+  await expect(page.locator('#toast')).toContainText('Nothing was cut');
+  await expect(node(page, 'chords')).toBeVisible();
+  expect(await text('song.amplet')).toBe(SONG);
+  expect(await undoSteps(page)).toBe(0);
+});
+
+test('a Copy that can be kept nowhere but in the page still works, and says that a reload ends it', async ({ page }) => {
+  await deniedClipboard(page);
+  await noRoomInTheTab(page);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await node(page, 'chords').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('#toast')).toContainText('until the page is reloaded');
+  await pasteFromMenu(page);
+  await expect(node(page, 'chords-2')).toBeVisible();
+});
+
+test('a copy that does not fit leaves no older copy behind for after a reload', async ({ page }) => {
+  await deniedClipboard(page);
+  await noRoomInTheTab(page);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await page.evaluate(() => { (window as any).FULL = false; });
+  await node(page, 'low').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('#toast')).toContainText('could not be written');
+  await page.evaluate(() => { (window as any).FULL = true; });
+  await node(page, 'chords').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('#toast')).toContainText('until the page is reloaded');
+  expect(await page.evaluate(() => sessionStorage.getItem('ample.board-copy'))).toBeNull();
+});
+
+test('a Cut with a working clipboard goes on when the tab has no room', async ({ page }) => {
+  await noRoomInTheTab(page);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await node(page, 'chords').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+x');
+  await expect(node(page, 'chords')).toHaveCount(0);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await pasteFromMenu(page);
+  await expect(node(page, 'chords')).toBeVisible();
+});
+
+test('after a refused Cut, Paste does not put those blocks in a second time', async ({ page }) => {
+  await deniedClipboard(page);
+  await noRoomInTheTab(page);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await node(page, 'chords').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+x');
+  await expect(page.locator('#toast')).toContainText('Nothing was cut');
+  await pasteFromMenu(page);
+  await expect(page.locator('#toast')).not.toContainText('Nothing was cut');
+  await expect(node(page, 'chords-2')).toHaveCount(0);
+  expect(await text('song.amplet')).toBe(SONG);
+});
+
+// the tab takes the copy of a Cut but not the larger one that follows it: the page must paste as it would after a reload
+test('when only the copy without the song after the Cut fits, the page and the tab paste the same', async ({ page }) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (this === sessionStorage && key === 'ample.board-copy' && value.includes('"afterCut"')) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  });
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await node(page, 'chords').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+x');
+  await expect(node(page, 'chords')).toHaveCount(0);
+  const asked = page.waitForRequest((r) => r.url().includes('/api/text/blocks') && r.postDataJSON().action === 'paste');
+  await pasteFromMenu(page);
+  expect((await asked).postDataJSON().from.afterCut).toBeUndefined();
+  await expect(node(page, 'chords')).toBeVisible();
+});
+
+test('a refused Cut leaves the copy that was there before it', async ({ page }) => {
+  await deniedClipboard(page);
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  await node(page, 'chords').click({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('#toast')).toContainText('could not be written');
+  await page.evaluate(() => {   // room for a copy as large as the first one, not for another
+    const set = Storage.prototype.setItem;
+    let full = true;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (this === sessionStorage && key === 'ample.board-copy' && full) { full = false; throw new DOMException('full', 'QuotaExceededError'); }
+      set.call(this, key, value);
+    };
+  });
+  await page.keyboard.press('Control+x');
+  await expect(page.locator('#toast')).toContainText('Nothing was cut');
+  await pasteFromMenu(page);
+  await expect(node(page, 'chords-2')).toHaveCount(1);
 });

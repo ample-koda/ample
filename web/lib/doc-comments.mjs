@@ -2,6 +2,7 @@
 // (docs/language/18-comments-and-doc-comments.md): the editor shows the same without the language server. @ample:doc-comments
 
 import { NOTE_TYPES } from './note-catalog.mjs';
+import { escapes, oldQuotes, QUOTE_RULE_FROM } from './quotes.mjs';
 
 const word = (c) => /[A-Za-z0-9]/.test(c ?? '');
 const BUILTIN_TYPES = new Set(['Int', 'Float', 'Bool', 'String', 'Text', 'Number', 'Notes', 'Note', 'Seed', 'List', 'Length', 'Time', 'Duration', 'Interval', 'Gain', 'Percent']);
@@ -72,32 +73,83 @@ function takeType(rest) {
   return { type: null, rest };
 }
 
-export function blankBlocks(text) {
+export function blankBlocks(text, version = null) {
   const src = String(text);
-  const ranges = [];
-  if (!src.includes('/*')) return { text: src, unterminated: -1, ranges };
-  let out = '', inString = false, inLine = false, inBlock = false, line = 0, openedAt = -1, lineStart = 0, pieceStart = -1;
+  if (!src.includes('/*')) return { text: src, unterminated: -1, ranges: [] };
+  return walk(src, version);
+}
+
+/**
+ * Which lines of a song are in the note language: a declaration at the first column outside a block (helper, type, error, let) with the lines it
+ * runs over, and the notes expression of a midi-clip. The note language has no escape, so a text there ends at the next quote; every other line
+ * is read by escapes(). Each line is read by one of the two, never by both. The twin of Comments.InNoteLanguage.
+ */
+export function inNoteLanguage(text, version = null) {
+  return walk(String(text), version).note;
+}
+
+// As Parser.HelperStart, the one pattern for the start of a declaration (web/lib/note-lang.mjs collects the declarations with it too).
+// \w is every letter, mark, digit and connector in .NET and ASCII in JavaScript, so the class is written out; the name itself is checked later
+// (AMP1111). \s is not the same either: .NET takes U+0085, JavaScript takes U+FEFF; no song of the repository has one of them there.
+export const NOTE_WORD = '\\p{L}\\p{Mn}\\p{Nd}\\p{Pc}';
+export const DECLARATION = new RegExp(`^(?:dynamic\\s+helper|helper)\\s+\\S|^type\\s+[A-Za-z][${NOTE_WORD}-]*\\s*=|^error\\s+[A-Za-z]|^let\\s+\\S`, 'u');
+const NOTES = /^notes\s+"*(?:\p{L}|__c_|\(|[^"]*"\.[A-Za-z_])/u;   // notes <expression>, as Parser.NotesExpressionStart takes it
+
+// The language of a line, asked at its first sign of code: 0 the song language, 1 a declaration, 2 the notes expression of a midi-clip.
+function language(src, at, firstColumn, mode, braces, noteDepth, kind) {
+  const end = src.indexOf('\n', at);
+  const rest = src.slice(at, end < 0 ? src.length : end).replace(/\r+$/, '');
+  const goesOn = rest.startsWith('|>');
+  if (mode === 1 && (noteDepth > 0 || goesOn)) return 1;
+  if (mode === 2 && (noteDepth > 0 ? !(firstColumn && rest === '}') : goesOn)) return 2;
+  if (braces === 0 && firstColumn && DECLARATION.test(rest)) return 1;
+  return braces === 1 && kind === 'midi-clip' && rest.length >= 7 && NOTES.test(rest) ? 2 : 0;
+}
+
+// version: the ample version when the caller knows it; else the song says it (a song of ample 1 to 3 keeps the reading it had: no escape here)
+function walk(src, version = null) {
+  const ranges = [], note = [], rule = version === null ? !oldQuotes(src) : version >= QUOTE_RULE_FROM;
+  // the last character written is kept apart: a look at the end of a text that grows by += reads the whole text again each time
+  let out = '', last = '', inString = false, inLine = false, inBlock = false, line = 0, openedAt = -1, lineStart = 0, pieceStart = -1;
+  const put = (piece) => { out += piece; last = piece[piece.length - 1]; };
+  let mode = 0, braces = 0, noteDepth = 0, decided = false, kind = '';
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
     if (c === '\n') {
       if (inBlock && pieceStart >= 0) ranges.push({ line, start: pieceStart, length: i - lineStart - pieceStart });
-      line++; lineStart = i + 1; pieceStart = inBlock ? 0 : -1; inString = false; inLine = false; out += c;
+      note.push(decided && mode !== 0);
+      if (mode === 1 && !decided && noteDepth === 0) mode = 0;   // a declaration ends at a line without code
+      line++; lineStart = i + 1; pieceStart = inBlock ? 0 : -1; inString = false; inLine = false; decided = false; put(c);
       continue;
     }
     if (inBlock) {
-      if (c === '*' && src[i + 1] === '/') { inBlock = false; out += '  '; i++; ranges.push({ line, start: pieceStart, length: i + 1 - lineStart - pieceStart }); pieceStart = -1; }
-      else out += c === '\r' ? c : ' ';
+      if (c === '*' && src[i + 1] === '/') { inBlock = false; put('  '); i++; ranges.push({ line, start: pieceStart, length: i + 1 - lineStart - pieceStart }); pieceStart = -1; }
+      else put(c === '\r' ? c : ' ');
       continue;
     }
-    if (inLine) { out += c; continue; }
+    if (inLine) { put(c); continue; }
+    const opens = c === '/' && src[i + 1] === '*';
+    if (!decided && c !== ' ' && c !== '\t' && c !== '\r' && c !== '#' && !opens) {
+      decided = true;
+      mode = language(src, i, i === lineStart, mode, braces, noteDepth, kind);
+      if (mode === 0) noteDepth = 0;
+    }
+    if (mode === 0 && rule && escapes(src, i, inString)) { put(c + src[++i]); continue; }
+    // quotes-ok: a line of the note language (mode 1 and 2) has no escape; the line above asks the rule for every other line
     if (c === '"') inString = !inString;
-    else if (!inString && c === '#' && !word(out[out.length - 1])) inLine = true;
-    else if (!inString && c === '/' && src[i + 1] === '*' && !word(out[out.length - 1])) { inBlock = true; openedAt = line; pieceStart = i - lineStart; out += '  '; i++; continue; }
-    out += c;
+    else if (!inString && c === '#' && !word(last)) inLine = true;
+    else if (!inString && opens && !word(last)) { inBlock = true; openedAt = line; pieceStart = i - lineStart; put('  '); i++; continue; }
+    else if (!inString && mode !== 0 && (c === '{' || c === '(')) noteDepth++;
+    else if (!inString && mode !== 0 && (c === '}' || c === ')')) noteDepth = Math.max(0, noteDepth - 1);
+    // the type as written: the parser asks spec.TypeOf, which has no other name for a midi-clip today; a new alias must be known here too
+    else if (!inString && c === '{') { if (braces++ === 0) kind = src.slice(lineStart, i).trimStart().split(/[ \t]/)[0]; }
+    else if (!inString && c === '}') braces = Math.max(0, braces - 1);
+    put(c);
   }
+  note.push(decided && mode !== 0);
   let unterminated = -1;
   if (inBlock) { unterminated = openedAt; if (pieceStart >= 0) ranges.push({ line, start: pieceStart, length: src.length - lineStart - pieceStart }); }
-  return { text: out, unterminated, ranges };
+  return { text: out, unterminated, ranges, note };
 }
 
 /** Reads the lines of a doc comment (without the comment marks): { summary, params: [{ name, text }], returns, examples, deprecated }. */

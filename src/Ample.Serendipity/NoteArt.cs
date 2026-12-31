@@ -48,6 +48,15 @@ internal sealed record NoteArt(double BeatsPerBar, int Bars, IReadOnlyList<NoteM
             [.. notes.Select(n => new NoteMark(RowRoll.StartOf(n, beats), n.Length, range < 1 ? 0.5 : (high - n.Pitch) / range)).OrderBy(m => m.At)]);
     }
 
+    /// <summary>The drawing of notes that go round, begun a number of bars later: what a loop plays when the clip hides its first bars.</summary>
+    /// <param name="bars">The bars that are hidden.</param>
+    /// <returns>The drawing; what was hidden comes at its end.</returns>
+    public NoteArt Turned(int bars)
+    {
+        double all = Math.Max(1, Bars) * BeatsPerBar, by = bars * BeatsPerBar % all;
+        return by <= 0 ? this : this with { Marks = [.. Marks.Select(m => m with { At = m.At < by ? m.At - by + all : m.At - by }).OrderBy(m => m.At)] };
+    }
+
     /// <summary>Makes the marks of rows of steps: a line for each row with a hit.</summary>
     /// <param name="rows">The steps of the rows, a bar after another.</param>
     /// <param name="bars">The bars of the pattern.</param>

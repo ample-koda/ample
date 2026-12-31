@@ -133,6 +133,7 @@ public static partial class BlockPaste
         // an older song is brought to the version of the target with its own sound; a newer one cannot go back
         private string? Versions(AmpleDocument target)
         {
+            if (origin.Project is null && target.Project is { } song) FromModule(AmpleVersions.Of(song));
             if (origin.Project is null || target.Project is null) return null;   // text from outside says no version
             int was = AmpleVersions.Of(origin.Project), now = AmpleVersions.Of(target.Project);
             if (was > now) return $"The copied blocks are ample {was} and this song is ample {now}. Migrate this song first.";
@@ -150,6 +151,16 @@ public static partial class BlockPaste
 
             Note("version", string.Empty, $"The blocks come from ample {was} and keep their sound in ample {now}.");
             return null;
+        }
+
+        // the text of a module file says its version: its blocks are pasted as they are written, and one of another version is named
+        private void FromModule(int now)
+        {
+            if (!ModuleDefinition.Is(origin.Text)) return;
+            ModuleDefinition module = ModuleDefinition.Parse(origin.Text);
+            if (module.Ample == now) return;
+            string keep = module.Ample <= AmpleVersions.Current ? " To keep the sound, add the module itself with a use line." : string.Empty;
+            Note("version", string.Empty, $"The blocks come from the module {module.Name} of ample {module.Ample} and may sound different in ample {now}.{keep}");
         }
 
         // a master belongs to its song; a song without one takes the first
@@ -225,6 +236,9 @@ public static partial class BlockPaste
                 if (b.Type == "midi-clip" && Moved(b, old, next) is { } notes && Edits.SetParameter(origin, b.Name, "notes", notes) is { Ok: true } edit)
                 {
                     Reread(Edits.Apply(SongLineEnds.Plain(origin.Text), edit.Edits));
+                    int hides = HiddenIn(b, old, next) ?? 0;
+                    if (hides != ClipWindow.Hidden(b) && Edits.SetParameter(origin, b.Name, ClipWindow.Parameter, ClipWindow.Text(hides)) is { Ok: true } window)
+                        Reread(Edits.Apply(SongLineEnds.Plain(origin.Text), window.Edits));
                     moved.Add(b.Name);
                 }
                 else if (b.Type is "midi-clip" or "drums" or "sequencer" or "tracker")
@@ -237,8 +251,13 @@ public static partial class BlockPaste
             if (kept.Count > 0) Note("meter", string.Empty, $"The meter differs. Not rewritten: {And(kept)}.");
         }
 
+        // the bars at the start of a clip that are hidden, in bars of another length: as many beats as before, or null when those do not end on a bar line
+        private static int? HiddenIn(BlockNode clip, ClipBars old, ClipBars next) =>
+            next.Place(old.Start(ClipWindow.Hidden(clip) + 1)) is (int bar, 0) ? bar - 1 : null;
+
         private static string? Moved(BlockNode clip, ClipBars old, ClipBars next)
         {
+            if (HiddenIn(clip, old, next) is null) return null;
             Parameter? notes = clip.Parameters.LastOrDefault(p => p.Name == "notes");
             if (notes is null || NotePipeline.IsExpression(notes.Value) || clip.Parameters.Any(p => p.Name == "ppq")) return null;
             List<PipeIssue> issues = [];

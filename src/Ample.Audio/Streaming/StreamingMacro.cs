@@ -10,7 +10,7 @@ namespace Ample.Audio.Streaming;
 /// (<see cref="MutableResampler.At"/>), then the gain and the rounding: the samples are the build's take bit for bit. The voices keep their state; a start inside the take
 /// (<see cref="SkipTo"/>) plays the voices from their start up to it (exact, and as slow as playing that part of the take).
 /// </summary>
-internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
+internal sealed class MacroStream : IRetunableInstrument, IFloatInstrument
 {
     private const int Ring = 16384;
     private const int Mask = Ring - 1;
@@ -26,11 +26,14 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
     private readonly int length;
     private readonly int moduleLength;
     private readonly bool silent;
-    private readonly double gain;
+    private const int GainFrames = 960;   // a gain that changes while keys sound glides 20 ms at 48 kHz
+    private readonly double gainTo;
+    private double gain;
+    private int gainLeft;
     private readonly double[]? table;
     private readonly MacroRenderer.VoiceRun?[] runs;
     private readonly float[][] voiceLeft, voiceRight;
-    private readonly float[] sumLeft = new float[Ring], sumRight = new float[Ring];
+    private float[] sumLeft = new float[Ring], sumRight = new float[Ring];
     private long summed;
 
     // the voices a keyboard plays (plan M25), beside those of the take: as many as the block has, each struck in turn
@@ -52,6 +55,51 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
         quiet = [.. Enumerable.Repeat(-1L, voices)];
         handLeft = [.. hands.Select(_ => new float[Ring])];
         handRight = [.. hands.Select(_ => new float[Ring])];
+    }
+
+    /// <summary>
+    /// The keys of a twin that is played by hand go on here with another gain, and with nothing else that differs: its voices and what they made move over. In the song a
+    /// twin with new values fades in.
+    /// </summary>
+    /// <param name="playing">The twin that plays now.</param>
+    /// <returns>False when more than the gain differs, or when one of the two plays a take.</returns>
+    public bool TakeOver(IStreamingInstrument playing)
+    {
+        if (playing is not MacroStream old || hands.Length == 0 || old.hands.Length != hands.Length || Position != 0) return false;
+        if (old.rate != rate || old.length != length || old.seed != seed || old.Floats != Floats || old.knobs != knobs || !SameData(old)) return false;
+        old.TakeKeys();
+        bool sounds = false;
+        foreach (long q in old.quiet) sounds |= q >= 0;
+        // changed over, not shared: the other one is not played again
+        (hands, old.hands) = (old.hands, hands);
+        (quiet, old.quiet) = (old.quiet, quiet);
+        (handLeft, old.handLeft) = (old.handLeft, handLeft);
+        (handRight, old.handRight) = (old.handRight, handRight);
+        (sumLeft, old.sumLeft) = (old.sumLeft, sumLeft);
+        (sumRight, old.sumRight) = (old.sumRight, sumRight);
+        (nextHand, summed, Position) = (old.nextHand, old.summed, old.Position);
+        gain = sounds ? old.gain : gainTo;
+        gainLeft = gain == gainTo ? 0 : GainFrames;
+        return true;
+    }
+
+    // the files a block names, by the place of the module they go in
+    private bool SameData(MacroStream old)
+    {
+        if (userData is null || old.userData is null) return userData is null && old.userData is null;
+        for (int slot = 0; slot < MacroRenderer.EngineNames.Length; slot++)
+        {
+            byte[]? mine = userData(slot), other = old.userData(slot);
+            if (!ReferenceEquals(mine, other) && (mine is null || other is null || !mine.AsSpan().SequenceEqual(other))) return false;
+        }
+
+        return true;
+    }
+
+    private void GlideGain()
+    {
+        gain += (gainTo - gain) / gainLeft;
+        if (--gainLeft == 0) gain = gainTo;
     }
 
     // the keys since the last call: at the next block of the module
@@ -111,7 +159,7 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
         this.rate = rate;
         this.length = length;
         this.silent = silent;
-        this.gain = gain;
+        this.gain = gainTo = gain;
         moduleLength = MutableResampler.SourceLength(length, MacroRenderer.ModuleRate, rate);
         table = rate == MacroRenderer.ModuleRate ? null : MutableResampler.Table(MacroRenderer.ModuleRate, rate);
         runs = new MacroRenderer.VoiceRun?[plan.Length];
@@ -216,6 +264,8 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
                     l = MacroRenderer.FloatSample(lf, gain);
                     r = MacroRenderer.FloatSample(rf, gain);
                 }
+
+                if (gainLeft > 0) GlideGain();
 
                 int at = (done + f) * channels;
                 if (channels > 0) interleaved[at] = l;
@@ -381,6 +431,8 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
                     l = Floats ? FloatTake.Round(MacroRenderer.FloatSample(lf, gain)) : FixedAudio.Clip((int)Math.Round(lf * gain, MidpointRounding.AwayFromZero));
                     r = Floats ? FloatTake.Round(MacroRenderer.FloatSample(rf, gain)) : FixedAudio.Clip((int)Math.Round(rf * gain, MidpointRounding.AwayFromZero));
                 }
+
+                if (gainLeft > 0) GlideGain();
 
                 int at = (done + f) * channels;
                 if (channels > 0) interleaved[at] = l;

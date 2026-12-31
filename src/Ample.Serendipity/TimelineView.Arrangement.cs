@@ -175,13 +175,18 @@ public sealed partial class TimelineView
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Tab && (mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0) return TabWithRuler((mods & ModifierKeys.Shift) != 0);
         if (rulerFocused) return RulerKey(key, mods);
-        if (SelectedBlock is not { } block || selectedPart < 0) return false;
-        int lane = lanes.FindIndex(l => l.Name == block);
-        if (lane < 0 || selectedPart >= lanes[lane].Parts.Count) return false;
-        Part part = lanes[lane].Parts[selectedPart];
         // the clip keys are commands of the key map (Settings > Shortcuts lists them and a person can change them); Tab, the arrows and Delete stay the view's own
         if (KeyMap.FromPress(e.Key, e.SystemKey, mods) is not { } chord || KeyMap.ViewCommandFor(OwnKeys(), "arrangement", chord) is not { } command) return false;
-        return RunClipCommand(command.Id, block, part);
+        return ClipCommand(command.Id);
+    }
+
+    // a clip command of the key map on the chosen clip, as the text has it now
+    internal bool ClipCommand(string id)
+    {
+        ReadBeforeKey();
+        if (SelectedBlock is not { } block || selectedPart < 0) return false;
+        int lane = lanes.FindIndex(l => l.Name == block);
+        return lane >= 0 && selectedPart < lanes[lane].Parts.Count && RunClipCommand(id, block, lanes[lane].Parts[selectedPart]);
     }
 
     /// <summary>Gets the person's own keys (Settings > Shortcuts); the window sets it, like the keys of the piano roll.</summary>
@@ -204,12 +209,12 @@ public sealed partial class TimelineView
             case "arr-move-earlier" or "arr-move-later":
                 (int movedAt, int movedLength) = ArrangementKeys.Moved(part.At, part.Length, id == "arr-move-later" ? 1 : -1);
                 (movedAt, movedLength) = InRoom(lanes.First(l => l.Name == block).Parts, selectedPart, (part.At, part.Length), (movedAt, movedLength), lanes.First(l => l.Name == block).Flows);
-                if (movedAt != part.At) PartChanged?.Invoke(block, selectedPart, movedAt, movedLength);
+                if (movedAt != part.At) PartChanged?.Invoke(block, selectedPart, movedAt, movedLength, true);
                 return true;
             case "arr-shorter" or "arr-longer":
                 (int sizedAt, int sizedLength) = ArrangementKeys.Resized(part.At, part.Length, id == "arr-longer" ? 1 : -1);
                 (sizedAt, sizedLength) = InRoom(lanes.First(l => l.Name == block).Parts, selectedPart, (part.At, part.Length), (sizedAt, sizedLength), lanes.First(l => l.Name == block).Flows);
-                if (sizedLength != part.Length) PartChanged?.Invoke(block, selectedPart, sizedAt, sizedLength);
+                if (sizedLength != part.Length) PartChanged?.Invoke(block, selectedPart, sizedAt, sizedLength, false);
                 return true;
             case "arr-split":
                 if (ArrangementKeys.SplitBar(part.At, part.Length, playBar) is { } splitAt) ClipSplitRequested?.Invoke(block, selectedPart, splitAt);
@@ -313,7 +318,7 @@ public sealed partial class TimelineView
             ("Copy after it", Keys("arr-copy"), true, () => ClipCopyRequested?.Invoke(block, partIndex)),
             (soloBlock == block ? "Stop playing this block" : "Play this block on its own", Keys("arr-play-block"), true, () => ClipPlayRequested?.Invoke(block)),
             ("Show in the source editor", Keys("arr-show-source"), true, () => SourceRequested?.Invoke(block)),
-            ("Delete clip", "Del", lanes[lane].Parts.Count > 1, () => PartRemoveRequested?.Invoke(block, partIndex)));
+            ("Delete clip", "Del", lanes[lane].Parts.Count > 1, () => RemovePart(block, partIndex)));
     }
 
     private void SectionMenu(int bar, int index)

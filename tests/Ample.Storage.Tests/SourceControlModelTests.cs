@@ -1,4 +1,7 @@
+using Ample.Audio.IO;
+using Ample.Core.Abstractions;
 using Ample.Serendipity;
+using Ample.Testing;
 
 namespace Ample.Storage.Tests;
 
@@ -122,6 +125,29 @@ public sealed class SourceControlModelTests
         hint.Away = null!;
         hint.Normalize();
         Assert.Empty(hint.Away);
+    }
+
+    // Pins: "Turn Flux on to use it" was said of a system that is not AMPLE Flux (review of #3672, point 1)
+    [Fact]
+    public void What_is_said_of_a_system_that_is_not_AMPLEs_own_never_names_Flux()
+    {
+        PlainSystem plain = new();
+        SourceControlProviders systems = new([new AmpleSourceControl(), plain]);
+        SourceControlProject project = new(new PhysicalFileSystem(), new FakeClock(new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.Zero)), Path.GetTempPath(),
+            _ => Task.FromResult<IDisposable>(new MemoryStream()), () => null, OnServer: false);
+        SourceControlState notHere = systems.StateOf(new SourceControlChoice("plain", true), project);
+        Assert.Equal("This project uses Plain. Turn source control on to use it on this computer too.", notHere.Reason);
+        SourceControlState on = systems.StateOf(new SourceControlChoice("plain", true, Confirmed: "plain"), project);
+        Assert.True(on.IsOn);
+        SourceControlState unknown = systems.StateOf(new SourceControlChoice("gone", true), project);
+        string?[] said =
+        [
+            notHere.Reason, unknown.Reason, SourceControlProviders.OnServerText,
+            .. new[] { SourceControlModel.Item(notHere, null), SourceControlModel.Item(on, null), SourceControlModel.Item(on, Facts("a.amplet")) }
+                .SelectMany(i => new[] { i?.Text, i?.Tip }),
+        ];
+        Assert.All(said, text => Assert.DoesNotContain("Flux", text ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("AMPLE Flux", new AmpleSourceControl().Name);   // the one place where the name is the system
     }
 
     private static SourceControlFacts Facts(params string[] changed) => new(

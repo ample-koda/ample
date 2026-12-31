@@ -78,8 +78,52 @@ public sealed class BlockClipRoutesTests : IAsyncLifetime, IDisposable
         Assert.Contains("helper up(Notes n)", preview, StringComparison.Ordinal);
         Assert.Contains("midi-clip high", preview, StringComparison.Ordinal);
 
-        JsonElement written = await Ok(new { action = "paste", song = Song, text = Coded, choices = new { } });
+        (HttpStatusCode refused, JsonElement why) = await Send(new { action = "paste", song = Song, text = Coded, choices = new { } });
+        Assert.Equal(HttpStatusCode.BadRequest, refused);   // choices of a window that showed nothing
+        Assert.Contains("not what the window showed", why.GetProperty("detail").GetString(), StringComparison.Ordinal);
+
+        JsonElement written = await Ok(new { action = "paste", song = Song, text = Coded, choices = new { confirm = shown.GetProperty("confirm").GetString() } });
         Assert.Contains("helper up(Notes n)", written.GetProperty("text").GetString(), StringComparison.Ordinal);
+    }
+
+    // one server answers several tabs: before, a box cleared in one tab was cleared in the window of every other tab, and in what that tab then pasted
+    [Fact]
+    public async Task What_one_tab_clears_does_not_change_what_another_tab_is_shown_or_pastes()
+    {
+        string[] blocks = ["twice"];
+        const string Mine = "composition \"q\" { ample 3  tempo 100  master-seed 3 }\n";
+        var from = new { song = Song, blocks, same = false };
+        JsonElement first = await Ok(new { action = "special", song = Mine, from });
+        await Ok(new { action = "special", song = Mine, from, choices = new { blocks = new { notes = false } } });   // another tab clears a box
+        JsonElement again = await Ok(new { action = "special", song = Mine, from });
+        Assert.Contains(again.GetProperty("rows").EnumerateArray(), r => r.GetProperty("id").GetString() == "notes" && r.GetProperty("on").GetBoolean());
+        Assert.Equal(first.GetProperty("confirm").GetString(), again.GetProperty("confirm").GetString());
+
+        JsonElement written = await Ok(new { action = "paste", song = Mine, from, choices = new { confirm = first.GetProperty("confirm").GetString() } });
+        Assert.Contains("midi-clip riff", written.GetProperty("text").GetString(), StringComparison.Ordinal);
+    }
+
+    // what is written is what was shown: when the song or the copy changed between the window and Paste, nothing is written and the window is asked again
+    [Fact]
+    public async Task A_paste_whose_window_showed_something_else_is_refused()
+    {
+        string[] blocks = ["twice"];
+        const string Mine = "composition \"q\" { ample 3  tempo 100  master-seed 3 }\n";
+        var from = new { song = Song, blocks, same = false };
+        JsonElement shown = await Ok(new { action = "special", song = Mine, from });
+        string confirm = shown.GetProperty("confirm").GetString()!;
+        Assert.Matches("^[0-9a-f]{64}$", confirm);
+
+        // the song changed under the window
+        (HttpStatusCode status, JsonElement why) = await Send(new { action = "paste", song = Mine + "\nlfo wobble {\n}\n", from, choices = new { confirm } });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("AMP5286", why.GetProperty("code").GetString());
+        Assert.Contains("not what the window showed", why.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        // other choices than the ones that were shown
+        (status, _) = await Send(new { action = "paste", song = Mine, from, choices = new { confirm, blocks = new { notes = false } } });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+
+        await Ok(new { action = "paste", song = Mine, from, choices = new { confirm } });
     }
 
     [Fact]

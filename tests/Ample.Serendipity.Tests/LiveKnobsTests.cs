@@ -85,11 +85,13 @@ public sealed class LiveKnobsTests
         }
         """;
 
-    private static BlockNode Block(string name)
+    private static BlockNode Block(string name) => Read().Blocks.Single(b => b.Name == name);
+
+    private static AmpleDocument Read()
     {
         AmpleDocument doc = Parser.Parse(Sectioned, Spec, new ParseOptions { RequireProjectLine = false });
         Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
-        return doc.Blocks.Single(b => b.Name == name);
+        return doc;
     }
 
     private static string Options(IEnumerable<SectionNode> sections) =>
@@ -112,7 +114,7 @@ public sealed class LiveKnobsTests
     public void A_dragged_section_option_and_a_flat_value_make_one_drafted_block()
     {
         BlockNode lead = Block("lead");
-        BlockNode drafted = FuseChainHost.Drafted(lead, Spec.Templates["synth"], [("gain", "-3 dB"), ("osc1.wave", "square")])!;
+        BlockNode drafted = FuseChainHost.Drafted(Read(), lead, Spec.Templates["synth"], [("gain", "-3 dB"), ("osc1.wave", "square")])!;
         Assert.Equal("gain=-3 dB", string.Join(";", drafted.Parameters.Select(p => p.Name + "=" + p.Value)));
         Assert.Equal("osc1: wave=square | osc1.unison: voices=7 | osc2: level=-6", Options(drafted.Sections));
         Assert.Equal("osc1: wave=saw | osc1.unison: voices=7 | osc2: level=-6", Options(lead.Sections));
@@ -124,7 +126,7 @@ public sealed class LiveKnobsTests
         BlockNode echo = Block("echo");
         EffectSections planned = new(echo.Sections, Spec.Templates["delay"].Sections);
         FusePlan plan = new("final", "echo", ["echo"], string.Empty) { Sections = new Dictionary<string, EffectSections>(StringComparer.Ordinal) { ["echo"] = planned } };
-        BlockNode turned = FuseChainHost.Drafted(echo, Spec.Templates["delay"], [("loop.input", "80%")])!;
+        BlockNode turned = FuseChainHost.Drafted(Read(), echo, Spec.Templates["delay"], [("loop.input", "80%")])!;
         EffectSections made = FuseChainHost.SectionsFor(plan, turned)!;
         Assert.Same(turned.Sections, made.Sections);   // the turned option, not the sections the tree was made with
         Assert.Same(planned.Specs, made.Specs);

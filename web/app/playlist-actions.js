@@ -3,16 +3,17 @@
 // Plan: plan/playlist-view/ (PV04, PV05, PV06, PV10). @ample:playlist-actions
 import { ask, toast } from './ui.js';
 import { S, activeDoc, editAll, edit, flat, notify, pushFileStep, readOnly, select, songEdits, viewEdits } from './store.js';
-import { commitParts, writeParts } from './arrangement.js';
+import { commitParts, writeClips, writeParts } from './arrangement.js';
 import { makeGroup, removeGroups, renameGroup as renameGroupIn } from './view-edits.js';
 import { textEdits } from './text-edits.js';
 import { formatSong } from '../lib/pattern-model.mjs';
 import { blockRanges } from '../lib/template-model.mjs';
 import { headOf, ownBlocks } from '../lib/playlist-edits.mjs';
 import { blockLines } from '../lib/sequencer-lanes.mjs';
-import { movePart, movePartsBy, removePart, repeatPart, resizePart, splitPart } from '../lib/part-editing.mjs';
+import { clipWish, movePart, movePartsBy, removePart, repeatPart, resizePart, splitPart } from '../lib/part-editing.mjs';
 import { clipLayout, cut, listOf, moved, needsSpots, placedClips, barOfSpot, saidSpot, sized, spotsProblem, without } from '../lib/clip-spots.mjs';
-import { flowsOver, restarts } from '../lib/clip-places.mjs';
+import { blocksAfter } from '../lib/jam-lane-model.mjs';
+import { beginsAgainIn, flowsOver } from '../lib/clip-places.mjs';
 import { songOf } from '../lib/playlist-model.mjs';
 import { api } from './api.js';
 import { behaviour } from './workflow.js';
@@ -37,6 +38,12 @@ const guard = () => { if (readOnly()) { toast('The song has errors (or an old st
 
 // the edits of lines and clips that both Studios make (docs/song-edits.md)
 const made = async (ops) => !!(await songEdits(ops));
+// the same, with what the edit has to say (a clip that nobody hears, notes that could not stay)
+const told = async (ops) => {
+  const edit = await songEdits(ops);
+  if (edit?.summary) toast(edit.summary, undoAction());
+  return !!edit;
+};
 const madeAndChosen = async (ops) => {
   const edit = await songEdits(ops);
   if (edit?.summary) toast(edit.summary);
@@ -53,6 +60,13 @@ function clipsNow(block, songBars) {
   return { fine: true, list: listOf(spots.clips.map((c, index) => ({ index, at: barOfSpot(c, song.beatsPerBar), length: c.beats / song.beatsPerBar }))) };
 }
 
+/** Where a clip of the song is now, in words: the same words mean that it is still that clip. */
+export function placeOfClip(block, index) {
+  if (!nodeOf(block)) return '';
+  const clip = clipsNow(block, 0).list.find((c) => c.clip === index);
+  return clip ? `${block}@${clip.at}+${clip.length}` : '';
+}
+
 /** Whether a clip may begin inside a bar: where a placed clip plays its pattern again (clip.place), in a song whose bars are all as long. */
 export const finePlaces = () => placesRepeat() && songOf(activeDoc()).even;
 
@@ -60,23 +74,19 @@ export const finePlaces = () => placesRepeat() && songOf(activeDoc()).even;
  * Changes the clips of some blocks as places in the song (clip.layout), as one step of Undo; null when whole bars will do and the edit of the parts must be used.
  * @param {Map<string, (list: object[]) => object[] | null>} changes the new list of each block @param {string} [said] what the message says
  */
-async function spotted(changes, songBars, said = '', always = false) {
+async function spotted(changes, songBars, said = '', always = false, done = null) {
   const next = [...changes].map(([block, change]) => { const now = clipsNow(block, songBars); return { block, fine: now.fine, list: change(now.list) }; });
   if (next.some((n) => !n.list)) return false;
   if (!always && !next.some((n) => n.fine || needsSpots(n.list))) return null;
   const problem = next.map((n) => spotsProblem(n.list)).find(Boolean);
   if (problem) { toast(problem); return false; }
   const { beatsPerBar } = songOf(activeDoc()), edit = await songEdits(next.map((n) => clipLayout(n.block, n.list, beatsPerBar)));
+  if (edit) done?.(edit);
   if (edit && (edit.summary || said)) toast(edit.summary || said, undoAction());
   return !!edit;
 }
 // whether the notes of a block begin again at every clip (placements restart)
-function beginsAgain(block) {
-  const blocks = activeDoc().blocks || [], at = (name) => blocks.find((b) => b.name === name);
-  let now = at(block);
-  for (let guard = 0; now && now.type !== 'midi-clip' && guard < 16; guard++) now = at(now.froms?.find((f) => !f.disabled && f.input === 'notes')?.block);
-  return !!now && now.parts?.length > 1 && restarts(Object.fromEntries((now.parameters ?? []).map((p) => [p.name, p.value])));
-}
+const beginsAgain = (block) => beginsAgainIn(activeDoc().blocks || [], block);
 const one = (block, change) => new Map([[block, change]]);
 // where the menu of a clip is, said once: in the Nectar scheme the right button deletes
 function menuHint() {
@@ -95,29 +105,40 @@ export async function moveClip(clip, at, songBars) {
   if (!guard()) return false;
   const fine = await spotted(one(clip.block, (list) => list.map((c) => (c.clip === clip.index ? { ...c, at } : c))), songBars);
   if (fine !== null) return fine;
-  const parts = take(movePart(partsOf(clip.block, songBars), clip.index, at, flows(clip.block)));
-  return parts ? writeParts(nodeOf(clip.block), parts, false) : false;
+  const parts = take(movePart(clipsOf(clip.block, songBars), clip.index, at, flows(clip.block)));
+  return parts ? writeClips(nodeOf(clip.block), parts, false) : false;
 }
+
+// the parts of a block, each with its number: the edits of whole clips say which clip it is
+const clipsOf = (block, songBars) => partsOf(block, songBars).map((p, clip) => ({ ...p, clip }));
+// what plays the notes comes before the notes: the edit of the one can change the clips of the other, so each says which clips it was made from (`seen`)
+const arranged = (all, songBars) => {
+  const { nodes, links } = flat(), after = (block) => blocksAfter(block, nodes, links).length;
+  return [...all].sort(([a], [b]) => after(a) - after(b)).map(([block, parts]) => {
+    const seen = partsOf(block, songBars);
+    return { type: 'clip.arrange', block, clips: parts.map((p) => clipWish(p, seen)), seen: seen.map((p) => ({ at: p.at, bars: Number(p.length) })) };
+  });
+};
 
 /** Moves several clips by the same number of bars (each block's parts together; one refused part refuses everything). */
 export async function moveClips(clips, delta, songBars) {
   if (!guard() || !delta) return false;
   const byBlock = byBlockOf(clips), fine = await spotted(new Map([...byBlock].map(([block, indexes]) => [block, (list) => moved(list, indexes, delta)])), songBars);
   if (fine !== null) return fine;
-  const ops = [];
+  const all = [];
   for (const [block, indexes] of byBlock) {
-    const parts = take(movePartsBy(partsOf(block, songBars), indexes, delta, flows(block)));
+    const parts = take(movePartsBy(clipsOf(block, songBars), indexes, delta, flows(block)));
     if (!parts) return false;
-    ops.push({ type: 'setParts', block, parts });
+    all.push([block, parts]);
   }
-  return editAll(ops);
+  return told(arranged(all, songBars));
 }
 
 export async function resizeClip(clip, length, songBars) {
   if (!guard()) return false;
   const fine = await spotted(one(clip.block, (list) => sized(list, clip.index, length)), songBars);
   if (fine !== null) return fine;
-  const before = partsOf(clip.block, songBars);
+  const before = clipsOf(clip.block, songBars);
   const parts = take(resizePart(before, clip.index, length, flows(clip.block)));
   return parts ? commitParts(nodeOf(clip.block), parts, before[clip.index].length, length) : false;
 }
@@ -132,15 +153,16 @@ const repeats = (block) => placesRepeat() || nodeOf(block)?.tpl === 'import-audi
  * @param {{ block: string, index: number, length: number | null }[]} clips the clips
  * @param {(clip: object) => number} at the first bar of the copy of a clip
  */
-export async function repeatClips(clips, at) {
+export async function repeatClips(clips, at, done = null) {
   if (!guard() || !clips.length) return false;
   const places = new Map([...byBlockOf(clips).keys()].map((block) => [block, clips.filter((c) => c.block === block)]));
   const fine = await spotted(new Map([...places].map(([block, own]) => [block, (list) => own.reduce((all, c) => {
     const from = list.find((x) => x.clip === c.index), next = { ...(from ?? list[0]), at: at(c) };
     return [...all, c.length ? { ...next, length: c.length } : next];
-  }, list)])), 0);
+  }, list)])), 0, '', false, done);
   if (fine !== null) return fine;
   const edit = await songEdits(clips.map((c) => ({ type: 'clip.repeat', restart: true, block: c.block, part: c.index, at: at(c), ...(c.length ? { bars: c.length } : {}) })));
+  if (edit) done?.(edit);
   if (edit?.summary) toast(edit.summary, undoAction());
   return !!edit;
 }
@@ -157,7 +179,7 @@ export async function fillClip(clip) {
 export async function newClip(line, at, length, songBars) {
   const block = line.clips[0]?.block;
   if (!block) { toast('This line has no source to place a clip of.'); return false; }
-  return repeats(block) ? repeatClips([{ block, index: 0, length }], () => at) : made([{ type: 'clip.add', block, at, length, bars: songBars }]);
+  return repeats(block) ? repeatClips([{ block, index: 0, length }], () => at) : told([{ type: 'clip.add', block, at, length, bars: songBars }]);
 }
 
 /** A sound file that is dropped on the Playlist: a clip on a line of its own, on that bar, connected to the mixer. On a line that plays the same file it is played there once more. */
@@ -175,17 +197,15 @@ export async function deleteClip(clip, line, songBars) {
   if (now.fine && now.list.length > 1) {
     return spotted(one(clip.block, (list) => without(list, [clip.index])), songBars, `Clip ${clip.block} deleted (${saidSpot(clip.at, songOf(activeDoc()).beatsPerBar)}).`);
   }
-  const before = partsOf(clip.block, songBars);
+  const before = clipsOf(clip.block, songBars);
   const result = removePart(before, clip.index, flows(clip.block));
   if (result === null) {
     toast('This is the only clip of the block. Remove the line (or the block) to take it out of the song.', { label: 'Remove the line', run: () => removeLine(line) });
     return false;
   }
   const parts = take(result);
-  if (!parts || !(await writeParts(nodeOf(clip.block), parts, false))) return false;
   const { at, length } = before[clip.index];
-  toast(`Clip ${clip.block} deleted (bar ${at} to ${at + length - 1}).${menuHint()}`, undoAction());
-  return true;
+  return parts ? writeClips(nodeOf(clip.block), parts, false, { said: `Clip ${clip.block} deleted (bar ${at} to ${at + length - 1}).${menuHint()}` }) : false;
 }
 
 /** Takes several clips away in one step of Undo. A block keeps one clip at least: it would play the whole song without one. */
@@ -193,7 +213,7 @@ export async function deleteClips(clips, songBars) {
   if (!guard() || !clips.length) return false;
   const byBlock = new Map();
   for (const c of clips) (byBlock.get(c.block) || byBlock.set(c.block, new Set()).get(c.block)).add(c.index);
-  const ops = [], whole = [];
+  const all = [], whole = [];
   let gone = 0;
   // the clips that have places inside a bar go in a step of their own kind; the others as parts
   const spots = [...byBlock].filter(([block]) => clipsNow(block, songBars).fine);
@@ -205,15 +225,16 @@ export async function deleteClips(clips, songBars) {
     return spotted(new Map([...left].map(([block, indexes]) => [block, (list) => without(list, [...indexes])])), songBars, `${count} clip${count === 1 ? '' : 's'} deleted.${stays}`);
   }
   for (const [block, indexes] of byBlock) {
-    const left = partsOf(block, songBars).filter((_, i) => !indexes.has(i));
+    const left = clipsOf(block, songBars).filter((_, i) => !indexes.has(i));
     if (!left.length) { whole.push(block); continue; }
     gone += indexes.size;
-    ops.push({ type: 'setParts', block, parts: left });
+    all.push([block, left]);
   }
   const kept = whole.length ? ` ${whole.join(' and ')} would lose its only clip, so it stays: remove its line for that.` : '';
-  if (!ops.length) { toast(kept.trim()); return false; }
-  if (!(await editAll(ops))) return false;
-  toast(`${gone} clip${gone === 1 ? '' : 's'} deleted.${kept}${menuHint()}`, undoAction());
+  if (!all.length) { toast(kept.trim()); return false; }
+  const edit = await songEdits(arranged(all, songBars));
+  if (!edit) return false;
+  toast(`${gone} clip${gone === 1 ? '' : 's'} deleted.${kept}${edit.summary ? ` ${edit.summary}` : ''}${menuHint()}`, undoAction());
   return true;
 }
 
@@ -233,11 +254,35 @@ export async function splitClip(clip, bar, songBars) {
   return ok;
 }
 
-/** Paste: the copied clip is played again at a bar (it is refused when it would overlap or end after bar 256). */
+/** What a copy keeps of a clip: the song as it is now and which part it is, so that the content travels and not a number in a list (clip.paste). */
+export function clipContent(clip) {
+  const now = clipsNow(clip.block, 0);
+  return { index: clip.index, at: now.list.find((c) => c.clip === clip.index)?.at ?? clip.at, text: activeDoc().text, fine: now.fine };
+}
+
+/**
+ * Paste: the copied clip is put in at a bar (refused when it would overlap, end after bar 256, or play other notes there).
+ * What was copied stays as it was: `last` is the clip of the last paste, which is taken only while it is there, so Undo of a paste goes back to the copy itself.
+ */
 export async function pasteClip(copied, bar, songBars) {
   if (!nodeOf(copied.block)) { toast('The block of the copied clip is not in the song any more.'); return false; }
-  if (!repeats(copied.block) && !clipsNow(copied.block, songBars).fine) return made([{ type: 'clip.add', block: copied.block, at: bar, length: copied.length, bars: songBars }]);
-  return repeatClips([{ block: copied.block, index: copied.index ?? 0, length: copied.length }], () => bar);
+  const text = activeDoc().text, now = clipsNow(copied.block, songBars);
+  // clips with places inside a bar are not parts: they are found by their number, which holds only while the song is as it was at the copy, or as this paste left it
+  if (copied.fine || now.fine) {
+    const from = [copied.last, copied].find((c) => c?.text === text);
+    if (!from) { toast('The song changed since the Copy, and a clip that begins inside a bar cannot be found again: copy it once more.'); return false; }
+    // the clips are numbered in the order of their places, so one that landed in front moves the copied one up
+    const next = { index: from.index + (bar < copied.at ? 1 : 0) };
+    return repeatClips([{ block: copied.block, index: from.index, length: copied.length }], () => bar, (edit) => { copied.last = { ...next, text: edit.doc.text }; });
+  }
+  const there = (at) => now.list.some((c) => c.at === at && c.length === copied.length);
+  const cut = Boolean(copied.cut) || !now.list.some((c) => c.at === copied.at);
+  const from = copied.last && there(copied.last.at) ? copied.last : copied;
+  const edit = await songEdits([{ type: 'clip.paste', block: copied.block, at: bar, copied: from.text, part: from.index, restart: placesRepeat(), cut }]);
+  // a clip that was cut is in the song again now: the next paste is of that one
+  if (edit && cut) copied.last = { text: edit.doc.text, index: now.list.filter((c) => c.at < bar).length, at: bar };
+  if (edit?.summary) toast(edit.summary, undoAction());
+  return !!edit;
 }
 
 /** One more part right after this one that goes on in the notes: what a second part means in the text. */
@@ -272,7 +317,7 @@ export async function moveClipToLine(clip, fromLine, toLine, songBars) {
   if (clip.fine) { toast('This clip has a place inside a bar. Put it on a whole bar first, or make it unique; then it can go to another line.'); return false; }
   const sources = fromLine.sources.filter((s) => s.block), source = clip.source || clip.block;
   const alone = sources.length === 1 && sources[0].block === source && !sources[0].pre.length;
-  return made([{ type: 'clip.to-line', block: clip.block, part: clip.index, source, bus: busOf(toLine) ?? null, to: toLine.clips[0]?.block ?? null, alone, bars: songBars }]);
+  return told([{ type: 'clip.to-line', block: clip.block, part: clip.index, source, bus: busOf(toLine) ?? null, to: toLine.clips[0]?.block ?? null, alone, bars: songBars }]);
 }
 
 // ------------------------------------------------------------------------------------------------ lines

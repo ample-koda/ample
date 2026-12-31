@@ -57,8 +57,17 @@ export function lineParent(m, name) {
 export function mergedInto(m, name) {
   const head = m.headOf(name);
   if (!head) return null;
-  const into = m.h.nodes.filter((n) => n.kind === 'merge' && n.otherId === head && !n.undone).map((n) => m.lineOf.get(n.nodeId));
+  const into = m.h.nodes.filter((n) => n.kind === 'merge' && n.otherId === head && !n.undone).map((n) => holder(m, n, name));
   return into.filter((line) => line && line !== name && !m.archived.has(line)).at(-1) ?? null;
+}
+
+// The branch that holds a merge: the one it is drawn on when that one still has it, else the first open branch that has it (the branch it
+// was made on took it back with a restore, or was dropped, and a branch that was made after the merge kept it). A history that does not say
+// who holds it: the branch it is drawn on.
+function holder(m, merge, merged) {
+  const drawn = m.lineOf.get(merge.nodeId);
+  if (!Array.isArray(merge.heldBy)) return drawn;
+  return drawn && merge.heldBy.includes(drawn) ? drawn : m.lines.map((l) => l.name).find((l) => l !== merged && merge.heldBy.includes(l));
 }
 
 /** From the root line down to the given line. */

@@ -198,4 +198,58 @@ public sealed class ChokeGroupTests : IDisposable
         Assert.All(dry[(cutAt + fade)..Bar], v => Assert.Equal(0, v));
         Assert.Contains(echo[(cutAt + fade)..Bar], v => v != 0);
     }
+
+    // a note of the closed hat in bar 2, where the closed hat has no clip: from ample 4 it is not heard, so it does not cut either
+    [Theory]
+    [InlineData(4, "", false)]
+    [InlineData(3, "", true)]
+    [InlineData(4, "  gap-notes ample-legacy-v0.3.2\n", true)]
+    public async Task A_note_in_a_gap_of_the_other_sampler_cuts_nothing(int ample, string word, bool cuts)
+    {
+        const string Group = "  choke { group hats  cuts hats  fade 5 ms }\n";
+        (string root, BuildEngine engine, Takebank bank) = await RigAsync();
+        string song = Song(Group, Group + word).Replace("ample 2 ", $"ample {ample}  takes 16 ", StringComparison.Ordinal)
+            .Replace("midi-clip c at 1 for 2 {\n  notes 1:2:0.25:42:127 2:1:0.25:42:127", "midi-clip c at 1 for 3 {\n  notes 2:1:0.25:42:127", StringComparison.Ordinal)
+            .Replace("notes 1:0:1:46:127", "notes 2:0:1:46:127", StringComparison.Ordinal)
+            .Replace("sampler closed at 1 for 2", "sampler closed at 1 for 1, 3 for 1", StringComparison.Ordinal);
+        AmpleDocument doc = Parse(song);
+        BuildReport report = await engine.BuildAsync(doc);
+        short[] open = await Take(engine, bank, doc, "open");
+        Assert.NotEqual(0, open[Bar + Beat - 1]);
+        Assert.Equal(cuts, open[Bar + Beat + (Rate * 5 / 1000)] == 0);
+
+        // live play from the segments is the build
+        byte[] Notes(string clip)
+        {
+            using Stream data = bank.OpenData(bank.GetTake(report.Blocks.Single(b => b.Block == clip).TakeId!).Data.Single(d => d.Role == "notes").DataId);
+            using MemoryStream all = new();
+            data.CopyTo(all);
+            return all.ToArray();
+        }
+
+        Dictionary<string, byte[]> notes = new(StringComparer.Ordinal) { ["o"] = Notes("o"), ["c"] = Notes("c") };
+        Ample.Engine.Segments.SegmentPlanner planner = new(EngineRig.Spec, doc, notes, 3, PulseSegmentPlannerTests.FromStart) { ProjectRoot = root };
+        Assert.Equal(0, PulseSegmentPlannerTests.Differ(planner.Range("open", 0, open.Length), [open, open], 0, open.Length));
+
+        // the take is another one when the gap of the other sampler goes away
+        string whole = report.Blocks.Single(b => b.Block == "open").TakeId!;
+        BuildReport filled = await engine.BuildAsync(Parse(song.Replace("at 1 for 1, 3 for 1", "at 1 for 3", StringComparison.Ordinal)));
+        Assert.Equal(cuts, whole == filled.Blocks.Single(b => b.Block == "open").TakeId);
+    }
+
+    // the closed hat is held over its gap: it begins again behind it, and that start cuts
+    [Fact]
+    public async Task A_note_that_is_held_over_the_gap_cuts_where_it_begins_again()
+    {
+        const string Group = "  choke { group hats  cuts hats  fade 5 ms }\n";
+        (_, BuildEngine engine, Takebank bank) = await RigAsync();
+        string song = Song(Group, Group).Replace("ample 2 ", "ample 4  takes 16 ", StringComparison.Ordinal)
+            .Replace("midi-clip c at 1 for 2 {\n  notes 1:2:0.25:42:127 2:1:0.25:42:127", "midi-clip c at 1 for 3 {\n  melody \"f#2:12\"", StringComparison.Ordinal)
+            .Replace("notes 1:0:1:46:127", "notes 2:2:2:46:127", StringComparison.Ordinal)
+            .Replace("midi-clip o at 1 for 2", "midi-clip o at 1 for 3", StringComparison.Ordinal).Replace("sampler open at 1 for 2", "sampler open at 1 for 3", StringComparison.Ordinal)
+            .Replace("sampler closed at 1 for 2", "sampler closed at 1 for 1, 3 for 1", StringComparison.Ordinal);
+        short[] open = await Take(engine, bank, Parse(song), "open");
+        Assert.NotEqual(0, open[(2 * Bar) - 1]);
+        Assert.Equal(0, open[(2 * Bar) + (Rate * 5 / 1000)]);
+    }
 }

@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Ample.Docs;
 using Ample.Language;
 
 namespace Ample.Serendipity.Tests;
@@ -77,6 +78,20 @@ public sealed class PropertiesPanelKeptTests
         panel.ShowChecked(Node(doc, "t"), doc.Spec, doc);
         Assert.Equal(2, panel.Builds);
     });
+
+    // Pins: the header was looked for on two lines; a block written with the other name of its type (meow is a miauw) was then the comment above it, without its last line
+    [Theory]
+    [InlineData("meow cat { from m.notes -> notes }")]
+    [InlineData("meow cat {\n  from m.notes -> notes }")]
+    [InlineData("miauw cat {\n  from m.notes -> notes\n}")]
+    public void The_text_of_a_block_is_its_own_lines_whatever_stands_above_it(string written)
+    {
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
+        AmpleDocument song = Parser.Parse("composition \"n\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip m {\n  melody \"c4:4\"\n}\n# cat, a miauw\n" + written + "\n", spec);
+        BlockNode cat = song.Blocks.Single(b => b.Name == "cat");
+        Assert.Equal("miauw", cat.Type);
+        Assert.Equal(written + "\n", PropertiesPanel.BlockText(song, cat));
+    }
 
     [Fact]
     public Task A_check_after_a_tempo_change_makes_the_panel_again() => Run((doc, panel) =>

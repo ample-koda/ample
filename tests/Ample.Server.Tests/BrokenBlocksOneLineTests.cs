@@ -85,7 +85,8 @@ public sealed class BrokenBlocksOneLineTests
         Assert.Equal(LineOf(song, "master out"), LineOf(cleaned, "master out"));
     }
 
-    // a block that loses everything it reads is an error in the next round: it is named then, with its line in the song as written
+    // a block that reads notes from a synth is an error itself (AMP2028): both are named in the first round, each with its own code and its line in the song as written.
+    // The block that becomes an error only after a round is in A_block_that_breaks_in_the_second_round_names_its_line_in_the_song_as_written and in the chain.
     [Fact]
     public void A_block_that_only_read_what_is_left_out_is_named_with_its_line()
     {
@@ -95,24 +96,28 @@ public sealed class BrokenBlocksOneLineTests
         (string? cleaned, IReadOnlyList<SkippedBlock> skipped) = Skip(song);
         Assert.NotNull(cleaned);
         Assert.Equal(["bad", "only"], skipped.Select(s => s.Block));
+        Assert.Equal(["AMP2003", "AMP2028"], skipped.Select(s => s.Code));
         Assert.Equal([LineOf(song, "no-such-setting"), LineOf(song, "midi-clip only")], skipped.Select(s => s.Line));
     }
 
     // when a line does not hold the cables that were read from it, the block goes as a whole and is named, with its line; what reads from it loses that cable
-    [Fact]
-    public void A_block_whose_cable_cannot_be_told_apart_is_named_and_not_dropped_in_silence()
+    [Theory]
+    [InlineData("mixer side { from bad.audio -> audio1 }", "mixer side { gains \"0\" }")]
+    [InlineData("mixer side {\n  from bad.audio -> audio1\n}", "mixer side {\n  gains \"0\"\n}")]   // over several lines: the line it names is its first
+    public void A_block_whose_cable_cannot_be_told_apart_is_named_and_not_dropped_in_silence(string side, string sideAsRead)
     {
-        string song = Head + Broken + "mixer side { from bad.audio -> audio1 }\nmixer mix { from good.audio -> audio1; from side.audio -> audio2 }\nmaster out { from mix.audio -> audio }\n";
+        string song = Head + Broken + side + "\nmixer mix { from good.audio -> audio1; from side.audio -> audio2 }\nmaster out { from mix.audio -> audio }\n";
         SpecData spec = Ample.Docs.SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         AmpleDocument read = Parser.Parse(song, spec);
         List<SkippedBlock> found = [new SkippedBlock("bad", "AMP2003", "broken", LineOf(song, "no-such-setting"))];
-        string other = song.Replace("mixer side { from bad.audio -> audio1 }", "mixer side { gains \"0\" }", StringComparison.Ordinal);   // the same lines, not the cable that was read
+        string other = song.Replace(side, sideAsRead, StringComparison.Ordinal);   // the same lines, not the cable that was read
         string cleaned = BrokenBlocks.Remove(other, read, ["bad"], found);
         Assert.Equal(["bad", "side"], found.Select(s => s.Block));
         Assert.Equal(LineOf(song, "mixer side"), found[1].Line);
         Assert.Contains("\"bad\"", found[1].Message, StringComparison.Ordinal);
         Assert.Equal(["good"], Parser.Parse(cleaned, spec).Blocks.Single(b => b.Name == "mix").Froms.Select(f => f.Block));
         Assert.DoesNotContain(Parser.Parse(cleaned, spec).Blocks, b => b.Name == "side");
+        Assert.Equal(LineOf(song, "master out"), LineOf(cleaned, "master out"));
     }
 
     // a chain of blocks that each read the one before: every one that goes is named, and what is left is built
@@ -153,6 +158,19 @@ public sealed class BrokenBlocksOneLineTests
         Assert.NotNull(cleaned);
         Assert.Equal(song.Split('\n').Length, cleaned.Split('\n').Length);   // the lines of what is built are the lines of the song
         Assert.Equal(LineOf(song, "master out"), LineOf(cleaned, "master out"));
+    }
+
+    // a block with two errors is named once, with its first error: code, message and line are of that one
+    [Fact]
+    public void A_block_with_two_errors_is_named_once_with_its_first_error()
+    {
+        string song = Head + "midi-clip a at 1 for 1 { notes 1:0:1:60:100 }\nsynth bad at 1 for 1 {\n  no-such-setting 3\n  from a.notes -> notes\n  nor-this-one 4\n}\n"
+            + "synth good at 1 for 1 { from a.notes -> notes }\nmaster out { from good.audio -> audio }\n";
+        (string? cleaned, IReadOnlyList<SkippedBlock> skipped) = Skip(song);
+        Assert.NotNull(cleaned);
+        SkippedBlock bad = Assert.Single(skipped);
+        Assert.Equal(("bad", "AMP2003", LineOf(song, "no-such-setting")), (bad.Block, bad.Code, bad.Line));
+        Assert.Contains("no-such-setting", bad.Message, StringComparison.Ordinal);
     }
 
     // round two: a block that is an error only after the first round is found in a text that lost lines above it

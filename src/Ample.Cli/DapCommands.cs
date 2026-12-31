@@ -61,6 +61,7 @@ internal static class DapCommands
         {
             string? file = Environment.GetEnvironmentVariable("AMPLE_DAP_LOG");
             if (string.IsNullOrEmpty(file)) return;
+            // security-ok: a log
             try { File.AppendAllText(file, DateTime.Now.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " " + line + Environment.NewLine); }
             catch (IOException) { }
         }

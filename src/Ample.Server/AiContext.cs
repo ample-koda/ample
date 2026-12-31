@@ -38,6 +38,16 @@ internal static class AiContext
     /// <summary>The reference analysers (tempo, key, loudness, spectrum, pitch) on the built audio of a block: what the sound really is, not what the text says.</summary>
     public static async Task<JsonObject> AnalyzeAsync(ProjectSession s, string path, string block, string with, CancellationToken ct)
     {
+        if (with.Length == 0)
+        {
+            throw new AmpleException("AMP5341", "Say which analyser with the parameter with, one a call: with=tempo, key, loudness, spectrum, pitch or melody.");
+        }
+
+        if (block.Length == 0)
+        {
+            throw new AmpleException("AMP5458", "Say which block with the parameter block: the name of a block of the song.");
+        }
+
         DocSession d = await s.DocAsync(Norm(path), ct).ConfigureAwait(false);
         AmpleDocument parsed = s.ParseExpanded(d, ct);
         IReadOnlyList<IBlockRenderer> renderers = await s.RenderersAsync(ct).ConfigureAwait(false);
@@ -625,6 +635,7 @@ internal static class AiContext
             ["parameters"] = new JsonObject([.. b.Parameters.Select(p => KeyValuePair.Create(p.Name, (JsonNode?)(p.Value.Length > 300 ? p.Value[..300] + "…" : p.Value)))]),
             ["from"] = new JsonArray([.. b.Froms.Select(f => (JsonNode)$"{f.Block}.{f.RawOutput.Trim('"')} -> {f.RawInput.Trim('"')}{(f.Disabled ? " (disabled)" : string.Empty)}")]),
             ["comment"] = notes.Count == 0 ? null : string.Join('\n', notes),
+            ["hidden_bars"] = AiEdit.HiddenBars(b),
             ["flags"] = new JsonArray([.. b.Flags.Select(f => (JsonNode)f)]),
             ["hint"] = b.Type == "delay-llama" && !b.Froms.Any(f => f.Input == "notes") ? "It has no notes: connect a melody (from melody.notes -> notes); it sings nothing without them." : b.Type == "autotune" && !b.Froms.Any(f => f.Input == "in") ? "It has no voice on its in input: connect one voice (from voice.audio -> audio); a melody goes to target, not to in." : b.Type == "rewind" && !doc.Blocks.Any(x => x.Froms.Any(f => f.Block == b.Name && f.Output == "region")) ? "Its Scratches output (port region, a region and not audio) is not connected to anything. An effect on the scratches alone is wired rewind.region -> effect.region_in, effect.region -> region-merge.region and rewind.audio -> region-merge.body; the effect gets no audio input." : null,
         };

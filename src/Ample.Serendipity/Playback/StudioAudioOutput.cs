@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
+using Ample.Audio.Streaming;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -103,6 +104,9 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
         }
     }
 
+    /// <summary>Gets how many voices the mix holds (0 while the output is closed); for tests.</summary>
+    internal int Voices => mix?.Count ?? 0;
+
     /// <summary>Raised (on the thread that added it, outside the gate) when a voice was added: the hover of a value stops its audition when the song starts.</summary>
     public event Action<IAudioVoice>? VoiceAdded;
 
@@ -117,10 +121,31 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
             if (disposed) return false;
             if (mix is null && !Open()) return false;
             mix!.Add(voice);
-            if (output?.PlaybackState != PlaybackState.Playing) output?.Play();
+            Interlocked.Exchange(ref failedFrames, 0);   // a Play after a fault gets its own second
+            try
+            {
+                if (output?.PlaybackState != PlaybackState.Playing) output?.Play();
+                started = true;
+                // a song that starts now is not the one a failed reopen ended
+                if (voice is not (MidiLive.LiveVoice or MetronomeVoice)) ForgetGivenUp();
+            }
+            catch
+            {
+                mix.Remove(voice);   // the device did not start: the voice was never heard and is not kept
+                throw;
+            }
         }
 
-        VoiceAdded?.Invoke(voice);
+        try
+        {
+            VoiceAdded?.Invoke(voice);
+        }
+        catch
+        {
+            Remove(voice);   // one rule for every caller: a voice whose adding failed is not in the mix (its owner closes it; it must not be read after that)
+            throw;
+        }
+
         return true;
     }
 
@@ -225,7 +250,7 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
     }
 
     // Hooks on every mixed buffer for parts that are not in every build (filled in by a partial file; without it the calls are left out).
-    partial void BeforeDevice(Span<float> samples);
+    partial void BeforeDevice(Span<float> samples, bool lost);
 
     // the scripted demos and the Pulse meter tests: the recording gets the mix, the device gets silence (nothing sounds in the person's earphones)
     internal bool SilentDevice { get; set; }
@@ -251,7 +276,7 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
             }
             catch (InvalidComObjectException)
             {
-                // seen under Wine, probably because another reader of the device let go of the same object: asked again
+                // seen under Wine: LowLatencyOutput let go of the object of the device that this class held. It has its own now; this stays for a device that goes
                 Close(wait: true);
                 if (tries == MostTries) return false;
             }
@@ -260,14 +285,26 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
 
     private const int MostTries = 3;
 
+    /// <summary>Gets whether the song is silent because of a fault: it threw, or the mix has thrown for a second on end.</summary>
+    public bool SongSilent => mix is { } now && (now.SongFailed || Interlocked.Read(ref failedFrames) >= now.SampleRate);
+
+    /// <summary>Gets the fault for which the song is silent (<see cref="SongSilent"/>), or null.</summary>
+    public Exception? SongFault => !SongSilent ? null : mix?.SongFault ?? Volatile.Read(ref mixFault);
+
+    private long failedFrames;   // in a row
+    private Exception? mixFault;
+
+    /// <summary>Runs in every buffer: before the mix (false), and before what takes the mixed sound (true). A test.</summary>
+    internal Action<bool>? Filling { get; set; }
+
     /// <summary>Runs at each try to open the device (a test).</summary>
     internal Action? Opening { get; set; }
 
     private bool OpenOnce()
     {
-        Opening?.Invoke();
         try
         {
+            Opening?.Invoke();
             device = AudioDevices.Open(DeviceId);
             WaveFormat format;
             using (AudioClient probe = device.AudioClient) format = probe.MixFormat;
@@ -306,6 +343,7 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
         (IWavePlayer? oldOutput, MMDevice? oldDevice, AudioMix? closing) = (output, device, mix);
         Load.QueueMs = 0;
         output = null;
+        started = false;
         device = null;
         mix = null;
         openId = string.Empty;
@@ -365,11 +403,13 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
 
     /// <summary>Makes a mix the open one without a device and gives its provider (for the tests: the provider stands for the device's audio thread).</summary>
     /// <param name="made">The mix.</param>
+    /// <param name="player">What stands for the player of the device, or null.</param>
     /// <returns>What the device's audio thread reads.</returns>
-    internal IWaveProvider AttachForTests(AudioMix made)
+    internal IWaveProvider AttachForTests(AudioMix made, IWavePlayer? player = null)
     {
         lock (gate)
         {
+            output = player;
             mix = made;
             clockMix = made;
             openWanted = DeviceId;
@@ -395,6 +435,12 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
 
         private int reading;
         private volatile bool retired;
+        private AudioThreadClass? audioClass;
+
+        // the thread that reads this is NAudio's, at the normal priority: it is raised at its first buffer (not for a test's thread)
+        public void RaiseThread() => audioClass = new AudioThreadClass();
+
+        public AudioThreadState ThreadState => audioClass?.State ?? AudioThreadState.None;
 
         // the output closed: the device's thread renders silence until it stopped (the clock, the scope, the recording and the cue belong to the next master)
         public void Retire()
@@ -403,16 +449,19 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
             Interlocked.MemoryBarrier();
         }
 
-        // waits until the device's thread is out of a buffer it started before the close (a buffer: a few ms)
+        // after Retire: waits until the device's thread is out of a buffer it started before the close (a buffer: a few ms), then gives back what the thread
+        // took: here and not at "the next buffer", because NAudio's thread often ends without one, and the handle of Windows stayed ours
         public void WaitIdle()
         {
             SpinWait spin = default;
             while (Volatile.Read(ref reading) != 0) spin.SpinOnce();
+            audioClass?.Exit();
         }
 
         public int Read(byte[] buffer, int offset, int count)
         {
             Interlocked.Increment(ref reading);
+            Interlocked.Increment(ref owner.asked);
             try
             {
                 return Fill(buffer, offset, count);
@@ -433,11 +482,40 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
                 return frames * 4 * mix.Channels;
             }
 
+            audioClass?.Enter();
             long started = Stopwatch.GetTimestamp();
-            mix.Render(samples, frames);
-            owner.Keep(samples, mix.Channels);   // R3: the equalizer behind Koda
-            owner.BeforeDevice(samples);
-            owner.Cue.Commit(samples, frames, mix.Channels);   // PF15: the headphones get the cued decks and the master (nothing while none listens)
+            // Nothing thrown here may reach the output. NAudio's ends its thread, goes on saying that it plays and starts no more; our own opens the
+            // device again, where the same fault waits. The next buffer is tried again
+#pragma warning disable CA1031
+            bool lost = false;
+            try
+            {
+                owner.Filling?.Invoke(false);
+                mix.Render(samples, frames);
+                Interlocked.Exchange(ref owner.failedFrames, 0);
+            }
+            catch (Exception ex)
+            {
+                samples.Clear();
+                lost = true;
+                Volatile.Write(ref owner.mixFault, ex);
+                Interlocked.Add(ref owner.failedFrames, frames);
+                mix.Faults.Tell(AudioMix.PartLost, ex, elsewhere: true);
+            }
+
+            try
+            {
+                owner.BeforeDevice(samples, lost);   // first, and also with silence: a recording keeps its time
+                owner.Filling?.Invoke(true);
+                owner.Keep(samples, mix.Channels);   // R3: the equalizer behind Koda
+                owner.Cue.Commit(samples, frames, mix.Channels);   // PF15: the headphones get the cued decks and the master (nothing while none listens)
+            }
+            catch (Exception ex)
+            {
+                mix.Faults.Tell("The recording, the headphones or the meters miss a part of the sound", ex, elsewhere: true);
+            }
+#pragma warning restore CA1031
+
             if (owner.SilentDevice) samples.Clear();
             owner.Load.Record(started, Stopwatch.GetTimestamp(), frames, mix.SampleRate);   // the share of the buffer's time the fill took
             return frames * 4 * mix.Channels;

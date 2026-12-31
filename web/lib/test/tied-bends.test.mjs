@@ -42,6 +42,7 @@ test('a song of ample 3 keeps the jump, also when it says nothing; its other cli
   assert.equal(stepParams('midi-clip', { notes: '1:0:1:60:96;bend=200' }, { version: 3 }).bends, undefined);
   assert.equal(stepParams('midi-clip', { notes: '1:0:4:60:96:0:0:33:7;bend=200 2:0:1:60:96:0:0:33:7;bend=200' }, { version: 3 }).bends, BENDS_LEGACY);   // the tie as ninth field
   assert.equal(stepParams('sequencer', { sequence: 'pattern p\n  lead = notes("60") |> set(bend=200)' }, { version: 3 }).bends, BENDS_LEGACY);   // a formula may make one
+  assert.equal(stepParams('sequencer', { sequence: 'pattern p\n  lead = 1:3:2:60:100;bend=300' }, { version: 3 }).bends, BENDS_LEGACY);   // also without a step
   assert.equal(stepParams('sequencer', { sequence: 'pattern a 1' }, { version: 3 }).bends, undefined);
 });
 

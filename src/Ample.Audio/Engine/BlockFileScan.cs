@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Ample.Audio.Instruments;
 using Ample.Audio.IO;
+using Ample.Core.Abstractions;
 using Ample.Language;
 
 namespace Ample.Audio.Engine;
@@ -40,9 +41,13 @@ public sealed partial class BlockFileScan
 {
     private const int MostFiles = 20_000;
 
+    // the most a file may hold that is read as text and parsed (a component file): its text costs many times its size in memory
+    private const long MostText = ProjectPath.MaxTextBytes;
+
     private readonly BlockPasteSource source;
     private readonly SpecData spec;
     private readonly string to;
+    private readonly string from;
     private readonly Dictionary<string, Found> files = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<string>> ofBlock = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> missing = new(StringComparer.Ordinal);
@@ -52,10 +57,11 @@ public sealed partial class BlockFileScan
     private readonly Dictionary<string, List<string>> imports = new(StringComparer.OrdinalIgnoreCase);   // a component file and the files it imports
     private long bytes;   // of every file that is read, against the one limit
 
-    private BlockFileScan(BlockPasteSource source, SpecData spec, string to)
+    private BlockFileScan(BlockPasteSource source, SpecData spec, string from, string to)
     {
         this.source = source;
         this.spec = spec;
+        this.from = from;
         this.to = to;
     }
 
@@ -81,15 +87,16 @@ public sealed partial class BlockFileScan
         BlockPasteSource source, SpecData spec, string fromRoot, string toRoot, string? ampleRoot, CancellationToken token, long mostBytes = long.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(source);
-        BlockFileScan scan = new(source, spec, toRoot);
+        BlockFileScan scan = new(source, spec, fromRoot, toRoot);
         BlockNeeds needs = BlockNeeds.Of(source.Document, spec, source.Blocks);
         HashSet<string> wanted = [.. needs.Chosen, .. needs.Needs.Select(n => n.Block)];
         PhysicalFileSystem fs = new();
         foreach (BlockNode b in source.Document.Blocks.Where(b => wanted.Contains(b.Name)))
         {
             List<string> own = [];
+            scan.Ahead(fromRoot, Named(source.Document, spec, b), mostBytes);   // what the block names is counted before anything opens it (a sequence is read whole)
             IEnumerable<string> read = BlockFiles.Of(fromRoot, ampleRoot, source.Document, b, spec: source.Document.Spec ?? spec, token: token)
-                .Concat(States(fromRoot, source.Document, b)).Concat(OtherKits(fromRoot, b)).Distinct(StringComparer.OrdinalIgnoreCase);
+                .Concat(States(fromRoot, source.Document, b)).Concat(OtherKits(fromRoot, b)).Distinct(StringComparer.Ordinal);   // Take knows two names that differ in capitals only
             foreach (string full in read)
             {
                 token.ThrowIfCancellationRequested();
@@ -112,6 +119,7 @@ public sealed partial class BlockFileScan
             string full = EngineFiles.Resolve(fromRoot, target);
             if (!File.Exists(full) || Inside(fromRoot, full) is not { } relative) continue;
             scan.Take(fs, full, relative, mostBytes, token);   // counted before it is read
+            if (new FileInfo(full).Length > MostText) throw new IOException($"{relative} is a component file of more than {MostText / 1_000_000} MB.");
             ParseOptions file = new() { RequireProjectLine = false, ComponentFile = true, ReadFile = _ => null };
             scan.imports[name] = [.. Parser.Parse(File.ReadAllText(full), spec, file).ComponentImports.Select(i => Plain(i.Target))];
             foreach (string next in scan.imports[name]) ahead.Enqueue(next);
@@ -266,10 +274,47 @@ public sealed partial class BlockFileScan
         }
     }
 
+    // the files a block names, before a reader of the engine opens them: plain files only, and their size against the limit (counted for themselves: Take counts
+    // each of them again when it comes to it, and one file never counts twice there)
+    private void Ahead(string fromRoot, IEnumerable<string> named, long mostBytes)
+    {
+        long ahead = bytes;
+        HashSet<string> seen = new(StringComparer.Ordinal);   // one file written two ways counts once
+        foreach (string path in named)
+        {
+            string full;
+            try { full = EngineFiles.Resolve(fromRoot, path); }
+            catch (AmpleException) { continue; }   // not a path of the project: its reader says so
+            if (!seen.Add(Path.GetFullPath(full))) continue;
+            if (!File.Exists(full) || files.ContainsKey(Inside(fromRoot, full) ?? string.Empty)) continue;
+            PlainOrRefuse(full, path, fromRoot);
+            if ((ahead += new FileInfo(full).Length) > mostBytes) throw new IOException($"The blocks read more than {mostBytes / 1_000_000} MB of files.");
+        }
+    }
+
+    // a file of the other project is opened only when it is a plain file, and a link only when what it leads to is a file of that project that it may give:
+    // not outside it, and not in its private folder (security findings 284 and 288)
+    private static void PlainOrRefuse(string full, string relative, string fromRoot)
+    {
+        if (!PlainFile.Is(full)) throw new IOException($"{relative} is not a plain file (a pipe, a device or a folder): it is not read.");
+        if (new FileInfo(full).LinkTarget is null) return;
+        // both where they really are: the project itself can be opened through a link
+        string root = ProjectPath.Physical(fromRoot), target = ProjectPath.Physical(full);
+        if (Inside(root, target) is null) throw new IOException($"{relative} is a link to something outside the project or in its private folder: it is not read.");
+    }
+
     private void Take(PhysicalFileSystem fs, string full, string relative, long mostBytes, CancellationToken token)
     {
-        if (files.ContainsKey(relative)) return;
+        if (files.TryGetValue(relative, out Found? known))
+        {
+            // the list goes by names without their case, as the project it is written into may; two files that differ in nothing else cannot both go there
+            if (!string.Equals(Path.GetFullPath(known.Full), Path.GetFullPath(full), StringComparison.Ordinal) && ProjectPath.AreTwoOnDisk(known.Full, full))
+                throw new IOException($"{Path.GetFileName(known.Full)} and {Path.GetFileName(full)} differ only in capitals: a project on Windows cannot hold both. Rename one.");
+            return;
+        }
+
         if (files.Count >= MostFiles) throw new IOException($"The blocks read more than {MostFiles} files.");
+        PlainOrRefuse(full, relative, from);
         if ((bytes += new FileInfo(full).Length) > mostBytes) throw new IOException($"The blocks read more than {mostBytes / 1_000_000} MB of files.");
         files[relative] = Compare(fs, full, relative, to, token);
     }

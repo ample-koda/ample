@@ -78,7 +78,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from reverb-bus.audio -> audio",
           "}",
           "send bass-send-reverb {",
@@ -167,7 +166,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from delay-bus.audio -> audio",
           "}",
           "send bass-send-delay {",
@@ -259,7 +257,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from reverb-bus.audio -> audio",
           "}",
           "send bass-send-reverb {",
@@ -476,7 +473,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from delay-bus.audio -> audio",
           "}",
           "send bass-send-delay {",
@@ -573,7 +569,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from reverb-bus-2.audio -> audio",
           "}",
           "send bass-send-reverb {",
@@ -692,7 +687,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from delay-bus.audio -> audio",
           "}",
           "send beat-send-delay {",
@@ -1200,7 +1194,7 @@
       },
       "text": "composition \"mix\" { ample 3  tempo 100  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\ndrums bass at 1 for 4 {\r\n  pattern hat:x.x.x.x.x.x.x.x.\r\n}\r\n\r\ncompressor bass-compressor {\r\n  ratio 4   # keep\r\n  from bass.audio -> audio\r\n}\r\n\r\nreverb bass-reverb {\r\n  mix 30 %\r\n  from bass-compressor.audio -> audio\r\n}\r\n\r\nmixer mix {\r\n  inputs 2\r\n  from beat.audio -> audio1\r\n  from bass-reverb.audio -> audio2\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\n",
       "result": {
-        "text": "composition \"mix\" { ample 3  tempo 100  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\ndrums bass at 1 for 4 {\r\n  pattern hat:x.x.x.x.x.x.x.x.\r\n}\r\n\r\ncompressor bass-compressor {\r\n  ratio 4   # keep\r\n  from bass.audio -> audio\r\n}\r\n\r\nreverb bass-reverb {\r\n  mix 30 %\r\n  from bass-compressor.audio -> audio\r\n}\r\n\r\nmixer mix {\r\n  inputs 3\r\n  gains \"0 0 0\"\r\n  pan \"c c c\"\r\n  from beat.audio -> audio1\r\n  from reverb-return.audio -> audio3\r\n  from bass-send-reverb.through -> audio2\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\nbus reverb-bus {\r\n  gains 0 0 0 0\r\n  pan c c c c\r\n  mutes off off off off\r\n  solos off off off off\r\n  inputs 4\r\n  gain 0\r\n  fader 100 %\r\n  fader-curve linear\r\n  mute off\r\n  solo off\r\n  channels auto\r\n  from bass-send-reverb.send -> audio1\r\n}\r\nreverb reverb-return {\r\n  rounding precise\r\n  enabled on\r\n  size 50%\r\n  decay 60%\r\n  mix 100%\r\n  channels auto\r\n  crop own\r\n  curves follow\r\n  from reverb-bus.audio -> audio\r\n}\r\nsend bass-send-reverb {\r\n  levels \"-20 -60 -60 -60\"\r\n  channels auto\r\n  from bass-reverb.audio -> audio1\r\n}\r\n"
+        "text": "composition \"mix\" { ample 3  tempo 100  master-seed 1 }\r\n\r\ndrums beat at 1 for 4 {\r\n  pattern kick:x...x...x...x...\r\n}\r\n\r\ndrums bass at 1 for 4 {\r\n  pattern hat:x.x.x.x.x.x.x.x.\r\n}\r\n\r\ncompressor bass-compressor {\r\n  ratio 4   # keep\r\n  from bass.audio -> audio\r\n}\r\n\r\nreverb bass-reverb {\r\n  mix 30 %\r\n  from bass-compressor.audio -> audio\r\n}\r\n\r\nmixer mix {\r\n  inputs 3\r\n  gains \"0 0 0\"\r\n  pan \"c c c\"\r\n  from beat.audio -> audio1\r\n  from reverb-return.audio -> audio3\r\n  from bass-send-reverb.through -> audio2\r\n}\r\n\r\nmaster out {\r\n  from mix.audio -> audio\r\n}\r\nbus reverb-bus {\r\n  gains 0 0 0 0\r\n  pan c c c c\r\n  mutes off off off off\r\n  solos off off off off\r\n  inputs 4\r\n  gain 0\r\n  fader 100 %\r\n  fader-curve linear\r\n  mute off\r\n  solo off\r\n  channels auto\r\n  from bass-send-reverb.send -> audio1\r\n}\r\nreverb reverb-return {\r\n  rounding precise\r\n  enabled on\r\n  size 50%\r\n  decay 60%\r\n  mix 100%\r\n  channels auto\r\n  crop own\r\n  from reverb-bus.audio -> audio\r\n}\r\nsend bass-send-reverb {\r\n  levels \"-20 -60 -60 -60\"\r\n  channels auto\r\n  from bass-reverb.audio -> audio1\r\n}\r\n"
       }
     },
     {
@@ -1300,7 +1294,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from reverb-bus.audio -> audio",
           "}",
           "send bass-send-reverb {",
@@ -1487,7 +1480,6 @@
           "  mix 100%",
           "  channels auto",
           "  crop own",
-          "  curves follow",
           "  from reverb-bus.audio -> audio",
           "}",
           "send bass-send-reverb {",

@@ -66,38 +66,17 @@ internal static partial class StorageApi
 
     private static Task RunSongAsync(
         ProjectSession s, Runner runner, StorageService service, StorageCleanPlan plan, IReadOnlySet<string> blocks, string song, IDisposable alone,
-        Action<string, object> publish, CancellationToken token) => Task.Run(
-        async () =>
+        Action<string, object> publish, CancellationToken token) => RunToTheEndAsync(
+        runner,
+        (progress, stop) => service.RunSongAsync(plan, blocks, progress, stop),
+        publish,
+        token,
+        () =>
         {
-            try
-            {
-                Progress<StorageProgress> progress = new(p =>
-                {
-                    runner.Progress = p;
-                    publish("storage.progress", new { p.Done, p.Total, p.Bytes, p.TotalBytes });
-                });
-                runner.Progress = await service.RunSongAsync(plan, blocks, progress, token).ConfigureAwait(false);
-                runner.State = "done";
-            }
-            catch (OperationCanceledException)
-            {
-                runner.State = "cancelled";
-            }
-            catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
-            {
-                runner.State = "failed";
-                runner.Error = ex.Message;
-            }
-            finally
-            {
-                alone.Dispose();
-                s.MasterTakes.TryRemove(song, out _);   // it may be one of the takes that went
-                ForgetOverview(s);
-            }
-
-            publish("storage.done", new { state = runner.State, runner.Progress.Bytes, error = runner.Error });
-        },
-        CancellationToken.None);
+            alone.Dispose();
+            s.MasterTakes.TryRemove(song, out _);   // it may be one of the takes that went
+            ForgetOverview(s);
+        });
 
     // the song (checked as the Doctor checks it) and the names whose takes belong to it
     private static async Task<(DocSession Doc, IReadOnlySet<string> Blocks, string[] Imported)> SongAsync(

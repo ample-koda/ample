@@ -10,7 +10,7 @@ namespace Ample.Serendipity.Tests.Twins;
 public sealed class LiveTakeTwin : TwinAdapter
 {
     private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
-    private static readonly string[] Written = ["notes", "bars", "bend", "bend_range", "modwheel", "volume", "expression", "pan", "sustain", "cc"];
+    private static readonly string[] Written = ["offset", "notes", "bars", "bend", "bend_range", "modwheel", "volume", "expression", "pan", "sustain", "cc"];
 
     /// <inheritdoc/>
     public override string Topic => "live-take";
@@ -100,7 +100,7 @@ public sealed class LiveTakeTwin : TwinAdapter
         string song = $"composition \"t\" {{ ample 3 tempo 120 meter {(bar == 3 ? "3/4" : "4/4")} master-seed 1 }}\n\nmidi-clip had{place} {{\n{lines}}}\n";
         JsonNode? choice = a["choice"];
         TakeChoice kept = new() { Lap = choice?["lap"] is null ? null : choice.Whole("lap"), FromBar = choice.Whole("fromBar"), ToBar = choice.Whole("toBar", int.MaxValue) };
-        TakeWritten written = new TakeWriter(Parse, Spec).Write(song, TakeEdit.Keep(Recording(a), kept), "had", a.Flag("replace"), 2);
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(song, TakeEdit.Keep(Recording(a), kept), "had", a.Flag("replace"), 2);
         JsonObject made = Values(Parse(written.Text ?? throw new InvalidOperationException(written.Error)).Blocks.First(b => b.Name == written.Clips.Single().Clip));
         if (made["clip"]!.GetValue<string>() != "had") throw new InvalidOperationException("it went into " + made["clip"]);
         made.Remove("clip");
@@ -154,7 +154,7 @@ public sealed class LiveTakeTwin : TwinAdapter
         Take take = TakeBuilder.Build(messages, clock, new TakeFrame(bar, 0, false), a.Whole("end"));
         JsonNode? choice = a["choice"];
         TakeChoice kept = new() { FromBar = choice.Whole("fromBar"), ToBar = choice.Whole("toBar", int.MaxValue), Grid = choice.Num("grid") };
-        TakeWritten written = new TakeWriter(Parse, Spec).Write(head, TakeEdit.Keep(take, kept), null, false, a.Num("bendRange", 2));
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(head, TakeEdit.Keep(take, kept), null, false, a.Num("bendRange", 2));
         AmpleDocument song = Parse(written.Text ?? throw new InvalidOperationException(written.Error));
         return TwinVectors.List(written.Clips, c => Values(song.Blocks.First(b => b.Name == c.Clip)));
     }

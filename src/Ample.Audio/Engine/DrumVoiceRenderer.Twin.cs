@@ -38,7 +38,7 @@ public sealed partial class DrumVoiceRenderer
         try
         {
             (IReadOnlyDictionary<string, DrumVoiceSpec> voices, _) = DrumKitSources.VoicesOfBlock(request.Block, request.ProjectRoot, request.Blocks);
-            Dictionary<string, short[]> sounds = SoundsOf(request, voices, CancellationToken.None);
+            Dictionary<string, VoiceSound> sounds = SoundsOf(request, voices, CancellationToken.None);
             SampleSet set = SampleSet.FromSounds("drum-voice " + request.Block.Name, sounds, DrumKitSources.GainDbOf(DrumKitSources.KitOf(request.Block), request.Blocks));
             RenderRequest pattern = request.Block.Parameters.Any(p => p.Name == "map") ? request with { Block = WithoutMap(request.Block) } : request;
             bool hasNotes = request.Inputs.TryGetValue("notes", out byte[]? noteData) && noteData.Length > 0;
@@ -63,7 +63,7 @@ public sealed partial class DrumVoiceRenderer
             }
 
             Func<int, int, ulong, ToneHit[]?> live = (p, v, _) =>
-                sounds.TryGetValue(DrumNoteMap.VoiceOf(p, map), out short[]? sound) ? [new NoteHit(sound, v / 127.0 * NoteLevel)] : null;
+                sounds.TryGetValue(DrumNoteMap.VoiceOf(p, map), out VoiceSound sound) ? [new NoteHit(sound.Samples, v / 127.0 * NoteLevel * sound.Scale)] : null;
             bool floats = InstrumentOut.Floats(request.Block.Type, request);
             if (floats)
             {
@@ -78,12 +78,9 @@ public sealed partial class DrumVoiceRenderer
             right?.Add(new NoteSumHit(sum, null));
             return new TwinHits(right is null ? [[.. left]] : [[.. left], [.. right]], live, null);
         }
-        catch (AmpleException)
+        catch (Exception ex) when (ex is AmpleException or IOException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
+            Ample.Audio.Streaming.TwinRefusal.Say(ex.Message);
             return null;
         }
     }

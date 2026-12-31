@@ -288,12 +288,24 @@ public partial class MainWindow
         }
 
         if (state is { IsOn: true }) SourceControlView.ShowOn(sourceFacts, LookOnly);
+        ShowSourceControlMark(state?.Provider);
         SourceControlItem? item = SourceControlModel.Item(state, sourceFacts);
         SourceControlStatus.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
         if (item is null) return;
         SourceControlStatusText.Text = item.Text;
         SourceControlStatus.ToolTip = item.Tip;
         AutomationProperties.SetName(SourceControlStatus, "Source control: " + item.Tip);
+    }
+
+    // The mark of AMPLE Flux stands only where AMPLE Flux itself is on: the menus and the status bar serve every system, and another one is not Flux.
+    private void ShowSourceControlMark(ISourceControlProvider? provider)
+    {
+        bool own = provider?.Id == AmpleSourceControl.ProviderId;
+        if (own == (SourceControlFluxMark.Visibility == Visibility.Visible)) return;
+        SourceControlFluxMark.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
+        SourceControlNeutralMark.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
+        HistoryMenu.Icon = own ? FluxMark.SmallColour(15) : null;
+        ViewFluxItem.Icon = own ? FluxMark.SmallColour(15) : null;
     }
 
     // one quiet line under the bar, never a window of its own: at every opening of the project until the person clicks it away, or has turned source control on once

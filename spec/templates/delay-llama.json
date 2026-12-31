@@ -238,6 +238,18 @@
         "off"
       ],
       "doc": "Show the llama in the window of the block (it sings along: neck with the pitch, mouth with the vowel and the mouth). Only the picture: the sound is the same."
+    },
+    {
+      "name": "gap-notes",
+      "type": "text",
+      "default": "silent",
+      "unwritten": true,
+      "kind": "choice",
+      "options": [
+        "silent",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The notes of a bar between two clips of this block in which it has no clip. silent: none begins there, what sounded before rings out, and a note held over the gap begins again in the next bar with a clip (the default from ample 4). ample-legacy-v0.3.2: they play, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

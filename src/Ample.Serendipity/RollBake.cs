@@ -46,12 +46,13 @@ public static class RollBake
     /// <summary>The notes a clip written with a melody or chords plays, as the text of a notes line, and how many there are; null when it is not such a clip.</summary>
     /// <param name="doc">The song.</param>
     /// <param name="block">The clip.</param>
+    /// <param name="whole">Whether the bars that the clip hides at its start are in it, for notes that are written beside the word.</param>
     /// <returns>The notes text and the count, or null.</returns>
-    public static (string Text, int Count)? WrittenNotes(AmpleDocument doc, string block)
+    public static (string Text, int Count)? WrittenNotes(AmpleDocument doc, string block, bool whole = false)
     {
         ArgumentNullException.ThrowIfNull(doc);
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || SourceOf(node) != ClipNotesSource.Written) return null;
-        if (NoteFlow.ShorthandOf(node, AmpleVersions.Of(doc), ClipBars.Of(doc.Project, node)) is not { } made) return null;
+        if (NoteFlow.ShorthandOf(whole ? ClipWindow.Whole(node) : node, AmpleVersions.Of(doc), ClipBars.Of(doc.Project, node)) is not { } made) return null;
         int count = made.Text.Split([' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).Length;
         return (made.Text, count);
     }
@@ -71,7 +72,7 @@ public static class RollBake
         ArgumentNullException.ThrowIfNull(spec);
         count = 0;
         AmpleDocument doc = Parser.Parse(text, spec);
-        if (WrittenNotes(doc, block) is not { } made) return (null, $"{block} is not a midi-clip written with a melody or chords.");
+        if (WrittenNotes(doc, block, whole: true) is not { } made) return (null, $"{block} is not a midi-clip written with a melody or chords.");
         if (Edits.SetParameter(doc, block, "notes", "\"" + made.Text + "\"", spec) is not { Ok: true } set) return (null, $"The notes of {block} could not be written.");
         string next = Edits.Apply(text, set.Edits);
         foreach (string line in new[] { "melody", "chords" })

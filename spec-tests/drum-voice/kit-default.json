@@ -1,0 +1,212 @@
+[
+  {
+    "name": "kit",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "5B82CAB4494508EB4C0595EBE45B7A5D8A7CB2321607D4B6BED8F7E6092ECA58"
+  },
+  {
+    "name": "kit",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "E3C1320A7E5B5D37D51A6D7AE7B3F0F5A4405D7A6D7A48E39DE210E09E110EC1"
+  },
+  {
+    "name": "kit",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "25A2A67CEB342143729AFBE09C3A9CA47B12E1BBC303F72213B11088C991E947"
+  },
+  {
+    "name": "comment",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909  # the machine\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "5B82CAB4494508EB4C0595EBE45B7A5D8A7CB2321607D4B6BED8F7E6092ECA58"
+  },
+  {
+    "name": "comment",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909  # the machine\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "E3C1320A7E5B5D37D51A6D7AE7B3F0F5A4405D7A6D7A48E39DE210E09E110EC1"
+  },
+  {
+    "name": "comment",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909  # the machine\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "25A2A67CEB342143729AFBE09C3A9CA47B12E1BBC303F72213B11088C991E947"
+  },
+  {
+    "name": "quotes",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit \"909\"\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "5B82CAB4494508EB4C0595EBE45B7A5D8A7CB2321607D4B6BED8F7E6092ECA58"
+  },
+  {
+    "name": "quotes",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit \"909\"\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "E3C1320A7E5B5D37D51A6D7AE7B3F0F5A4405D7A6D7A48E39DE210E09E110EC1"
+  },
+  {
+    "name": "quotes",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit \"909\"\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "25A2A67CEB342143729AFBE09C3A9CA47B12E1BBC303F72213B11088C991E947"
+  },
+  {
+    "name": "unknown",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909 vintage\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "5B82CAB4494508EB4C0595EBE45B7A5D8A7CB2321607D4B6BED8F7E6092ECA58"
+  },
+  {
+    "name": "unknown",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909 vintage\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "E3C1320A7E5B5D37D51A6D7AE7B3F0F5A4405D7A6D7A48E39DE210E09E110EC1"
+  },
+  {
+    "name": "unknown",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909 vintage\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "25A2A67CEB342143729AFBE09C3A9CA47B12E1BBC303F72213B11088C991E947"
+  },
+  {
+    "name": "voices",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909 { crash classic }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "923C31BE161416C3BE8321AC8C167304469F9E74D944CAE97E2627E272F7421F"
+  },
+  {
+    "name": "voices",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909 { crash classic }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "F20661C002BCD9315F6F8ECC9CE06E3A9AE28C263066711B3EFB904DA0EA4DD7"
+  },
+  {
+    "name": "voices",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 909 { crash classic }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "FEFAE91BA01D9F4DC6499A4D059037B690158A145F2E7439DE5A87059F216D5A"
+  },
+  {
+    "name": "fallback",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrum-voice pad {\n  voice kick { preset 808-kick }\n  pattern kick:x...\n}\ndrums d at 1 for 1 {\n  math exact\n  kit synth:pad\n  fallback 909\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "5922F9E9589345CEE6CCDB1DE181DF8C6FAF1D9D7F95876B971600E91BFDFE24"
+  },
+  {
+    "name": "fallback",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrum-voice pad {\n  voice kick { preset 808-kick }\n  pattern kick:x...\n}\ndrums d at 1 for 1 {\n  math exact\n  kit synth:pad\n  fallback 909\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "1013C147B2D0AA522E1037FF94DE9F45C9F860B78173768BE72F7B19B18752C0"
+  },
+  {
+    "name": "fallback",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrum-voice pad {\n  voice kick { preset 808-kick }\n  pattern kick:x...\n}\ndrums d at 1 for 1 {\n  math exact\n  kit synth:pad\n  fallback 909\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "A14362FEF43AA1092EDA733FC9EB4F78644155DB61E629F656094612CDDB416D"
+  },
+  {
+    "name": "map",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  map kick:909/kick;snare:909/snare\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "11B69D5FB77994E121A02044D781071862383E2400725D79A68A4428B96A63DE"
+  },
+  {
+    "name": "map",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  map kick:909/kick;snare:909/snare\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "460E0DDC422996ECBF525C1FEA4E609501485A5F66124AE3C414A7B2C53CBD56"
+  },
+  {
+    "name": "map",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  map kick:909/kick;snare:909/snare\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "09EEA76C6CB2EC68A687B228DD5F918B53F30A557A0CEF23B50E03D0679E7AC8"
+  },
+  {
+    "name": "source",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  voice snare { source 909 }\n  voice clap { source 909.clap  gain -2 dB }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "3F235092D4BA699BE247E524BDEE4CE44F12C30B79D8028D97EC0DF0FB6DA068"
+  },
+  {
+    "name": "source",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  voice snare { source 909 }\n  voice clap { source 909.clap  gain -2 dB }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "1B58195BD99499A06CBD507D1D5F77BB452C7CFD1F50957305A6E1CC340EFBAF"
+  },
+  {
+    "name": "source",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  voice snare { source 909 }\n  voice clap { source 909.clap  gain -2 dB }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "25FBDD7F4909355A5F496DF73C83F7CAB3CB42FDF72B06E4B3A1A65BBC6F862E"
+  },
+  {
+    "name": "synth",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrum-voice pad {\n  kit 909\n  voice hat { preset 808-hat }\n}\ndrums d at 1 for 1 {\n  math exact\n  kit synth:pad\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "9BBA38D58E750B51FE55F2FB34754BD6DF951BE9013D8F6CE24313138C4E6A36"
+  },
+  {
+    "name": "synth",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrum-voice pad {\n  kit 909\n  voice hat { preset 808-hat }\n}\ndrums d at 1 for 1 {\n  math exact\n  kit synth:pad\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "52C424AEF6C924CB78CB6CB5E485F2F11DADE535AA22D98E99CEA9B486023C18"
+  },
+  {
+    "name": "synth",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrum-voice pad {\n  kit 909\n  voice hat { preset 808-hat }\n}\ndrums d at 1 for 1 {\n  math exact\n  kit synth:pad\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "CB0F36355094A728DB23D7E041A75D6B64EC19798DA33C8DF5DC95520E0D80E4"
+  },
+  {
+    "name": "plainsynth",
+    "ample": 2,
+    "song": "composition \"x\" { ample 2  tempo 120  master-seed 7 }\ndrum-voice pad {\n  kit 909\n}\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  voice snare { source synth:pad.snare }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "A6FBFC4BC1BD7562309613DBAA1F175FFBEBFF0C0C47F7A4D545864D2A26F138"
+  },
+  {
+    "name": "plainsynth",
+    "ample": 3,
+    "song": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\ndrum-voice pad {\n  kit 909\n}\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  voice snare { source synth:pad.snare }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "CA86ADAD3182D729111D8CA678746C1B2B32510DCAF1E95FCC11280E345B4B51"
+  },
+  {
+    "name": "plainsynth",
+    "ample": 4,
+    "song": "composition \"x\" { ample 4  tempo 120  master-seed 7 }\ndrum-voice pad {\n  kit 909\n}\ndrums d at 1 for 1 {\n  math exact\n  kit 808\n  voice snare { source synth:pad.snare }\n  pattern \"kick:x...x...x...x... snare:....x.......x... clap:....x...x....... hat:x.x.x.x.x.x.x.x. crash:x...............\"\n}\n",
+    "seed": "1432414855452885658",
+    "sha256": "83B894F844C893EF225F99869DD7FA9627939EEF3F9826380115DE9862C68A0E"
+  }
+]

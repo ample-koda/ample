@@ -88,6 +88,7 @@ internal sealed class PluginLiveEffectCore : IDisposable, IPluginCounts
 
     private readonly PluginTimeline? timeline;
     private long place;
+    private Retune? retunes;   // new values that wait for the pump, the newest first
 
     public PluginLiveEffectCore(PluginLiveSession session, int jitterFrames, TimeProvider? clock = null, PluginTimeline? timeline = null)
     {
@@ -190,6 +191,76 @@ internal sealed class PluginLiveEffectCore : IDisposable, IPluginCounts
         Volatile.Write(ref pushed, 0);
         Volatile.Write(ref produced, 0);
         wake.Set();
+    }
+
+    /// <summary>A twin gets the values of a newer one. The audio thread calls it: it takes no lock, and the pump sends what differs before its next block.</summary>
+    /// <param name="mine">The values of the twin, by the key of the plugin.</param>
+    /// <param name="fresh">Those of the newer one. Only the values are held here, never a twin: one that is dropped has to be finalized.</param>
+    public void Retuned(Dictionary<string, double> mine, Dictionary<string, double> fresh)
+    {
+        Retune made = new(mine, fresh, PluginLiveSession.NextPlace());
+        Retune? had;
+        do
+        {
+            had = Volatile.Read(ref retunes);
+            made.Before = Without(had, mine);
+        }
+        while (Interlocked.CompareExchange(ref retunes, made, had) != had);
+    }
+
+    /// <summary>Gets how many sets of new values wait for the pump (a test seam).</summary>
+    internal int WaitingRetunes
+    {
+        get
+        {
+            int count = 0;
+            for (Retune? at = Volatile.Read(ref retunes); at is not null; at = at.Before) count++;
+            return count;
+        }
+    }
+
+    // the newest values of a twin are all of its values, so older ones of it that still wait are of no use. No item is changed: another thread may read them
+    private static Retune? Without(Retune? at, Dictionary<string, double> mine)
+    {
+        if (at is null || ReferenceEquals(at.Mine, mine)) return at?.Before;
+        Retune? rest = Without(at.Before, mine);
+        return ReferenceEquals(rest, at.Before) ? at : new Retune(at.Mine, at.Fresh, at.Place) { Before = rest };
+    }
+
+    // the pump: the oldest first, each at the place in the order it was given at, so a newer turn in the window and a newer state stay
+    private void SendRetunes()
+    {
+        if (Volatile.Read(ref retunes) is null) return;
+        Stack<Retune> waiting = new();
+        for (Retune? at = Interlocked.Exchange(ref retunes, null); at is not null; at = at.Before) waiting.Push(at);
+        foreach (Retune one in waiting)
+        {
+            KeyValuePair<string, double>[] next;
+            lock (one.Fresh) next = [.. one.Fresh];
+            foreach ((string key, double value) in next)
+            {
+                bool same;
+                lock (one.Mine)
+                {
+                    same = one.Mine.TryGetValue(key, out double was) && was == value;
+                    one.Mine[key] = value;
+                }
+
+                // refused only when a newer turn or state came: that one stays, and the next edit of something else does not bring this one back
+                if (!same) Session.SetEarlier(key, value, one.Place);
+            }
+        }
+    }
+
+    private sealed class Retune(Dictionary<string, double> mine, Dictionary<string, double> fresh, long place)
+    {
+        public Dictionary<string, double> Mine => mine;
+
+        public Dictionary<string, double> Fresh => fresh;
+
+        public long Place => place;
+
+        public Retune? Before { get; set; }
     }
 
     /// <summary>Asks the pump to end (no wait: the finalizer thread calls it too).</summary>
@@ -586,6 +657,7 @@ internal sealed class PluginLiveEffectCore : IDisposable, IPluginCounts
                     keyBlock[(i * 2) + 1] = keyRing[at + 1];
                 }
 
+                SendRetunes();
                 // the place in the song counts the frames since the pump started or was reset (the chain does not tell a twin where a seek went)
                 JsonArray events = timeline is null ? [] : [timeline.At(PlaceOf(processed))];
                 (float[] audio, IReadOnlyList<float[]> aux) = Session.ProcessWithAuxAsync(Block, events, input, keyBlock, token).GetAwaiter().GetResult();
@@ -793,6 +865,9 @@ internal sealed class PluginLiveEffect : IFloatKeyedStreamingEffect, IRetunableE
     /// <summary>Gets how many times the pump looked at the clock while the plugin was stopped (a test seam).</summary>
     internal int WaitTurns => core.WaitTurns;
 
+    /// <summary>Gets how many sets of new values wait for the pump (a test seam).</summary>
+    internal int WaitingRetunes => core.WaitingRetunes;
+
     /// <inheritdoc/>
     public bool GivesFloat => floats;
 
@@ -840,7 +915,8 @@ internal sealed class PluginLiveEffect : IFloatKeyedStreamingEffect, IRetunableE
         return core.Session.SetParam(key, value);
     }
 
-    /// <summary>Takes the values of a twin made from the new text: the changed parameters go to the plugin as they are (what rings goes on), the bypass follows.</summary>
+    /// <summary>Takes the values of a twin made from the new text: the changed parameters go to the plugin as they are (what rings goes on), the bypass follows. The chain calls it
+    /// where the song is played, so nothing here waits: the pump sends the values.</summary>
     /// <param name="fresh">The twin made from the new values.</param>
     /// <returns>False when it is not the same plugin of the same block with the same buffer: the twin is made again.</returns>
     public bool TryRetune(IStreamingEffect fresh)
@@ -851,15 +927,7 @@ internal sealed class PluginLiveEffect : IFloatKeyedStreamingEffect, IRetunableE
             return false;
         }
 
-        Dictionary<string, double> next;
-        lock (other.values) next = new Dictionary<string, double>(other.values, StringComparer.Ordinal);
-        foreach ((string key, double value) in next)
-        {
-            bool same;
-            lock (values) same = values.TryGetValue(key, out double was) && was == value;
-            if (!same && !SetParam(key, value)) return false;
-        }
-
+        core.Retuned(values, other.values);
         Bypass = other.Bypass;
         return true;
     }

@@ -1,6 +1,15 @@
 > Status (2026-12-18): partly built. The operations behind `ample history`, `checkpoint`, `tag`, `fork`, `go`, `peek`, `promote`, `drop` and `cleanup` and the history views of the web UI are built; this page works the design out into a data model, operations, screens and scenarios, and not every screen or operation below exists. [History v1](history.md) holds the decisions (lines, studio and garage, promote, tags, checkpoints, drop and cleanup).
 
-# History management (detail)
+# AMPLE Flux: history management (detail)
+
+![AMPLE FLUX — Try anything, keep everything.](brand/flux/flux-lockup-dark.svg)
+
+**AMPLE Flux** is the name of the source control of AMPLE: the checkpoints, branches, tags, comparisons and merges of a project that this page describes.
+Its line is *Try anything, keep everything.* The name is on the start page of the panel, in the list of systems of the wizard, in the web Studio, in the help and in `ample flux`; the menus, the panel,
+the status bar and the switches of Serendipity say *source control*, because they also serve a system that is not AMPLE's own; what is stored, the API (`/api/history/*`) and the
+commands (`ample checkpoint`, `ample fork`, ...) are as they were. **AMPLE Redux** ([Journal](journal.md)) is another thing: it records every edit by itself,
+for undo and recovery. Flux is what you do on purpose: keep a state, try a branch, go back. The words "source control" stay where they explain what Flux is.
+The marks and the wordmarks are in `docs/brand/flux` and `docs/brand/redux`.
 
 ## 1. Principles
 1. **Nothing is lost silently.** Every move is a pointer move recorded in the operation log; only `cleanup` and `purge` remove data, and both are dangerous acts with a dry run, a backup suggestion and typed acceptance.
@@ -192,7 +201,8 @@ Studio and follow it: a checkpoint or a new branch is in every view at once, als
 
 **Branches.** A click chooses a branch and marks its path to the root; a double click or Enter goes to its tip. The arrow keys walk through the tree: left folds
 a branch and then steps out, right unfolds and then steps in. The search looks at the names and at the message of the tip. *Show dropped* adds the branches that
-were put away; *Bring back* returns one. A branch whose newest checkpoint was merged says into which branch, until it gets a new checkpoint. A click on a dot shows that checkpoint in History.
+were put away; *Bring back* returns one. A branch whose newest checkpoint was merged says into which branch, until it gets a new checkpoint. It names a branch that holds that work now: when the branch that
+merged it went back to before the merge, and a branch that was made after the merge kept it, that one is named. The line of the merge stays in History either way. A click on a dot shows that checkpoint in History.
 
 **History.** The normal view shows the recent checkpoints and what matters (tips, studio, where you are, tags); a dashed line runs over checkpoints that are left out.
 *Advanced view* shows all of them, also of dropped branches, with their ids. Beside the graph is the chosen checkpoint: its branch, tags and time, its AMPLE Redux
@@ -270,7 +280,11 @@ checkpoint where they parted:
 - An error that a song has only after the merge, such as a link to a block that is gone or an import of a file that the other branch removed, is shown before anything is written.
 
 The result is a new checkpoint. Saved work without a checkpoint gets an automatic one first, and the other branch stays as it is. A later merge starts from this one, so a choice is not asked twice.
-The command line has `ample merge <branch>`: it shows the same, `--take` and `--keep` name the blocks, and `--yes` does it. The web Studio has no merge.
+Two branches that each merged an older state of the other have no single place where they parted. AMPLE then shows everything in which the two differ: a choice
+where both have the block, and as something that comes along where only the other branch has it (also a block that the open branch removed).
+The command line has `ample merge <branch>`: it shows the same, `--take` and `--keep` name the blocks, and `--yes` does it.
+When the merged song has errors that neither branch had, `--yes` alone merges nothing and ends with exit code 1; `--with-errors` merges all the same.
+The web Studio has no merge.
 
 ### Look only
 *Look only* opens an older checkpoint read-only in a tab of its own, with a bar that says what you are looking at. The bar has *Then* and *Now*, a list of the texts

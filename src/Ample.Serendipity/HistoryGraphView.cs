@@ -20,14 +20,14 @@ public sealed partial class HistoryGraphView : DockPanel
     private readonly ToggleButton asList = Toggle("List view", "The checkpoints below each other, the newest first");
     private readonly ToggleButton advanced = Toggle("Advanced view", "All checkpoints, also of dropped branches, with their ids");
     private readonly FindField search;
-    private readonly TextBlock hint = NeonParts.Label(string.Empty, "Muted", 11.5);
+    private readonly Controls.PathTextBlock hint = NeonParts.PathLabel(string.Empty, "Muted", 11.5);
     private readonly ListBox list = HistoryLists.Make("Checkpoints", rows: false);
     private readonly ItemsControl lanes = new() { Focusable = false };
     private readonly DockPanel graphArea = new();
     private readonly StackPanel facts = new();
     private readonly WrapPanel acts = new() { Margin = new Thickness(0, 6, 0, 6) };
     private readonly ListBox files = HistoryLists.Make("Files of the checkpoint", rows: true);
-    private readonly TextBlock filesHead = NeonParts.Label(string.Empty, "Muted", 11.5);
+    private readonly Controls.PathTextBlock filesHead = NeonParts.PathLabel(string.Empty, "Muted", 11.5);
     private readonly ColumnDefinition detailColumn = new() { Width = new GridLength(360), MinWidth = 220 };
     private HistoryModel? model;
     private HistoryGraph graph = new([], []);

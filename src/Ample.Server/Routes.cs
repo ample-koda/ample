@@ -58,7 +58,7 @@ public static class Routes
             "connect" => Edits.Connect(parsed, s.Spec, Str(op, "from"), Str(op, "output"), Str(op, "to"), Str(op, "input")),
             "disconnect" => Edits.Disconnect(parsed, Str(op, "to"), Str(op, "input")),
             "setConnectionDisabled" => Edits.SetConnectionDisabled(parsed, Str(op, "to"), Str(op, "input"), op.GetProperty("disabled").GetBoolean()),
-            "rename" => Edits.RenameBlock(parsed, Str(op, "block"), Str(op, "newName")),
+            "rename" => Edits.RenameBlock(parsed, Str(op, "block"), Str(op, "newName"), s.Spec),
             "addFlag" => Edits.AddFlag(parsed, Str(op, "block"), Str(op, "flag")),
             "setFreeze" => Edits.SetFreeze(parsed, Str(op, "block"), Str(op, "level")),
             "removeFlag" => Edits.RemoveFlag(parsed, Str(op, "block"), Str(op, "flag")),
@@ -585,11 +585,18 @@ public static class Routes
                 parts = b.Parts,
                 // from ample 4 a curve call with a space before its bracket is shown as the call, as the build reads it (the editors and the previews of the browser)
                 parameters = CurveCalls.Seen(b, parsed).Parameters.Select(p => new { p.Name, p.Value, p.Line }),
+                untied = b.Parameters.FirstOrDefault(p => p.Untied is not null)?.Untied,   // the notes with a note over a bar line in one piece, for the chains that read this clip
                 froms = b.Froms.Select(f => new { f.Block, f.Output, f.Input, f.Disabled }),
                 // the browser reads a block with sections as the current version and plays it with the 2.0 twins (graph.js hasSections, blockVersion)
                 sections = b.Sections.Select(x => new { x.Kind, x.Label, x.Path, parameters = x.Parameters.Select(p => new { p.Name, p.Value, p.Line }) }),
                 b.AmpleVersion,   // a block written in a module or component file: that file's version
                 saturationModel = DistortionVersions.ModelOf(b),   // the 2 -> 3 step leaves a distortion with a model as it is (ample-steps.mjs)
+                placesSounds = InputPlaces.Places(b, AmpleVersions.Of(parsed)),   // a block without a placement whose sounds lie on their own bars (range-take.mjs)
+                // the inputs whose sound is heard at its own bars of the song beside what the block plays (a key)
+                // the sounds it reads at their own bars, each beside another: a key, the a and b of a crossfade, and both sounds of a vocoder
+                placesKeys = !InputPlaces.Word.IsNew(b, AmpleVersions.Of(parsed)) ? null
+                    : b.Type == "send" || !InputPlaces.Word.Types.Contains(b.Type) ? null
+                    : InputPlaces.Keys.GetValueOrDefault(b.Type, []).Concat(InputPlaces.Sums.GetValueOrDefault(b.Type, [])).ToArray(),
                 openBars = OpenLength.Word.Types.Contains(b.Type) ? b.AutoBars : null,   // a clip or a drum song that says no length and is longer than 8 bars
                 controlRefs = b.ControlRefs.Select(c => new { c.Block, c.Output, c.Parameter }),
                 layout = parsed.Layout.TryGetValue(b.Name, out (int X, int Y) pos) ? new { x = pos.X, y = pos.Y } : null,
@@ -881,6 +888,12 @@ public static class Routes
             s is null ? null : (HttpContext c) => ProjectFilesApi.GetFile(s, c));
         add("PUT", "/api/file", "project", "Writes a text file of the project through the command bus (AMPLE Redux keeps the previous text).", true,
             s is null ? null : async (HttpContext c) => await ProjectFilesApi.PutFile(s, c));
+        add("POST", "/api/file/new", "project", "Makes a text file of the project that is not there, empty (path). A file that is there, also an empty one, or a "
+            + "path with unsaved text is refused with AMP5280 and not touched. The answer has the word (created) that POST /api/file/remove-new asks for.", true,
+            s is null ? null : async (HttpContext c) => await ProjectFilesApi.NewFile(s, c));
+        add("POST", "/api/file/remove-new", "project", "Takes a file away that POST /api/file/new made (path, created), only while it is as it was made: the word "
+            + "fits, the file is empty, it has no unsaved text and nobody wrote it since. Otherwise it stays; the answer says removed and why not.", true,
+            s is null ? null : async (HttpContext c) => await ProjectFilesApi.RemoveNewFile(s, c));
         add("POST", "/api/songs", "project", "Creates a new song in the project with a settings line holding the project defaults of the plugins (the "
             + "project-level plugin settings are only the starting point for new songs). An optional template (/api/songs/templates) says what it starts from.", true,
             s is null ? null : async (HttpContext c) => await ProjectFilesApi.NewSong(s, c));
@@ -919,7 +932,7 @@ public static class Routes
             + "roll and for making an editable copy; bounded.", false,
             s is null ? null : (HttpContext c) => MidiApi.Notes(s, c));
         add("POST", "/api/midi/clip-notes", "documents", "The notes a midi-clip block plays (from its chords, melody or notes), written as compact notes text, so the "
-            + "piano roll can make a clip with chords or a melody editable; nothing is changed or built.", false,
+            + "piano roll can make a clip with chords or a melody editable (whole: true adds the bars that the clip hides at its start); nothing is changed or built.", false,
             s is null ? null : async (HttpContext c) => await MidiApi.ClipNotes(s, c));
         add("POST", "/api/notes/bake", "documents", "Bakes the note pipeline of a midi-clip up to a stage (or detaches it into plain notes) and returns the new "
             + "text of the song and, for a bake into a file, that file; nothing is written.", false,
@@ -1276,7 +1289,8 @@ public static class Routes
             false, s is null ? null : async (HttpContext c) => await AiApi.ContextSong(s, c));
         add("GET", "/api/ai/context/block", "ai", "Read-only context for an AI task: one block with what feeds it and what it feeds.",
             false, s is null ? null : async (HttpContext c) => await AiApi.ContextBlock(s, c));
-        add("GET", "/api/ai/context/analyze", "ai", "Read-only context for an AI task: the reference analysers (tempo, key, loudness, spectrum, pitch) on the built audio of a block.",
+        add("GET", "/api/ai/context/analyze", "ai", "Read-only context for an AI task: one reference analyser on the built audio of a block "
+            + "(path=<song file>, block=<block name>, with=tempo|key|loudness|spectrum|pitch|melody; one analyser a call).",
             false, s is null ? null : async (HttpContext c) => await AiApi.ContextAnalyze(s, c));
         add("GET", "/api/ai/context/access", "ai", "For an AI task: asks the person to allow writing to a place outside the project (path, why, minutes, kind "
             + "write or passthrough). The call waits for the answer: allow for that long, always for the project, or deny.",
@@ -1639,7 +1653,7 @@ public static class Routes
         add("GET", "/api/takes/{id}", "takes", "One take with its plan and any missing data.", false, s is null ? null : (string id) => TakesApi.Get(s, id));
         add("GET", "/api/takes/{id}/verify", "takes", "Rehashes the data of a take.", false, s is null ? null : async (string id, HttpContext c) => await TakesApi.Verify(s, id, c));
         add("GET", "/api/data/{id}", "takes", "A stored blob (supports range requests for audio; WAV data is served as audio/wav).", false, s is null ? null : (string id) => TakesApi.Data(s, id));
-        add("GET", "/api/takes/{id}/download", "takes", "Downloads a take as its original WAV or as a real MP3 encoded by ffmpeg (role=<output name> picks "
+        add("GET", "/api/takes/{id}/download", "takes", "Downloads a take as its original WAV or as a real MP3 encoded by ffmpeg (format=wav|mp3 is required; role=<output name> picks "
             + "one output of the take, such as body or loop-region).",
             false, s is null ? null : async (string id, HttpContext c) => await TakesApi.Download(s, id, c));
         add("POST", "/api/takes/{id}/export", "takes", "Writes the audio of a take to a file in the project (WAV as it is, or MP3 encoded by ffmpeg) through the command bus; "
@@ -1658,13 +1672,16 @@ public static class Routes
         add("GET", "/api/plans/{id}", "takes", "A stored plan (the complete recipe).", false, s is null ? null : (string id) => TakesApi.Plan(s, id));
 
         // --- history ---
-        add("GET", "/api/history", "history", "Branches, tags and the newest checkpoints of the current branch.", false, s is null ? null : async (HttpContext c) => await HistoryApi.GetHistory(s, c));
+        add("GET", "/api/history", "history",
+            "Branches, tags and the newest checkpoints of the current branch; cutOff names a merge or promote that an earlier run stopped in the middle of.",
+            false, s is null ? null : async (HttpContext c) => await HistoryApi.GetHistory(s, c));
         add("POST", "/api/history/checkpoint", "history", "Makes a checkpoint (nothing happens when nothing changed).",
             true, s is null ? null : async (HttpContext c) => await HistoryApi.Checkpoint(s, c, events!));
         add("POST", "/api/history/fork", "history", "Creates a new branch.", true, s is null ? null : async (HttpContext c) => await HistoryApi.Fork(s, c, events!));
         add("POST", "/api/history/go", "history", "Switches the working files to a branch (work without a checkpoint gets one first). Open documents are reloaded.",
             true, s is null ? null : async (HttpContext c) => await HistoryApi.Go(s, c, events!));
-        add("GET", "/api/history/graph", "history", "Every checkpoint of every branch with its parent, plus branches, tags and the current branch (the history view draws this).",
+        add("GET", "/api/history/graph", "history",
+            "Every checkpoint of every branch with its parent, plus branches, tags, the current branch and cutOff as GET /api/history (the history view draws this).",
             false, s is null ? null : async (HttpContext c) => await HistoryApi.Graph(s, c));
         add("GET", "/api/history/diff", "history", "Which files differ between two checkpoints (branch, tag or checkpoint).", false, s is null ? null : (HttpContext c) => HistoryApi.Diff(s, c));
         add("GET", "/api/history/peek", "history", "Reads another checkpoint without changing anything.", false, s is null ? null : async (HttpContext c) => await HistoryApi.Peek(s, c));

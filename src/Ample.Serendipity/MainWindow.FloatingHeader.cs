@@ -30,10 +30,17 @@ public partial class MainWindow
     /// <summary>Gets the header of a floating window (null without one).</summary>
     internal FloatingHeader? HeaderOf(LayoutFloatingWindowControl window) => floatingHeaders.GetValueOrDefault(window);
 
-    // the song that shows in a floating window: its chosen tab
-    private static LayoutDocument? FloatingTab(LayoutFloatingWindowControl window) =>
+    // the document that shows in a floating window: the chosen tab, and with panes side by side the one of the pane last worked in. The dock button and a
+    // click in the header are for this one, also when it is not a song
+    private static LayoutDocument? ShownTab(LayoutFloatingWindowControl window) =>
         window.Model is not LayoutDocumentFloatingWindow model ? null
-            : model.Descendents().OfType<LayoutDocument>().Where(d => d.Content is SongDocument).OrderByDescending(d => d.IsSelected).FirstOrDefault();
+            : model.Descendents().OfType<LayoutDocument>().Where(d => d.IsSelected).OrderByDescending(d => d.LastActivationTimeStamp ?? DateTime.MinValue).FirstOrDefault();
+
+    // the song a floating window has its header for: the one that shows, else one behind another tab (the header stays while the window holds a song)
+    private static LayoutDocument? FloatingTab(LayoutFloatingWindowControl window) =>
+        ShownTab(window) is { Content: SongDocument } shown ? shown
+            : window.Model is not LayoutDocumentFloatingWindow model ? null
+            : model.Descendents().OfType<LayoutDocument>().FirstOrDefault(d => d.Content is SongDocument);
 
     private void PutHeader(LayoutFloatingWindowControl window)
     {
@@ -50,13 +57,13 @@ public partial class MainWindow
 
         // the theme's window: a grid with the title in row 0, a gap in row 1 and the song in row 2
         if (!song || TitleParts(window) is not { } title || VisualTreeHelper.GetParent(title.Bar) is not Grid grid || grid.RowDefinitions.Count < 3) return;
-        FloatingHeader header = new(this, kind, () => { if (FloatingTab(window) is { } tab) Dock.ActiveContent = tab.Content; });
+        FloatingHeader header = new(this, kind, () => { if (ShownTab(window) is { } tab && !ReferenceEquals(Dock.ActiveContent, tab.Content)) Dock.ActiveContent = tab.Content; });
         grid.RowDefinitions[1].Height = GridLength.Auto;
         Grid.SetRow(header, 1);
         Grid.SetColumnSpan(header, Math.Max(1, grid.ColumnDefinitions.Count));
         grid.Children.Add(header);
         floatingHeaders[window] = header;
-        title.Add(DockButton(window, title), kind == FloatingHeaders.Full ? MenuMirror.Bar(MainMenu) : null);
+        title.Add(DockButton(window, title), kind == FloatingHeaders.Full ? header.Menus() : null);
         SyncFloatingHeaders();
     }
 
@@ -76,7 +83,7 @@ public partial class MainWindow
         AutomationProperties.SetName(dock, "Dock as document");
         dock.Click += (_, _) =>
         {
-            if (FloatingTab(window) is { } tab) tab.DockAsDocument();
+            if (ShownTab(window) is { } tab) tab.DockAsDocument();
         };
         return dock;
     }
@@ -86,7 +93,7 @@ public partial class MainWindow
     {
         foreach ((LayoutFloatingWindowControl window, FloatingHeader header) in floatingHeaders)
         {
-            SongDocument? song = FloatingTab(window)?.Content as SongDocument;
+            SongDocument? song = ShownTab(window)?.Content as SongDocument;   // no view is lit while another kind of file shows
             header.Sync(song, song is null ? string.Empty : session is { } open ? open.RelativePath(song.Path) : Path.GetFileName(song.Path));
         }
     }

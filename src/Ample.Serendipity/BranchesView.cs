@@ -18,7 +18,7 @@ public sealed class BranchesView : DockPanel
     private readonly FindField search;
     private readonly CheckBox dropped = new() { Content = "Show dropped", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     private readonly Button fork = NeonParts.Small(string.Empty, "New branch under the chosen branch", "A new branch that starts at the tip of the chosen branch; you stay where you are");
-    private readonly TextBlock status = NeonParts.Label(string.Empty, "Muted", 11.5);
+    private readonly Controls.PathTextBlock status = NeonParts.PathLabel(string.Empty, "Muted", 11.5);
     private readonly ListBox list = HistoryLists.Make("Branches", rows: false);
     private readonly BranchLines lines = new();
     private readonly ScrollViewer scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };

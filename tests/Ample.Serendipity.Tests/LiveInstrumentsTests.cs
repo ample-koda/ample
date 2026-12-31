@@ -70,6 +70,57 @@ public sealed class LiveInstrumentsTests : IDisposable
         Assert.Null(LiveSounds.PlayerOf(null, "low"));
     }
 
+    // what the panel says about a block that cannot sound
+    private string Refused(string blocks, LiveTarget target = LiveTarget.Melody)
+    {
+        AmpleDocument doc = Parse(blocks);
+        string? refused = null;
+        LiveSound sound = LiveSounds.Choose(target, doc, "one", 0);
+        Assert.Null(Ample.Audio.Streaming.TwinRefusal.Of(() => LiveSounds.Make(sound, new LiveSource(doc, Spec, project, Rate)), why => refused = why));
+        string said = LiveSounds.NotMade(sound.Block!, project, refused);
+        Assert.DoesNotContain(project, said, StringComparison.OrdinalIgnoreCase);
+        return said;
+    }
+
+    // Pins: "grand (piano) has no live sound" was all that was said for a pack that is not on this computer
+    [Theory]
+    [InlineData("piano one {\n  set pack:licensed/no-such-pack/grand\n}\n", "one (piano): the pack licensed/no-such-pack is not installed")]
+    [InlineData("bass one {\n  set pack:free/no-such-pack/bass\n}\n", "one (bass): the pack free/no-such-pack is not installed")]
+    [InlineData("guitar one {\n  set pack:free/no-such-pack/steel\n}\n", "one (guitar): the pack free/no-such-pack is not installed")]
+    [InlineData("sampler one {\n  sfz {\n    file pack:free/no-such-pack/violin/violin.sfz\n  }\n}\n", "one (sampler): the pack free/no-such-pack is not installed")]
+    [InlineData("piano one {\n  set samples/none\n}\n", "one (piano): the folder samples/none is not there or has no WAV files")]
+    [InlineData("sampler one {\n  file samples/door.wav\n}\n", "one (sampler): the file door.wav is not in the project")]
+    [InlineData("sampler one {\n  zone 1 {\n    file samples/door.wav\n  }\n}\n", "one (sampler): the file door.wav is not in the project")]
+    public void A_block_whose_samples_are_not_here_says_which(string blocks, string said) => Assert.Equal(said, Refused(blocks));
+
+    [Fact]
+    public void A_drum_kit_whose_pack_is_not_here_says_which() =>
+        Assert.Equal(
+            "one (drums): the pack free/no-such-pack is not installed",
+            Refused("drums one {\n  kit pack:free/no-such-pack/kit\n  pattern \"kick:x...\"\n}\n", LiveTarget.Drums));
+
+    // Pins: the keys went on with the sound that stood in for the piano after its pack came, until another block was chosen
+    [Fact]
+    public void Samples_that_come_make_it_another_sound_without_a_change_of_the_song()
+    {
+        BlockNode block = Parse("piano one {\n  set pack:free/late-pack/grand\n}\n").Blocks[0];
+        string before = LiveInstruments.LackOf(block, project);
+        Assert.Equal(before, LiveInstruments.LackOf(block, project));
+        string folder = Path.Combine(project, "audio-packs", "free", "late-pack", "grand");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "c4.wav"), new byte[44]);
+        Assert.NotEqual(before, LiveInstruments.LackOf(block, project));
+        Assert.Equal(string.Empty, LiveInstruments.LackOf(block, project));
+    }
+
+    [Fact]
+    public void A_pack_that_is_here_without_the_set_is_not_called_missing()
+    {
+        string packs = Path.Combine(project, "audio-packs");   // a pack folder of the project
+        Directory.CreateDirectory(Path.Combine(packs, "free", "small-pack", "other"));
+        Assert.Equal("one (piano): the pack free/small-pack has no grand", Refused("piano one {\n  set pack:free/small-pack/grand\n}\n"));
+    }
+
     [Fact]
     public void The_keys_get_the_chosen_block_or_the_own_sound_with_the_reason()
     {

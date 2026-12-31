@@ -5,7 +5,8 @@ namespace Ample.Language;
 /// <summary>One placement of a block in its own time.</summary>
 /// <param name="Offset">The bars from the first bar of the block to the placement (0 for the first one).</param>
 /// <param name="Bars">The length in bars.</param>
-public readonly record struct ClipPlace(int Offset, int Bars);
+/// <param name="From">The bars of what is played that are hidden before it (<see cref="ClipWindow"/>).</param>
+public readonly record struct ClipPlace(int Offset, int Bars, int From = 0);
 
 /// <summary>
 /// <c>placements restart</c>: what the block plays begins again at every placement. Without it (<c>continue</c>) a second placement goes on in the block's own time. A midi-clip gives its
@@ -65,22 +66,29 @@ public static class ClipPlaces
         return sorted.Zip(sorted.Skip(1)).Any(pair => pair.Second.At < pair.First.At + pair.First.Length);
     }
 
-    /// <summary>The placements of a block that begins again at each, or null when what it plays goes on: it says so, or it has one placement and there is nothing to begin again.</summary>
+    /// <summary>The placements of a block that begins again at each, or null when what it plays goes on from its first bar.
+    /// A midi-clip that hides its first bars (<see cref="ClipWindow"/>) and goes on has one place, as long as all its placements with the gaps between them.</summary>
     /// <param name="block">The block, with its placements as they are written or counted from 1.</param>
-    /// <param name="autoBars">The bars of a placement that says <c>for auto</c>, or null when its length is known.</param>
+    /// <param name="autoBars">The bars of a placement that says <c>for auto</c>, or null when the parser filled its length in.</param>
+    /// <param name="unplaced">The bars of a block without a placement that does not say its length, or null when that is not known.</param>
     /// <returns>The placements in order of time, or null.</returns>
-    public static IReadOnlyList<ClipPlace>? Of(BlockNode block, int? autoBars = null)
+    public static IReadOnlyList<ClipPlace>? Of(BlockNode block, int? autoBars = null, int? unplaced = null)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (block.Parts.Count < 2 || !Restarts(block)) return null;
+        int from = ClipWindow.Hidden(block);
+        bool again = block.Parts.Count > 1 && Restarts(block);
+        if (!again && from == 0) return null;
+        if (block.Parts.Count == 0) return [new ClipPlace(0, Math.Max(1, ClipEdits.OwnBars(block) ?? unplaced ?? autoBars ?? block.AutoBars ?? 8), from)];
         int origin = block.Parts.Min(p => p.At);
-        return [.. block.Parts.OrderBy(p => p.At).Select(p => new ClipPlace(p.At - origin, Math.Max(1, p.Auto && autoBars is { } bars ? bars : p.Length)))];
+        int Long(Part p) => Math.Max(1, p.Auto && autoBars is { } bars ? bars : p.Length);
+        if (!again) return [new ClipPlace(0, block.Parts.Max(p => p.At + Long(p)) - origin, from)];
+        return [.. block.Parts.OrderBy(p => p.At).Select(p => new ClipPlace(p.At - origin, Long(p), from))];
     }
 
-    /// <summary>The longest placement.</summary>
+    /// <summary>How many bars of what is played the placements reach: the longest one, with the bars that are hidden before it.</summary>
     /// <param name="places">The placements.</param>
     /// <returns>The bars.</returns>
-    public static int Longest(IReadOnlyList<ClipPlace> places) => places.Max(p => p.Bars);
+    public static int Longest(IReadOnlyList<ClipPlace> places) => places.Max(p => p.From + p.Bars);
 
     /// <summary>
     /// The notes once for every placement. A note outside the bars of a placement is left out there. In a bar that is shorter than the one the note was written for, a note that begins past
@@ -100,7 +108,8 @@ public static class ClipPlaces
         {
             foreach (T note in notes)
             {
-                if (barOf(note) >= 0 && barOf(note) < places[i].Bars) yield return (note, i, places[i].Offset);
+                int bar = barOf(note) - places[i].From;
+                if (bar >= 0 && bar < places[i].Bars) yield return (note, i, places[i].Offset - places[i].From);
             }
         }
     }
@@ -114,7 +123,7 @@ public static class ClipPlaces
         if (places is null) return bar;
         foreach (ClipPlace place in places)
         {
-            if (bar > place.Offset && bar <= place.Offset + place.Bars) return bar - place.Offset;
+            if (bar > place.Offset && bar <= place.Offset + place.Bars) return bar - place.Offset + place.From;
         }
 
         return 0;
@@ -152,14 +161,14 @@ public static class ClipPlaces
         foreach (((int bar, int pitch, double beat, double beats, int velocity), int place, int offset) in Apply(places, one, n => n.Bar - 1))
         {
             double room = meter.Beats(bar + offset) - beat;
-            if (offset > 0 && room <= 0) continue;
+            if (offset != 0 && room <= 0) continue;
             if (longNotes)
             {
-                yield return (bar + offset, pitch, beat, LongNotes.Fit(meter, bar + offset, beat, beats, offset + places[place].Bars), velocity);
+                yield return (bar + offset, pitch, beat, LongNotes.Fit(meter, bar + offset, beat, beats, places[place].Offset + places[place].Bars), velocity);
                 continue;
             }
 
-            yield return (bar + offset, pitch, beat, offset > 0 ? Math.Min(beats, room) : beats, velocity);
+            yield return (bar + offset, pitch, beat, offset != 0 ? Math.Min(beats, room) : beats, velocity);
         }
     }
 
@@ -171,12 +180,13 @@ public static class ClipPlaces
     public static IEnumerable<(int Bar, int Source)> ChordBars(IReadOnlyList<ClipPlace> places, ClipLoop? loop, int chords)
     {
         ArgumentNullException.ThrowIfNull(places);
-        return places.SelectMany(p => Enumerable.Range(1, p.Bars).Where(b => loop is not { } rule || rule.Allows(b - 1, chords)).Select(b => (p.Offset + b, b)));
+        return places.SelectMany(p => Enumerable.Range(1, p.Bars).Select(b => (Bar: p.Offset + b, Source: p.From + b)).Where(b => loop is not { } rule || rule.Allows(b.Source - 1, chords)));
     }
 
     /// <summary>What a recipe says of the placements, so that a take of other placements is another one.</summary>
     /// <param name="places">The placements.</param>
     /// <returns>The words.</returns>
     internal static string Words(IReadOnlyList<ClipPlace> places) =>
-        string.Join(',', places.Select(p => p.Offset.ToString(CultureInfo.InvariantCulture) + ":" + p.Bars.ToString(CultureInfo.InvariantCulture)));
+        string.Join(',', places.Select(p => p.Offset.ToString(CultureInfo.InvariantCulture) + ":" + p.Bars.ToString(CultureInfo.InvariantCulture)
+            + (p.From == 0 ? string.Empty : "+" + p.From.ToString(CultureInfo.InvariantCulture))));
 }

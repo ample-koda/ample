@@ -166,7 +166,10 @@ export function createImporter(deps) {
         }
       }
 
-      if (total + longer > limits.maxProjectBytes) throw new Error(`this package needs ${size(total + longer)} with the new names of its files; a Remix project holds at most ${size(limits.maxProjectBytes)}.`);
+      if (total + longer > limits.maxProjectBytes) {
+        throw new Error(`this package needs ${size(total + longer)} with the new names of its files; `
+          + `a Remix project holds at most ${size(limits.maxProjectBytes)}.`);
+      }
 
       if (bar.cancelled) { deps.toast('Cancelled: no project was made.'); return; }
       bar.step(usable.length, usable.length, 'Opening the project...');

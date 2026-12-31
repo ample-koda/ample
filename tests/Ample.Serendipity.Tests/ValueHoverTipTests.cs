@@ -35,7 +35,7 @@ public sealed class ValueHoverTipTests
     [InlineData("1:100", "`1:100`: bar 1 → 100 %")]
     public void The_hover_of_a_value_says_what_it_means(string piece, string expected)
     {
-        SongLanguage language = new(Spec, t => Parser.Parse(t, Spec));
+        SongLanguage language = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
         (int line, int col) = At(piece.TrimEnd('\n') == "5" ? "start 5" : piece);
         if (piece == "5\n") col += "start ".Length;
         Assert.Equal(expected, language.HoverMarkdown(Song, line, col));

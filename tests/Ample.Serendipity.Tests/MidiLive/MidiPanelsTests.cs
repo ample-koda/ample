@@ -291,6 +291,44 @@ public sealed class MidiPanelsTests
         Assert.Equal("kick", KitPads.NameOf(now, 36));
     });
 
+    private static Ample.Language.BlockNode Voices(string map, params string[] names) =>
+        Song("drum-voice beat {\n" + map + string.Concat(names.Select(n => $"  voice {n} {{ preset 808-rim }}\n")) + "}\n").Blocks[0];
+
+    // Pins: only another kit or another sound file drew the panel again, so a voice that was added while it was open did not come
+    [Fact]
+    public void A_voice_that_is_added_and_a_map_that_changes_are_seen_while_the_panel_is_open() => WpfThread.Run(() =>
+    {
+        static Ample.Audio.Live.DrumKeys? KeysOf(Ample.Language.BlockNode block) => Ample.Audio.Live.DrumKeys.OfBlock(block, null, null);
+        Ample.Language.BlockNode now = Voices(string.Empty, "tick");
+        using MidiPorts ports = new(new Backend(), watched: false);
+        PadMappingPanel panel = new(new PadMappingHost { Ports = ports, Settings = new MidiSettings(), Changed = () => { }, Kit = () => (now, "kit"), Keys = KeysOf });
+        HashSet<string> stamps = [KitPads.StampOf(KeysOf(now))];
+        string[] Faces() => [.. panel.Pads.Layout.Notes.Select((note, pad) => (note, pad)).Where(p => p.note is 36 or 37).OrderBy(p => p.note).Select(p => panel.Pads.FaceOf(p.pad)!.Title)];
+        Assert.Equal(["tick", "tick"], Faces());
+
+        now = Voices(string.Empty, "tick", "blip");
+        Assert.True(stamps.Add(KitPads.StampOf(KeysOf(now))), "a voice was added");
+        panel.Build();
+        Assert.Equal(["tick", "blip"], Faces());
+
+        now = Voices("  map \"36=blip\"\n", "tick", "blip");
+        Assert.True(stamps.Add(KitPads.StampOf(KeysOf(now))), "the map changed");
+        panel.Build();
+        Assert.Equal(["blip", "tick"], Faces());
+        Assert.False(stamps.Add(KitPads.StampOf(KeysOf(Voices("  map \"36=blip\"\n", "tick", "blip")))), "nothing changed");
+        Assert.Equal(string.Empty, KitPads.StampOf(null));
+    });
+
+    [Fact]
+    public void The_drums_of_a_kit_stand_in_the_order_they_are_written()
+    {
+        Ample.Language.BlockNode block = Voices(string.Empty, "tick", "blip", "knock", "snare", "wood");
+        Ample.Audio.Live.DrumKeys keys = Ample.Audio.Live.DrumKeys.OfBlock(block, null, null)!;
+        IReadOnlyList<KitVoice> drums = KitPads.Of(block, keys);
+        Assert.Equal(["tick", "blip", "knock", "snare", "wood"], drums.Select(d => d.Name));
+        Assert.All(drums, d => Assert.Equal(d.Name, keys.Names[d.Pitch]));   // and each has a key that plays it
+    }
+
     [Fact]
     public void A_pad_takes_a_colour_and_gets_that_of_its_drum_back() => WpfThread.Run(() =>
     {

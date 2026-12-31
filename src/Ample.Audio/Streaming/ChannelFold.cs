@@ -93,8 +93,10 @@ public static class ChannelFold
     }
 
     // a twin of a float take (ample 2) is folded as Build folds a float take: the mean of the two floats as a float, read as 16 bits only after that
-    private class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument, IMeasuredInstrument, IFloatInstrument, ILiveParameters
+    private class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument, IMeasuredInstrument, IFloatInstrument, ILiveParameters, IPlacedInstrument
     {
+        public bool BeginAt(long frame) => inner is IPlacedInstrument placed && placed.BeginAt(frame);
+
         public bool SetParam(string key, double value) => inner is ILiveParameters twin && twin.SetParam(key, value);
 
         private const int Piece = 1024;

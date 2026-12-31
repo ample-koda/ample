@@ -285,6 +285,8 @@ public sealed class SongRackZoomTests : IDisposable
 
         public void SetStrip(RackRow row, bool pan, double value) => throw new NotSupportedException();
 
+        public void ResetStrip(RackRow row, bool pan) => throw new NotSupportedException();
+
         public void MoveStrip(RackRow row, int to) => throw new NotSupportedException();
 
         public void Connect(RackRow row) => throw new NotSupportedException();

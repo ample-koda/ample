@@ -17,7 +17,7 @@
 18  keyword:instrument number:1 string:"Bass" punctuation:{
 19  propertyName:map typeName:C-0..B-4 punctuation:= number:1
 20  propertyName:map typeName:C-5..B-9 punctuation:= number:2
-21  propertyName:nna propertyName:continue propertyName:dct propertyName:off propertyName:dca propertyName:cut propertyName:fadeout number:32
+21  propertyName:nna propertyName:continue propertyName:dct propertyName:none propertyName:dca propertyName:cut propertyName:fadeout number:32
 22  propertyName:volume-envelope propertyName:on propertyName:sustain number:1..1 punctuation:{ number:0:64 number:20:40 number:60:0 punctuation:}
 23 x8  punctuation:}
 24  keyword:macros punctuation:{

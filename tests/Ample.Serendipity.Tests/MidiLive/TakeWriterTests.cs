@@ -40,8 +40,8 @@ public sealed class TakeWriterTests
         string plain = Head + "synth lead {\n  osc 1 {\n    wave saw\n  }\n}\n";
         string routed = Head + "synth lead {\n  osc 1 {\n    wave saw\n  }\n  mod 1 {\n    from pressure\n    to amp.level\n    amount 50 %\n  }\n}\n";
         KeptPart part = Part([pressed]) with { Block = "lead" };
-        Assert.Contains(silent, new TakeWriter(Parse, Spec).Write(plain, [part], null, false, 2).Remarks);
-        Assert.DoesNotContain(silent, new TakeWriter(Parse, Spec).Write(routed, [part], null, false, 2).Remarks);
+        Assert.Contains(silent, new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(plain, [part], null, false, 2).Remarks);
+        Assert.DoesNotContain(silent, new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(routed, [part], null, false, 2).Remarks);
         Assert.Contains("The pressure was simplified: up to 12 % off.", Write(Head, [Part([pressed with { PressureError = 12.4 }])]).Remarks);
         Assert.Contains(Write(Head, [Part([Note(0, 1, 36)], LiveTarget.Drums)]).Remarks, r => r.StartsWith("A drums block does not play", StringComparison.Ordinal));
     }
@@ -77,6 +77,31 @@ public sealed class TakeWriterTests
     }
 
     [Fact]
+    public void A_take_in_a_later_meter_lands_behind_the_bars_that_the_clip_hides()
+    {
+        // bar 14 of the song (beat 47) is the second bar of the clip, and the clip begins with bar 3 of its notes
+        string song = SongMapStudioTests.Song.Replace("notes \"1:0:1:60:100\"", "offset -2bars\n  notes \"1:0:1:60:100 3:0:1:62:100\"", StringComparison.Ordinal);
+        TakeWritten written = Write(song, [Part([Note(48, 1, 64)], from: 47, to: 50) with { InSong = true }], "line");
+        AmpleDocument read = Parse(written.Text!);
+        Assert.Equal("1:0:1:60:100 3:0:1:62:100 4:1:1:64:100", Value(read, "line", "notes"));
+        Assert.Equal("-2bars", Value(read, "line", "offset"));
+        Assert.Equal((13, 2), (read.Blocks[0].Parts[0].At, read.Blocks[0].Parts[0].Length));
+    }
+
+    [Fact]
+    public void A_clip_that_hides_bars_is_left_alone_where_the_meter_changes_in_it()
+    {
+        // from bar 7 on: 4/4 in bars 7 and 8, 3/4 from bar 9
+        string song = SongMapStudioTests.Song.Replace("at 13 for 2", "at 7 for 4", StringComparison.Ordinal)
+            .Replace("notes \"1:0:1:60:100\"", "offset -1bars\n  notes \"2:0:1:62:100\"", StringComparison.Ordinal);
+        TakeWritten written = Write(song, [Part([Note(24, 1, 64)], from: 24, to: 28) with { InSong = true }], "line");
+        AmpleDocument read = Parse(written.Text!);
+        Assert.NotEqual("line", written.Clips.Single().Clip);
+        Assert.Equal("2:0:1:62:100", Value(read, "line", "notes"));
+        Assert.Equal("1:0:1:64:100", Value(read, written.Clips.Single().Clip, "notes"));
+    }
+
+    [Fact]
     public void The_clip_gets_longer_when_the_take_is_and_never_shorter()
     {
         string text = Head + "midi-clip line {\n  notes 1:0:1:50:90\n  bars 2\n}\n";
@@ -101,7 +126,7 @@ public sealed class TakeWriterTests
     public void The_same_take_written_again_replaces_what_it_wrote()
     {
         TakeWritten first = Write(Head, [Part([Note(0.1, 1, 60)])]);
-        TakeWritten again = new TakeWriter(Parse, Spec).Write(first.Text!, [Part([Note(0, 1, 60)])], null, false, 2, first.Clips);
+        TakeWritten again = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(first.Text!, [Part([Note(0, 1, 60)])], null, false, 2, first.Clips);
         Assert.Equal("1:0:1:60:100", Value(Parse(again.Text!), "played-notes", "notes"));
         Assert.Single(Parse(again.Text!).Blocks);
     }
@@ -144,7 +169,7 @@ public sealed class TakeWriterTests
     {
         string player = type == "gm" ? "gm lead {\n}\n" : type == "synth" ? "synth lead {\n  wave sine\n}\n" : string.Empty;
         KeptPart part = Part([Note(0, 4, 60)]) with { Block = type.Length > 0 ? "lead" : null, Lanes = [new KeptLane(11, 127, [(2, 90)])] };
-        TakeWritten written = new TakeWriter(Parse, Spec).Write(Head + player, [part], null, false, 2);
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(Head + player, [part], null, false, 2);
         Assert.Equal(value, Value(Parse(written.Text!), "played-notes", name));
     }
 
@@ -162,7 +187,7 @@ public sealed class TakeWriterTests
 
     private static AmpleDocument Heard(string text, KeptPart[] parts, string? chosen = null, IReadOnlyList<WrittenClip>? before = null)
     {
-        TakeWritten written = new TakeWriter(Parse, Spec).Write(text, parts, chosen, false, 2, before, Sounds);
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(text, parts, chosen, false, 2, before, Sounds);
         Assert.Null(written.Error);
         AmpleDocument song = Parse(written.Text!);
         Assert.DoesNotContain(song.Diagnostics, d => d.Severity == Severity.Error);
@@ -171,11 +196,123 @@ public sealed class TakeWriterTests
 
     private static (string? Clip, string Words) Plan(string text, KeptPart part, string? chosen = null)
     {
-        (string? clip, TakePlan plan) = new TakeWriter(Parse, Spec).PlanOf(Parse(text), part, chosen, null, Sounds);
+        (string? clip, TakePlan plan) = new TakeWriter(Parse, Spec, () => new ParseOptions()).PlanOf(Parse(text), part, chosen, null, Sounds);
         return (clip, TakeWords.WithSound([(clip, plan)]));
     }
 
     private static string Feeds(AmpleDocument song, string block) => string.Join(' ', song.Blocks.First(b => b.Name == block).Froms.Select(f => f.Block));
+
+    private const string Ticks = "drum-voice beat {\n  voice tick { preset 808-rim }\n  voice hat-open { preset 808-open-hat }\n  voice kick { preset 808-kick }\n}\n";
+
+    private static KeptPart Hits(params int[] pitches) => Part([.. pitches.Select((p, i) => Note(i, 0.5, p))], LiveTarget.Drums) with { Block = "beat" };
+
+    // Pins: the keys play a voice where the build is silent (tick on 37, hat-open on 46), so a take that was kept lost those hits
+    [Fact]
+    public void A_take_on_a_drum_voice_writes_the_keys_the_build_reads_otherwise_into_its_map()
+    {
+        AmpleDocument song = Heard(Head + Ticks, [Hits(36, 37, 46, 37)]);
+        Assert.Equal("37=tick; 46=hat-open", Value(song, "beat", "map"));
+        Assert.True(DrumNoteMap.TryParse(Value(song, "beat", "map"), out IReadOnlyDictionary<int, string> map, out _));
+        int[] played = [36, 37, 46];
+        Assert.Equal(["kick", "tick", "hat-open"], played.Select(p => DrumNoteMap.VoiceOf(p, map)));
+        Assert.Equal(string.Empty, Value(Heard(Head + Ticks, [Hits(36)]), "beat", "map"));
+    }
+
+    [Fact]
+    public void The_map_that_is_there_is_kept_and_the_line_says_what_was_added()
+    {
+        string text = Head + Ticks.Replace("  voice tick", "  map \"50=kick\"\n  voice tick", StringComparison.Ordinal);
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(text, [Hits(37)], null, false, 2, null, Sounds);
+        Assert.Null(written.Error);
+        Assert.Equal("50=kick; 37=tick", Value(Parse(written.Text!), "beat", "map"));
+        Assert.Contains("beat: map 37=tick.", written.Remarks);
+    }
+
+    // Pins: a map counts for all the notes of the block, so an old clip that was silent is heard after a take is kept: that is said, with the number
+    [Theory]
+    [InlineData("1:0:1:42:90 1:1:1:42:90 2:0:1:36:90", "beat: map 42=tick; 2 notes that were silent now play.")]
+    [InlineData("1:0:1:42:90 2:0:1:36:90", "beat: map 42=tick; 1 note that was silent now plays.")]
+    [InlineData("2:0:1:36:90", "beat: map 42=tick.")]
+    public void Notes_that_were_silent_and_are_heard_by_the_new_map_are_counted(string old, string said)
+    {
+        // tick has 37 and clang 38; the keys that are left go round from 60 on, so 42 is tick
+        const string voices = "  voice tick { preset 808-rim }\n  voice kick { preset 808-kick }\n  voice clang { preset 808-cowbell }\n";
+        string text = Head + "midi-clip old {\n  notes " + old + "\n}\n\ndrum-voice beat {\n" + voices + "  from old.notes -> notes\n}\n";
+        Assert.Equal("tick", Ample.Audio.Live.DrumKeys.OfBlock(Parse(text).Blocks.First(b => b.Name == "beat"), null, null)!.Names[42]);
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(text, [Hits(42)], null, false, 2, null, Sounds);
+        Assert.Null(written.Error);
+        Assert.Contains(said, written.Remarks);
+    }
+
+    private const string Silent = "  voice tick { preset 808-rim }\n  voice kick { preset 808-kick }\n  voice clang { preset 808-cowbell }\n";   // 42 is tick on the keys
+
+    private static string Clip(string name, string notes) => $"midi-clip {name} {{\n  notes {notes}\n}}\n\n";
+
+    private static string BeatOf(string source) => "drum-voice beat {\n" + Silent + "  from " + source + ".notes -> notes\n}\n";
+
+    private static string MapLine(string text, string? chosen)
+    {
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(text, [Hits(42)], chosen, false, 2, null, Sounds);
+        Assert.Null(written.Error);
+        Assert.DoesNotContain(Parse(written.Text!).Diagnostics, d => d.Severity == Severity.Error);
+        return Assert.Single(written.Remarks, r => r.Contains(": map ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("old.notes |> merge(more.notes |> shift(1bar))", "beat: map 42=tick; 3 notes that were silent now play.")]   // put together: every note counts
+    [InlineData("old.notes |> transpose(1)", "beat: map 42=tick; notes that were silent may now play.")]   // which notes those are is not known
+    [InlineData("old.notes |> merge(old.notes |> shift(1bar))", "beat: map 42=tick; notes that were silent may now play.")]
+    public void The_notes_of_a_joined_clip_are_counted_when_they_are_only_put_together(string joined, string said) =>
+        Assert.Equal(said, MapLine(Head + Clip("old", "1:0:1:42:90 1:1:1:42:90") + Clip("more", "1:0:1:42:90 1:1:1:36:90") + Clip("both", joined) + BeatOf("both"), null));
+
+    [Fact]
+    public void The_older_notes_of_the_clip_that_takes_the_take_are_counted_and_those_of_the_take_are_not() =>
+        Assert.Equal("beat: map 42=tick; 2 notes that were silent now play.", MapLine(Head + Clip("old", "1:2:1:42:90 1:3:1:42:90 1:1:1:36:90") + BeatOf("old"), "old"));
+
+    [Fact]
+    public void Notes_that_the_clip_hides_are_not_counted() =>
+        Assert.Equal("beat: map 42=tick; 1 note that was silent now plays.", MapLine(Head + "midi-clip old {\n  notes 1:0:1:42:90 2:0:1:42:90\n  offset -1bars\n}\n\n" + BeatOf("old"), null));
+
+    [Fact]
+    public void The_number_is_a_least_one_beside_notes_that_were_not_counted()
+    {
+        string text = Head + Clip("old", "1:0:1:42:90") + Clip("made", "old.notes |> transpose(0)") + Clip("other", "1:2:1:42:90") + Clip("both", "made.notes |> merge(other.notes)") + BeatOf("both");
+        Assert.Equal("beat: map 42=tick; at least 1 note that was silent now plays.", MapLine(text, null));
+    }
+
+    [Fact]
+    public void A_clip_that_comes_in_by_two_ways_is_counted_one_time_and_the_number_is_a_least_one()
+    {
+        string text = Head + Clip("old", "1:0:1:42:90") + Clip("mid", "old.notes |> shift(1bar)") + Clip("both", "old.notes |> merge(mid.notes)") + BeatOf("both");
+        Assert.Equal("beat: map 42=tick; at least 1 note that was silent now plays.", MapLine(text, null));
+    }
+
+    // Pins: "old.notes" was found in "very-old.notes", so the notes of a clip that feeds another block were counted
+    [Fact]
+    public void A_clip_whose_name_ends_with_that_of_another_one_is_not_that_one()
+    {
+        string text = Head + Clip("old", "1:0:1:42:90 1:1:1:42:90 1:2:1:42:90") + Clip("very-old", "1:0:1:42:90") + Clip("both", "very-old.notes |> shift(1bar)") + BeatOf("both");
+        Assert.Equal("beat: map 42=tick; 1 note that was silent now plays.", MapLine(text, null));
+    }
+
+    // a take beside a block that makes notes gets a drum-voice of its own: the old notes do not come to that one, so there is nothing to say
+    [Fact]
+    public void A_take_on_a_block_that_plays_another_note_block_wakes_nothing()
+    {
+        string text = Head + Clip("old", "1:0:1:42:90") + "transpose octave {\n  semitones 0\n  from old.notes -> notes\n}\n\n" + BeatOf("octave");
+        Assert.Equal("beat-take: map 42=tick.", MapLine(text, null));
+    }
+
+    // a voice that comes later takes no key of a take that was kept
+    [Fact]
+    public void A_voice_that_is_added_later_changes_nothing_of_a_take()
+    {
+        string kept = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(Head + Ticks, [Hits(37)], null, false, 2, null, Sounds).Text!;
+        AmpleDocument later = Parse(kept.Replace("  voice tick {", "  voice blip { preset chip-snare }\n  voice tick {", StringComparison.Ordinal));
+        Assert.True(DrumNoteMap.TryParse(Value(later, "beat", "map"), out IReadOnlyDictionary<int, string> map, out _));
+        Assert.Equal("tick", DrumNoteMap.VoiceOf(37, map));
+        Assert.Equal("tick", Ample.Audio.Live.DrumKeys.OfBlock(later.Blocks.First(b => b.Name == "beat"), null, null)!.Names[37]);
+    }
 
     [Fact]
     public void Keys_and_pads_without_a_block_get_their_sounds_and_a_mix()
@@ -243,7 +380,7 @@ public sealed class TakeWriterTests
     [Fact]
     public void The_same_take_kept_again_makes_no_second_sound()
     {
-        TakeWriter writer = new(Parse, Spec);
+        TakeWriter writer = new(Parse, Spec, () => new ParseOptions());
         TakeWritten first = writer.Write(Head, [Part([Note(0.1, 1, 60)])], null, false, 2, null, Sounds);
         AmpleDocument again = Heard(first.Text!, [Part([Note(0, 1, 60)])], null, first.Clips);
         Assert.Equal((4 - 1, "1:0:1:60:100"), (again.Blocks.Count, Value(again, "played-notes", "notes")));   // the clip, its sound and the master
@@ -344,7 +481,7 @@ public sealed class TakeWriterTests
 
     private static TakeWritten Write(string text, KeptPart[] parts, string? chosen = null, bool replace = false, double bend = 2)
     {
-        TakeWritten written = new TakeWriter(Parse, Spec).Write(text, parts, chosen, replace, bend);
+        TakeWritten written = new TakeWriter(Parse, Spec, () => new ParseOptions()).Write(text, parts, chosen, replace, bend);
         if (written.Text is { } made) Assert.DoesNotContain(Parse(made).Diagnostics, d => d.Severity == Severity.Error);
         return written;
     }

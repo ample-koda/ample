@@ -47,7 +47,7 @@ public sealed class AssistantGrantsWindow : Window
         {
             DockPanel row = new() { Margin = new Thickness(0, 0, 0, 6) };
             Button button = new() { Content = "Revoke", Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(8, 0, 0, 0) };
-            System.Windows.Automation.AutomationProperties.SetName(button, "Revoke " + grant.Folder);
+            System.Windows.Automation.AutomationProperties.SetName(button, "Revoke " + UserFolderText.Shown(grant.Folder));
             button.Click += (_, _) =>
             {
                 revoke(grant);
@@ -55,7 +55,8 @@ public sealed class AssistantGrantsWindow : Window
             };
             DockPanel.SetDock(button, Dock.Right);
             row.Children.Add(button);
-            row.Children.Add(new TextBlock { Text = grant.Folder + "   (project " + grant.Project + ")", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            string said = UserFolderText.Shown(grant.Folder) + "   (project " + UserFolderText.Shown(grant.Project) + ")";
+            row.Children.Add(new TextBlock { Text = said, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
             rows.Children.Add(row);
         }
     }

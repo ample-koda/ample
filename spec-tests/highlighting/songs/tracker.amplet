@@ -18,7 +18,7 @@ tracker lamp at 1 for 8 {
     instrument 1 "Bass" {
       map C-0..B-4 = 1
       map C-5..B-9 = 2
-      nna continue  dct off  dca cut  fadeout 32
+      nna continue  dct none  dca cut  fadeout 32
       volume-envelope on sustain 1..1 { 0:64 20:40 60:0 }
     }
     macros {

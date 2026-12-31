@@ -81,7 +81,7 @@ public static partial class AmpleMigration
             if (doc.Blocks.FirstOrDefault(b => DefaultKeyword.IsName(b.Name)) is { } block)
             {
                 RefuseNewSeed(block, string.Empty, spec);
-                EditResult renamed = Edits.RenameBlock(doc, block.Name, Free());
+                EditResult renamed = Edits.RenameBlock(doc, block.Name, Free(), spec);
                 if (!renamed.Ok) return text;
                 text = Edits.Apply(text, renamed.Edits);
                 continue;

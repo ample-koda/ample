@@ -34,6 +34,7 @@ internal static class ProjectCommands
             {
                 string projectFile = Path.Combine(path, Ample.Storage.Projects.ProjectLayout.AmpleFolder, Ample.Storage.Projects.ProjectLayout.ProjectFile);
                 Ample.Storage.Projects.ProjectManifest created = await Ample.Storage.Projects.ProjectFile.LoadAsync(projectFile, token);
+                // security-ok: project.json of the project just made
                 await File.WriteAllTextAsync(projectFile, Ample.Storage.Projects.ProjectFile.Serialize(created with { Settings = created.Settings with { FirstRun = created.Settings.FirstRun.Completed(Clock.UtcNow) } }), token);
             }
             else

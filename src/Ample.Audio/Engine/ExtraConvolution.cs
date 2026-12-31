@@ -262,26 +262,20 @@ public sealed class ConvolutionImpulse
     internal static double[] AtRate(double[] ir, int from, int to)
     {
         ArgumentNullException.ThrowIfNull(ir);
-        int common = (int)System.Numerics.BigInteger.GreatestCommonDivisor(from, to);
-        int up = to / common, down = from / common;
+        SincTaps kernel = new(from, to, Crossings, 1.0);
+        int up = kernel.Up, down = kernel.Down;
         if (up > MostPhases)
         {
             return AtRateDirect(ir, from, to);
         }
 
-        double cutoff = Math.Min(1.0, (double)to / from), reach = Crossings / cutoff, gain = (double)from / to;
+        double gain = (double)from / to;
         int[] first = new int[up];
         double[][] taps = new double[up][];
         for (int phase = 0; phase < up; phase++)
         {
-            double fraction = (double)phase / up;
-            int low = (int)Math.Ceiling(fraction - reach), high = (int)Math.Floor(fraction + reach);
-            first[phase] = low;
-            taps[phase] = new double[high - low + 1];
-            for (int j = low; j <= high; j++)
-            {
-                taps[phase][j - low] = Tap(j - fraction, cutoff, reach) * gain;
-            }
+            (first[phase], taps[phase]) = kernel.Phase(phase);
+            for (int j = 0; j < taps[phase].Length; j++) taps[phase][j] *= gain;
         }
 
         double[] output = new double[Math.Max(1, (int)((long)ir.Length * to / from))];
@@ -309,15 +303,6 @@ public sealed class ConvolutionImpulse
 
     private const int Crossings = 32;
 
-    // one tap of the Blackman-windowed sinc, t samples of the input from the output sample
-    private static double Tap(double t, double cutoff, double reach)
-    {
-        double u = Math.PI * cutoff * t, w = Math.PI * t / reach;
-        double sinc = t == 0 ? 1 : EngineMath.Sin(u) / u;
-        double window = 0.42 + (0.5 * EngineMath.Cos(w)) + (0.08 * EngineMath.Cos(2 * w));
-        return cutoff * sinc * window;
-    }
-
     /// <summary>The same resampling as <see cref="AtRate"/>, with the taps worked out per output sample (a ratio with very many phases, and the tests).</summary>
     /// <param name="ir">The response at <paramref name="from"/>.</param>
     /// <param name="from">Its rate.</param>
@@ -326,7 +311,8 @@ public sealed class ConvolutionImpulse
     internal static double[] AtRateDirect(double[] ir, int from, int to)
     {
         ArgumentNullException.ThrowIfNull(ir);
-        double step = (double)from / to, cutoff = Math.Min(1.0, (double)to / from), reach = Crossings / cutoff, gain = (double)from / to;
+        SincTaps kernel = new(from, to, Crossings, 1.0);
+        double step = (double)from / to, reach = kernel.Reach, gain = (double)from / to;
         double[] output = new double[Math.Max(1, (int)((long)ir.Length * to / from))];
         for (int i = 0; i < output.Length; i++)
         {
@@ -334,7 +320,7 @@ public sealed class ConvolutionImpulse
             int low = Math.Max(0, (int)Math.Ceiling(centre - reach)), high = Math.Min(ir.Length - 1, (int)Math.Floor(centre + reach));
             for (int k = low; k <= high; k++)
             {
-                sum += ir[k] * Tap(k - centre, cutoff, reach);
+                sum += ir[k] * kernel.At(k - centre);
             }
 
             output[i] = sum * gain;

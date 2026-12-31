@@ -1,6 +1,7 @@
 // The Playlist: an alternative, advanced view of the same song. Lines (a chain of blocks from its sources to its bus) with clips, sections, groups, the tail, the
 // master, a routing gutter, lanes and the transport. It reads the parsed song through web/lib/playlist-model.mjs and writes only through the commands every view uses
 // (playlist-actions.js). Switching it off, or never opening it, changes nothing. Plan: plan/playlist-view/. @ample:playlist
+import { heardRows, hiddenBars, rowOfWord } from '../lib/clip-window.mjs';
 import { $, el, showMenu, toast } from './ui.js';
 import { registerEditor } from './edit-acts.js';
 import { markThing, wireOnce } from '../lib/view-menu.mjs';
@@ -22,7 +23,8 @@ import { sectionAt } from '../lib/view-sections.mjs';
 import { derivePlaylist } from '../lib/playlist-model.mjs';
 import { effectTypes, sourceTypes, targetsOf } from '../lib/playlist-edits.mjs';
 import { snapBar } from '../lib/part-editing.mjs';
-import { clipPlaces } from '../lib/clip-places.mjs';
+import { clipPlaces, restarts } from '../lib/clip-places.mjs';
+import { loopNotes, readLoop } from '../lib/clip-loop.mjs';
 import { saidLength, saidSpot, toGrid } from '../lib/clip-spots.mjs';
 import { lineGraph } from '../lib/playlist-graph.mjs';
 import { blockLines, laneClips, parseSequencer } from '../lib/sequencer-lanes.mjs';
@@ -36,6 +38,7 @@ import { BarAxis, drawBarLines, labelledBars } from '../lib/bar-axis.mjs';
 import { songPlaces } from './song-time.js';
 import { tempoLane } from './tempo-lane.js';
 import { barInside } from '../lib/seq-model.mjs';
+import { keyTurns } from '../lib/key-turns.mjs';
 import * as act from './playlist-actions.js';
 import { trackerRows } from './tracker-lanes.js';
 import * as gs from './playlist-states.js';
@@ -43,6 +46,7 @@ import { clearPreview, playMix, preview, previewActive, stopMix, toggle as toggl
 import { drawnRange, isDrag } from '../lib/playlist-draw.mjs';
 import * as keymap from './keymap.js';
 import { keepFocus } from './keep-focus.js';
+import { documentTarget, sameTarget, staleTargetMessage } from '../lib/edit-target.mjs';
 import { choosePlaylist, playlistOn } from './playlist-on.js';
 import { clipRightClick, follow, hideTag, mouseScheme, showTag, sweepClips } from './sequencer-gestures.js';
 import { shiftDrag } from '../lib/rack-gestures.mjs';
@@ -191,16 +195,62 @@ function barsOf(doc) {
   return Math.min(256, Math.ceil((used + 2) / 2) * 2);
 }
 
+// a clip that is deleted or cut leaves the keyboard on its line: Ctrl+V and the arrows go on there, and a second Delete does not take the clip beside it
+function lineOfGone(gone) {
+  const name = gone.closest('.pl-clip') && gone.closest('.pl-line')?.querySelector('.pl-label')?.dataset.focusName;
+  return name ? () => document.querySelector(`#b-playlist .pl-label[data-focus-name="${CSS.escape(name)}"]`) : null;
+}
+
+// The keys that edit: one that comes while the edit of the one before is on its way is pressed again after the drawing (PV-7 of plan/open-followups.md)
+let drawnDoc = null;   // the song of the last drawing
+const atDrawing = new Set();
+// waits for the drawing of the song as it is now, which follows the change of the text; it is made here when none comes (the Playlist is not in view)
+function drawing() {
+  if (S.doc === drawnDoc) return null;
+  return new Promise((done) => {
+    atDrawing.add(done);
+    setTimeout(() => { if (atDrawing.delete(done)) { renderPlaylist(); done(); } }, 500);
+  });
+}
+const turns = keyTurns({
+  draw: drawing,
+  press: ({ on, song, ...key }) => {
+    const to = document.activeElement;
+    // only on the same thing of the same song: not on what has the keyboard now because the focused thing went, another one was chosen or a dialog is open
+    if (to?.dataset.focusName !== on || !$('#b-playlist')?.contains(to) || !sameTarget(song, documentTarget(S))) return;
+    to.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }));
+  },
+  failed: (error) => toast(error.message || String(error)),
+});
+const editsWithKey = (e) => ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Backspace', 'Home', 'End'].includes(e.key)
+  || ((e.ctrlKey || e.metaKey) && 'bcdvx'.includes(e.key.toLowerCase())) || e.key.toLowerCase() === 's';
+// Escape and Undo (which waits for the edits itself) end what was kept, as a click does: the person went on
+const endsKeys = (e) => e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && 'yz'.includes(e.key.toLowerCase()));
+function holdKeys(box) {
+  addEventListener('pointerdown', () => turns.drop(), true);
+  box.addEventListener('keydown', (e) => {
+    if (endsKeys(e)) turns.drop();
+    const { key, code, ctrlKey, shiftKey, altKey, metaKey } = e, on = e.target.dataset.focusName;
+    if (!on || !editsWithKey(e) || !turns.hold({ key, code, ctrlKey, shiftKey, altKey, metaKey, on, song: documentTarget(S) })) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+}
+
 export function renderPlaylist() {
   const box = $('#b-playlist');
   if (!box || !playlistEnabled()) return;
   if (!box.classList.contains('on') && built) return;   // not shown: draw when it is
+  if (!built) holdKeys(box);
   built = true;
   const startedAt = performance.now();
   const scroller = box.querySelector('.pl-scroll');
   const scroll = scroller ? { x: scroller.scrollLeft, y: scroller.scrollTop } : { x: 0, y: 0 };
   wireOnce(box, ['playlist-clip', 'playlist-chain', 'playlist-line', 'sections'], { get readOnly() { return readOnly(); } });   // right click, Shift+F10, the menu key and a long press
-  const giveBack = keepFocus(box, '.pl-clip');   // a clip that is moved with the arrows keeps them for the next step
+  // chosen clips are known by block and number, which mean other clips in another document
+  if (view.pickedIn && !sameTarget(view.pickedIn, documentTarget(S))) view.picked = new Set();
+  view.pickedIn = documentTarget(S);
+  const giveBack = keepFocus(box, '.pl-clip', lineOfGone);   // a clip that is moved with the arrows keeps them for the next step
   box.textContent = '';
   if (!S.doc) { box.append(el('p', { className: 'note', textContent: 'Open a song to see its lines.' })); return; }
   axis = new BarAxis(songPlaces(), view.bw);
@@ -245,6 +295,9 @@ export function renderPlaylist() {
   updatePlayhead(playerState());
   requestAnimationFrame(() => drawCables());
   box.setAttribute('aria-label', 'Playlist');
+  drawnDoc = S.doc;
+  for (const done of atDrawing) done();
+  atDrawing.clear();
   box.dataset.renderMs = String(Math.round(performance.now() - startedAt));   // read by the performance spec
 }
 
@@ -593,9 +646,11 @@ function groupMenu(e, g) {
 }
 
 async function askName(title, value) {
+  const target = documentTarget(S);
   const { ask } = await import('./ui.js');
   const input = el('input', { type: 'text', value, 'aria-label': title });
   const ok = await ask(title, '', [{ label: 'Cancel', value: false }, { label: 'OK', value: true, primary: true }], [el('label', {}, [document.createTextNode('Name'), input])]);
+  if (ok && !sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return null; }
   return ok ? input.value.trim() : null;
 }
 
@@ -739,7 +794,7 @@ function lineKeys(e, line) {
   else if (e.key === 'ArrowRight') { view.open.add(line.id); renderPlaylist(); }
   else if (e.key === 'ArrowLeft') { view.open.delete(line.id); renderPlaylist(); }
   else if (e.key === 'F2') { e.preventDefault(); askName('Name of the line', line.name).then((v) => { if (v !== null) act.renameLine(line, v); }); }
-  else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); pasteHere(1); }
+  else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); turns.run(pasteHere(lineBar(line))); }
 }
 
 /** One row of a block: a source, a chain step, a note step, a lane, the tail or the terminal bus. */
@@ -941,9 +996,21 @@ function wipe(event) {
   // one sweep wipes the clips of the song, or those of one sequencer: they are other edits
   const kindOf = (clip) => (clip.dataset.key ? 'song' : clip.dataset.block);
   let kind = null;
+  // each clip as it was when the sweep came over it
+  const checks = new Map(), here = held(() => '');
+  const placeOf = ({ dataset }) => {
+    const at = dataset.key?.lastIndexOf(':');
+    return dataset.key ? act.placeOfClip(dataset.key.slice(0, at), Number(dataset.key.slice(at + 1))) : pieceOf(dataset.block, Number(dataset.clip));
+  };
   sweepClips(event, {
-    clipAt: (x, y) => { const clip = clipAt(x, y); if (!clip) return null; kind ??= kindOf(clip); return kindOf(clip) === kind ? clip : null; },
+    clipAt: (x, y) => {
+      const clip = clipAt(x, y);
+      if (!clip || kindOf(clip) !== (kind ??= kindOf(clip))) return null;
+      if (!checks.has(clip)) checks.set(clip, held(() => placeOf(clip)));
+      return clip;
+    },
     done: async (clips) => {
+      if (!here() || !clips.every((clip) => checks.get(clip)())) { clips.forEach((clip) => clip.classList.remove('wiping')); return; }
       if (kind !== 'song') await act.removeSequencerClips(kind, clips.map((c) => Number(c.dataset.clip)));
       else {
         const keys = new Set(clips.map((c) => c.dataset.key)), chosen = allClips().filter((c) => keys.has(clipKey(c)));
@@ -963,26 +1030,51 @@ const hasKeys = () => {
   return !!focus?.closest?.('#b-playlist') || (used && !!box?.offsetParent && (!focus || focus === document.body || focus.id === 'nectar-playlist'));
 };
 
+/**
+ * What a drag holds, as it is at the press. The answer tells at the end whether it is still that, and says so when it is not. An edit that was on its way at the press may have
+ * changed the rest of the song meanwhile.
+ * @param {() => string} read what is held, in words: the places of the clips, the sections
+ */
+function held(read) {
+  const target = documentTarget(S), was = read();
+  return () => {
+    const here = sameTarget(target, documentTarget(S));
+    if (here && read() === was) return true;
+    toast(here ? 'The song changed during the drag, so nothing was changed. Drag again.' : 'Another song was opened during the drag, so nothing was changed.');
+    return false;
+  };
+}
+const placesOf = (clips) => clips.map((c) => act.placeOfClip(c.block, c.index)).join(' ');
+// a clip of a sequencer, as its sequence says it now
+function pieceOf(block, index) {
+  const n = nodeOf(block);
+  return n ? JSON.stringify(parseSeq(sequenceText(n) ?? embeddedOf(n) ?? '').seq?.clips[index] ?? null) : '';
+}
+
 /** A drag of a pattern section of a drums song: the right edge changes its bars, the rest moves it among the sections. */
 function patternDrag(ev, piece, n, entries, i, first) {
   if (ev.button !== 0 || !editable()) return;
   ev.stopPropagation();
-  const edge = ev.offsetX > piece.clientWidth - 6, x0 = ev.clientX, track = piece.parentElement;
+  const edge = rightOf(ev, piece) < 7, x0 = ev.clientX, track = piece.parentElement;
   const at = first + entries.slice(0, i).reduce((sum, entry) => sum + entry.bars, 0), wide = axis.width(at, entries[i].bars);
   let d = 0, moved = false;
-  piece.setPointerCapture(ev.pointerId);
-  piece.onpointermove = (m) => {
-    moved = true; d = m.clientX - x0;
-    if (edge) piece.style.width = Math.max(axis.width(at, 1), wide + d) + 'px'; else piece.style.transform = 'translateX(' + d + 'px)';
-  };
-  piece.onpointerup = async (u) => {
-    piece.onpointermove = piece.onpointerup = null;
-    if (!moved) return;
-    piece.style.transform = '';
-    if (edge) await act.setDrumSong(n.id, setBars(entries, i, entries[i].bars + axis.moved(at + entries[i].bars, d)));
-    else await act.setDrumSong(n.id, moveSection(entries, i, dropIndex(entries, i, axis.barAt(u.clientX - track.getBoundingClientRect().left) - first, 1)));
-    renderPlaylist();
-  };
+  const same = held(() => { const now = nodeOf(n.id); return now ? `${now.params.song} ${now.params.patterns} ${now.parts?.[0]?.at}` : ''; });
+  const left = track.getBoundingClientRect().left;
+  const back = () => { piece.style.transform = ''; piece.style.width = wide + 'px'; };
+  follow(ev, {
+    move: (m) => {
+      moved = true; d = m.clientX - x0;
+      if (edge) piece.style.width = Math.max(axis.width(at, 1), wide + d) + 'px'; else piece.style.transform = 'translateX(' + d + 'px)';
+    },
+    end: async (u) => {
+      back();
+      if (!moved || !same()) return;
+      if (edge) await act.setDrumSong(n.id, setBars(entries, i, entries[i].bars + axis.moved(at + entries[i].bars, d)));
+      else await act.setDrumSong(n.id, moveSection(entries, i, dropIndex(entries, i, axis.barAt(u.clientX - (track.isConnected ? track.getBoundingClientRect().left : left)) - first, 1)));
+      renderPlaylist();
+    },
+    cancel: back,
+  });
 }
 
 function patternMenu(e, n, entries, i) {
@@ -1004,8 +1096,9 @@ function patternMenu(e, n, entries, i) {
 function laneDrag(ev, piece, n, clip, first) {
   if (ev.button !== 0 || !editable()) return;
   ev.stopPropagation();
-  const edge = ev.offsetX > piece.clientWidth - 6, x0 = ev.clientX, end = clip.at + clip.length;
+  const edge = rightOf(ev, piece) < 7, x0 = ev.clientX, end = clip.at + clip.length;
   let d = 0, moved = false, copy = false;
+  const same = held(() => pieceOf(n.id, clip.index));
   const back = () => { piece.style.transform = ''; piece.style.width = widthOf(clip.at, clip.length); piece.classList.remove('copying'); };
   follow(ev, {
     move: (m) => {
@@ -1019,7 +1112,7 @@ function laneDrag(ev, piece, n, clip, first) {
     },
     end: async () => {
       back();
-      if (!moved || !d) return;
+      if (!moved || !d || !same()) return;
       const at = barInside(clip.at - first + 1 + d);
       if (copy) await act.editSequencerClip(n.id, 'add', { pattern: clip.pattern, track: clip.track || 1, at, bars: clip.length });
       else await act.editSequencerClip(n.id, 'set', { index: clip.index, ...(edge ? { bars: barInside(clip.length + d) } : { at }) });
@@ -1029,13 +1122,15 @@ function laneDrag(ev, piece, n, clip, first) {
   });
 }
 
+const nameOf = (e) => e.currentTarget.dataset.focusName;
+
 function patternKeys(e, n, entries, i) {
   if (!editable()) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     const d = e.key === 'ArrowRight' ? 1 : -1;
-    act.setDrumSong(n.id, e.shiftKey ? setBars(entries, i, entries[i].bars + d) : moveSection(entries, i, i + d));
-  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act.setDrumSong(n.id, removeSection(entries, i)); }
+    turns.run(act.setDrumSong(n.id, e.shiftKey ? setBars(entries, i, entries[i].bars + d) : moveSection(entries, i, i + d)));
+  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); turns.run(act.setDrumSong(n.id, removeSection(entries, i)), nameOf(e)); }
 }
 
 function laneKeys(e, n, clip, first) {
@@ -1043,11 +1138,11 @@ function laneKeys(e, n, clip, first) {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     const d = (e.key === 'ArrowRight' ? 1 : -1) * wholeGrid();
-    act.editSequencerClip(n.id, 'set', { index: clip.index, ...(e.shiftKey ? { bars: barInside(clip.length + d) } : { at: barInside(clip.at - first + 1 + d) }) });
+    turns.run(act.editSequencerClip(n.id, 'set', { index: clip.index, ...(e.shiftKey ? { bars: barInside(clip.length + d) } : { at: barInside(clip.at - first + 1 + d) }) }));
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault();
-    act.editSequencerClip(n.id, 'set', { index: clip.index, track: Math.max(1, (clip.track || 1) + (e.key === 'ArrowDown' ? 1 : -1)) });
-  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act.editSequencerClip(n.id, 'remove', { index: clip.index }); }
+    turns.run(act.editSequencerClip(n.id, 'set', { index: clip.index, track: Math.max(1, (clip.track || 1) + (e.key === 'ArrowDown' ? 1 : -1)) }));
+  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); turns.run(act.editSequencerClip(n.id, 'remove', { index: clip.index }), nameOf(e)); }
   else if (e.key === 'Enter') { e.preventDefault(); openPattern(n, clip.pattern); }
   else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect();
     laneClipMenu({ clientX: r.left, clientY: r.bottom }, n, null, clip, first); }
@@ -1169,7 +1264,7 @@ function trackDraw(track, line) {
     const oneClick = mouseScheme() === 'nectar', usual = Math.max(gridBars() < 1 ? gridBars() : 1, view.lengths.get(line.id) ?? line.clips[0]?.length ?? 4);
     if (oneClick) { ghost.style.width = widthOf(first, usual); ghost.textContent = line.name; }
     let last = first, moved = false;
-    const x0 = e.clientX;
+    const x0 = e.clientX, same = held(() => [lineHead(line), line.clips[0]?.block].map((id) => (id ? nodeOf(id)?.tpl : 'none')).join(' '));
     // a drag in either direction, also within one bar, draws a clip of at least one bar; a click without movement draws none (issue 107)
     follow(e, {
       move: (ev) => {
@@ -1183,7 +1278,7 @@ function trackDraw(track, line) {
       },
       end: async () => {
         ghost.remove();
-        if (!moved && !oneClick) return;
+        if ((!moved && !oneClick) || !same()) return;
         const drawn = moved ? drawnBetween(first, last) : { start: first, length: Math.min(usual, 257 - first) };
         view.lengths.set(line.id, drawn.length);
         await act.newClip(line, drawn.start, drawn.length, songBars);
@@ -1226,6 +1321,7 @@ function clipEl(clip, line, role = 'source') {
   const length = clip.length || Math.max(1, songBars - clip.at + 1);
   const status = mapStatus(player);
   const key = clipKey(clip), empty = reasonOf(clip) ?? '';
+  const gaps = empty ? [] : clip.silent ?? [];   // bars in which what gives the notes has no clip
   const b = el('button', {
     type: 'button',
     className: `pl-clip${clip.auto ? ' auto' : ''}${view.picked.has(key) ? ' picked' : ''}${status ? ` st-${status.replace(/\s/g, '-')}` : ''}`
@@ -1235,18 +1331,21 @@ function clipEl(clip, line, role = 'source') {
     'data-place': `${clip.block}@${clip.at}+${clip.length}`,
     title: `${clip.block}${clip.name ? ` · ${clip.name}` : ''}: ${saidBars(clip.at, length)}${clip.auto ? ' (length not known yet)' : ''}${empty ? `. No notes here. ${empty}` : ''}`,
     'aria-label': `${clip.block}${clip.name ? ` ${clip.name}` : ''}, ${saidBars(clip.at, length)}`
-      + `${status ? `, ${status}` : ''}${clip.auto ? ', length not known yet' : ''}${empty ? ', no notes here' : ''}`,
+      + `${status ? `, ${status}` : ''}${clip.auto ? ', length not known yet' : ''}${empty ? ', no notes here' : ''}`
+      + gaps.map((g) => `, no notes in ${g.length === 1 ? `bar ${g.at}` : saidBars(g.at, g.length)}`).join(''),
   });
   b.style.left = leftOf(clip.at);
   b.style.width = widthOf(clip.at, length);
   setBlockColour(b, clipColour(clip, line));
   b.append(el('span', { className: 'pl-clip-name', textContent: clip.name || clip.block }), el('span', { className: 'pl-grip', 'aria-hidden': 'true' }));
   if (empty) b.append(el('span', { className: 'pl-silent', textContent: 'no notes here' }));
-  else drawNotes(b, line, clip.at, length, clip.fine ? clip.at - clip.from : Math.min(...partsAt(clip.block)));
+  else drawNotes(b, line, clip.at, length, clip.fine ? clip.at - clip.from : Math.min(...partsAt(clip.block)), gaps);
   // an audio clip without notes shows its sound, in the colour of its block (FL); its take is the block's own
   if (!empty && !b.querySelector('.pl-notes') && player?.outs?.some((o) => o[1] === 'audio')) {
     addClipWave(b, { take: (S.build.takes || {})[player.id], block: player.id, at: clip.at, length, axis });
   }
+  // a veil over those bars, under the wave (what rings out is still heard), the name and the grip
+  b.prepend(...gaps.map((g) => gapEl(clip.at, g)));
   b.onclick = (e) => { e.stopPropagation(); if (e.shiftKey || e.ctrlKey || e.metaKey) { if (view.picked.has(key)) view.picked.delete(key); else view.picked.add(key); } else { view.picked = new Set([key]); } select(clip.block, e.shiftKey || e.ctrlKey); notify(); };
   b.ondblclick = (e) => {
     e.stopPropagation();
@@ -1265,23 +1364,46 @@ function clipEl(clip, line, role = 'source') {
   return b;
 }
 
+function gapEl(at, gap) {
+  const veil = el('span', { className: 'pl-gap', title: `No notes: ${gap.by.join(', ')} ${gap.by.length === 1 ? 'has' : 'have'} no clip here`, 'aria-hidden': 'true' });
+  veil.style.left = `${axis.x(gap.at) - axis.x(at) - 1}px`;   // counted inside the border of the clip
+  veil.style.width = widthOf(gap.at, gap.length);
+  return veil;
+}
+
 const partsAt = (block) => { const parts = nodeOf(block)?.parts ?? []; return parts.length ? parts.map((p) => p.at) : [1]; };
 
 /** A small piano roll in a clip: the notes of the note source, when they are written in the compact form. */
-function drawNotes(clipEl2, line, at, length, origin = at) {
+function drawNotes(clipEl2, line, at, length, origin = at, gaps = []) {
   const steps = line?.noteSides.flatMap((s) => s.steps) || [];
   const src = steps.map(nodeOf).find((x) => x?.tpl === 'midi-clip' && /\d+:\d+(\.\d+)?:/.test(x.params.notes || ''));
   if (!src) return;
-  const notes = String(src.params.notes).trim().split(/\s+/).slice(0, 4000).map((t) => t.split(':').map(Number)).filter((t) => t.length >= 4 && t.every(Number.isFinite));
+  const notes = String(src.params.notes).trim().replace(/^"|"$/g, '').split(/\s+/).slice(0, 4000).map(rowOfWord).filter(Boolean);
   if (!notes.length) return;
-  const pitches = notes.map((t) => t[3]), lo = Math.min(...pitches), hi = Math.max(...pitches, lo + 1);
+  const hidden = hiddenBars(src.params);   // the bars of its notes that the clip hides at its start
+  // with `placements restart` the notes begin again at the clip of the notes that plays here
+  const begins = restarts(src.params) && src.parts?.length > 1 ? src.parts.find((p) => at >= p.at && at < p.at + p.length)?.at ?? origin : origin;
+  // a list with a loop goes round before its first bars are hidden
+  const loop = /^\s*"?\d+:/.test(src.params.notes) ? readLoop(src.params.loop) : null;
+  const played = heardRows(loopNotes(notes, loop, Math.ceil(hidden + at - begins + length)), hidden);
+  const pitches = notes.map((row) => row.pitch), lo = Math.min(...pitches), hi = Math.max(...pitches, lo + 1);
   const canvas = el('canvas', { className: 'pl-notes', width: Math.max(8, Math.round(axis.width(at, length))), height: 22, 'aria-hidden': 'true' });
   const g = canvas.getContext('2d');
   g.fillStyle = 'rgba(255,255,255,.7)';
+  if (gaps.length) {
+    // nothing is drawn in the bars without notes, also not the end of a note before them
+    g.beginPath();
+    let from = at;
+    for (const gap of [...gaps, { at: at + length, length: 0 }]) {
+      g.rect(axis.x(from) - axis.x(at), 0, axis.width(from, gap.at - from), canvas.height);
+      from = gap.at + gap.length;
+    }
+    g.clip();
+  }
   // a note is counted from the first bar of the block, so a second clip shows the notes that lie in its own bars
-  for (const [written, beat, len, pitch] of notes) {
-    const bar = written - (at - origin);
-    if (bar < 0 || bar > length + 1) continue;
+  for (const { bar: written, beat, length: len, pitch } of played) {
+    const bar = written - hidden - (at - begins);
+    if (written <= hidden || bar < 0 || bar > length + 1) continue;
     const inBar = axis.places.beatsIn(Math.max(1, Math.floor(at + bar - 1))), start = bar - 1 + beat / inBar;
     if (start < -1e-6 || start >= length) continue;   // the notes that begin in the clip
     const x = axis.x(at + start) - axis.x(at), w = Math.max(1.5, axis.width(at + start, len / inBar));
@@ -1291,12 +1413,16 @@ function drawNotes(clipEl2, line, at, length, origin = at) {
   clipEl2.prepend(canvas);
 }
 
+// how far a press is from the right edge; offsetX counts from the part of the clip that was hit (the grip), not from the clip
+const rightOf = (e, node) => node.getBoundingClientRect().right - e.clientX;
+
 function clipDrag(e, b, clip, line, length) {
   if (e.button !== 0 || !editable()) return;
   e.stopPropagation();
-  const edge = e.offsetX > b.clientWidth - (finger() ? Math.min(28, b.clientWidth / 2) : 8);
+  const edge = rightOf(e, b) < (finger() ? Math.min(28, b.clientWidth / 2) : 9);
   const x0 = e.clientX, picked = view.picked.has(clipKey(clip)) && view.picked.size > 1 ? [...view.picked].map((k) => ({ block: k.slice(0, k.lastIndexOf(':')), index: Number(k.slice(k.lastIndexOf(':') + 1)) })) : [clip];
   let delta = 0, changed = false, copy = false;
+  const same = held(() => placesOf(picked));
   const sizeOf = (d) => Math.max(freeStep(), length + d);   // a clip does not get shorter than the smallest step
   const nodes = () => (picked.length > 1 && !edge ? picked.map((k) => document.querySelector(`.pl-clip[data-key="${CSS.escape(`${k.block}:${k.index}`)}"]`)).filter(Boolean) : [b]);
   const back = () => { b.style.width = widthOf(clip.at, length); for (const x of nodes()) { x.style.transform = ''; x.classList.remove('copying'); } ghosts.forEach((x) => x.remove()); ghosts = []; };
@@ -1323,7 +1449,7 @@ function clipDrag(e, b, clip, line, length) {
     },
     end: async () => {
       back();
-      if (!changed || !delta) return;
+      if (!changed || !delta || !same()) return;
       view.lengths.set(line?.id, edge ? sizeOf(delta) : length);
       if (edge) await act.resizeClip(clip, sizeOf(delta), songBars);
       else if (copy) await copyTo(picked, (c) => c.at + delta);
@@ -1425,34 +1551,52 @@ function clipKeys(e, clip, line, length) {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     const d = e.key === 'ArrowRight' ? gridBars() : -gridBars();
-    if (step === 'resize') act.resizeClip(clip, Math.max(freeStep(), length + d), songBars); else act.moveClip(clip, Math.max(1, clip.at + d), songBars);
+    turns.run(step === 'resize' ? act.resizeClip(clip, Math.max(freeStep(), length + d), songBars) : act.moveClip(clip, Math.max(1, clip.at + d), songBars));
   } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
     e.preventDefault();
     const i = model.lines.indexOf(line), target = model.lines[i + (e.key === 'ArrowDown' ? 1 : -1)];
-    if (target) act.moveClipToLine(clip, line, target, songBars);
-  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act.deleteClip(clip, line, songBars); }
-  else if (isDuplicate(e)) { e.preventDefault(); e.stopPropagation(); if (act.placesRepeat()) duplicateClips(clip); else act.continueClip(clip, songBars); }
+    if (target) turns.run(act.moveClipToLine(clip, line, target, songBars), nameOf(e));
+  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); turns.run(act.deleteClip(clip, line, songBars), nameOf(e)); }
+  else if (isDuplicate(e)) { e.preventDefault(); e.stopPropagation(); turns.run(act.placesRepeat() ? duplicateClips(clip) : act.continueClip(clip, songBars)); }
   else if ((e.key === 'c' || e.key === 'C') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); copyClip(clip, length); }
-  else if ((e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); copyClip(clip, length); act.deleteClip(clip, line, songBars); }
-  else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); pasteHere(clip.at + length); }
-  else if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); splitHere(clip); }   // Ctrl+S saves, it does not split
+  else if ((e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); turns.run(cutClip(clip, line, length), nameOf(e)); }
+  else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); turns.run(pasteHere(clip.at + length)); }
+  else if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); turns.run(splitHere(clip)); }   // Ctrl+S saves, it does not split
   else if ((e.key === 'Home' || e.key === 'End') && sectionAt(sectionsOf(), clip.at) >= 0) {
     e.preventDefault();
     const s = sectionsOf()[sectionAt(sectionsOf(), clip.at)];
-    act.moveClip(clip, e.key === 'Home' ? s.at : Math.max(s.at, s.at + s.length - length), songBars);
+    turns.run(act.moveClip(clip, e.key === 'Home' ? s.at : Math.max(s.at, s.at + s.length - length), songBars));
   }
   else if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.ondblclick?.(e); }
 }
 
 /** Copy and paste of clips: the copied part is kept in the page (not in the song); a paste adds a part of the same block at the chosen bars, or after the clip that has the focus. */
+const FINE = 'A block with a clip that begins inside a bar cannot have its clips cut yet.';
 function copyClip(clip, length) {
-  view.clipboard = { block: clip.block, index: clip.index, length };
+  view.clipboard = { block: clip.block, length, ...act.clipContent(clip), target: documentTarget(S) };
   toast('Copied ' + clip.block + ' (' + saidLength(length, barBeats()) + '). Ctrl+V pastes it at the chosen bars, or after the clip that has the focus.');
+}
+
+// a clip inside a bar would be found by its number only: nothing is copied or taken away
+function cutClip(clip, line, length) {
+  if (act.clipContent(clip).fine) { toast('Nothing was cut. ' + FINE); return; }
+  copyClip(clip, length);
+  view.clipboard.cut = true;
+  return act.deleteClip(clip, line, songBars);
+}
+
+// on a line a cut clip goes back to its place, or after it when it is there already; a copy goes to bar 1
+function lineBar(line) {
+  const c = view.clipboard;
+  if (!c?.cut) return 1;
+  const there = [c.last?.at, c.at].find((at) => line?.clips.some((x) => x.block === c.block && x.at === at));
+  return there === undefined ? c.at : there + c.length;
 }
 
 function pasteHere(fallbackBar) {
   if (!view.clipboard) { toast('Nothing copied yet: pick a clip and press Ctrl+C.'); return; }
-  act.pasteClip(view.clipboard, S.range?.firstBar || fallbackBar, songBars);
+  if (!sameTarget(view.clipboard.target, documentTarget(S))) { toast(`The copied clip is from another song (${view.clipboard.target.path}). Copy a clip in this song.`); return; }
+  return act.pasteClip(view.clipboard, S.range?.firstBar || fallbackBar, songBars);
 }
 
 /** The Playlist as an editor of edit-acts.js: the same copy, paste and delete as the keys of a clip. */
@@ -1468,8 +1612,8 @@ async function clipRun(what, node) {
   if (what === 'undo' || what === 'redo') { const store = await import('./store.js'); await store[what](); return; }
   if (what === 'paste') { const at = clipAt(node); pasteHere(at ? at.clip.at + at.length : 1); return; }
   const { clip, line, length } = clipAt(node);
-  if (what !== 'delete') copyClip(clip, length);
-  if (what !== 'copy') act.deleteClip(clip, line, songBars);
+  if (what === 'cut') { cutClip(clip, line, length); return; }
+  if (what === 'copy') copyClip(clip, length); else act.deleteClip(clip, line, songBars);
 }
 registerEditor({ rank: 2, owns: (node) => Boolean(node.closest?.('#b-playlist, .pl-scroll')), why: clipWhy, run: clipRun });
 
@@ -1477,7 +1621,7 @@ function splitHere(clip) {
   const st = playerState();
   const bar = st.duration && st.take === masterTake() ? songBarAt(st.time, songPlaces(), firstBarOf(st.take)) : (S.range?.firstBar || null);
   if (!bar) { toast('Put the playhead or the chosen bars inside the clip, then split.'); return; }
-  act.splitClip(clip, bar, songBars);
+  return act.splitClip(clip, bar, songBars);
 }
 
 /** The items of the menu of a clip of the Playlist, in any order: the plan `playlist-clip` puts them in place. */

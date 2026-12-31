@@ -53,6 +53,20 @@ public sealed class AudioLockFreeReadTests
         Assert.Equal(0.5f, output.Volume);
     }
 
+    [Fact]
+    public void The_device_gets_its_buffer_while_the_gate_of_the_output_is_held()
+    {
+        using StudioAudioOutput output = StudioAudioOutput.ForTests();
+        IWaveProvider device = output.AttachForTests(new AudioMix(48000, 2));
+        int got = 0;
+        output.WhileGateHeld(() =>
+        {
+            Task<int> read = Task.Run(() => device.Read(new byte[4096], 0, 4096));
+            got = read.Wait(Limit) ? read.Result : -1;   // as above
+        });
+        Assert.Equal(4096, got);
+    }
+
     // a WAV reader stand-in whose first read waits until the test lets it go
     private sealed class BlockingReader(WaveFormat format, int seconds) : WaveStream
     {

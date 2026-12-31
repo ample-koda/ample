@@ -4,6 +4,7 @@ import { CURVE_DECIMALS, automationRange, isAutomation, parseAuto, rounded, valu
 import { curveText, movement, spliced } from './knob-curve.mjs';
 import { blockLate, blockOrigin, isArranged } from './range-take.mjs';
 import { evenBeats } from './meter.mjs';
+import { hiddenBars } from './clip-window.mjs';
 
 /**
  * What a tape heard ([{ block, name, ms, value }]) as the knobs of a take: [{ block, name, points: [{ beat, value, lap }] }]. beatOf(ms): the beat of a moment, growing over the laps, as the notes
@@ -68,7 +69,8 @@ function value(node, lane, song) {
   // a curve counts bars from the start of its block; what was turned after a placed block has ended is not heard. More laps: the last one the knob was turned in counts
   // a clip that the Playlist laid inside its bar is heard later than its own time (blockLate): the move is written where it was heard
   const origin = (isArranged(song.blocks, node.id) ? 1 : blockOrigin(song.blocks, node.id)) + blockLate(song.blocks, node.id, evenBeats()), lap = lane.points.at(-1).lap;
-  const heard = node.parts?.length ? Math.max(...node.parts.map((p) => p.at + p.length)) - Math.min(...node.parts.map((p) => p.at)) + 1 : Infinity;
+  const hidden = node.tpl === 'midi-clip' ? hiddenBars(node.params) : 0;
+  const heard = node.parts?.length ? Math.max(...node.parts.map((p) => p.at + p.length)) - Math.min(...node.parts.map((p) => p.at)) + 1 + hidden : Infinity;
   // the clock of a take can go back by a hair; a step back would read as another lap, so a move is never before the one ahead of it
   let reached = -Infinity;
   const moves = lane.points.filter((p) => p.lap === lap).map((p) => ({ bar: reached = Math.max(reached, song.barsOfQuarters(p.beat) - origin + 1), value: p.value })).filter((m) => m.bar <= heard);

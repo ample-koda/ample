@@ -1,5 +1,6 @@
 import { clamp, denormalize, formatValue, knobDragValue, normalize, snap } from '../../lib/studio-math.js';
-import { el } from '../ui.js';
+import { el, toast } from '../ui.js';
+import { keptValue } from '../automation-actions.js';
 import { attachLearn } from '../midi-learn.js';
 import { wireControlMenu } from '../control-menu.js';
 import { curveHeld, curveValue, heldValue, knobCancelled, knobHeld, knobMoved } from '../knob-tape.js';
@@ -80,7 +81,13 @@ export function knob(options) {
   svg.onpointerdown = (event) => {
     if (options.disabled || event.button !== 0) return;
     // Alt+click: back to the default, and nothing when this knob has no default to go back to
-    if (event.altKey) { event.preventDefault(); if (Number.isFinite(options.defaultValue)) { preview(options.defaultValue); commit(); } return; }
+    if (event.altKey) {
+      event.preventDefault();
+      const kept = keptValue(options.menuTarget ?? options.learn, options.menuLabel || options.label);
+      if (kept) toast(kept);
+      else if (Number.isFinite(options.defaultValue)) { preview(options.defaultValue); commit(); }
+      return;
+    }
     active = true; startValue = value; dragPosition = normalize(value, options.min, options.max, options.scale); startX = event.clientX; startY = event.clientY;
     svg.setPointerCapture(event.pointerId); document.body.classList.add('studio-dragging'); event.preventDefault();
     bubble = el('span', { className: 'studio-knob-bubble', role: 'status', textContent: readout.textContent }); root.append(bubble);

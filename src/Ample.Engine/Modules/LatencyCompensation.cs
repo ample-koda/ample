@@ -35,7 +35,7 @@ internal static partial class LatencyCompensation
         ArgumentNullException.ThrowIfNull(song);
         ArgumentNullException.ThrowIfNull(spec);
         if (!song.Text.Contains(Setting, StringComparison.Ordinal)) return song;
-        if (SpreadText.Of(song.Text) is { } spread)
+        if (SpreadText.Of(song.Text, spec) is { } spread)   // with the block types, as the parser reads: a line it does not guess at is not split here
         {
             // it writes the connections line by line, so a block on one line goes in over several lines
             int count = spread.Text.Split('\n').Length;

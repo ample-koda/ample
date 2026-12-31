@@ -231,6 +231,7 @@ public sealed class MixerFxRow : Canvas
             if (there is { } now)
             {
                 knob.Previewed += v => FuseChainHost.Preview(now.Send, "level1", SendText((int)Math.Round(v)));   // heard while it turns, and kept by a recording
+                knob.Cancelled += () => KnobTape.Back(now.Send, "level1");
                 ControlMenu.Attach(knob, () => new ControlFacts($"{name} send of input {column.Index + 1}", () => curve ? "a curve" : knob.Text, () => curve ? null : knob.Value, knob.SetAndCommit)
                 {
                     Unit = "dB",

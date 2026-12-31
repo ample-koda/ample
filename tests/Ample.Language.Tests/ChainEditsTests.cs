@@ -11,7 +11,7 @@ public sealed class ChainEditsTests
         + "mixer mix {\n  inputs 2\n  from beat.audio -> audio1\n  from bass.audio -> audio2\n}\n\n"
         + "master out {\n  from mix.audio -> audio\n}\n";
 
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     [Fact]
     public void A_lane_keeps_its_source_while_effects_come_move_and_go()

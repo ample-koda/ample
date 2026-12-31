@@ -256,6 +256,14 @@ public sealed partial class MixerView
         };
     }
 
+    // why a reset of a control of a strip writes nothing (SongDocument.WhyNoReset), or null
+    private string? WhyKept(Strip s, string part) =>
+        FactsOf(s, part) is { Song: { } song, Block: { } block, Parameter: { } name, Label: var label } ? song.WhyNoReset(block, name, label) : null;
+
+    // a reset of such a control: true when it writes nothing, and the status line says why
+    private bool Refuses(Strip s, string part) =>
+        FactsOf(s, part) is { Song: { } song, Block: { } block, Parameter: { } name, Label: var label } && song.RefusesReset(block, name, label);
+
     // the block a strip stands for: the source of an input, the bus, the mixer or the master
     private string? BlockOf(Strip s) => s.Kind switch
     {
@@ -287,7 +295,8 @@ public sealed partial class MixerView
             if (block is not null) lines.Add(new(null));
             lines.Add(new(s.Mute ? "Unmute" : "Mute", () => Flip(s, "mute", !s.Mute), !off, "M"));
             lines.Add(new(s.Solo ? "End solo" : "Solo", () => Flip(s, "solo", !s.Solo), !off, "S"));
-            lines.Add(new("Fader back to 0 dB", () => FactsOf(s, "gain").Set(0), !off && !s.GainMoving && s.Gain != 0));
+            string? kept = WhyKept(s, "gain");
+            lines.Add(new("Fader back to 0 dB", () => FactsOf(s, "gain").Set(0), !off && kept is null && !s.GainMoving && !s.GainSteered && s.Gain != 0, string.Empty, kept));
         }
 
         if (block is not null && Song is { } owner)

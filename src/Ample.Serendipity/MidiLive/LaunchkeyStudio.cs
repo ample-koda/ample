@@ -16,6 +16,8 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
     private readonly Dictionary<LaunchkeyKnobPage, IReadOnlyList<LaunchkeyKnob>> knobs = [];
     private readonly Dictionary<string, LaunchkeyParameter> byKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (double Norm, string Text)> held = [];   // what was turned in the take that listens: the song still has the old value
+    private readonly Dictionary<string, (string Block, string Name, double Norm, string Text)> onCurve = [];   // turned on a curve and not written: it stands there while CurveTurns holds it
+    private readonly Dictionary<string, double> lastWritten = [];   // since the knobs were read: the place that was written
     private int taken = KnobTape.Ended;
     private AmpleDocument? madeOf;
     private string? madeFor;
@@ -148,7 +150,11 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
         if (page == LaunchkeyKnobPage.Plugin && LaunchkeySounds.Kit(doc?.Blocks.FirstOrDefault(b => b.Name == block)) is { } kit) found = [kit, .. found];
         pages[page] = found;
         if (byKey.Count > 2000) byKey.Clear();
-        foreach (LaunchkeyParameter parameter in found) byKey[parameter.Knob.Key] = parameter;   // a turn is written after another block was chosen too
+        foreach (LaunchkeyParameter parameter in found)
+        {
+            byKey[parameter.Knob.Key] = parameter;   // a turn is written after another block was chosen too
+            lastWritten.Remove(parameter.Knob.Key);
+        }
         return Held(knobs[page] = [.. found.Select(p => p.Knob)]);
     }
 
@@ -162,7 +168,10 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
     {
         if (taken != KnobTape.Ended) held.Clear();
         taken = KnobTape.Ended;
-        return held.Count == 0 ? made : [.. made.Select(k => held.TryGetValue(k.Key, out (double Norm, string Text) now) ? k with { Norm = now.Norm, Text = now.Text } : k)];
+        foreach (string gone in onCurve.Where(t => CurveTurns.ValueOf(t.Value.Block, t.Value.Name) != t.Value.Text).Select(t => t.Key).ToList()) onCurve.Remove(gone);
+        if (held.Count + onCurve.Count == 0) return made;
+        return [.. made.Select(k => held.TryGetValue(k.Key, out (double Norm, string Text) now) ? k with { Norm = now.Norm, Text = now.Text }
+            : onCurve.TryGetValue(k.Key, out (string Block, string Name, double Norm, string Text) stands) ? k with { Norm = stands.Norm, Text = stands.Text } : k)];
     }
 
     /// <inheritdoc/>
@@ -188,6 +197,11 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
         {
             if (write.SendDb is null && parameter.Knob.Steps == 0) FuseChainHost.Preview(write.Block, write.Name, write.Value);   // heard at once when the block runs live
         }
+        else if (write.SendDb is null && !KnobTape.IsOpen && Math.Abs(norm - (lastWritten.TryGetValue(key, out double last) ? last : parameter.Knob.Norm)) < 1e-9)
+        {
+            KnobTape.Back(write.Block, write.Name);   // back where it began: nothing is written
+            return parameter.Knob.Text;
+        }
         else if (write.SendDb is double level)
         {
             shown.EditSong(
@@ -197,8 +211,10 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
         else
         {
             shown.SetParameter(write.Block, write.Name, write.Value);
+            if (parameter.Knob.Title == "Curve") onCurve[key] = (write.Block, write.Name, Math.Clamp(norm, 0, 1), write.Text);
         }
 
+        if (final) lastWritten[key] = Math.Clamp(norm, 0, 1);
         if (KnobTape.IsOpen && write.SendDb is null) held[key] = (Math.Clamp(norm, 0, 1), write.Text);
         return write.Text;
     }

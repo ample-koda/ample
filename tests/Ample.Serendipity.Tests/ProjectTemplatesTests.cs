@@ -28,7 +28,7 @@ public sealed class ProjectTemplatesTests
     public void The_source_keeps_links_between_chosen_blocks_and_leaves_the_others_out()
     {
         AmpleDocument doc = Parser.Parse(Song, Spec);
-        string source = TemplateEdits.Extract(Song, new SongEditContext(Spec, _ => doc), ["space", "mix"]).Text!;
+        string source = TemplateEdits.Extract(Song, new SongEditContext(Spec, _ => doc, () => new ParseOptions()), ["space", "mix"]).Text!;
         IReadOnlyList<(string Block, string From)> leftOut = TemplateEdits.LeftOut(doc, ["space", "mix"]);
         Assert.Contains("reverb space {", source, StringComparison.Ordinal);
         Assert.Contains("from space.audio -> audio2", source, StringComparison.Ordinal);

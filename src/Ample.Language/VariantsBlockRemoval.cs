@@ -108,13 +108,14 @@ public static class VariantsBlockRemoval
         for (int i = 0; i < line.Length; i++)
         {
             char c = line[i];
+            if (Quotes.Escape(line, ref i, inString)) continue;
             if (inString)
             {
-                if (c == '\\' && i + 1 < line.Length) i++;   // an escaped character
-                else if (c == '"') inString = false;
+                if (c == '"') inString = false;
                 continue;
             }
 
+            // quotes-ok: the rule is asked a few lines above, where the text is walked
             if (c == '"') inString = true;
             else if (c == '#') break;
             else code.Append(c);

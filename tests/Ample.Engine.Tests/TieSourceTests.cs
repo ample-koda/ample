@@ -27,6 +27,7 @@ public sealed class TieSourceTests
         using EngineRig rig = await EngineRig.CreateAsync();
         rig.UseMiniGmPack();
         await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "tune.mid"), TuneMid());
+        File.Copy(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "old-songs", "files", "hits.wav"), Path.Combine(rig.ProjectRoot, "hits.wav"));
         AmpleDocument doc = Parser.Parse(song, EngineRig.Spec, new ParseOptions { ApplyNoteFlow = true, NoteLimit = NotePipeline.DefaultBuildLimit });
         Assert.True(doc.Diagnostics.All(d => d.Severity != Severity.Error), string.Join("; ", doc.Diagnostics.Select(d => d.Code + " " + d.Message)));
         BuildReport report = await rig.Engine.BuildAsync(doc);
@@ -83,6 +84,7 @@ public sealed class TieSourceTests
     private static async Task<List<(int Bar, decimal Beat, decimal Beats, int Pitch, bool Tied)>> RowsOfCh(string song)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
+        File.Copy(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "old-songs", "files", "hits.wav"), Path.Combine(rig.ProjectRoot, "hits.wav"));
         AmpleDocument doc = Parser.Parse(song, EngineRig.Spec, new ParseOptions { ApplyNoteFlow = true, NoteLimit = NotePipeline.DefaultBuildLimit });
         Assert.True(doc.Diagnostics.All(d => d.Severity != Severity.Error), string.Join("; ", doc.Diagnostics.Select(d => d.Code + " " + d.Message)));
         BuildReport report = await rig.Engine.BuildAsync(doc);
@@ -146,9 +148,39 @@ public sealed class TieSourceTests
         Assert.NotEqual(await RowsOfCh(StepSong(2, step)), old);
         string migrated = AmpleMigration.Plan(StepSong(1, step), EngineRig.Spec).Text;
         Assert.Contains("|> " + step.Insert(step.Length - 1, ", ties=restrike"), migrated, StringComparison.Ordinal);
-        Assert.Equal(old, await RowsOfCh(migrated));
+        // the notes stay where they were; a mark on a piece that meets no other one is not heard, and from ample 4 on it is gone (TiedNotes)
+        Assert.Equal(old.Select(n => (n.Bar, n.Beat, n.Beats, n.Pitch)), (await RowsOfCh(migrated)).Select(n => (n.Bar, n.Beat, n.Beats, n.Pitch)));
         Assert.Equal(await LeadAudio(StepSong(1, step)), await LeadAudio(migrated));
         Assert.NotEqual(await LeadAudio(StepSong(1, step)), await LeadAudio(StepSong(2, step)));
+    }
+
+    /// <summary>What trusts the marks of the notes (a choke input, as a plugin) gets every one of them after the migration too.</summary>
+    [Theory]
+    [InlineData("strum(0.5beat)")]
+    [InlineData("humanize(timing=200ms, velocity=10, seed=3)")]
+    public async Task A_step_into_a_choke_input_keeps_every_mark_in_the_migration(string step)
+    {
+        string song = StepSong(1, step).Replace("synth lead {\n  wave saw\n  from ch.notes -> notes\n",
+            "midi-clip tune {\n  notes \"1:0:1:60:100 1:2.25:1.75:60:100 2:0:2:60:100\"\n}\n\n"
+            + "sampler lead {\n  choke {\n    fade 5 ms\n  }\n  file hits.wav\n  from tune.notes -> notes\n  from ch.notes -> choke\n", StringComparison.Ordinal);
+        string migrated = AmpleMigration.Plan(song, EngineRig.Spec).Text;
+        const string word = "  tied-notes ample-legacy-v0.3.2\n";
+        Assert.Contains(word, migrated, StringComparison.Ordinal);
+        Assert.Equal(await RowsOfCh(song), await RowsOfCh(migrated));
+        Assert.Equal(await LeadAudio(song), await LeadAudio(migrated));
+        Assert.NotEqual(await RowsOfCh(song), await RowsOfCh(migrated.Replace(word, string.Empty, StringComparison.Ordinal)));
+        Assert.NotEqual(await LeadAudio(song), await LeadAudio(migrated.Replace(word, string.Empty, StringComparison.Ordinal)));
+    }
+
+    /// <summary>A pipeline over several lines, with comments between them, is migrated as one on a single line: the word goes into each step and the song sounds the same.</summary>
+    [Fact]
+    public async Task A_pipeline_over_lines_keeps_its_sound_in_the_migration()
+    {
+        string Steps(string word) => $"strum(0.5beat{word})   # apart, humanize()\n\n    # and once more\n    |> humanize(\n      timing=20ms, seed=3{word})";
+        string song = StepSong(1, Steps(string.Empty)), migrated = AmpleMigration.Plan(song, EngineRig.Spec).Text;
+        Assert.Contains("|> " + Steps(", ties=restrike") + "\n", migrated, StringComparison.Ordinal);
+        Assert.Equal(await LeadAudio(song), await LeadAudio(migrated));
+        Assert.NotEqual(await LeadAudio(song), await LeadAudio(migrated.Replace(", ties=restrike", string.Empty, StringComparison.Ordinal)));
     }
 
     [Fact]

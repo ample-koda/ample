@@ -219,12 +219,12 @@ public sealed class TxExportWindow : Window
                 open.IsEnabled = written is not null;
                 List<string> lines = [$"Written: {written} ({TxOverview.Size(result["size"]?.GetValue<long>() ?? 0)})."];
                 if (result["impact"] is JsonObject impact) lines.AddRange(TxText.Impact(impact));
-                report.Text = string.Join(Environment.NewLine, lines);
+                report.Text = UserFolderText.InText(string.Join(Environment.NewLine, lines));
             }
             else
             {
                 JsonObject impact = await Task.Run(() => session.TxPreviewAsync(request, texts, cts.Token), cts.Token);
-                report.Text = string.Join(Environment.NewLine, TxText.Impact(impact));
+                report.Text = UserFolderText.InText(string.Join(Environment.NewLine, TxText.Impact(impact)));
             }
         }
         catch (OperationCanceledException)
@@ -233,7 +233,7 @@ public sealed class TxExportWindow : Window
         }
         catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            report.Text = (write ? "Not exported: " : "No preview: ") + ex.Message;
+            report.Text = UserFolderText.InText((write ? "Not exported: " : "No preview: ") + ex.Message);
         }
         finally
         {

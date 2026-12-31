@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Ample.Audio.Live;
 using Ample.Language;
 using Ample.Serendipity.Controls;
 
@@ -40,6 +41,9 @@ public sealed record PadMappingHost
 
     /// <summary>Gets the kit the pads play: its block (null for the General MIDI kit) and the name its pads are kept under.</summary>
     public required Func<(BlockNode? Block, string Key)> Kit { get; init; }
+
+    /// <summary>Gets what gives the voice of every key of a drum-voice block, or null when it is not known.</summary>
+    public Func<BlockNode, DrumKeys?> Keys { get; init; } = _ => null;
 
     /// <summary>Gets what plays a drum of the kit, by its note.</summary>
     public Action<int> Listen { get; init; } = _ => { };
@@ -86,7 +90,7 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
     private readonly WrapPanel drums = new();
     private readonly WrapPanel others = new();
     private readonly SectionHead othersHead;
-    private readonly TextBlock line = NeonParts.Label(string.Empty, "Muted", 11);
+    private readonly Controls.PathTextBlock line = NeonParts.PathLabel(string.Empty, "Muted", 11);
     private readonly InlineMessage message = new();
     private readonly List<ToggleButton> chips = [];
     private readonly int[] down = new int[128];   // how hard each note is down now; written on the threads of the drivers
@@ -99,6 +103,8 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
     private int elsewhere;         // the channel of a note that was no drum pad; written on the threads of the drivers
     private volatile bool letGo;   // a device went away: nothing is down any more
     private readonly TextBlock noPads = NeonParts.Label("No pads connected", "Muted", 11);
+    private readonly TextBlock noKey = NeonParts.Label(string.Empty, "Warning", 12);   // the voices that no key plays
+    private (BlockNode Block, DrumKeys? Keys, VoiceLooks? Looks)? known;   // of the block that is shown: a song that changed has other blocks
     private bool used;             // a pad was chosen or hit: the hint is not needed any more
     private bool filling;
     private bool adding;           // a sound file is on its way into the project
@@ -143,10 +149,12 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
         choice.Children.Add(families);
         choice.Children.Add(drums);
         (line.TextWrapping, line.TextTrimming, line.MinHeight) = (TextWrapping.Wrap, TextTrimming.None, 16);
+        (noKey.TextWrapping, noKey.TextTrimming, noKey.Visibility) = (TextWrapping.Wrap, TextTrimming.None, Visibility.Collapsed);
+        AutomationProperties.SetName(noKey, "Voices without a key");
         AutomationProperties.SetAutomationId(line, "PadMappingLine");
         AutomationProperties.SetLiveSetting(line, AutomationLiveSetting.Polite);
         // what is said comes under everything that is clicked: a message above it moved the drums away under the mouse, when it came and when it went
-        foreach (UIElement part in new UIElement[] { bar, place, line, choice, othersHead, message }) body.Children.Add(part);
+        foreach (UIElement part in new UIElement[] { bar, noKey, place, line, choice, othersHead, message }) body.Children.Add(part);
         Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         PreviewKeyDown += Keyed;
         timer.Tick += (_, _) => ShowHits();
@@ -195,15 +203,18 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
         bool beside = PadSoundEdits.IsOwnOnly(block);
         kitName.Text = beside ? "General MIDI kit + " + block!.Name : block?.Name ?? "General MIDI kit";
         kitName.ToolTip = block is null ? "No drums in this song. The pads play the General MIDI kit." : $"{block.Name} ({block.Type})";
+        known = null;   // a kit can take its voices from another block, which changed
+        noKey.Text = DrumWords.NoKey(KeysOf(block));
+        noKey.Visibility = noKey.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         filling = true;
         try
         {
             string? was = families.SelectedItem as string;
             families.Items.Clear();
-            foreach (string family in KitPads.Of(block).Select(v => KitPads.FamilyOf(v.Pitch)).Distinct().OrderBy(f => Array.IndexOf(KitPads.Families, f))) families.Items.Add(family);
+            foreach (string family in KitPads.Of(block, KeysOf(block)).Select(v => KitPads.FamilyOf(v.Pitch)).Distinct().OrderBy(f => Array.IndexOf(KitPads.Families, f))) families.Items.Add(family);
             families.SelectedItem = was is not null && families.Items.Contains(was) ? was : families.Items[0];
             // the eleven voices of a kit are read at once; the 47 drums of General MIDI are not
-            families.Visibility = KitPads.Of(block).Count > 16 ? Visibility.Visible : Visibility.Collapsed;
+            families.Visibility = KitPads.Of(block, KeysOf(block)).Count > 16 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally
         {
@@ -213,6 +224,20 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
         FillDrums();
         ShowFaces();
         ShowPorts();
+    }
+
+    private DrumKeys? KeysOf(BlockNode? block) => KnownOf(block).Keys;
+
+    private (DrumKeys? Keys, VoiceLooks? Looks) KnownOf(BlockNode? block)
+    {
+        if (block?.Type != "drum-voice") return (null, null);
+        if (known is not { } had || !ReferenceEquals(had.Block, block))
+        {
+            DrumKeys? keys = host.Keys(block);
+            known = had = (block, keys, keys is null ? null : new VoiceLooks(keys));
+        }
+
+        return (had.Keys, had.Looks);
     }
 
     // not on a driver's thread, but not on the window's either
@@ -352,7 +377,7 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
     private string NameOf(int pitch)
     {
         BlockNode? block = host.Kit().Block;
-        return PadSoundEdits.Of(block).FirstOrDefault(s => s.Pitch == pitch) is { } own && !host.HasSound(own) ? KitPads.Missing : KitPads.NameOf(block, pitch);
+        return PadSoundEdits.Of(block).FirstOrDefault(s => s.Pitch == pitch) is { } own && !host.HasSound(own) ? KitPads.Missing : KitPads.NameOf(block, pitch, KeysOf(block));
     }
 
     private int DrumOf(int note) => host.Settings.PadsOf(host.Kit().Key).GetValueOrDefault(note, note);
@@ -361,7 +386,8 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
     {
         IReadOnlyDictionary<int, int> given = host.Settings.PadsOf(host.Kit().Key);
         IReadOnlyDictionary<int, PadColour> colours = host.Settings.ColoursOf(host.Kit().Key);
-        HashSet<string> names = [.. KitPads.Of(host.Kit().Block).Select(v => v.Name)];
+        VoiceLooks? looks = KnownOf(host.Kit().Block).Looks;   // the colours of the pads of the device
+        HashSet<string> names = [.. KitPads.Of(host.Kit().Block, KeysOf(host.Kit().Block)).Select(v => v.Name)];
         for (int pad = 0; pad < pads.Layout.Notes.Count; pad++)
         {
             int note = pads.Layout.Notes[pad];
@@ -370,7 +396,7 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
             pads.SetFace(pad, new PadFace(
                 pad == learning ? "Hit a pad" : drum,
                 state,
-                colours.GetValueOrDefault(note)?.Rgb ?? KitPads.ColourOf(given.GetValueOrDefault(note, note)),
+                colours.GetValueOrDefault(note)?.Rgb ?? looks?.Of(given.GetValueOrDefault(note, note)).Rgb ?? KitPads.ColourOf(given.GetValueOrDefault(note, note)),
                 given.ContainsKey(note),
                 $"Pad {pad + 1}: {drum}, note {NoteName(note)}"));
         }
@@ -395,7 +421,7 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
     {
         drums.Children.Clear();
         chips.Clear();
-        IReadOnlyList<KitVoice> all = KitPads.Of(host.Kit().Block);
+        IReadOnlyList<KitVoice> all = KitPads.Of(host.Kit().Block, KeysOf(host.Kit().Block));
         bool byFamily = families.Visibility == Visibility.Visible;
         foreach (KitVoice voice in all.Where(v => !byFamily || KitPads.FamilyOf(v.Pitch) == families.SelectedItem as string))
         {
@@ -737,7 +763,7 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
     {
         if (host.AskSave() is not { } path) return;
         (BlockNode? block, string kit) = host.Kit();
-        PadPreset preset = MidiPresets.OfKit(Path.GetFileNameWithoutExtension(path), pads.Layout.Id, block, host.Settings.PadsOf(kit));
+        PadPreset preset = MidiPresets.OfKit(Path.GetFileNameWithoutExtension(path), pads.Layout.Id, block, host.Settings.PadsOf(kit), KeysOf(block));
         try
         {
             File.WriteAllText(path, MidiPresets.Write(preset));
@@ -780,7 +806,7 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
         }
 
         (BlockNode? block, string kit) = host.Kit();
-        (IReadOnlyDictionary<int, int> given, int missing) = MidiPresets.OnKit(preset, block);
+        (IReadOnlyDictionary<int, int> given, int missing) = MidiPresets.OnKit(preset, block, KeysOf(block));
         string said = MidiPresets.Said(given.Count, preset.Skipped, "pads") + (missing > 0 ? $" {missing} without a drum in {kitName.Text}." : string.Empty);
         Change(() => host.Settings.SetPads(kit, given), said);
     }

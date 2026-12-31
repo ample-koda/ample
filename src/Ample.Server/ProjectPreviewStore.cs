@@ -105,6 +105,7 @@ internal sealed class ProjectPreviewStore
             Directory.CreateDirectory(folder);
             JsonObject o = new() { ["v"] = Version, ["path"] = entry.Path, ["kind"] = entry.Kind, ["size"] = entry.Size, ["ticks"] = entry.Ticks, ["hash"] = entry.Hash, ["value"] = entry.Value.DeepClone() };
             string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            // security-ok: a preview record that AMPLE makes
             File.WriteAllText(temp, o.ToJsonString());
             File.Move(temp, file, true);
         }

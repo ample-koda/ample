@@ -263,7 +263,7 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
         string[] silent = ["enabled", "tint", "math", "channels", "level-decimals", "level-curves"];   // they sound only through a level: ClipLevelsRenderTests
         // they say something of notes that are a pipeline only: A_pipeline_with_a_loop_plays_live_as_often_as_in_the_build; helper-bars is about the notes, before any twin: HelperBarsMeterTests
         string[] pipelines = ["loop-count", "helper-bars"];
-        string[] readings = [OpenLength.Parameter, NoteSteps.Parameter, LongNotes.Parameter];   // A_reading_of_the_notes_sounds_live_as_in_the_build
+        string[] readings = [OpenLength.Parameter, NoteSteps.Parameter, LongNotes.Parameter, GapNotes.Parameter];   // A_reading_of_the_notes_sounds_live_as_in_the_build
         string[] chordWords = [ClipChords.Parameter];   // how the chords are read, into the notes the live tree gets too: ClipChordsTests
         Assert.Empty(parameters.Except(Music).Except(Written.Keys).Except(silent).Except(pipelines).Except(readings).Except(chordWords));   // a new parameter: say what a clip writes there
         Built plain = await BuildAsync(rig, Song(type, string.Empty));
@@ -303,6 +303,7 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
     [InlineData("open-length", "ample 4", "midi-clip tune {\n  notes 1:0:1:57:110 10:0:1:64:120\n", 10)]                                           // a clip without a length: 10 bars or 8
     [InlineData("note-steps", "ample 4  meter 3/4 at 2", "midi-clip tune at 1 for 4 {\n  notes riff.notes |> repeat(4)\n", 4)]                 // the bars of the song after a change of the meter
     [InlineData("long-notes", "ample 4", "midi-clip tune at 1 for 3 {\n  melody C4:1/2 E4:1 G4:1/2\n", 3)]                                     // the E goes over the bar line
+    [InlineData("gap-notes", "ample 4", "midi-clip tune at 1 for 1, 3 for 1 {\n  notes 1:0:1:57:110 2:0:1:60:120 3:0:1:64:120\n", 3)]          // the note in the bar without a clip
     public async Task A_reading_of_the_notes_sounds_live_as_in_the_build(string word, string head, string clip, int bars)
     {
         string Song(string says) => $"composition \"reads\" {{ {head}  takes 16  tempo 240  master-seed 7 }}\n\nmidi-clip riff {{\n  bars 1\n  notes 1:0:0.5:57:110 1:2:0.5:64:120\n}}\n\n"

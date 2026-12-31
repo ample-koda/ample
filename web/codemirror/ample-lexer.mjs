@@ -3,6 +3,7 @@
 // Its twin is src/Ample.Language/Highlighting/AmpleHighlighter.cs (AMPLE Studio, Visual Studio, the language server): change both, function by function;
 // spec-tests/highlighting holds the pieces both must give.
 import { GROUPS } from './highlight-table.mjs';
+import { escapes } from '../lib/quotes.mjs';
 import { takeTrackerLine, trackerState } from './tracker-lines.mjs';
 
 const MODE_NONE = 0, MODE_SETTINGS = 1, MODE_VIEW = 2, MODE_GRID = 3, MODE_BLOB = 4;
@@ -26,7 +27,7 @@ const wordEnd = (text, at) => { while (at < text.length && isWord(text[at])) at+
 /** The end of the text in quotes that starts here (the end of the line when it is not closed). */
 function stringEnd(text, at) {
   at++;
-  while (at < text.length && text[at] !== '"') at += text[at] === '\\' && at + 1 < text.length ? 2 : 1;
+  while (at < text.length && text[at] !== '"') at += escapes(text, at, true) ? 2 : 1;
   return Math.min(text.length, at + 1);
 }
 
@@ -154,7 +155,7 @@ function startsHeader(code, at) {
   if (code[end] === '@') { end++; while (end < code.length && !isSpace(code[end]) && code[end] !== '{') end++; }
   const name = skipSpace(code, end);
   if (name === end || name >= code.length) return false;
-  const after = code[name] === '"' ? code.lastIndexOf('"') + 1 : nameEnd(code, name);
+  const after = code[name] === '"' ? stringEnd(code, name) : nameEnd(code, name);   // the quote that closes the name, not the last of the line
   return after > name && code.indexOf('{', after) >= 0;
 }
 
@@ -316,6 +317,7 @@ class LineLexer {
     const { text, state } = this;
     if (startsComment(text, this.at)) { this.put(text.length, 'comment'); return; }
     if (this.afterAt) { this.version(); return; }
+    // quotes-ok: stringEnd above walks the text by the rule
     if (c === '"') { this.put(stringEnd(text, this.at), 'text'); this.operand = true; this.afterType = false; return; }
     const before = this.at > 0 ? text[this.at - 1] : ' ';
     const note = isWord(before) || this.afterDot ? -1 : noteEnd(text, this.at);

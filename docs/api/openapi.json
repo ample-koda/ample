@@ -446,7 +446,7 @@
         "tags": [
           "ai"
         ],
-        "summary": "Read-only context for an AI task: the reference analysers (tempo, key, loudness, spectrum, pitch) on the built audio of a block.",
+        "summary": "Read-only context for an AI task: one reference analyser on the built audio of a block (path=\u003Csong file\u003E, block=\u003Cblock name\u003E, with=tempo|key|loudness|spectrum|pitch|melody; one analyser a call).",
         "description": "Read only.",
         "security": [
           {
@@ -5217,6 +5217,56 @@
         }
       }
     },
+    "/api/file/new": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Makes a text file of the project that is not there, empty (path). A file that is there, also an empty one, or a path with unsaved text is refused with AMP5280 and not touched. The answer has the word (created) that POST /api/file/remove-new asks for.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/file/remove-new": {
+      "post": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Takes a file away that POST /api/file/new made (path, created), only while it is as it was made: the word fits, the file is empty, it has no unsaved text and nobody wrote it since. Otherwise it stays; the answer says removed and why not.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/finals": {
       "get": {
         "tags": [
@@ -5618,7 +5668,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Branches, tags and the newest checkpoints of the current branch.",
+        "summary": "Branches, tags and the newest checkpoints of the current branch; cutOff names a merge or promote that an earlier run stopped in the middle of.",
         "description": "Read only.",
         "security": [
           {
@@ -5743,7 +5793,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Every checkpoint of every branch with its parent, plus branches, tags and the current branch (the history view draws this).",
+        "summary": "Every checkpoint of every branch with its parent, plus branches, tags, the current branch and cutOff as GET /api/history (the history view draws this).",
         "description": "Read only.",
         "security": [
           {
@@ -6393,7 +6443,7 @@
         "tags": [
           "documents"
         ],
-        "summary": "The notes a midi-clip block plays (from its chords, melody or notes), written as compact notes text, so the piano roll can make a clip with chords or a melody editable; nothing is changed or built.",
+        "summary": "The notes a midi-clip block plays (from its chords, melody or notes), written as compact notes text, so the piano roll can make a clip with chords or a melody editable (whole: true adds the bars that the clip hides at its start); nothing is changed or built.",
         "description": "Read only.",
         "security": [
           {
@@ -9315,7 +9365,7 @@
         "tags": [
           "takes"
         ],
-        "summary": "Downloads a take as its original WAV or as a real MP3 encoded by ffmpeg (role=\u003Coutput name\u003E picks one output of the take, such as body or loop-region).",
+        "summary": "Downloads a take as its original WAV or as a real MP3 encoded by ffmpeg (format=wav|mp3 is required; role=\u003Coutput name\u003E picks one output of the take, such as body or loop-region).",
         "description": "Read only.",
         "security": [
           {

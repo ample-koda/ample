@@ -129,4 +129,16 @@ public sealed class SongMergeTests
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Corpus.Spec);
 
     private static SongMerge Of(string start, string mine, string theirs) => SongMerge.Of(Parse(start), Parse(mine), Parse(theirs))!;
+
+    // a statement at the top takes the indented lines below it as its own; a block that stands indented below it is a block, on one line or over several
+    [Theory]
+    [InlineData("  synth a at 1 for 1 { wave saw }\n")]
+    [InlineData("  synth a at 1 for 1 {\n    wave saw\n  }\n")]
+    public void An_indented_block_below_a_statement_is_a_part_of_its_own(string block)
+    {
+        SongParts parts = SongParts.Of(Parse(Head + "let motif = c4 d4\n" + block))!;
+        Assert.Contains("block a", parts.Keys);
+        Assert.Contains(parts.Keys, k => k.StartsWith("named let motif", StringComparison.Ordinal));
+        Assert.Equal("a", parts.What("block a"));
+    }
 }

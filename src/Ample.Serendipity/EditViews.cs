@@ -237,6 +237,7 @@ public sealed partial class PlaylistView : IEditView
     bool IEditView.CanEdit(EditAct act) => act switch
     {
         EditAct.Paste => copiedClip is not null && LineByKey(selectedLine) is { } line && ClipBlock(line) is not null,
+        EditAct.Cut => SelectedClip() is { } clip && CanCut(clip),
         EditAct.Copy or EditAct.Duplicate or EditAct.Delete or EditAct.Deselect => SelectedClip() is not null,
         _ => false,
     };
@@ -246,6 +247,7 @@ public sealed partial class PlaylistView : IEditView
     {
         if (act == EditAct.Paste) LineKeys(Key.V, ModifierKeys.Control);
         else if (act == EditAct.Copy) LineKeys(Key.C, ModifierKeys.Control);
+        else if (act == EditAct.Cut) LineKeys(Key.X, ModifierKeys.Control);
         else if (act == EditAct.Deselect) Choose(null, null, null);
         else if (SelectedClip() is not { } clip) return;
         else if (act == EditAct.Delete) RemoveClip(clip.Block, clip.Index);

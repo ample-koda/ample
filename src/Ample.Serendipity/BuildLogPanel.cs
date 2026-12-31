@@ -189,7 +189,7 @@ public sealed class BuildLogPanel : DockPanel
                 FontSize = 11,
                 Foreground = Muted,
             });
-            AddText(text, line.Text, line.Level != "info" || line.Text.Contains("AMP", StringComparison.Ordinal));
+            AddText(text, UserFolderText.InText(line.Text), line.Level != "info" || line.Text.Contains("AMP", StringComparison.Ordinal));
         }
 
         Border row = new()
@@ -203,7 +203,7 @@ public sealed class BuildLogPanel : DockPanel
             Cursor = line.Block is not null || line.Line is not null ? Cursors.Hand : null,
             ToolTip = line.Block is not null ? "Double-click: show the block on the board" : line.Line is not null ? "Double-click: go to the line" : null,
         };
-        System.Windows.Automation.AutomationProperties.SetName(row, line.Text);
+        System.Windows.Automation.AutomationProperties.SetName(row, UserFolderText.InText(line.Text));
         row.MouseEnter += (_, _) => row.Background = HoverBack;
         row.MouseLeave += (_, _) => row.Background = ReferenceEquals(line, marked) ? Marked : Back;
         row.MouseLeftButtonDown += (_, e) =>

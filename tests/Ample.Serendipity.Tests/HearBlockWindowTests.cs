@@ -115,6 +115,43 @@ public sealed class HearBlockWindowTests
     });
 
     [Fact]
+    public void A_block_that_is_renamed_before_anything_asked_what_is_silent_is_still_the_one_that_is_heard() => With((_, song) =>
+    {
+        // the silent inputs are kept "as they were" while the new name is not read yet: they must be there from the moment the block is shown as heard,
+        // not from the first time something happens to ask for them
+        song.ShowHeardAlone("a");
+        song.RenameBlock("a", "lead");
+        song.ShowHeardAlone("lead");
+        Assert.Equal([2], Silent(song));
+    });
+
+    [Fact]
+    public void What_the_player_of_a_window_says_after_it_left_the_shared_place_is_not_shown_and_gives_no_error() => With((rig, song) =>
+    {
+        // a pass of the notes that ends late says "Notes ready" after the test, or the window, that made the player put another one (or none) in the
+        // shared place: the window listens to its own player
+        FuseChainHost host = FuseChainHost.Shared!;
+        rig.Window.StopAll();
+        bool warm = FuseChainHost.WarmNotesOn;
+        FuseChainHost.Shared = null;
+        FuseChainHost.WarmNotesOn = true;
+        rig.Window.Status.Text = "the line of the newer player";
+        try
+        {
+            Assert.NotNull(host.WarmNotes(song));   // it says "Notes: ..." at once
+            Assert.Equal("the line of the newer player", rig.Window.Status.Text);
+            FuseChainHost.Shared = host;
+            Assert.NotNull(host.WarmNotes(song));
+            Assert.StartsWith("Notes", rig.Window.Status.Text, StringComparison.Ordinal);   // the player of the shared place is shown
+        }
+        finally
+        {
+            FuseChainHost.WarmNotesOn = warm;
+            FuseChainHost.Shared = host;
+        }
+    });
+
+    [Fact]
     public void A_build_that_was_asked_for_before_does_not_come_through_it() => With((rig, song) =>
     {
         Task built = rig.Window.PlayBlock(song, "b");

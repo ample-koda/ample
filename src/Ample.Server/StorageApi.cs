@@ -24,7 +24,7 @@ internal static partial class StorageApi
     }
 
     /// <summary>The state of the single clean-up that may run at a time.</summary>
-    private sealed class Runner
+    internal sealed class Runner
     {
         public readonly object Lock = new();
         public CancellationTokenSource? Cancel;
@@ -33,6 +33,87 @@ internal static partial class StorageApi
         public StorageProgress Progress = new(0, 0, 0, 0);
         public string? Error;
         public string Fingerprint = string.Empty;
+    }
+
+    /// <summary>
+    /// Runs the work of a clean-up, a compression or a move to its end. Whatever stops it, the state is no longer "running" when this returns, the error is told,
+    /// <paramref name="last"/> has run (it gives back what the start took) and "storage.done" was published once. One function for the four kinds of work: a state
+    /// that stays "running" refuses every next one with AMP5602 and keeps the page asking for ever.
+    /// </summary>
+    /// <param name="runner">The state that the status route shows.</param>
+    /// <param name="work">The work; it reports its progress and gives the last one back.</param>
+    /// <param name="publish">Sends an event to the pages.</param>
+    /// <param name="token">Stops the work.</param>
+    /// <param name="last">Runs at the end, also after a failure.</param>
+    /// <returns>The task of the run; it does not throw.</returns>
+    internal static Task RunToTheEndAsync(
+        Runner runner, Func<IProgress<StorageProgress>, CancellationToken, Task<StorageProgress>> work, Action<string, object> publish, CancellationToken token,
+        Action? last = null) => Task.Run(async () =>
+        {
+            // The end is kept here until what the start took is given back: the state stays "running" up to that moment, so no next run can begin in between
+            // and have its state and progress read as the end of this one.
+            string state;
+            string? error = null;
+            try
+            {
+                runner.Progress = await work(new Told(runner, publish), token).ConfigureAwait(false);
+                state = "done";
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                state = "cancelled";   // only the stop of this run; a wait inside the work that gave up is a failure
+            }
+#pragma warning disable CA1031 // every failure ends the run: a kind that nobody listed (a database error) must not leave the state on "running"
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                error = ex is AmpleException or IOException or UnauthorizedAccessException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}";
+                state = "failed";
+            }
+
+            try
+            {
+                last?.Invoke();
+            }
+#pragma warning disable CA1031 // as above: what gives the gate back must not take the end of the run with it
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                error ??= $"{ex.GetType().Name}: {ex.Message}";
+                state = "failed";
+            }
+
+            long bytes = runner.Progress.Bytes;
+            (runner.Error, runner.State) = (error, state);
+            try
+            {
+                publish("storage.done", new { state, Bytes = bytes, error });
+            }
+#pragma warning disable CA1031 // the state is final already; a page that cannot be told reads it from the status route
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                await Console.Error.WriteLineAsync($"[AMPLE] storage.done could not be published: {ex.Message}").ConfigureAwait(false);
+            }
+        });
+
+    // told at once and in order (Progress<T> posts each report to another thread, so an older one could land after the result of the run)
+    private sealed class Told(Runner runner, Action<string, object> publish) : IProgress<StorageProgress>
+    {
+        public void Report(StorageProgress value)
+        {
+            runner.Progress = value;
+            try
+            {
+                publish("storage.progress", new { value.Done, value.Total, value.Bytes, value.TotalBytes });
+            }
+#pragma warning disable CA1031 // a page that cannot be told must not stop a clean-up or a move half way; the status route has the progress
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                Console.Error.WriteLine($"[AMPLE] storage.progress could not be published: {ex.Message}");
+            }
+        }
     }
 
     internal static StorageService Service(ProjectSession s) => new(s.Bank, s.Root, Path.Combine(s.Root, ".ample", "history.db"), s.Clock);
@@ -247,41 +328,25 @@ internal static partial class StorageApi
             runner.Fingerprint = fingerprint;
             runner.Progress = new StorageProgress(0, plan.TakeIds.Count + plan.DataIds.Count + temp.Count, 0, plan.Bytes + plan.TempBytes);
             CancellationToken token = runner.Cancel.Token;
-            runner.Task = Task.Run(async () =>
-            {
-                try
+            runner.Task = RunToTheEndAsync(
+                runner,
+                async (progress, stop) =>
                 {
-                    Progress<StorageProgress> progress = new(p =>
-                    {
-                        runner.Progress = p;
-                        publish("storage.progress", new { p.Done, p.Total, p.Bytes, p.TotalBytes });
-                    });
-                    StorageProgress result = await service.RunAsync(plan, progress, token).ConfigureAwait(false);
+                    StorageProgress result = await service.RunAsync(plan, progress, stop).ConfigureAwait(false);
                     long tempFreed = 0;
                     foreach ((string path, long bytes) in temp)
                     {
-                        token.ThrowIfCancellationRequested();
+                        stop.ThrowIfCancellationRequested();
                         if (StorageTemp.Delete(s.Root, path))
                         {
                             tempFreed += bytes;
                         }
                     }
 
-                    runner.Progress = new StorageProgress(result.Total + temp.Count, result.Total + temp.Count, result.Bytes + tempFreed, plan.Bytes + plan.TempBytes);
-                    runner.State = "done";
-                }
-                catch (OperationCanceledException)
-                {
-                    runner.State = "cancelled";
-                }
-                catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
-                {
-                    runner.State = "failed";
-                    runner.Error = ex.Message;
-                }
-
-                publish("storage.done", new { state = runner.State, runner.Progress.Bytes, error = runner.Error });
-            });
+                    return new StorageProgress(result.Total + temp.Count, result.Total + temp.Count, result.Bytes + tempFreed, plan.Bytes + plan.TempBytes);
+                },
+                publish,
+                token);
         }
 
         return new { started = true };
@@ -305,30 +370,7 @@ internal static partial class StorageApi
             runner.Error = null;
             runner.Progress = new StorageProgress(0, plain.Count, 0, plain.Sum(p => p.Bytes));
             CancellationToken token = runner.Cancel.Token;
-            runner.Task = Task.Run(async () =>
-            {
-                try
-                {
-                    Progress<StorageProgress> progress = new(p =>
-                    {
-                        runner.Progress = p;
-                        publish("storage.progress", new { p.Done, p.Total, p.Bytes, p.TotalBytes });
-                    });
-                    runner.Progress = await service.CompressAsync(progress, token).ConfigureAwait(false);
-                    runner.State = "done";
-                }
-                catch (OperationCanceledException)
-                {
-                    runner.State = "cancelled";
-                }
-                catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
-                {
-                    runner.State = "failed";
-                    runner.Error = ex.Message;
-                }
-
-                publish("storage.done", new { state = runner.State, runner.Progress.Bytes, error = runner.Error });
-            });
+            runner.Task = RunToTheEndAsync(runner, (progress, stop) => service.CompressAsync(progress, stop), publish, token);
         }
 
         return new { started = true, files = Service(s).PlainBlobs().Count };
@@ -351,30 +393,7 @@ internal static partial class StorageApi
             runner.Error = null;
             runner.Progress = new StorageProgress(0, 0, 0, 0);
             CancellationToken token = runner.Cancel.Token;
-            runner.Task = Task.Run(async () =>
-            {
-                try
-                {
-                    Progress<StorageProgress> progress = new(p =>
-                    {
-                        runner.Progress = p;
-                        publish("storage.progress", new { p.Done, p.Total, p.Bytes, p.TotalBytes });
-                    });
-                    runner.Progress = await service.MoveAsync(path, progress, token).ConfigureAwait(false);
-                    runner.State = "done";
-                }
-                catch (OperationCanceledException)
-                {
-                    runner.State = "cancelled";
-                }
-                catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
-                {
-                    runner.State = "failed";
-                    runner.Error = ex.Message;
-                }
-
-                publish("storage.done", new { state = runner.State, runner.Progress.Bytes, error = runner.Error });
-            });
+            runner.Task = RunToTheEndAsync(runner, (progress, stop) => service.MoveAsync(path, progress, stop), publish, token);
         }
 
         return new { started = true };

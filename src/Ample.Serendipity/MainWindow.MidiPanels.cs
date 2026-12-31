@@ -50,6 +50,7 @@ public partial class MainWindow
             Settings = settings.Midi,
             Changed = SaveMidiChoices,
             Kit = KitOfPads,
+            Keys = block => KeysOfDrums((ActiveSong ?? lastSong)?.Parsed, block),
             Listen = ListenToPad,
             AskSound = AskPadSound,
             UseSound = UsePadSoundAsync,

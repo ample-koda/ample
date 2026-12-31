@@ -166,7 +166,16 @@ public static partial class ClipRepeats
             steps.Do(d => Edits.SetParameter(d, pattern, "bars", Number(bars)));
         }
 
-        if (notes.Parameters.Any(p => p.Name == ClipPlaces.Parameter)) steps.Do(d => Edits.RemoveParameter(d, pattern, ClipPlaces.Parameter));
+        if (notes.Parameters.Any(p => p.Name == ClipPlaces.Parameter)) steps.Do(d => WithItsLine(d, Edits.RemoveParameter(d, pattern, ClipPlaces.Parameter)));
+    }
+
+    // a removal that empties a whole line takes the line along: an edit leaves no empty line behind in the block
+    private static EditResult WithItsLine(AmpleDocument doc, EditResult made)
+    {
+        if (!made.Ok || made.Edits.Count != 1 || made.Edits[0] is not { StartCol: 1, NewText.Length: 0 } one || one.EndLine != one.StartLine) return made;
+        int line = one.StartLine - 1;
+        if (line >= doc.Lines.Count - 1 || one.EndCol != doc.Lines[line].Length + 1) return made;
+        return EditResult.Of(new TextEdit(one.StartLine, 1, one.StartLine + 1, 1, string.Empty));
     }
 
     // the whole bars in which the clips sound; two clips that share a bar are one placement

@@ -68,6 +68,12 @@ internal static class MiauwCheckpointWorker
             {
                 // the saved states stay unmade: the twin's seek stays approximate (ExactSeek is false)
             }
+#pragma warning disable CA1031 // this is the whole work of a thread: an exception that leaves it ends the program
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LiveFault.Tell("A jump in a miauw may sound a little different", ex);   // the job left the list before it was made: it is not tried again
+            }
         }
     }
 

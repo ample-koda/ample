@@ -8,7 +8,9 @@ import { mathOf } from './sample-math.mjs';
 const STROKES = { D: [true, 32768], d: [true, 20000], U: [false, 26000], u: [false, 16000] };
 const clip = (value) => Math.max(-1, Math.min(1, value));
 
-/** One channel of frames for the message the worker gets: { samples, notes, params, sampleRate, firstBar, bars, samplesPerBar, strums, activeBars, songBars, stepsPerBar, beatsPerBar }. */
+/**
+ * One channel of frames for the message the worker gets: { samples, notes, params, sampleRate, firstBar, bars, samplesPerBar, strums, activeBars, songBars, stepsPerBar,
+ * beatsPerBar, stopsAtGaps, silent, endBar }. */
 export function renderGuitarFrames(data) {
   // the worker has its own module state: the steps of a bar come in the message
   // a note held over a bar line comes as the engine's midi block gives it: a piece per bar, each played as a note of its own (the engine reads no tie here)
@@ -42,7 +44,19 @@ export function renderGuitarFrames(data) {
   };
   // the strokes of the song (the take is the whole song: a stroke rings until the next one, also past the end of a range; the last one rings until the song's end
   // and an eighth of a second more, so the take cuts it there, as SampledInstruments.Guitar does)
-  const songFrames = Math.max(data.songBars || 0, rangeFirst + rangeBars - 1, ...allBars) * samplesPerBar, all = strokesOf(allBars);
+  // endBar: the last bar of the last clip of the guitar; its take ends there, however long the song is
+  const songFrames = (data.endBar || Math.max(data.songBars || 0, rangeFirst + rangeBars - 1, ...allBars)) * samplesPerBar, all = strokesOf(allBars);
+  // stopsAtGaps (GapNotes, ample 4): before a gap between the clips a stroke rings until the bar line of its clip, not until the next stroke behind the gap
+  // silent (NoteGaps.SilentBars): the bars in a gap of the clip that gives the chords; the stroke stops there too
+  const lastBar = allBars.at(-1), placed = new Set(allBars), silent = new Set(data.silent || []);
+  const untilOf = (index) => {
+    const next = all[index + 1]?.at ?? songFrames;
+    if (!data.stopsAtGaps && !silent.size) return next;
+    for (let bar = all[index].bar + 1; bar <= lastBar && (bar - 1) * samplesPerBar < next; bar++) {
+      if (silent.has(bar) || (data.stopsAtGaps && !placed.has(bar))) return (bar - 1) * samplesPerBar;
+    }
+    return next;
+  };
   // the length of a string of a stroke: until the next stroke and an eighth of a second more (whole frames, as the build counts); it plays at most its sample
   const noteFrames = (start, until) => Math.max(1, until - start + Math.floor(sampleRate / 8));
   const playedFrames = (pitch, start, until) => {
@@ -55,7 +69,7 @@ export function renderGuitarFrames(data) {
   let from = rangeFirst;
   all.forEach((event, index) => {
     if (event.mute || event.bar >= from) return;
-    const until = all[index + 1]?.at ?? songFrames;
+    const until = untilOf(index);
     const order = event.down ? event.chord : [...event.chord].reverse();
     if (order.some((pitch, voice) => { const start = event.at + voice * stagger; return start + playedFrames(pitch, start, until) > rangeStart; })) from = event.bar;
   });
@@ -65,7 +79,7 @@ export function renderGuitarFrames(data) {
   const output = cutRange(from, { firstBar: rangeFirst, bars: rangeBars, samplesPerBar, budget }, (first, count) => [renderBars(first, count)])[0];
   return output;
   function renderBars(firstBar, bars) {
-  const output = new Float32Array(bars * samplesPerBar), shift = (firstBar - 1) * samplesPerBar, end = shift + output.length;
+  const output = new Float32Array(bars * samplesPerBar), shift = (firstBar - 1) * samplesPerBar, end = Math.min(shift + output.length, data.endBar ? songFrames : Infinity);
   // a string is played over its whole length on the song's frames (its fade where the take fades it) and only the part inside this render is written
   const renderNote = (pitch, velocity, start, until) => {
     const sample = nearest(pitch), step = sample.rate * M.exp2((pitch - sample.pitch) / 12), amplitude = 0.44 * gain * velocity / 32768;
@@ -79,7 +93,7 @@ export function renderGuitarFrames(data) {
   for (let index = 0; index < all.length; index++) {
     const event = all[index];
     if (event.mute || event.bar < firstBar || event.at >= end) continue;
-    const until = all[index + 1]?.at ?? songFrames, order = event.down ? event.chord : [...event.chord].reverse();
+    const until = untilOf(index), order = event.down ? event.chord : [...event.chord].reverse();
     order.forEach((pitch, voice) => renderNote(pitch, event.velocity, event.at + voice * stagger, until));
   }
   return output;

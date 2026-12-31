@@ -12,7 +12,7 @@ public sealed class BlockFileScanTests : IDisposable
     private const string Empty = "composition \"b\" { ample 4  tempo 120  master-seed 1 }\n";
 
     private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
-    private static readonly SongEditContext Context = new(Spec, Parse);
+    private static readonly SongEditContext Context = new(Spec, Parse, () => new ParseOptions());
 
     private readonly string temp = Directory.CreateTempSubdirectory("ample-block-files-").FullName;
 

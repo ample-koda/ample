@@ -1,4 +1,3 @@
-using Ample.Audio.Engine;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
@@ -6,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Ample.Audio.Engine;
 using Ample.Serendipity.Controls;
 using Ample.Serendipity.MidiLive;
 

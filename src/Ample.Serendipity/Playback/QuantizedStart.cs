@@ -79,7 +79,9 @@ public static class StudioTransport
 
 /// <summary>
 /// A voice that comes in at a frame of the mix clock and can go out at another (W14, Z44): silent before its start, the inner voice from that very frame on, and
-/// silent again (ended) from its stop frame on, inside a buffer when either falls there. Two of them hand a chain over on one frame without a gap.
+/// silent again (ended) from its stop frame on, inside a buffer when either falls there. Two of them hand a chain over on one frame without a gap. With a fade
+/// (<see cref="FadeInFrames"/> of the new one, the same number at <see cref="StopAt"/> of the old one) both play over it and their shares add up to one: equal
+/// chains sound as one, and chains that differ (a turned knob, an echo that did not warm up as far back) give no click.
 /// </summary>
 /// <param name="inner">The voice.</param>
 /// <param name="startFrame">The frame of the mix clock it starts at; <see cref="Now"/> for at once.</param>
@@ -92,13 +94,24 @@ public sealed class QuantizedStart(IAudioVoice inner, long startFrame, int chann
     private long bufferStart = -1;
     private long rendered;
     private long stopFrame = long.MaxValue;
+    private int fadeOut;   // written before the stop frame, read after it
+    private readonly float[] scratch = new float[FadeChunk * Math.Max(1, channels)];
+    private const int FadeChunk = 256;
+
+    /// <summary>Gets how many frames the voice rises over from its start frame; 0: it is full at once.</summary>
+    public int FadeInFrames { get; init; }
 
     /// <summary>The start frame that means "at once".</summary>
     public const long Now = long.MinValue;
 
     /// <summary>Lets the voice end at a frame of the mix clock (any thread; Z44: the old chain plays until the new one comes in).</summary>
     /// <param name="frame">The frame of the mix clock.</param>
-    public void StopAt(long frame) => Interlocked.Exchange(ref stopFrame, frame);
+    /// <param name="fade">How many frames it goes down over from that frame on; 0: it is silent at once.</param>
+    public void StopAt(long frame, int fade = 0)
+    {
+        Volatile.Write(ref fadeOut, Math.Max(0, fade));
+        Interlocked.Exchange(ref stopFrame, frame);
+    }
 
     /// <inheritdoc/>
     public string Name => inner.Name + " (on the bar line)";
@@ -115,12 +128,48 @@ public sealed class QuantizedStart(IAudioVoice inner, long startFrame, int chann
         long at = bufferStart >= 0 ? bufferStart : (startFrame == Now ? rendered : startFrame + rendered);   // without a clock it counts its own frames
         bufferStart = -1;
         rendered += frames;
-        long stop = Interlocked.Read(ref stopFrame);
+        long down = Interlocked.Read(ref stopFrame);
+        long stop = down == long.MaxValue ? down : down + Volatile.Read(ref fadeOut);
         if (at >= stop) return false;   // ended: the mix takes it out
         int from = startFrame == Now ? 0 : (int)Math.Clamp(startFrame - at, 0, frames);
         int to = (int)Math.Clamp(stop - at, 0, frames);
         if (from >= frames) return true;   // not yet
-        bool on = to <= from || inner.Render(interleaved.Slice(from * channels, (to - from) * channels), to - from);
+        bool on = true;
+        for (int done = from; done < to && on;)
+        {
+            long now = at + done;
+            long risen = startFrame == Now ? long.MinValue : startFrame + FadeInFrames;   // at once: nothing rises, and the voice is asked for the whole buffer
+            if (now < risen || now >= down)
+            {
+                int n = Math.Min(to - done, FadeChunk);
+                on = Faded(interleaved.Slice(done * channels, n * channels), n, now, down, stop);
+                done += n;
+                continue;
+            }
+
+            int whole = (int)Math.Min(to - done, down - now);   // up to where it goes down
+            on = inner.Render(interleaved.Slice(done * channels, whole * channels), whole);
+            done += whole;
+        }
+
         return on && at + frames < stop;
+    }
+
+    // the voice adds to what is in the mix already, so its share is taken on a buffer of its own
+    private bool Faded(Span<float> into, int frames, long now, long down, long stop)
+    {
+        Span<float> own = scratch.AsSpan(0, frames * channels);
+        own.Clear();
+        bool on = inner.Render(own, frames);
+        for (int f = 0; f < frames; f++)
+        {
+            long frame = now + f;
+            double share = 1;
+            if (startFrame != Now && frame < startFrame + FadeInFrames) share = (double)(frame - startFrame) / FadeInFrames;
+            if (frame >= down) share *= 1 - ((double)(frame - down) / (stop - down));
+            for (int c = 0; c < channels; c++) into[(f * channels) + c] += (float)(own[(f * channels) + c] * share);
+        }
+
+        return on;
     }
 }

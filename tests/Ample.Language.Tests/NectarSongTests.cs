@@ -6,7 +6,7 @@ namespace Ample.Language.Tests;
 /// <summary>The tables that the web and the Studio share for the Nectar work on clips and routing (spec-tests/nectar), and that a clip that is played again sounds as the first one.</summary>
 public sealed class NectarSongTests
 {
-    private static readonly SongEditContext Context = new(Corpus.Spec, Parse);
+    private static readonly SongEditContext Context = new(Corpus.Spec, Parse, () => new ParseOptions());
 
     private const string Tune = "composition \"s\" { ample 4  tempo 120  master-seed 1 }\n\n"
         + "midi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:0:1:43:96\n}\n\n"

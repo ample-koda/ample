@@ -669,6 +669,18 @@ public static partial class SettingsCatalog
             s => s.Appearance.PluginWindowsInStudio, (s, v) => s.Appearance.PluginWindowsInStudio = (bool)v),
         new("Appearance & layout", "Icons in tabs", "Show a small icon for the kind of file (song, component, MIDI, audio) in the tab of an open file.", SettingKind.Toggle, 0, 0,
             s => s.Appearance.TabIcons, (s, v) => s.Appearance.TabIcons = (bool)v),
+        new("Appearance & layout", "User folder in paths",
+            "How the Studio shows your user folder, whose name is that of your Windows account: ~, a text of your own, or the full path. Only what is shown changes; files and "
+            + "copied paths keep the full path.", SettingKind.Choice, 0, 0,
+            s => s.UserFolder.Show, (s, v) => { s.UserFolder.Show = (string)v; s.UserFolder.Normalize(); })
+        {
+            Choices = () => UserFolderSettings.Choices,
+        },
+        new("Appearance & layout", "Own text for the user folder", "What stands for your user folder when \"User folder in paths\" is Own text, for example Home.", SettingKind.Text, 0, 0,
+            s => s.UserFolder.Text, (s, v) => { if (UserFolderSettings.Problem((string)v) is null) s.UserFolder.Text = ((string)v).Trim(); })
+        {
+            Refuse = (_, text) => UserFolderSettings.Problem(text),
+        },
         new("Appearance & layout", "Header of song windows",
             "The header of a song in a window of its own (Float in the menu of its tab): one low row, that row with the menus, or the whole bar of the main window.",
             SettingKind.Choice, 0, 0, s => s.Appearance.FloatingHeader, (s, v) => s.Appearance.FloatingHeader = (string)v)

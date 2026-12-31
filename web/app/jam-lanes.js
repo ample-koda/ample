@@ -3,6 +3,7 @@
 import { el, showMenu } from './ui.js';
 import { api } from './api.js';
 import { S, edit, flat } from './store.js';
+import { writeClips } from './arrangement.js';
 import { secondsOfQuarters, songPlaces } from './song-time.js';
 import { peaksOf } from './player.js';
 import { sizePianoRollCanvas } from './pianoroll-draw.js';
@@ -63,7 +64,7 @@ export function createJamLanes(ctx) {
     if (!partDrag) return;
     const done = partDrag; partDrag = null;
     if (done.parts.some((p, i) => p.at !== done.origin[i].at || p.length !== done.origin[i].length)) {
-      await edit([{ type: 'setParts', block: node.id, parts: done.parts.map((p) => ({ at: p.at, length: p.length, name: p.name || '' })) }]);
+      await writeClips(liveNode(), done.parts.map((p, clip) => ({ at: p.at, length: p.length, clip })), false);
       ctx.announce(`Part now at bar ${done.parts[done.index].at} for ${done.parts[done.index].length} bars`);
     }
     ctx.requestDraw();

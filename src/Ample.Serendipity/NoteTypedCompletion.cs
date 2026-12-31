@@ -46,6 +46,7 @@ public static class NoteTypedCompletion
         for (int i = 0; i < before.Length; i++)
         {
             char c = before[i];
+            // quotes-ok: the note language has no escape: a text ends at the next quote
             if (c == '"') { inString = !inString; continue; }
             if (inString) continue;
             if (c == '#' && !(i > 0 && char.IsAsciiLetterOrDigit(before[i - 1])))

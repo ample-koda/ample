@@ -21,12 +21,13 @@ internal static class Program
     private static volatile bool mainHeld;   // the main thread did not come to a job in time and had no turn since: a menu of the plugin is open
     private static byte[]? initialState;
     private static volatile bool stateCameLate;   // a state that waited for the main thread is in now: what was set meanwhile is newer and goes over it again
-    private static readonly Dictionary<string, double> applied = new(StringComparer.Ordinal);   // what the host set since setup (also inside blocks): a reset puts it back
+    private static readonly KeptValues applied = new();   // what the host set since setup (also inside blocks): a reset puts it back
     private static bool dirty;
+    private static volatile bool unread;   // the plugin can have another state than the last one that went over the wire: its window was open, or it said so
     private static readonly TimeSpan PumpFor = TimeSpan.FromMilliseconds(10);
 
     /// <summary>Called by a backend when the plugin says its state changed.</summary>
-    internal static void StateDirty() => dirty = true;
+    internal static void StateDirty() => dirty = unread = true;
 
     // the word of a block that keeps the VST3 host of ample 3 and older (Vst3Host.Legacy: the glue knows nothing of the language)
     private const string OldVst3 = "ample-legacy-v0.3.1";
@@ -165,7 +166,7 @@ internal static class Program
                             {
                                 if (v is not JsonValue n || !n.TryGetValue(out double d)) continue;
                                 backend!.SetParam(key, d);
-                                applied[key] = d;
+                                applied.Set(key, d);
                             }
                         }
 
@@ -185,7 +186,7 @@ internal static class Program
                         break;
                     case "param":
                         backend?.SetParam(Text(message, "id"), Num(message, "value", 0));
-                        applied[Text(message, "id")] = Num(message, "value", 0);
+                        applied.Set(Text(message, "id"), Num(message, "value", 0));
                         break;
                     case "settle":
                         wire.Send(new JsonObject { ["type"] = "settled", ["latency"] = Settled(message, maxFrames) });
@@ -196,10 +197,14 @@ internal static class Program
                         // belongs to the instance); the host then hears what still rings until it dies away
                         if (backend is not null && !Cleared(sampleRate, maxFrames) && !windowOpen)
                         {
+                            // a preset that nobody asked for yet. Only live: a build has the state of the song and nothing else, whatever the plugin says of itself
+                            if (unread && playsLive) TryOnMain(() => Keep(backend.GetState(), backend.Values()), later: false);
                             backend.StopRendering();
                             OnMain(backend.Dispose);
                             Make(open, sampleRate, maxFrames, tempo);
-                            foreach ((string id, double value) in applied) backend.SetParam(id, value);
+                            unread = false;   // the plugin it was about is gone, also when it could not be asked
+                            foreach ((string id, double value) in applied.Now) backend.SetParam(id, value);
+                            applied.Again();
                         }
 
                         held.Clear();
@@ -212,12 +217,16 @@ internal static class Program
                             byte[] given = Convert.FromBase64String(setText);
                             initialState = given;
                             soundsOn = false;   // another sound, which may well end
-                            applied.Clear();   // older than the state: what the song says over it comes after it
+                            TakeEdits(null);   // a turn in the window that no block took yet is older too
+                            applied.StateGiven(applied.Mark());   // what the song says over it comes after it
+                            backend.DropWaiting();
                             // a menu of the plugin holds its main thread: the state then waits there, and the blocks go on
                             if (TryOnMain(
                                 () =>
                                 {
                                     backend?.SetState(given);
+                                    applied.Again();   // what blocks took while the state waited is gone now
+                                    applied.Said(Says(backend?.Values() ?? []));
                                     stateCameLate = true;
                                 },
                                 later: true)) stateCameLate = false;
@@ -227,15 +236,29 @@ internal static class Program
                     case "state.get":
                         byte[]? bytes = null;
                         IReadOnlyList<(string Key, double Value)> now = [];
-                        if (TryOnMain(() => (bytes, now) = (backend?.GetState(), backend?.Values() ?? []), later: false))
+                        unread = windowOpen;   // before the question: a change while it is answered counts again
+                        if (TryOnMain(
+                            () =>
+                            {
+                                (bytes, now) = (backend?.GetState(), backend?.Values() ?? []);
+                                if (playsLive) Keep(bytes, now);   // a build that asks is made again with the state of the song, as one that does not
+                            },
+                            later: false))
                         {
                             // with what every knob says at this moment: the lines the song has of them follow the state
                             JsonObject said = [];
                             foreach ((string key, double value) in now) if (double.IsFinite(value)) said[key] = value;
-                            wire.Send(new JsonObject { ["type"] = "state", ["data"] = bytes is not null ? Convert.ToBase64String(bytes) : null, ["values"] = said });
+                            wire.Send(new JsonObject
+                            {
+                                ["type"] = "state",
+                                ["data"] = bytes is not null ? Convert.ToBase64String(bytes) : null,
+                                ["values"] = said,
+                                ["untaken"] = new JsonArray([.. applied.Untaken.Select(key => (JsonNode)key)]),   // here the host has a newer value than the plugin says
+                            });
                         }
                         else
                         {
+                            unread = true;
                             wire.Send(new JsonObject { ["type"] = "state", ["data"] = null, ["busy"] = true });   // the host asks again
                         }
 
@@ -337,6 +360,38 @@ internal static class Program
         wire!.Send(new JsonObject { ["type"] = "latency", ["latency"] = latency });
     }
 
+    // On the main thread: what the plugin is now, for instance after a preset that was chosen in its window. Made again it has to be that. A turn that still waits is older when the
+    // plugin says another value by now
+    private static void Keep(byte[]? state, IReadOnlyList<(string Key, double Value)> now)
+    {
+        if (state is not { Length: > 0 } || backend is not { } running) return;
+        Func<string, double?> says = Says(now);
+        initialState = state;
+        applied.Said(says);
+        if (running.HasOwnEdits) return;
+        for (int i = pendingEdits.Count; i > 0 && pendingEdits.TryDequeue(out (string Id, double Value) edit); i--)
+        {
+            if (says(edit.Id) is not { } value || KeptValues.Same(value, edit.Value)) pendingEdits.Enqueue(edit);
+        }
+    }
+
+    // the turns in the window since the last block: a plugin that has them itself is only written down, another one gets them with the block, if there is one
+    private static void TakeEdits(List<Ev>? events)
+    {
+        while (pendingEdits.TryDequeue(out (string Id, double Value) edit))
+        {
+            if (backend!.HasOwnEdits) applied.Set(edit.Id, edit.Value, taken: true);
+            else events?.Add(new Ev(0, "param", 0, 100, edit.Id, edit.Value));
+        }
+    }
+
+    private static Func<string, double?> Says(IReadOnlyList<(string Key, double Value)> now)
+    {
+        Dictionary<string, double> said = new(StringComparer.Ordinal);
+        foreach ((string key, double value) in now) said[key] = value;
+        return key => said.TryGetValue(key, out double value) ? value : null;
+    }
+
     // other values for an effect that waits or plays on.
     // One that made no block yet gets them as at its start: they go in with its first block, and nothing is played before it. A block of silence would move its swing, its clock and
     // its glides on, a block further for every edit, and its first sound would not be that of the build.
@@ -356,13 +411,15 @@ internal static class Program
         {
             if (node is not JsonValue v || !v.TryGetValue(out double value)) continue;
             backend!.SetParam(key, value);
-            applied[key] = value;
+            applied.Set(key, value);
         }
 
         if (atItsStart) return toldLatency;   // the latency of a start is asked before its first block too
         played = true;
         if (told is { } last) backend!.SetTransport(last with { Playing = false });
+        long begun = applied.Mark();
         backend!.Process(maxFrames, [], backend.Info.Kind == "effect" ? new float[maxFrames * 2] : null, null, new float[maxFrames * 2]);
+        applied.BlockRan(begun);
         if (told is { } place) backend.SetTransport(place);
         int latency = -1;
         // a plugin can tell its main thread with a message that it has another latency: that thread takes its messages between two jobs, so it is asked in the second one
@@ -386,6 +443,7 @@ internal static class Program
     private const float Silent = 3e-4f;
     private const double SilentSeconds = 1;
     private static readonly TimeSpan SilentWithin = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan SureWithin = TimeSpan.FromMilliseconds(500);   // for one that is silent by then and not yet for so long
 
     // clears the plugin where it stands: lets go of what is held (the reset of a format says nothing of notes, and Surge XT plays them on), resets it, and lets what still
     // rings run out unheard. False: it still sounds, or its format has no reset
@@ -399,45 +457,31 @@ internal static class Program
         List<Ev> letGo = [.. pedals.Select(p => new Ev(0, "cc", p.Number, 0, string.Empty, 0) { Channel = p.Channel }),
             .. held.Select(h => new Ev(0, "off", h.Note, 0, string.Empty, 0) { Channel = h.Channel })];
         if (letGo.Count > 0) backend.Process(maxFrames, letGo, nothing, null, output);
-        bool silent = false, leftOut = false;
-        if (!soundsOn || !backend.ResetsHarder)
-        {
-            bool? cleared = ResetInPlace(backend.Reset);
-            if (cleared == false) return false;
-            leftOut = cleared is null;
-            silent = RunsOut(sampleRate, maxFrames, nothing, output);
-        }
-
-        if (!silent && !leftOut && backend.ResetsHarder)
-        {
-            bool? cleared = ResetInPlace(backend.ResetHarder);
-            if (cleared == false) return false;
-            leftOut = cleared is null;
-            silent = RunsOut(sampleRate, maxFrames, nothing, output);
-        }
-
+        bool? cleared = ResetInPlace(backend.Reset);
+        if (cleared == false) return false;
+        bool leftOut = cleared is null;
+        bool silent = RunsOut(sampleRate, maxFrames, nothing, output, out bool sounding);
         if (told is { } place) backend.SetTransport(place);
         // left out: the main thread was busy, which says nothing of how the plugin has to be cleared at the next place. With a window that is a menu, which can stay open, so
         // it rings on; without one the work ends by itself, and the plugin is made again
         if (leftOut && !silent) return windowOpen;
-        soundsOn = !silent;
+        soundsOn = sounding;
         return silent;
     }
 
-    // lets what still rings run out unheard
-    private static bool RunsOut(int sampleRate, int maxFrames, float[]? nothing, float[] output)
+    // lets what still rings run out unheard. False: it was not silent for long enough, and a plugin that is slow can be silent and not have shown it; "sounding" is one that surely was not
+    private static bool RunsOut(int sampleRate, int maxFrames, float[]? nothing, float[] output, out bool sounding)
     {
         long since = System.Diagnostics.Stopwatch.GetTimestamp(), quiet = 0;
-        bool silent;
         do
         {
             backend!.Process(maxFrames, [], nothing, null, output);
-            silent = IsSilent(output) && backend.Aux.All(IsSilent);
-            quiet = silent ? quiet + maxFrames : 0;
+            quiet = IsSilent(output) && backend.Aux.All(IsSilent) ? quiet + maxFrames : 0;
         }
-        while (quiet < SilentSeconds * sampleRate && System.Diagnostics.Stopwatch.GetElapsedTime(since) < SilentWithin);
+        while (quiet < SilentSeconds * sampleRate && System.Diagnostics.Stopwatch.GetElapsedTime(since) < (quiet > 0 ? SureWithin : SilentWithin));
 
-        return silent;
+        sounding = quiet == 0;
+        return quiet >= SilentSeconds * sampleRate;
     }
 
     // a value that is no number is not silent
@@ -583,6 +627,7 @@ internal static class Program
         lastSize = default;   // a window that opens again tells its size again, also when it is the same
         try
         {
+            unread = true;
             windowOpen = backend.OpenWindow(
                 Text(message, "title"),
                 owner,
@@ -648,18 +693,15 @@ internal static class Program
         }
 
         // what the person moved in the window since the last block goes into this one, as the host's own changes do
-        while (pendingEdits.TryDequeue(out (string Id, double Value) edit))
-        {
-            if (backend.HasOwnEdits) applied[edit.Id] = edit.Value;
-            else events.Add(new Ev(0, "param", 0, 100, edit.Id, edit.Value));
-        }
+        TakeEdits(events);
 
         RestartWhenAsked();
+        long begun = applied.Mark();   // a state that is loaded while this block runs makes them wait again
         if (stateCameLate)
         {
             // only what was in force before this block: what is scheduled in it comes at its own frame
             stateCameLate = false;
-            foreach ((string id, double value) in applied) backend.SetParam(id, value);
+            foreach ((string id, double value) in applied.Now) backend.SetParam(id, value);
         }
 
         events = [.. events.OrderBy(e => e.At)];   // stable: at one frame a note off the host sent first stays before a note on
@@ -667,7 +709,8 @@ internal static class Program
         float[] output = new float[frames * 2];
         played = true;
         backend.Process(frames, events, input, key, output);
-        foreach (Ev e in events) if (e.Type == "param") applied[e.Param] = e.Value;   // in force from here on
+        applied.BlockRan(begun);
+        foreach (Ev e in events) if (e.Type == "param") applied.Set(e.Param, e.Value, taken: true);   // in force from here on
         wire!.SendAudio(output, frames);
         // exactly the number of extra frames the host asked for (zeros for a bus the plugin does not have)
         int aux = (int)Math.Clamp(Num(message, "aux", 0), 0, 8);

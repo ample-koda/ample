@@ -20,7 +20,7 @@ public static partial class DrumKitCatalog
     [
         (Circuit, "Tight kick, dark hats, open toms, stick ride"),
         ("808", "Long kick, snappy snare, clap, noise hats"),
-        ("909", "Punchy kick, bright snare and hats"),
+        ("909", "Punchy kick, bright snare and hats, in balance from ample 4 (909 modern: the levels before it)"),
         ("chip", "Square kick and snare, short noise hats"),
         (Legacy, "Sound of AMPLE 0.1.32 and before, for old songs only"),
         (Rusty, "Big Rusty samples (CC0): kick, snare, hat, open hat, tom; needs the free pack"),

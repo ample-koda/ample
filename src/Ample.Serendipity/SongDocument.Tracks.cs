@@ -553,7 +553,7 @@ public sealed partial class SongDocument
             return;
         }
 
-        (string? preview, string? error) = TrackPreview.Without(text, new SongEditContext(session.Spec, session.Parse), clips, muted, SequenceOf);
+        (string? preview, string? error) = TrackPreview.Without(text, new SongEditContext(session.Spec, session.Parse, session.NoteOptions), clips, muted, SequenceOf);
         if (preview is null)
         {
             Say(error!);

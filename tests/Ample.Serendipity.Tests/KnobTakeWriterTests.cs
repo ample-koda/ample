@@ -12,7 +12,7 @@ public sealed class KnobTakeWriterTests
     {
         const string Song = "composition \"t\" { ample 3 tempo 120 master-seed 1 }\n\nsynth lead {\n  cutoff 800 Hz\n}\n";
         KnobLane lane = new("lead", "cutoff", [new KnobPoint(0, 1000, 0), new KnobPoint(4, 3000, 0), new KnobPoint(3.9999, 3000, 0), new KnobPoint(8, 3000, 0)]);
-        string made = KnobTakeWriter.Into(Song, new SongEditContext(TwinSong.Spec, t => Parser.Parse(t, TwinSong.Spec)), [lane]).Text;
+        string made = KnobTakeWriter.Into(Song, new SongEditContext(TwinSong.Spec, t => Parser.Parse(t, TwinSong.Spec), () => new ParseOptions()), [lane]).Text;
         Assert.Contains("cutoff auto(1:1000, 1.99:1000, 2:3000, 3:3000)", made, StringComparison.Ordinal);
     }
 }

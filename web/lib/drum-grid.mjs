@@ -167,7 +167,8 @@ export const TYPE_SINCE = { __proto__: null, tracker: 4, opl: 4 };
 
 /** The version a synth or sampler with one of the voice options is read as at least (VoiceOptions.Since). */
 export const VOICE_OPTIONS_SINCE = 4;
-const VOICE_OPTIONS = new Set(['new-note', 'duplicate', 'duplicate-action', 'fade-out', 'tuning', 'tuning-root']);
+/** Their names in the voice section (VoiceOptions.Names; a test compares the two). */
+export const VOICE_OPTIONS = new Set(['new-note', 'duplicate', 'duplicate-action', 'fade-out', 'tuning', 'tuning-root']);
 
 /**
  * Whether a synth or sampler writes one of the options that came with ample 4 (twin of VoiceOptions.Has): a sustain-loop section, or an option of its voice section.
@@ -182,10 +183,26 @@ export const voiceVersion = (type, sections, songVersion) => blockVersion({ tpl:
 /**
  * The parameters of a drums block as the build reads them (AmpleVersions.ForBuild): before ample 2 the grids of pattern and patterns are carried to ample 2,
  * and a block that names no kit and no set gets the kit it played in ample 1 (the sound of 0.1.32); a kit leaves out the names a voice gives itself
- * in choke (crash:crash), which ample 1 skipped there (the old sound cut them).
+ * in choke (crash:crash), which ample 1 skipped there (the old sound cut them). Before ample 4 a kit without a name gets the name that version played.
  */
 export function playParams(params, version) {
-  if (version >= STRENGTH_SINCE || !params) return params;
+  if (!params) return params;
+  return keepKitNames(version >= STRENGTH_SINCE ? params : gridParams(params), version);
+}
+
+// the names of the kits that the song's own version played, written out: classic in ample 1 (AmpleVersions.KeepClassicKitNames), 909 modern in ample 2 and 3 (KitDefaults.Keep)
+function keepKitNames(params, version) {
+  if (version >= CURRENT_AMPLE) return params;
+  const names = { kit: explicitKit, fallback: explicitKit, map: explicitMap }, changed = {};
+  for (const [name, write] of Object.entries(names)) {
+    if (typeof params[name] !== 'string') continue;
+    const value = write(params[name], version);
+    if (value !== params[name]) changed[name] = value;
+  }
+  return Object.keys(changed).length > 0 ? { ...params, ...changed } : params;
+}
+
+function gridParams(params) {
   const out = { ...params };
   for (const name of ['pattern', 'patterns']) if (typeof out[name] === 'string') out[name] = upgradeGrids(out[name]);
   for (const [name, value] of Object.entries(out)) if (typeof value === 'string' && /^\s*=/.test(value)) out[name] = upgradeVoiceLine(value);
@@ -193,9 +210,6 @@ export function playParams(params, version) {
   const kit = String(out.kit ?? '').trim().replace(/^"|"$/g, '').trim();
   const oldSound = out.set === undefined && (kit === '' || LEGACY_KITS.includes(kit));
   if (!oldSound && typeof out.choke === 'string') out.choke = chokeWithoutSelf(out.choke);
-  // the name of the kit that ample 1 played (classic), written out (AmpleVersions.KeepClassicKitNames)
-  for (const name of ['kit', 'fallback']) if (typeof out[name] === 'string') out[name] = explicitKit(out[name], version);
-  if (typeof out.map === 'string') out.map = explicitMap(out.map, version);
   return out;
 }
 

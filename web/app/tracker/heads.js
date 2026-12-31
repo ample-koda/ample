@@ -9,6 +9,7 @@ export function pieces(text, sign) {
   const parts = [];
   let quoted = false, from = 0;
   for (let i = 0; i <= text.length; i++) {
+    // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
     if (text[i] === '"') quoted = !quoted;
     if (i < text.length && (quoted || text[i] !== sign)) continue;
     const part = text.slice(from, i).trim();

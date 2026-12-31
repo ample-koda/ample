@@ -24,13 +24,21 @@ public sealed partial class FuseChainHost
         foreach ((string instrument, (string Block, string Output) notes) in readers)
         {
             if (parsed.Blocks.FirstOrDefault(b => b.Name == instrument) is not { } node) return (false, instrument + " is gone");
-            (byte[]? data, _, string why) = await Task.Run(() => current.BuildBlockDataAsync(path, text, notes.Block, notes.Output));
+            (byte[]? data, _, string why) = await DataAsync(current, path, text, notes.Block, notes.Output);
             if (data is null) return (false, why);
             // a SoundFont keeps the level it has: learning it again takes seconds on a long song and makes the whole instrument jump in volume
-            bool done = await Task.Run(() => voice.Renote(instrument, place => FuseInstruments.Create(
-                current.Spec, current.ProjectRoot, parsed, node, data, rate,
-                place.Instrument is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures, place.Key, place.Cuts,
-                steered: place.Steered), data));
+            bool done = await Task.Run(() => voice.Renote(
+                instrument,
+                place =>
+                {
+                    IStreamingInstrument? twin = FuseInstruments.Create(
+                        current.Spec, current.ProjectRoot, parsed, node, data, rate,
+                        place.Instrument is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : current.Measures, place.Key,
+                        place.Cuts, place.Output, steered: place.Steered);
+                    TwinGate?.Invoke(true);
+                    return twin;
+                },
+                data));
             if (!done) return (false, instrument + " cannot take new notes while it plays");
             RenderTrace.Line("notes taken by " + instrument + ": " + data.Length + " bytes");
         }
@@ -59,6 +67,7 @@ public sealed partial class FuseChainHost
         }
 
         Dictionary<string, byte[]> cuts = new(StringComparer.Ordinal);
+        IReadOnlyList<BlockNode>? read = null;
         foreach (FromLine feed in feeds)
         {
             if (feed.Output != "notes")
@@ -72,9 +81,9 @@ public sealed partial class FuseChainHost
                 continue;
             }
 
-            (byte[]? data, _, string why) = await Task.Run(() => current.BuildBlockDataAsync(path, text, feed.Block, feed.Output));
+            (byte[]? data, _, string why) = await DataAsync(current, path, text, feed.Block, feed.Output);
             if (data is null) return (null, $"the notes of {feed.Block} that cut it could not be made ({why.TrimEnd('.')})");
-            cuts[feed.Input] = data;
+            cuts[feed.Input] = Ample.Audio.Engine.PlayedNotes.Cutting(feed.Input, data, read ??= AmpleVersions.ForBuild(parsed).Blocks);
         }
 
         return (cuts, string.Empty);
@@ -109,7 +118,7 @@ public sealed partial class FuseChainHost
     {
         if (LiveTwins.NotesOf(ring, out bool many) is not { } from) return StreamingEffects.NoHeldNotes;
         if (many) return null;
-        (byte[]? data, _, _) = await Task.Run(() => current.BuildBlockDataAsync(path, text, from.Block, from.Output)).ConfigureAwait(false);
+        (byte[]? data, _, _) = await DataAsync(current, path, text, from.Block, from.Output).ConfigureAwait(false);
         return data is null ? null : LiveTwins.HeldNotes(current.Spec, current.ProjectRoot, parsed, ring, data);
     }
 
@@ -204,13 +213,22 @@ public sealed partial class FuseChainHost
         IFuseProject current, SongDocument song, string now, AmpleDocument parsed, FusePlan was, FuseChainVoice v, IReadOnlyCollection<string> clips)
     {
         long mine = version;
+        BuildsOfThisTree(current);   // before the wait: a Stop during it ends these too
         await renoting.WaitAsync();
         try
         {
             (bool done, string why) = await RenoteAsync(current, song.Path, now, parsed, was, v, clips, v.Input.SampleRate);
             if (mine != version) return;
-            if (done) Log("info", "Fuse: new notes of " + string.Join(", ", clips) + " are playing.", null);
-            else Relisten(why);
+            if (done)
+            {
+                Log("info", "Fuse: new notes of " + string.Join(", ", clips) + " are playing.", null);
+                TurnAfterNotes(current, v, was, parsed, clips);
+                SayMeasuredAfter(clips, was, was, parsed);
+            }
+            else
+            {
+                Relisten(why);
+            }
         }
         catch (Exception e)
         {

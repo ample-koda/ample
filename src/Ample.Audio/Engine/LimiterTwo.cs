@@ -72,7 +72,7 @@ internal static class LimiterTwo
         Filter(source, s.KeyLowCutHz, s.KeyHighCutHz, rate);
         if (s.Listen) return source;
         double[][] level = new double[n][];
-        for (int c = 0; c < n; c++) level[c] = s.TruePeak ? TruePeak.Levels(source[c], s.Oversample) : [.. source[c].Select(Math.Abs)];
+        for (int c = 0; c < n; c++) level[c] = s.TruePeak ? TruePeak.Levels(source[c], s.Oversample, s.PeakTaps) : [.. source[c].Select(Math.Abs)];
         double[][] state = Released(s, level, n, total, ceiling, releaseMs, rate);
         double[][] output = new double[n][];
         double[] applied = new double[length];
@@ -102,8 +102,8 @@ internal static class LimiterTwo
         return output;
     }
 
-    // how many frames past the end the detector runs: the look-ahead window and the 8 samples the true peak reads ahead
-    internal static int Extra(LimiterPatch s, int window) => s.Listen ? 0 : window + (s.TruePeak ? TruePeak.Ahead : 0);
+    // how many frames past the end the detector runs: the look-ahead window and the samples the true peak reads ahead
+    internal static int Extra(LimiterPatch s, int window) => s.Listen ? 0 : window + (s.TruePeak ? TruePeak.Ahead(s.PeakTaps) : 0);
 
     internal static double[][] Detector(double[][] from, int n, int length)
     {
@@ -224,14 +224,14 @@ internal static class LimiterTwo
     }
 
     /// <summary>
-    /// The limiter 2.0 as a live twin (Fuse): gain in, clip, detector, the true peak (8 samples late), release, the lowest gain over the look-ahead and the mean of the
-    /// ramp, one frame at a time with the same sums as the build; the sound is held back by the look-ahead plus the true peak's 8 samples (the twin's latency).
+    /// The limiter 2.0 as a live twin (Fuse): gain in, clip, detector, the true peak (half its kernel late), release, the lowest gain over the look-ahead and the mean of the
+    /// ramp, one frame at a time with the same sums as the build; the sound is held back by the look-ahead plus that half (the twin's latency).
     /// </summary>
     internal sealed class Live : ILiveDynamics
     {
         private readonly LimiterPatch s;
         private readonly Lanes lanes;
-        private readonly int n, window, ramp, late, factor, size;
+        private readonly int n, window, ramp, late, factor, size, reach;
         private readonly double ceiling;
         private readonly bool filtered, sine;
         private readonly CompressorTwo.KeyFilter[] filters;
@@ -260,8 +260,9 @@ internal static class LimiterTwo
             ramp = Math.Clamp((int)Math.Round(s.AttackMs * rate / 1000.0), 1, Math.Max(1, window));
             late = Extra(s, window);
             factor = s.Oversample;
-            kernels = s.TruePeak ? TruePeak.Kernels(factor) : null;
-            size = late + Math.Max(ramp, 16) + 4;
+            kernels = s.TruePeak ? TruePeak.Kernels(factor, s.PeakTaps) : null;
+            reach = TruePeak.Ahead(s.PeakTaps);
+            size = late + Math.Max(ramp, s.PeakTaps) + 4;
             sine = s.ClipShape == "sine";
             (double lowCut, double highCut) = Cuts(s.KeyLowCutHz, s.KeyHighCutHz, rate);
             filtered = lowCut > 0 || highCut > 0;
@@ -322,8 +323,8 @@ internal static class LimiterTwo
             long j = t;
             if (kernels is not null)
             {
-                // the interval after sample t - 8 is complete now: its points raise the level of both its ends
-                j = t - TruePeak.Ahead;
+                // the interval after sample t - reach is complete now: its points raise the level of both its ends
+                j = t - reach;
                 if (j < 0)
                 {
                     Array.Clear(output, 0, n);
@@ -338,7 +339,7 @@ internal static class LimiterTwo
                         double sum = 0;
                         for (int m = 0; m < h.Length; m++)
                         {
-                            long tap = j - 7 + m;
+                            long tap = j - (reach - 1) + m;
                             if (tap >= 0) sum += source[c][tap % size] * h[m];
                         }
 

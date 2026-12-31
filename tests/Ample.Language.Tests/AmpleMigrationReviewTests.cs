@@ -158,6 +158,16 @@ public sealed class AmpleMigrationReviewTests
     [InlineData("midi-clip c at 1 for 1 {\n  notes 1:0:1:60:100\n}\nmidi-humanize default {\n  from c.notes -> notes\n}\n")]
     public void A_block_named_default_that_draws_from_its_name_is_not_renamed_without_a_word(string body) => Refused(Head1 + body, "named default");
 
+    // the door of the migration: its rename of a block called default follows a value that reads it
+    [Fact]
+    public void A_block_named_default_is_renamed_in_a_value_that_reads_it()
+    {
+        const string body = "midi-clip default at 1 for 1 {\n  notes 1:0:1:60:100\n}\nmidi-clip echo at 1 for 1 {\n  notes default.notes |> transpose(+7)\n}\n";
+        SongMigrationPlan plan = AmpleMigration.Plan(Head1 + body, Corpus.Spec);
+        Assert.Contains(" default-1 ", plan.Text, StringComparison.Ordinal);
+        Assert.Contains("notes default-1.notes |> transpose(+7)", plan.Text, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("midi-clip default at 1 for 1 {\n  notes 1:0:1:60:100\n}\nsynth s at 1 for 1 {\n  from default.notes -> notes\n}\n")]
     [InlineData("drums default at 1 for 1 {\n  kit 808\n  seed 5\n}\n")]

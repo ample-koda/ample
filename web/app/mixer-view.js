@@ -8,6 +8,7 @@ import { liveMenu } from './menu-options.js';
 import { keepFocus } from './keep-focus.js';
 import { openBlock, openBlockEditor, showBlockSource } from './open-block.js';
 import { wireControlMenu } from './control-menu.js';
+import { keptValue } from './automation-actions.js';
 import { openEffectPicker } from './effect-picker.js';
 import { curveHeld, curveValue, heldValue, knobHeld, knobMoved } from './knob-tape.js';
 import { behaviour } from './workflow.js';
@@ -297,13 +298,16 @@ function laneStrip(node, i, ctx) {
     writeChannel(node, 'gain', i, gains, `${now} dB`); };
   faderMenu(range, { label: `Volume of ${name || `input ${i + 1}`}`, block: node.id, target: levelTarget, learnTarget: { block: node.id, name: `gain ${i + 1}` },
     text: () => `${levelNow(range)} dB`, neutral: 0 });
-  range.ondblclick = () => { if (levelSteered) return; showLevel(range, 0); range.dispatchEvent(new Event('change')); readout.textContent = '0 dB'; readout.classList.remove('above'); };
+  range.ondblclick = () => { if (levelSteered) return;
+    const kept = keptValue(levelTarget, `Volume of ${name || `input ${i + 1}`}`); if (kept) { toast(kept); return; }
+    showLevel(range, 0); range.dispatchEvent(new Event('change')); readout.textContent = '0 dB'; readout.classList.remove('above'); };
   const panKnob = knob({ label: `${node.id} input ${i + 1} pan`, value: panNumber(place), min: -32, max: 32, step: 1, size: 34, defaultValue: 0,
     disabled: panSteered, format: (v) => (panSteered ? 'control' : panLabel(v)), block: node.id, learn: panTarget, menuLabel: `Pan of ${name || `input ${i + 1}`}`,
     onCommit: (v) => { pans[i] = panText(v); writeChannel(node, 'pan', i, pans, pans[i]); } });
   panKnob.classList.add('mixpan'); panKnob.title = panSteered ? 'A control moves this pan' : 'Pan: drag, arrow keys or wheel; double-click: centre';
   // capture: before the knob opens its typing field
-  panKnob.addEventListener('dblclick', (e) => { e.stopPropagation(); if (panMoves || panSteered) return; pans[i] = 'c'; writeChannel(node, 'pan', i, pans, 'c'); }, true);
+  panKnob.addEventListener('dblclick', (e) => { e.stopPropagation(); const kept = keptValue(panTarget, `Pan of ${name || `input ${i + 1}`}`);
+    if (kept) toast(kept); if (kept || panMoves || panSteered) return; pans[i] = 'c'; writeChannel(node, 'pan', i, pans, 'c'); }, true);
   // mute and solo are the `mutes` and `solos` of the block (one on/off per input): the same words the server and the live mix read; a solo silences every input without one, a mute wins
   const muted = ctx.mutes[i] === 'on', soloed = ctx.solos[i] === 'on', heard = !muted && (!ctx.anySolo || soloed);
   const mute = el('button', { type: 'button', className: `mixmute${muted ? ' on' : ''}`, textContent: 'M', title: muted ? 'Unmute this input' : 'Mute this input (its gain stays as it is)', 'aria-pressed': String(muted), 'aria-label': `${node.id} input ${i + 1} mute` });
@@ -477,7 +481,9 @@ function stripFor(node, graph) {
       edit([{ type: 'setParameter', block: node.id, name: pname, value: isMaster ? `"${now} dB"` : String(now) }]); };
     faderMenu(range, { label: isMaster ? `Level of ${node.title || node.id}` : `Volume of ${node.title || node.id}`, block: node.id,
       target: { block: node.id, name: pname }, text: () => `${levelNow(range)} dB`, neutral: isMaster ? -1 : 0, typeMin: lo, typeMax: isMaster ? hi : MAX_DB });
-    range.ondblclick = () => { showLevel(range, isMaster ? -1 : 0); range.dispatchEvent(new Event('change')); readout.textContent = `${range.value} dB`; readout.classList.remove('above'); };
+    range.ondblclick = () => {
+      const kept = keptValue({ block: node.id, name: pname }, `Volume of ${node.title || node.id}`); if (kept) { toast(kept); return; }
+      showLevel(range, isMaster ? -1 : 0); range.dispatchEvent(new Event('change')); readout.textContent = `${range.value} dB`; readout.classList.remove('above'); };
     const meter = makeMeter('mixchm mixstripm');
     const entry = { meter: meter.state, id: node.id, master: node.tpl === 'master' };
     view.stripMeters.push(entry);

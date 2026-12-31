@@ -2,6 +2,7 @@
 // pattern plays, and where the playlist of the block puts its clips (\`clip pulse track=1 at=1 for=32\`) and sections. Pure, tested without a DOM. @ample:sequencer-lanes
 
 import { asLines } from './one-line-block.mjs';
+import { braceBalance } from './sections.mjs';
 
 /** The text of the block that starts at line `start` (0-based): up to its matching closing brace. */
 export function blockLines(text, start) {
@@ -10,7 +11,8 @@ export function blockLines(text, start) {
   const out = [];
   for (let i = start; i < lines.length; i++) {
     out.push(lines[i]);
-    for (const ch of lines[i]) { if (ch === '{') { depth++; seen = true; } else if (ch === '}') depth--; }
+    depth += braceBalance(lines[i]);   // a brace in a text or a comment is none
+    seen ||= depth > 0;
     if (seen && depth <= 0) break;
   }
   return out;

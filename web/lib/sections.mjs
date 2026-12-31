@@ -3,6 +3,7 @@
 // Shared corpus: spec-tests/sections/cases.json. @ample:sections
 
 import { asLines, onLines } from './one-line-block.mjs';
+import { escapes, oldQuotes } from './quotes.mjs';
 
 export const MAX_DEPTH = 8;
 const HEADER = /^([A-Za-z][\w-]*)(?:[ \t]+([A-Za-z0-9][\w.-]*))?[ \t]*\{/;
@@ -20,7 +21,7 @@ export const sectionStart = (trimmed) => HEADER.exec(String(trimmed ?? ''))?.[1]
 
 /** Reads the section that starts at a line and column: { section, endLine, problems: [{ line, column, id, message }] }. */
 export function readSection(lines, line, column, parent = '') {
-  const at = { line, column }, problems = [];
+  const at = { line, column }, problems = [], rule = !oldQuotes(lines);   // a song of ample 1 to 3 keeps the reading it had
   const text = () => (at.line < lines.length ? lines[at.line] : '');
   const end = () => at.line >= lines.length;
   const peek = () => (end() || at.column >= text().length ? '\n' : text()[at.column]);
@@ -39,6 +40,7 @@ export function readSection(lines, line, column, parent = '') {
       const t = text();
       let quoted = false;
       for (let i = at.column; i < t.length; i++) {
+        if (rule && escapes(t, i, quoted)) { i++; continue; }
         const c = t[i];
         if (c === '"') quoted = !quoted;
         else if (quoted) continue;
@@ -64,6 +66,7 @@ export function readSection(lines, line, column, parent = '') {
     const valueStart = i;
     let valueEnd = i, quoted = false;
     while (i < t.length) {
+      if (rule && escapes(t, i, quoted)) { i += 2; valueEnd = i; continue; }
       const c = t[i];
       if (c === '"') quoted = !quoted;
       else if (!quoted && (c === '{' || c === '}' || (isSpace(c) && i + 1 < t.length && isSpace(t[i + 1])) || (c === '#' && isSpace(t[i - 1])) || endsItem(t, i))) break;
@@ -127,17 +130,29 @@ export const allSections = (s) => [s, ...s.sections.flatMap(allSections)];
 export const findSection = (sections, path) => sections.flatMap(allSections).find((s) => s.path === path) ?? null;
 const indentOf = (lines, s) => ' '.repeat(lines[s.line].length - lines[s.line].trimStart().length);
 
+// whether a block is open above this line, so that the line is one of its lines and not a block of its own
+function insideBlock(lines, at) {
+  let depth = 0;
+  for (let i = 0; i < at; i++) depth = Math.max(0, depth + braceBalance(lines[i]));
+  return depth > 0;
+}
+
 /**
  * The one edit function of a section option (twin of Sections.SetOption): the lines after setting, adding or (with an empty value) removing one option.
  * A one-line section stays on one line unless the line gets longer than maxLine; then that section is written over several lines.
+ * header: the line of the header of the block the section is in. A caller that read the sections of a block knows it and says it: then "the block stands on one line"
+ * is a fact (the section is on the header line), as it is in C#, where the parser says it. Without it the lines above are read, which a text with a lone brace misleads.
  */
-export function setOption(lines, section, name, value, maxLine = 140) {
+export function setOption(lines, section, name, value, maxLine = 140, header = undefined) {
   value = String(value ?? '').trim();
   // a section of a block on one line: the block goes over several lines, in the same edit. A line of a block (  voice kick { mode 1 { ratio 2 } }) is a section itself.
-  const head = lines[section.line], ofBlock = section.column > 0 && (!/^\s/.test(head) || sectionStart(head.trimStart()) === null);
+  // Whether the line is a block is read from the lines above it (is a block still open there?), never from its indent: an indented block on one line is a block too
+  const head = lines[section.line];
+  const ofBlock = header !== undefined ? section.line === header : section.column > head.length - head.trimStart().length && !insideBlock(lines, section.line);
   if (ofBlock && asLines(lines, section.line).spread) {
     const at = asLines(lines, section.line), place = at.there(section.line, section.column);
-    return onLines(lines, section.line, (l) => ({ lines: setOption(l, readSection(l, place.line, place.column).section, name, value, maxLine) })).lines;
+    // over several lines the header is still on this line, and the section is below it
+    return onLines(lines, section.line, (l) => ({ lines: setOption(l, readSection(l, place.line, place.column).section, name, value, maxLine, section.line) })).lines;
   }
   const out = [...lines], existing = section.params.find((p) => p.name === name), oneLine = section.line === section.closeLine;
   if (existing && value.length) {
@@ -188,7 +203,7 @@ export function braceBalance(line) {
   let n = 0, quoted = false;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if (quoted && c === '\\') i++;
+    if (escapes(line, i, quoted)) i++;
     else if (c === '"') quoted = !quoted;
     else if (!quoted && c === '#' && (i === 0 || isSpace(line[i - 1]))) break;
     else if (!quoted && c === '{') n++;

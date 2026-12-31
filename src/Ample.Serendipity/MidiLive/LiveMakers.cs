@@ -78,7 +78,9 @@ public static class LiveMakers
         FusePlan.TimingOf(from.Doc, from.Rate) with { FloatTakes = false, FloatAll = false, Song = null };
 
     private static LiveKit? KitOf(BlockNode block, LiveSource from) => from.Spec.Templates.TryGetValue(block.Type, out TemplateSpec? template)
-        ? LiveKitMaker.Of(block, template, TimingOf(from), BuildEngine.RenderSeed(from.Doc, block), from.ProjectRoot, DrumKitSources.VoiceBlocks(from.Doc.Blocks))
+        ? LiveKitMaker.Of(
+            block, template, TimingOf(from), BuildEngine.RenderSeed(from.Doc, block), from.ProjectRoot, DrumKitSources.VoiceBlocks(from.Doc.Blocks),
+            floatTake: TakePrecision.MakesFloat(block, FusePlan.TimingOf(from.Doc, from.Rate).FloatMode))
         : null;
 
     private static IStreamingInstrument? Twin(BlockNode block, LiveSource from, byte[] notes, long frames, BlockNode? seeded = null)
@@ -154,7 +156,23 @@ public static class LiveMakers
             return Twin(block, from, OneNote(pitch, velocity, frames, bar, timing.BeatsPerBar), frames + (long)(TailSeconds * from.Rate));
         }
 
-        return Make(60, 100, -1) is { } first ? new LiveTakes(Make, from.Rate, first.Channels == 1) : null;
+        return Make(60, 100, -1) is { } first ? new LiveTakes(Make, from.Rate, first.Channels == 1, level: LevelOf(block, from.Spec)) : null;
+    }
+
+    // the gain of a block whose gain is only a level on its sound, as a factor; 0 for another block
+    private static double LevelOf(BlockNode block, SpecData spec)
+    {
+        (int Least, bool Known) range = block.Type switch
+        {
+            "sampler" => (-3600, true),
+            "bass" or "piano" or "guitar" => (-2400, true),
+            _ => (0, false),
+        };
+        if (!range.Known) return 0;
+        string text = block.Parameters.LastOrDefault(p => p.Name == "gain")?.Value.Trim().Trim('"') is { Length: > 0 } written
+            ? written
+            : spec.Templates.GetValueOrDefault(block.Type)?.Parameters.GetValueOrDefault("gain") ?? string.Empty;
+        return FixedAudio.GainFromCentiDb(Math.Clamp(Decibels.Hundredths(text, 0), range.Least, FixedAudio.WideMaxDb * 100)) / 32768.0;
     }
 
     private static LiveLlama LlamaOf(BlockNode block, LiveSource from)

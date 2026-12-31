@@ -51,6 +51,16 @@ public interface IFileSystem
     /// <summary>Deletes a file; a missing file is not an error.</summary>
     void DeleteFile(string path);
 
+    /// <summary>Makes an empty file only when there is none at the path, in one step where the file system can.</summary>
+    /// <param name="path">The full path.</param>
+    /// <returns>False when a file is there; it is not touched.</returns>
+    bool TryCreateNew(string path)
+    {
+        if (FileExists(path)) return false;
+        using Stream made = CreateWriteStream(path);
+        return true;
+    }
+
     /// <summary>Deletes a directory.</summary>
     void DeleteDirectory(string path, bool recursive);
 

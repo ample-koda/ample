@@ -69,6 +69,10 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
     private readonly double[] queueNeed;
     private readonly double[] prefixes;
     private readonly float[] delayed;
+    private readonly TruePeak.Follower? peaks;   // with true-peak on: the levels, known a few frames late, and the sound held back as long
+    private readonly float[] held;
+    private int[] key16 = [];
+    private long taken;
     private double ceiling;
     private double previous = 1;
     private double cumulative;
@@ -83,7 +87,8 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
     /// <param name="channels">The channels of the chain.</param>
     /// <param name="timing">The song's timing (the frame of the song of a take frame).</param>
     /// <param name="keepsFloat">Whether the master take stays float (ample 3): the floats leave unrounded.</param>
-    public FloatMasterTwin(IStreamingEffect inner, int ceilingCentiDb, int rate, int channels, StreamTiming? timing, bool keepsFloat = false)
+    /// <param name="truePeak">Whether the ceiling holds the peaks between the samples too; <paramref name="inner"/> then takes the level as its key.</param>
+    public FloatMasterTwin(IStreamingEffect inner, int ceilingCentiDb, int rate, int channels, StreamTiming? timing, bool keepsFloat = false, bool truePeak = false)
     {
         this.keepsFloat = keepsFloat;
         this.inner = inner ?? throw new ArgumentNullException(nameof(inner));
@@ -96,6 +101,8 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
         queueNeed = new double[look + 2];
         prefixes = new double[look + 1];
         delayed = new float[this.channels * (look + 1)];
+        peaks = truePeak ? new TruePeak.Follower(this.channels, FloatMaster.TruePeakFactor, TruePeak.LongTaps) : null;
+        held = new float[this.channels * Late];
     }
 
     /// <inheritdoc/>
@@ -105,7 +112,9 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
     public bool Exact => true;
 
     /// <inheritdoc/>
-    public int LatencyFrames => look;
+    public int LatencyFrames => look + Late;
+
+    private int Late => peaks?.Late ?? 0;
 
     /// <inheritdoc/>
     public bool GivesFloat => keepsFloat;
@@ -114,10 +123,41 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
     public bool TakesFloat(bool inputFloat) => keepsFloat || inputFloat;
 
     /// <inheritdoc/>
-    public void Process(Span<int> interleaved, int frames) => inner.Process(interleaved, frames);
+    public void Process(Span<int> interleaved, int frames) => Process(interleaved, frames, -1);
 
     /// <inheritdoc/>
-    public void Process(Span<int> interleaved, int frames, long takeFrame) => inner.Process(interleaved, frames, takeFrame);
+    public void Process(Span<int> interleaved, int frames, long takeFrame)
+    {
+        if (peaks is null || inner is not IKeyedStreamingEffect keyed)
+        {
+            inner.Process(interleaved, frames, takeFrame);
+            return;
+        }
+
+        if (key16.Length < frames * channels) key16 = new int[frames * channels];
+        for (int f = 0; f < frames; f++)
+        {
+            for (int ch = 0; ch < channels; ch++) peaks.Take(ch, interleaved[(f * channels) + ch]);
+            int level = (int)Math.Min(int.MaxValue, Math.Ceiling(Math.Max(0, peaks.Next())));
+            for (int ch = 0; ch < channels; ch++)
+            {
+                interleaved[(f * channels) + ch] = (int)Hold(ch, interleaved[(f * channels) + ch]);
+                key16[(f * channels) + ch] = level;
+            }
+
+            taken++;
+        }
+
+        keyed.Process(interleaved, key16.AsSpan(0, frames * channels), frames, takeFrame < 0 ? takeFrame : takeFrame - Late);
+    }
+
+    // holds a sample back until its level is known: gives the one of Late frames ago (16-bit samples fit a float exactly)
+    private float Hold(int channel, float sample)
+    {
+        ref float slot = ref held[((int)(taken % Late) * channels) + channel];
+        (float before, slot) = (slot, sample);
+        return before;
+    }
 
     /// <inheritdoc/>
     public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
@@ -125,9 +165,18 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
         int cap = look + 2, ring = look + 1, c = channels;
         for (int f = 0; f < frames; f++)
         {
-            long i = n++;
             double level = 0;
             for (int ch = 0; ch < c; ch++) level = Math.Max(level, Math.Abs((double)interleaved[(f * c) + ch]));
+            if (peaks is not null)
+            {
+                for (int ch = 0; ch < c; ch++) peaks.Take(ch, interleaved[(f * c) + ch]);
+                level = peaks.Next();
+                for (int ch = 0; ch < c; ch++) interleaved[(f * c) + ch] = Hold(ch, interleaved[(f * c) + ch]);
+                taken++;
+                if (level < 0) continue;   // the first frames: no level yet, and what comes out is still silence
+            }
+
+            long i = n++;
             double wanted = level > ceiling ? ceiling / level : 1;
             previous = wanted < previous ? wanted : Math.Min(wanted, previous + ((1 - previous) / release));
             // the minimum of the need over the last look + 1 frames (a monotonic queue), then the running sum of those minimums from the first frame
@@ -162,7 +211,7 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
                 continue;
             }
 
-            long frame = takeFrame >= 0 ? takeFrame + f - look : k;
+            long frame = takeFrame >= 0 ? takeFrame + f - look - Late : k;
             long song = timing is { } t ? t.SongSample(frame) : frame;
             short l = FloatTake.DitherSample(left, key, 0, song);
             interleaved[f * c] = l / 32768f;
@@ -179,12 +228,15 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
         head = tail = n = 0;
         Array.Clear(prefixes);
         Array.Clear(delayed);
+        peaks?.Reset();
+        Array.Clear(held);
+        taken = 0;
     }
 
     /// <inheritdoc/>
     public bool TryRetune(IStreamingEffect fresh)
     {
-        if (fresh is not FloatMasterTwin o || o.look != look || o.channels != channels || inner is not IRetunableEffect r || !r.TryRetune(o.inner)) return false;
+        if (fresh is not FloatMasterTwin o || o.look != look || o.Late != Late || o.channels != channels || inner is not IRetunableEffect r || !r.TryRetune(o.inner)) return false;
         ceiling = o.ceiling;
         return true;
     }
@@ -198,6 +250,13 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
         foreach (double v in queueNeed) state.Add(BitConverter.DoubleToInt64Bits(v));
         foreach (double v in prefixes) state.Add(BitConverter.DoubleToInt64Bits(v));
         foreach (float v in delayed) state.Add(BitConverter.SingleToInt32Bits(v));
+        if (peaks is not null)
+        {
+            peaks.Save(state);
+            state.Add(taken);
+            foreach (float v in held) state.Add(BitConverter.SingleToInt32Bits(v));
+        }
+
         return [.. state];
     }
 
@@ -217,5 +276,9 @@ public sealed class FloatMasterTwin : IRetunableEffect, IStatefulEffect, IFloatS
         for (int i = 0; i < queueNeed.Length; i++) queueNeed[i] = BitConverter.Int64BitsToDouble(state[at++]);
         for (int i = 0; i < prefixes.Length; i++) prefixes[i] = BitConverter.Int64BitsToDouble(state[at++]);
         for (int i = 0; i < delayed.Length; i++) delayed[i] = BitConverter.Int32BitsToSingle((int)state[at++]);
+        if (peaks is null) return;
+        peaks.Restore(state, ref at);
+        taken = state[at++];
+        for (int i = 0; i < held.Length; i++) held[i] = BitConverter.Int32BitsToSingle((int)state[at++]);
     }
 }

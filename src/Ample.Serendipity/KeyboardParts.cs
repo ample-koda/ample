@@ -85,6 +85,27 @@ public sealed class KeysSurface : FrameworkElement
         }
     }
 
+    private IReadOnlyList<string?>? voices;
+
+    /// <summary>Gets or sets the drum on each of the 128 keys, or null when the keys play no drum-voice block.</summary>
+    internal IReadOnlyList<string?>? Voices
+    {
+        get => voices;
+        set
+        {
+            if (ReferenceEquals(value, voices) || (value is not null && voices is not null && value.SequenceEqual(voices))) return;
+            voices = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Where the name of a drum stands on a key: flat, upright when it is too wide, or not at all. A name is never cut.</summary>
+    /// <param name="name">The size of the name.</param>
+    /// <param name="room">The room on the key.</param>
+    /// <returns>True for upright, false for flat, null for no name.</returns>
+    internal static bool? Upright(Size name, Size room) =>
+        name.Width + 2 <= room.Width && name.Height <= room.Height ? false : name.Height <= room.Width && name.Width + 2 <= room.Height ? true : null;
+
     /// <summary>Gets a value indicating whether a key is lit.</summary>
     /// <param name="pitch">The pitch.</param>
     /// <returns>True when lit.</returns>
@@ -165,13 +186,36 @@ public sealed class KeysSurface : FrameworkElement
             if (letter.Width <= r.Width && letter.Height + bottom <= r.Height) drawingContext.DrawText(letter, new Point(r.X + ((r.Width - letter.Width) / 2), r.Bottom - bottom - letter.Height));
         }
 
+        // the name of the drum at the foot of a key, above a letter that stands there
+        bool Voice(Rect r, int pitch, bool black, double bottom)
+        {
+            if (voices is null || pitch >= voices.Count || voices[pitch] is not { } drum) return false;
+            FormattedText name = ink.DrumOf(drum, black, dpi);
+            Size size = new(name.Width, name.Height);
+            if (Upright(size, new Size(r.Width, Math.Max(0, r.Height - bottom))) is not { } upright) return false;
+            double middle = r.X + (r.Width / 2);
+            if (!upright)
+            {
+                drawingContext.DrawText(name, new Point(middle - (size.Width / 2), r.Bottom - bottom - size.Height));
+                return true;
+            }
+
+            drawingContext.PushTransform(new RotateTransform(-90, middle, r.Bottom - bottom));
+            drawingContext.DrawText(name, new Point(middle, r.Bottom - bottom - (size.Height / 2)));
+            drawingContext.Pop();
+            return true;
+        }
+
         foreach (VirtualKey key in whiteKeys)
         {
             Rect r = new(key.White * width, 0, width, height);
             drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : StudioMaterials.On ? StudioMaterials.WhiteKeyDown : KeysInk.White, edge, r, 3, 3);
             Mark(r, key.Pitch);
             Cap(r, key.Pitch, black: false, 20);   // above the name of the C
-            if (key.Pitch % 12 != 0) continue;
+            // only the part of a white key that no black key covers; under a letter there is room for a flat name only
+            Rect foot = new(r.X, blackHeight, width, caps.ContainsKey(key.Pitch) ? 0 : height - blackHeight);
+            if (foot.Height == 0) foot = new Rect(r.X, height - 18, width, 18);
+            if (Voice(foot, key.Pitch, black: false, 3) || key.Pitch % 12 != 0) continue;
             FormattedText label = ink.NameOf(key.Pitch, dpi);
             drawingContext.DrawText(label, new Point(r.X + ((width - label.Width) / 2), height - label.Height - 4));
         }
@@ -182,6 +226,7 @@ public sealed class KeysSurface : FrameworkElement
             drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : StudioMaterials.On ? StudioMaterials.BlackKeyDown : KeysInk.Black, edge, r, 2, 2);
             Mark(r, key.Pitch);
             Cap(r, key.Pitch, black: true, 5);
+            Voice(r, key.Pitch, black: true, caps.ContainsKey(key.Pitch) ? 21 : 5);
         }
 
         // a key that sounds beside the range: an arrow at that edge

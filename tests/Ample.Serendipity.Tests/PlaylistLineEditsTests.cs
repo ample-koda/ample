@@ -42,7 +42,7 @@ public sealed class PlaylistLineEditsTests
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
-    private static readonly SongEditContext Context = new(Spec, Parse);
+    private static readonly SongEditContext Context = new(Spec, Parse, () => new ParseOptions());
 
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false });
 

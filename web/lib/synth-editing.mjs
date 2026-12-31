@@ -228,5 +228,5 @@ export function addNested(lines, header, parentPath, kind) {
   const parent = findSection(blockSections(lines, header), parentPath);
   if (!parent) return { error: `The block has no section ${parentPath}.` };
   if (parent.sections.some((s) => s.kind === kind)) return { error: `${parentPath} has a ${kind} already.` };
-  return { lines: setOption(lines, parent, kind, '{ }') };
+  return { lines: setOption(lines, parent, kind, '{ }', undefined, header) };
 }

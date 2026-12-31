@@ -2,6 +2,7 @@
 // a quoted text (`notes "1:0:1:60:100"`, how every composition writes it) and tied pieces (`;tie=N`) fell back to the built take before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { tiesByPitch } from '../sound-words.mjs';
 import { readFileSync } from 'node:fs';
 import { clipNoteEvents, hasTiedNotes } from '../preview-note-sources.mjs';
 import { renderSynth2Channels, synth2PreRollBar } from '../clientside-synth2.mjs';
@@ -66,4 +67,22 @@ test('a range inside a tied note starts its render at the first piece', () => {
   assert.equal(synth2PreRollBar(patch, tied, { rate, firstBar: 3, samplesPerBar, beatsPerBar: 4 }), 1);
   const whole = render(tied, 1, 4), range = render(tied, 3, 2);
   assert.ok(worst(range, whole, 2 * samplesPerBar) < 1e-6, `range bars 3-4 against the whole render: ${worst(range, whole, 2 * samplesPerBar)}`);
+});
+
+test('two merged clips with the same tie number: a piece goes on with its own pitch from ample 4, by the number in an older song (twin of TiedNotes.GoOn)', () => {
+  const merged = '1:2:2:72:100;tie=0 1:3:1:60:100;tie=0 2:0:1:60:100;tie=0 2:0:2:72:100;tie=0', tails = (options) => clipNoteEvents(merged, options).map((n) => n.tie === true);
+  assert.deepEqual(tails(), [false, false, true, true]);
+  assert.deepEqual(tails({ byNumber: true }), [false, true, true, true]);
+  assert.deepEqual(clipNoteEvents('2:0:1:60:100;tie=1 1:3:1:60:100;tie=1').map((n) => n.tie === true), [true, false], 'written the other way round');
+  assert.ok(hasTiedNotes(clipNoteEvents('1:3.33333:0.66666:60:100;tie=1 2:0:1:60:100;tie=1')), 'five decimals are one note');
+  for (const [length, joined] of [['0.9995', true], ['0.999499', false]]) assert.equal(hasTiedNotes(clipNoteEvents(`1:3:${length}:60:100;tie=1 2:0:1:60:100;tie=1`)), joined, length);
+  assert.deepEqual(clipNoteEvents('1:0:0.0001:60:100;tie=1 1:0.0001:0.0001:60:100;tie=1').map((n) => n.tie === true), [false, true], 'two very short pieces');
+  assert.ok(!hasTiedNotes(clipNoteEvents('1:0:1:60:100;tie=1 3:0:1:60:100;tie=1')), 'a rest between them: two notes');
+});
+
+test('an old song without the word keeps the ties by number, the word and ample 4 decide else', () => {
+  for (const version of [1, 2, 3]) assert.equal(tiesByPitch({}, version), false, `ample ${version}`);
+  assert.equal(tiesByPitch({}, 4), true);
+  assert.equal(tiesByPitch({ 'tied-notes': 'ample-legacy-v0.3.2' }, 4), false);
+  assert.equal(tiesByPitch({ 'tied-notes': 'same-pitch' }, 3), true);
 });

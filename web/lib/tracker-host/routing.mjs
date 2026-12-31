@@ -1,5 +1,6 @@
 // The one reader of the lists of a tracker block (lanes, note-lanes, controls, mute, solo, outside, note-channels): the twin of src/Ample.Language/TrackerRouting.cs,
 // tested with the same corpus (spec-tests/tracker-block/routing.json). Without the names of a module it reads the form only.
+import { escapesFrom4 } from '../quotes.mjs';
 
 export const MOST_CHANNELS = 128;
 /** Whether the cells of a module name instruments; they name samples in a module that plays samples, and in one that could have instruments and has none. */
@@ -17,6 +18,7 @@ const isWordChar = (c) => /[\p{L}\p{Nd}]/u.test(c);
 export function withoutTrailing(text) {
   let quoted = false;
   for (let k = 0; k < text.length; k++) {
+    if (escapesFrom4(text, k, quoted)) { k++; continue; }
     if (text[k] === '"') quoted = !quoted;
     else if (!quoted && text[k] === '#' && !(k > 0 && isWordChar(text[k - 1]))) return text.slice(0, k).trimEnd();
   }
@@ -35,6 +37,7 @@ function split(text, at) {
   const pieces = [];
   let start = 0, quoted = false;
   for (let i = 0; i <= text.length; i++) {
+    // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
     if (i < text.length && text[i] === '"') quoted = !quoted;
     if (i < text.length && (quoted || (text[i] !== at && !(at === ' ' && text[i] === '\t')))) continue;
     pieces.push(text.slice(start, i).trim());

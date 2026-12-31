@@ -43,7 +43,9 @@ public static class RollGhosts
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(notesOf);
         if (doc.Blocks.FirstOrDefault(b => b.Name == clip) is not { } open) return [];
-        double here = PlaceOf(doc, open);
+        // the roll shows the bars that the open clip hides at its start in front of the place where it begins
+        double front = RollBake.SourceOf(open) == ClipNotesSource.None ? RollBars.Of(doc.Project, open).Start(ClipWindow.Hidden(open) + 1) : 0;
+        double here = PlaceOf(doc, open) - front;
         List<GhostNote> found = [];
         foreach (BlockNode other in Beside(doc, clip))
         {

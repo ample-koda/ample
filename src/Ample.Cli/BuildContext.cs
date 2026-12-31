@@ -212,6 +212,7 @@ internal sealed class BuildContext : IDisposable
             : Path.Combine(cache, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
         string json = Apply(Ample.Audio.IO.AtomicFile.ReadShared(projectJson), overrides);
         Directory.CreateDirectory(Path.Combine(stage, ProjectLayout.AmpleFolder));
+        // security-ok: project.json of the build stage, JSON that AMPLE writes
         File.WriteAllText(Path.Combine(stage, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), json, new UTF8Encoding(false));
         Effective = ProjectFile.Parse(json);
         string plugin = Path.Combine(SourceFolder, ProjectLayout.AmpleFolder, "plugin-settings.json");
@@ -502,6 +503,7 @@ internal sealed class BuildContext : IDisposable
         string settingsJson = Ample.Audio.IO.AtomicFile.ReadShared(Path.Combine(stage, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
         JsonObject made = (JsonObject)StrictJson.Parse(Ample.Audio.IO.AtomicFile.ReadShared(projectFile))!;
         made["settings"] = (StrictJson.Parse(settingsJson) as JsonObject)?["settings"]?.DeepClone();
+        // security-ok: project.json in the private folder, JSON that AMPLE writes
         File.WriteAllText(projectFile, made.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
         string songTarget = Path.Combine(saveTo, Path.GetFileName(Song));
         File.Copy(Song, songTarget, false);

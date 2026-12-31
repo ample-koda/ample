@@ -1,4 +1,5 @@
 using System.IO;
+using Ample.Audio.Live;
 using Ample.Language;
 
 namespace Ample.Serendipity.MidiLive;
@@ -37,8 +38,9 @@ public static class KitPads
 
     /// <summary>The drums of a kit.</summary>
     /// <param name="block">The drum block the pads play, or null for the General MIDI kit.</param>
+    /// <param name="keys">The keys of a drum-voice block (<see cref="DrumKeys.OfBlock"/>), or null when its voices are not known.</param>
     /// <returns>The drums, each one once.</returns>
-    public static IReadOnlyList<KitVoice> Of(BlockNode? block)
+    public static IReadOnlyList<KitVoice> Of(BlockNode? block, DrumKeys? keys = null)
     {
         IEnumerable<KitVoice> files = PadSoundEdits.Of(block).Select(own => new KitVoice(NameOf(block, own.Pitch), own.Pitch));
         if (!HasVoices(block) || PadSoundEdits.IsOwnOnly(block)) return [.. GmDrums.Names.Select((name, i) => new KitVoice(name, GmDrums.First + i)), .. files];
@@ -46,20 +48,30 @@ public static class KitPads
         List<KitVoice> voices = [];
         foreach (int pitch in Usual.Concat(Enumerable.Range(0, 128)))
         {
-            string voice = DrumNoteMap.VoiceOf(pitch, map);
-            if (voices.All(v => v.Name != voice)) voices.Add(new KitVoice(voice, pitch));
+            string? voice = keys is null ? DrumNoteMap.VoiceOf(pitch, map) : keys.Names[pitch];
+            if (voice is not null && voices.All(v => v.Name != voice)) voices.Add(new KitVoice(voice, pitch));
         }
+
+        if (keys is not null) voices = [.. voices.OrderBy(v => IndexIn(keys.Voices, v.Name))];   // as they are written, whichever keys they have
 
         // the sound files of the pads come after the voices of the kit; one with the name of a voice says that it is another one
         return [.. voices, .. files];
     }
 
+    private static int IndexIn(IReadOnlyList<string> names, string name)
+    {
+        for (int i = 0; i < names.Count; i++) if (names[i] == name) return i;
+        return names.Count;
+    }
+
     /// <summary>The name of the drum a note plays on a kit.</summary>
     /// <param name="block">The drum block, or null for the General MIDI kit.</param>
     /// <param name="pitch">The note.</param>
+    /// <param name="keys">The keys of a drum-voice block, or null when its voices are not known.</param>
     /// <returns>The name.</returns>
-    public static string NameOf(BlockNode? block, int pitch)
+    public static string NameOf(BlockNode? block, int pitch, DrumKeys? keys = null)
     {
+        if (keys is not null && block?.Type == "drum-voice") return keys.Names[pitch] ?? Missing;
         if (!HasVoices(block)) return GmDrums.NameOf(pitch);
         if (PadSoundEdits.Of(block).FirstOrDefault(s => s.Pitch == pitch) is not { } own)
         {
@@ -70,7 +82,7 @@ public static class KitPads
         return Usual.Any(p => DrumNoteMap.Gm(p) == own.Sample) ? "own " + own.Sample : own.Sample;
     }
 
-    /// <summary>What a pad is called whose sound file is not in the song or not on the disk: it is silent.</summary>
+    /// <summary>What a pad is called whose sound file is not in the song or not on the disk: it is silent. So is a note whose voice the block does not have.</summary>
     public const string Missing = "missing";
 
     /// <summary>The name a pad map is kept under: the project, the song and the block, or an empty text for the General MIDI kit.</summary>
@@ -94,6 +106,11 @@ public static class KitPads
         int last = key.LastIndexOf('|'), before = last > 0 ? key.LastIndexOf('|', last - 1) : -1;
         return before < 0 ? null : key[..before] + key[last..];
     }
+
+    /// <summary>What tells whether the voices of a kit or their keys changed: a panel that shows them is drawn again when this is another text.</summary>
+    /// <param name="keys">The keys of a drum-voice block, or null for another kit.</param>
+    /// <returns>The voices and the voice of each key.</returns>
+    public static string StampOf(DrumKeys? keys) => keys is null ? string.Empty : string.Join(' ', keys.Voices) + "\n" + string.Join(' ', keys.Names.Select(n => n ?? "-"));
 
     // a SoundFont on the drum channel is a block without voices of its own
     internal static bool HasVoices(BlockNode? block) => block is not null && block.Type is "drums" or "drum-voice";

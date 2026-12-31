@@ -129,6 +129,12 @@ public static class AmpleVersions
     /// <summary>The word after takes float that keeps the float takes of ample 2 (four blocks) in an ample 3 song; the last release that had them is v0.2.2.</summary>
     public const string LegacyFloat = "ample-legacy-v0.2.2";
 
+    /// <summary>
+    /// From this version a backslash inside quotes takes the next character in every reader (<see cref="Quotes"/>). Before it the readers that
+    /// blank comments, read a component file and read an audio graph each had a reading of their own, which an older song keeps.
+    /// </summary>
+    public const int QuoteRuleFrom = 4;
+
     /// <summary>The oldest version this AMPLE still reads.</summary>
     public const int Oldest = 1;
 
@@ -497,6 +503,49 @@ public static class AmpleVersions
             + "the step writes " + PulseOffset.Parameter + " " + PulseOffset.Legacy + " into every such block",
             PulseOffset.Word.Types,
             PulseOffset.Word.KeepLegacy) { Song = PulseOffset.Word.KeepLegacy, Choice = true, Key = "PulseOffset.NoneFrom", InText = PulseOffset.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A stereo sound file stays stereo at every sample rate and in every format in ample 4; ample 3 mixed most files that are not 16 bit at 44.1 kHz to mono: "
+            + "the step writes " + FileRead.Parameter + " " + FileRead.Legacy + " into every import-audio and ambience",
+            FileRead.Word.Types,
+            FileRead.Word.KeepLegacy) { Song = FileRead.Word.KeepLegacy, Choice = true, Key = "FileRead.ExactFrom", InText = FileRead.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A piece of a tied note goes on only with a piece of the same pitch in ample 4; in ample 3 the number of the tie was enough, so clips that were merged could lose a note "
+            + "for a choke input or a plugin, and a gm channel of a sequencer struck one again: the step writes " + TiedNotes.Parameter + " " + TiedNotes.Legacy
+            + " into every block where that can be heard",
+            TiedNotes.Word.Types,
+            TiedNotes.Word.KeepLegacy) { Song = TiedNotes.Word.KeepLegacy, Choice = true, Key = "TiedNotes.SamePitchFrom", InText = TiedNotes.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A limiter with true-peak on finds the peaks between the samples with a longer filter in ample 4; the short one of ample 3 let the peaks of a bright sound over its ceiling: "
+            + "the step writes " + TruePeakFilter.Parameter + " " + TruePeakFilter.Legacy + " into every such block",
+            TruePeakFilter.Word.Types,
+            TruePeakFilter.Word.KeepLegacy) { Song = TruePeakFilter.Word.KeepLegacy, Choice = true, Key = "TruePeakFilter.LongFrom", InText = TruePeakFilter.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A loud drum voice keeps its peaks up to the output of its block in ample 4; ample 3 cut every voice at full scale first: "
+            + "the step writes " + VoicePeaks.Parameter + " " + VoicePeaks.Legacy + " into every block that plays such voices",
+            VoicePeaks.Word.Types,
+            VoicePeaks.Word.KeepLegacy) { Song = VoicePeaks.Word.KeepLegacy, Choice = true, Key = "VoicePeaks.KeepsFrom", InText = VoicePeaks.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The kit 909 without a name plays 909 balanced in ample 4; ample 2 and 3 played 909 modern: the step writes the name modern after the kit "
+            + "(kit, fallback, the folders of map and the source of a voice section)",
+            KitDefaults.Types,
+            KitDefaults.Keep) { Choice = true, Key = "KitDefaults.BalancedFrom", InText = KitDefaults.MayBeIn },
+        new UpgradeStep(
+            3,
+            "An instrument begins no note in a bar in which it has no clip in ample 4; in ample 3 a synth, a sampler and most others played the notes between two clips: "
+            + "the step writes " + GapNotes.Parameter + " " + GapNotes.Legacy + " into every such block with a gap between its clips",
+            GapNotes.Word.Types,
+            GapNotes.Word.KeepLegacy) { Song = GapNotes.Word.KeepLegacy, Choice = true, Key = "GapNotes.SilentFrom", InText = GapNotes.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A send, a crossfade or a vocoder without a placement plays every sound at its own bar in ample 4, and a key is heard at its own bars; ample 3 laid them on the first bar of the block: "
+            + "the step writes " + InputPlaces.Parameter + " " + InputPlaces.Legacy + " into every send, crossfade and vocoder and every block with a key that gets such a sound from another bar",
+            InputPlaces.Word.Types,
+            InputPlaces.Word.KeepLegacy) { Song = InputPlaces.Word.KeepLegacy, Choice = true, Key = "InputPlaces.SongFrom", InText = InputPlaces.Word.MayBeIn },
     ];
 
     // a melody line with a | that is not the pipe of a note pipeline (|>)
@@ -538,25 +587,17 @@ public static class AmpleVersions
         if (!GridTypes.Contains(b.Type)) return b;
         return WithValues(b, p => p.Name switch
         {
-            "kit" => DrumKitCatalog.Explicit(p.Value, 1),
-            "fallback" when b.Type == "drums" => DrumKitCatalog.Explicit(p.Value, 1),
-            "map" when b.Type == "drums" => ClassicMap(p.Value),
+            "kit" => DrumKitCatalog.Explicit(p.Value, 1, asWritten: true),
+            "fallback" when b.Type == "drums" => DrumKitCatalog.Explicit(p.Value, 1, asWritten: true),
+            "map" when b.Type == "drums" => DrumKitCatalog.ExplicitMap(p.Value, 1, asWritten: true),
             _ => p.Value,
         });
     }
 
-    // kick:808/kick; crash:909/crash: the folder before the last slash of each rule
-    private static string ClassicMap(string value) =>
-        string.Join(';', value.Split(';').Select(rule =>
-        {
-            int colon = rule.IndexOf(':', StringComparison.Ordinal), slash = rule.LastIndexOf('/');
-            return colon <= 0 || slash <= colon ? rule : rule[..(colon + 1)] + DrumKitCatalog.Explicit(rule[(colon + 1)..slash], 1) + rule[slash..];
-        }));
-
     // 0.1.32 moved the piece of a tied note like any other note in the strum and humanize steps of a note pipeline (ample 2 leaves it with its note); with the
-    // song known, only where a pipeline can read such a piece (SongFacts.MayHaveTiedPieces)
+    // song known, only where a pipeline can read such a piece (SongFacts.HadTiedPieces)
     // a helper of the song with the name of a step is the helper's call: the step leaves it as it is
-    private static BlockNode KeepStepRestrike(BlockNode b, SongFacts song) => song.MayHaveTiedPieces ? KeepStepRestrike(b, song.Helpers) : b;
+    private static BlockNode KeepStepRestrike(BlockNode b, SongFacts song) => song.HadTiedPieces ? KeepStepRestrike(b, song.Helpers) : b;
 
     private static BlockNode KeepStepRestrike(BlockNode b) => KeepStepRestrike(b, new HashSet<string>());
 
@@ -668,20 +709,66 @@ public static class AmpleVersions
         return doc.BlocksVersion ?? doc.Project?.Ample ?? Unstated;
     }
 
-    /// <summary>The version the composition line of a song text states (<see cref="Unstated"/> when it states none or the text has no composition line).</summary>
+    /// <summary>
+    /// The version the composition line of a song text states, as the parser reads it (<see cref="Unstated"/> when it states none or the text has no composition line):
+    /// also with a comment behind the line, and with a block comment, an import or a block above it. The web twin is songVersionOf (web/lib/statements.mjs).
+    /// </summary>
     /// <param name="songText">The text of the song.</param>
     public static int OfText(string songText)
     {
         ArgumentNullException.ThrowIfNull(songText);
-        foreach (string raw in songText.Split('\n'))
+        return ReadByParser(songText.Split('\n'));
+    }
+
+    private static int ReadByParser(IEnumerable<string> lines) =>
+        CompositionOf(lines)?.Ample is { } stated && int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : Unstated;
+
+    /// <summary>What the composition line of a song says, found and read as the parser does (see <see cref="OfText"/>).</summary>
+    /// <param name="lines">The lines of the song.</param>
+    /// <returns>The settings, or null without a line the parser takes.</returns>
+    internal static CompositionLine.Parts? CompositionOf(IEnumerable<string> lines)
+    {
+        bool comment = false;
+        foreach (string raw in lines)
         {
-            string line = raw.Trim();
-            if (line.Length == 0 || line[0] == '#') continue;
-            return CompositionLine.Read(line)?.Ample is { } stated && int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : Unstated;
+            ReadOnlySpan<char> line = raw.AsSpan().Trim();
+            while (comment || line.StartsWith("/*", StringComparison.Ordinal))
+            {
+                int end = line.IndexOf("*/", StringComparison.Ordinal);
+                comment = end < 0;
+                if (comment) break;
+                line = line[(end + 2)..].TrimStart();
+            }
+
+            if (comment || !(line.StartsWith("composition", StringComparison.Ordinal) || line.StartsWith("project", StringComparison.Ordinal))) continue;
+            string text = line.ToString();
+            Match named = SongName.Match(text);
+            if (!named.Success) continue;
+            string settings = CommentBehind.Replace(text[named.Length..], string.Empty);   // behind the name there is no text any more, so a sign is a comment
+            string code = (named.Value + settings).TrimEnd();
+            // the parser reads a line without its tempo or master-seed (AMP1001) with the values of its fix, so the song keeps its version
+            if (CompositionLine.Read(code) is null && CompositionLine.Missing(code) is { Count: > 0 } missing && code[^1] == '}')
+            {
+                code = code[..^1] + string.Concat(missing.Select(key => $"  {key} {CompositionLine.StartValue(key)}")) + " }";
+            }
+
+            if (CompositionLine.Read(code) is { } parts) return parts;
         }
 
-        return Unstated;
+        return null;
     }
+
+    // the reading before ample 4: the first line that is no comment, and only when it ends at its brace. A component of a song has this number in its content hash, so a
+    // song of ample 1 to 3 keeps it
+    private static int ReadBeforeFour(IEnumerable<string> lines)
+    {
+        string first = lines.Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && l[0] != '#') ?? string.Empty;
+        return CompositionLine.Read(first)?.Ample is { } stated && int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : Unstated;
+    }
+
+    private static readonly Regex SongName = new("^(?:project|composition)\\s*\"(?:[^\"\\\\]|\\\\.)*\"", RegexOptions.None, TimeSpan.FromSeconds(2));
+
+    private static readonly Regex CommentBehind = new(@"/\*.*?(?:\*/|$)|(?<![\p{L}\p{Nd}])#.*$", RegexOptions.None, TimeSpan.FromSeconds(2));
 
     /// <summary>
     /// What a writer of new text (the assistant) must know about a song of an older version: which forms read differently there, one line per step, and how to move
@@ -750,14 +837,8 @@ public static class AmpleVersions
         ArgumentNullException.ThrowIfNull(lines);
         foreach (string line in lines)
             if (line.Length > 0 && line[0] == 'a' && FileLine(line.Trim()) is { } n) return n;
-        foreach (string raw in lines)
-        {
-            string line = raw.Trim();
-            if (line.Length == 0 || line[0] == '#') continue;
-            return CompositionLine.Read(line)?.Ample is { } stated && int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : Unstated;
-        }
-
-        return Unstated;
+        int stated = ReadByParser(lines);
+        return stated >= QuoteRuleFrom ? stated : ReadBeforeFour(lines);
     }
 
     private static readonly Regex FileLinePattern = new(@"^ample[ \t]+([0-9]{1,3})$", RegexOptions.None, TimeSpan.FromSeconds(1));
@@ -783,7 +864,22 @@ public static class AmpleVersions
     public static int OfBlock(BlockNode block, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
-        int written = Math.Max(block.AmpleVersion ?? songVersion, TypeSince.GetValueOrDefault(block.Type));
+        return ReadAs(block, block.AmpleVersion ?? songVersion);
+    }
+
+    /// <summary>The version the text of a block is read as, also after the block was carried to the current one: the rule of <see cref="OfBlock"/>.</summary>
+    /// <param name="block">The block, with the values it has now.</param>
+    /// <param name="songVersion">The version the text of the song is written for (<see cref="Of(ProjectInfo?)"/>).</param>
+    /// <returns>The version.</returns>
+    public static int OfBlockText(BlockNode block, int songVersion)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return ReadAs(block, (block.AsWritten ?? block).AmpleVersion ?? songVersion);
+    }
+
+    private static int ReadAs(BlockNode block, int file)
+    {
+        int written = Math.Max(file, TypeSince.GetValueOrDefault(block.Type));
         if (VoiceOptions.Has(block)) written = Math.Max(VoiceOptions.Since, written);
         return HasOldShape(block) ? written : Math.Max(SectionsSince, written);
     }
@@ -800,7 +896,7 @@ public static class AmpleVersions
     /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     /// <param name="asWritten">True for the check of a migration: the blocks as its text has them (<see cref="SongFacts.WritesText"/>). A build leaves it false.</param>
     public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null, Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null,
-        Func<BlockNode, SongFacts, bool?>? sequenceBends = null, Func<BlockNode, bool?>? sfzOffsets = null, bool asWritten = false)
+        SequenceAnswers? sequenceBends = null, Func<BlockNode, bool?>? sfzOffsets = null, bool asWritten = false)
     {
         ArgumentNullException.ThrowIfNull(doc);
         if (doc.BlocksVersion is not null) return doc;   // carried already
@@ -833,6 +929,8 @@ public static class AmpleVersions
                 upgraded = WithParameters(upgraded, upgraded.Parameters);
                 upgraded.AmpleVersion = Current;
             }
+
+            if (!ReferenceEquals(upgraded, block)) upgraded.AsWritten = block;
 
             changed |= !ReferenceEquals(upgraded, block);
             blocks.Add(upgraded);
@@ -896,18 +994,18 @@ public static class AmpleVersions
             string next = value(p);
             if (string.Equals(next, p.Value, StringComparison.Ordinal)) continue;
             changed ??= [.. block.Parameters];
-            changed[i] = p with { Value = next };
+            changed[i] = p with { Value = next, Untied = null };   // the notes in one piece are those of the old value
         }
 
         return changed is null ? block : WithParameters(block, changed);
     }
 
     /// <summary>A copy of the block with other parameters (every other list and the header as they are): what a step returns when it adds a parameter.</summary>
-    public static BlockNode WithParameters(BlockNode block, IEnumerable<Parameter> parameters)
+    public static BlockNode WithParameters(BlockNode block, IEnumerable<Parameter> parameters, List<SectionNode>? sections = null)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(parameters);
-        BlockNode copy = block.CopyHeader();
+        BlockNode copy = block.CopyHeader(sections ?? block.Sections);
         copy.Parts.AddRange(block.Parts);
         copy.Flags.AddRange(block.Flags);
         copy.Directives.AddRange(block.Directives);

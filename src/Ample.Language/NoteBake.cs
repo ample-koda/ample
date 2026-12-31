@@ -334,10 +334,11 @@ public static class NoteBake
     {
         int count = 0;
         List<string> lines = [.. songText.Split('\n')];
+        IReadOnlyList<bool> note = Comments.InNoteLanguage(songText);
         for (int i = 0; i < lines.Count; i++)
         {
             string line = lines[i];
-            int hash = NotePipeline.CommentStart(line);
+            int hash = NotePipeline.CommentStart(line, note[i]);
             string code = hash < 0 ? line : line[..hash], comment = hash < 0 ? string.Empty : line[hash..];
             System.Text.RegularExpressions.Regex spelled = new(@"(?:random-seed|randomSeed)\(\s*\)", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
             while (spelled.Match(code) is { Success: true } found)

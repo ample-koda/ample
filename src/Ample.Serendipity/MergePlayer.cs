@@ -43,6 +43,9 @@ internal sealed class MergePlayer : IDisposable
     /// <summary>Gets the version that is loaded, or null.</summary>
     public string? Heard { get; private set; }
 
+    /// <summary>Gets a value indicating whether the window closed: nothing is made or played any more.</summary>
+    public bool Closed => closed;
+
     /// <summary>Gets a value indicating whether it sounds.</summary>
     public bool Playing => player.Playing;
 
@@ -89,9 +92,7 @@ internal sealed class MergePlayer : IDisposable
             candidate = made.Audio;
             if (closed || mine.IsCancellationRequested) return null;
             if (candidate is null) return made.Message;
-            Put(candidate, made.Project);
-            candidate = null;
-            Heard = version;
+            Put(ref candidate, made.Project, version);
             return null;
         }
         catch (OperationCanceledException)
@@ -123,14 +124,26 @@ internal sealed class MergePlayer : IDisposable
         sound = null;
     }
 
-    // at the same tempo the same bar is the same moment, and then the two fade into each other
-    private void Put(Stream wav, ProjectInfo? of)
+    // At the same tempo the same bar is the same moment, and then the two fade into each other.
+    // Who owns the stream: the caller until the player reads it, this object from that moment on (the caller's variable is emptied at the same place, so a failure
+    // of a later step cannot close a stream that sounds). A player that refused it keeps no reader on it, and then what was loaded before is no longer loaded.
+    private void Put(ref Stream? candidate, ProjectInfo? of, string version)
     {
+        Stream wav = candidate!;
+        Stream? before = sound;
         double from = Math.Max(0, SongPlaces.SecondsAt(of, Bar));
-        if (player.Playing && Math.Abs(from - player.Position.TotalSeconds) < 0.002) player.SwapTo(wav, TakePlayer.SwapPoint.Now, 0);
-        else player.Play(wav, TimeSpan.FromSeconds(from));
-        player.ReleaseWhenDone(sound);
-        (sound, project) = (wav, of);
+        try
+        {
+            if (player.Playing && Math.Abs(from - player.Position.TotalSeconds) < 0.002) player.SwapTo(wav, TakePlayer.SwapPoint.Now, 0);
+            else player.Play(wav, TimeSpan.FromSeconds(from));
+        }
+        finally
+        {
+            if (!player.Loaded) Heard = null;   // Play stops what sounded before it opens the device
+        }
+
+        (sound, project, candidate, Heard) = (wav, of, null, version);
+        player.ReleaseWhenDone(before);
         if (player.Position >= player.Length) player.Position = TimeSpan.Zero;
     }
 }

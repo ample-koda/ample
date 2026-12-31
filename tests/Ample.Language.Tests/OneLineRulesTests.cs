@@ -12,7 +12,7 @@ public sealed class OneLineRulesTests
     // differ in layout only. Their text is compared without spaces, line ends and semicolons.
     private static readonly string[] TextOnly = ["template.fill"];
 
-    private static readonly SongEditContext Context = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec));
+    private static readonly SongEditContext Context = new(Corpus.Spec, t => Parser.Parse(t, Corpus.Spec), () => new ParseOptions());
 
     /// <summary>The song with every block on one line that can stand so and comes back the same when it is spread; null when no block can.</summary>
     internal static string? OnOneLine(string text)

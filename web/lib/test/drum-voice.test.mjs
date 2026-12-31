@@ -42,3 +42,10 @@ test('every control of the drum voice panel that writes the cutoff goes through 
   const panel = readFileSync(new URL('../../app/studio/panels/drum-voice.js', import.meta.url), 'utf8');
   assert.equal(panel.match(/cutoffText\(/g)?.length, 2);   // the knob and Randomize a little
 });
+
+test('the drum voice panel shows the gain of a voice and has a knob for it, and no other knob writes it', () => {
+  const panel = readFileSync(new URL('../../app/studio/panels/drum-voice.js', import.meta.url), 'utf8');
+  assert.match(panel, /gain: `\$\{spec\.gainDb \?\? 0\} dB`/);
+  assert.equal(panel.match(/'gain', 'Gain', -60, 24, 'dB'/g)?.length, 1);
+  assert.equal(drumVoiceOf({ preset: '909-kick', gain: '-4 dB', level: '3 dB' }).gainDb, -4);
+});

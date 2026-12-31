@@ -124,7 +124,10 @@ public sealed record Instrument(IReadOnlyList<Region> Regions)
                 int lo = idxs[0] == 0 ? 0 : (int)(((long)idxs[0] * 32769) + n - 1) / n;
                 int hi = idxs[^1] == n - 1 ? 32768 : (int)((((long)(idxs[^1] + 1) * 32769) + n - 1) / n) - 1;
                 int key = root ?? -1;
-                regions.Add(new Region(name, key, key, key, lo, hi, tune, gainQ15, loopMode, loopStart, loopEnd, 0, rr, file, LoopCrossfade: loopCrossfade, Envelope: envelope, IsRelease: group.Key.IsRelease));
+                int gain = gainQ15 << file.Headroom;   // a loud drum voice was halved to fit
+                regions.Add(new Region(
+                    name, key, key, key, lo, hi, tune, gain, loopMode, loopStart, loopEnd, 0, rr, file,
+                    LoopCrossfade: loopCrossfade, Envelope: envelope, IsRelease: group.Key.IsRelease));
             }
         }
 

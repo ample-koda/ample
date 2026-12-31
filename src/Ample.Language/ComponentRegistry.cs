@@ -35,7 +35,8 @@ public sealed record ComponentRegistryResult(IReadOnlyList<ComponentDefinition> 
 /// </summary>
 public static class ComponentRegistry
 {
-    /// <summary>Reads a file that an import names: its text, or null when it cannot be found or read.</summary>
+    /// <summary>Reads a file that an import names: its text, or null when it cannot be found.
+    /// It may throw an <see cref="IOException"/> whose message says why a file that is there cannot be read.</summary>
     /// <param name="target">The name as written in the import.</param>
     /// <returns>The text, or null.</returns>
     public delegate string? FileReader(string target);
@@ -67,6 +68,7 @@ public static class ComponentRegistry
     private static ComponentFile ReadText(string text, string origin)
     {
         string[] original = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        using Quotes.Scope reading = Quotes.For(AmpleVersions.OfLines(original));   // the file's own version, also when a song that is being parsed imports it
         string[] lines = original.Any(l => l.Contains("/*", StringComparison.Ordinal)) ? Comments.BlankBlocks(string.Join('\n', original), out _).Split('\n') : original;
         return ComponentReader.Read(lines, Comments.DocsOf(original), origin);
     }
@@ -95,7 +97,17 @@ public static class ComponentRegistry
             }
 
             if (loaded.TryGetValue(target, out Node? known)) return known;
-            string? text = read(target);
+            string? text;
+            try
+            {
+                text = read(target);
+            }
+            catch (IOException ex)
+            {
+                issues.Add(new RegistryIssue("AMP2216", Severity.Error, $"The file \"{target}\" of this import is there and cannot be read: {ex.Message.TrimEnd('.')}.", line, from));
+                return null;
+            }
+
             if (text is null)
             {
                 issues.Add(new RegistryIssue("AMP2216", Severity.Error, $"The file \"{target}\" of this import cannot be found or read.", line, from));

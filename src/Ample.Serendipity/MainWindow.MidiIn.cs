@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using Ample.Language;
 using Ample.Serendipity.MidiLive;
 using Ample.Serendipity.Playback;
 using Ample.Serendipity.Tracker;
@@ -33,6 +34,7 @@ public partial class MainWindow
     private readonly LatestOnly sentNotes = new();
     private MadeNotes pipelines = MadeNotes.None;   // what the pipelines of the song that is sent make
     private string padsKit = string.Empty;
+    private string padsVoices = string.Empty;   // the voices on the keys of that kit
     private Func<IMidiPorts, IStudioTransport, IDeviceProfile?>? makeProfile;   // the Launchkey
     private IDeviceProfile? deviceProfile;
     private bool trackerHangs;   // the last wait for a tracker took too long
@@ -129,6 +131,7 @@ public partial class MainWindow
         (Func<LiveTarget, SongDocument?, string?, int, Task<ILiveInstrument?>> ask, Action stop) = LiveMidi.Sounds ?? (sounds.ForAsync, sounds.Stop);
         liveSounds = new LiveSoundFollower(router, ask, stop) { AskSet = sounds.ForSetAsync };
         LiveMidi.WantedChanged += RefreshLiveSounds;   // an editor window plays its block
+        CurveTurns.Turned += sounds.TurnKnobs;   // a knob that moves is not in the text: the keys take it from here
         sounds.Playhead = SongSeconds;   // the curves of the effects on the keys are read where the song is
         sounds.Struck += router.Restruck;
         sounds.Changed += _ => Dispatcher.BeginInvoke(() => keyboardPanel?.ShowTarget());
@@ -268,6 +271,7 @@ public partial class MainWindow
     {
         songClockTimer.Stop();
         LiveMidi.WantedChanged -= RefreshLiveSounds;
+        CurveTurns.Turned -= LiveInstruments.Shared.TurnKnobs;
         LiveMidi.Router.AllNotesOff();
         deviceProfile?.Dispose();
         deviceProfile = null;
@@ -459,7 +463,19 @@ public partial class MainWindow
 
         liveSong = song?.Path;
         if (soundSets is { IsOn: true } set) set.Seen(song?.Path, song?.ChosenBlock);   // another block, or another song, ends the set
-        if (liveSounds is not { } sounds || windowClosed) return;
+        // what the keys are given now; a text that is not read yet comes with its own call
+        (AmpleDocument? given, long mark) = (song is { IsSettled: true } ? song.Parsed : null, CurveTurns.Mark);
+        void Given()
+        {
+            if (given is not null) CurveTurns.Seen(song!.Path, given, mark);
+        }
+
+        if (liveSounds is not { } sounds || windowClosed)
+        {
+            Given();
+            return;
+        }
+
         bool canPlay = settings.Midi.On || keyboardPanel is not null || LiveMidi.Wanted;   // no sound is loaded before somebody can play
         if (canPlay) LiveInstruments.Shared.UseTempo(SongTime.Here(song?.Parsed, song?.ChosenBlock)?.Tempo ?? 120);
         string? block = song?.ChosenBlock;
@@ -473,11 +489,22 @@ public partial class MainWindow
             UseMidiChoices();   // each kit has its own pads
             PadsPanel?.Build();
         }
+        else if (KeysOfPads().Stamp != padsVoices)
+        {
+            // the same kit with another voice or another map: the pads get their names again, and what plays is left alone
+            LookAtPads();
+            PadsPanel?.Build();
+        }
 
+        padsVoices = KeysOfPads().Stamp;
         double tempo = SongTime.Here(song?.Parsed, song?.ChosenBlock)?.Tempo ?? 120;
         SoundSet? fromSet = soundSets?.Set;
         string? setBlock = soundSets?.Block;
-        RunInWindow(() => sounds.UseAsync(canPlay, song, block, DrumBlockOf(song?.Parsed, block), settings.Midi.OwnProgram, fromSet, setBlock, tempo));
+        RunInWindow(async () =>
+        {
+            await sounds.UseAsync(canPlay, song, block, DrumBlockOf(song?.Parsed, block), settings.Midi.OwnProgram, fromSet, setBlock, tempo);
+            Given();
+        });
     }
 
     private (SongDocument? Song, string? Block) playedBlock;   // what the keys were given last
@@ -533,6 +560,28 @@ public partial class MainWindow
         string? name = DrumBlockOf(song?.Parsed, song?.ChosenBlock);
         return (name is null ? null : song?.Parsed?.Blocks.FirstOrDefault(b => b.Name == name), KitPads.KeyOf(session?.ProjectRoot, song?.Path, name));
     }
+
+    // the voice of every key of a drum-voice block, by the rule of the live kit
+    private Ample.Audio.Live.DrumKeys? KeysOfDrums(Ample.Language.AmpleDocument? song, Ample.Language.BlockNode block) =>
+        Ample.Audio.Live.DrumKeys.OfBlock(block, session?.ProjectRoot, Ample.Audio.Engine.DrumKitSources.VoiceBlocks(song?.Blocks ?? []));
+
+    // the drum block the keys of the screen play now, with the voice of each key when it is a drum-voice; null for any other sound, also one of a sound set
+    private KeysDrums? DrumsOfKeys()
+    {
+        if (soundSets is { IsOn: true }) return null;
+        Ample.Language.AmpleDocument? song = (ActiveSong ?? lastSong)?.Parsed;
+        string playing = LiveInstruments.Shared.SoundOf(LiveTarget.Melody);
+        if (song?.Blocks.FirstOrDefault(b => b.Name == playing) is not { } block)
+        {
+            return drumsOfKeys is { } before && before.Drums.Block == playing ? before.Drums : null;   // the text is being written: the keys still play the block as it was
+        }
+
+        if (!KitPads.HasVoices(block)) return null;
+        if (drumsOfKeys is not { } had || !ReferenceEquals(had.Of, song) || had.Drums.Block != block.Name) drumsOfKeys = had = (song, new KeysDrums(block.Name, KeysOfDrums(song, block)));
+        return had.Drums;
+    }
+
+    private (Ample.Language.AmpleDocument Of, KeysDrums Drums)? drumsOfKeys;
 
     // what is sent: the clock and the clips of the song that plays (or that is shown)
     private void UseMidiOut()

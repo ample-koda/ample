@@ -32,7 +32,7 @@ public sealed class NoteLinesEditorTests
     private static (CodeEditor Editor, Window Window) Editor(string text, double width = 900)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec)) };
+        CodeEditor editor = new() { Assist = new SongLanguage(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions()) };
         Window win = new() { Width = width, Height = 400, Content = editor };
         win.Show();
         editor.Text = text;
@@ -309,7 +309,7 @@ public sealed class NoteLinesEditorTests
     [Fact]
     public void The_song_language_gives_the_expand_action_with_its_count_and_question()
     {
-        SongLanguage language = new(Spec, t => Parser.Parse(t, Spec));
+        SongLanguage language = new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
         string song = ManyNotes(40);
         int line = LineOf(song, "notes ");
         CodeAction expand = Assert.Single(language.Actions(song, line, line, 4), a => a.Id == "notes.expand");

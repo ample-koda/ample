@@ -92,6 +92,27 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task What_live_does_when_a_part_is_not_ready_is_a_project_setting_that_reads_and_writes()
+    {
+        using JsonDocument before = JsonDocument.Parse(await Text("/api/project/settings"));
+        Assert.Equal("dry", before.RootElement.GetProperty("liveNotReady").GetString());   // a project without the field
+        Assert.Equal(["dry", "inexact", "wait"], before.RootElement.GetProperty("liveNotReadyChoices").GetProperty("values").EnumerateArray().Select(v => v.GetProperty("value").GetString()));
+        await Refusal.Is(await Post("/api/project/settings", new { liveNotReady = "later" }), HttpStatusCode.BadRequest, "AMP5285");
+        await Refusal.Is(await Post("/api/project/settings", new { liveNotReady = 1 }), HttpStatusCode.BadRequest, "AMP5285");
+        using (JsonDocument still = JsonDocument.Parse(await Text("/api/project/settings")))
+        {
+            Assert.Equal("dry", still.RootElement.GetProperty("liveNotReady").GetString());   // a refused value is not written
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { liveNotReady = "wait" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { koda = new { language = "en" } })).StatusCode);   // another save keeps it
+        using JsonDocument kept = JsonDocument.Parse(await Text("/api/project/settings"));
+        Assert.Equal("wait", kept.RootElement.GetProperty("liveNotReady").GetString());
+        // what the host of live play reads when it makes an effect: the file of the project, so a change through this door reaches the next effect
+        Assert.Equal("wait", Ample.Engine.Modules.ModuleService.ProjectSettingsAt(folder)!.LiveNotReady);
+    }
+
+    [Fact]
     public async Task Koda_shares_the_lane_of_the_assistant_until_it_has_a_login_of_its_own()
     {
         using JsonDocument status = JsonDocument.Parse(await Text("/api/koda/status"));
@@ -112,12 +133,12 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.True(missing.RootElement.TryGetProperty("error", out _));
     }
 
-    // the web makes a new file this way (makeEmptyFile): for the version of an empty text, so a file that came in between is not emptied
+    // a write for the version of an empty text does not empty a file that came in between. It does not tell a missing file from an empty one: the web makes a new
+    // file with POST /api/file/new for that (NewFileRoutesTests)
     [Fact]
     public async Task A_file_made_for_the_version_of_nothing_replaces_no_text()
     {
         const string Nothing = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        Assert.Contains(Nothing, await File.ReadAllTextAsync(Path.Combine(FindAmpleRoot(), "web", "lib", "working-copy.mjs")), StringComparison.Ordinal);
         string file = Path.Combine(folder, "new.txt");
         Assert.True((await Put("/api/file", new { path = "new.txt", text = string.Empty, baseVersion = Nothing })).IsSuccessStatusCode);
         Assert.Equal(string.Empty, await File.ReadAllTextAsync(file));
@@ -1118,6 +1139,39 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.True(File.Exists(Path.Combine(folder, "song.amplet")));
     }
 
+    [Theory]
+    [InlineData(null, "~")]
+    [InlineData("""{"UserFolder":{"Show":"own","Text":"Home"}}""", "Home")]
+    [InlineData("""{"userFolder":{"show":"full"}}""", null)]
+    public async Task The_recent_list_says_what_to_show_next_to_the_real_path(string? settings, string? name)
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string there = Path.Combine(home, "ample-shown-" + Guid.NewGuid().ToString("N"));   // never made: the list keeps a folder that is gone
+        string file = Path.Combine(folder, "studio-settings.json");
+        if (settings is not null) await File.WriteAllTextAsync(file, settings);
+        string? before = Environment.GetEnvironmentVariable("AMPLE_STUDIO_SETTINGS");
+        Environment.SetEnvironmentVariable("AMPLE_STUDIO_SETTINGS", file);
+        try
+        {
+            RecentProjects.Touch(folder + "-library", there, "elsewhere", "id", new SystemClock(), null);
+            using JsonDocument list = JsonDocument.Parse(await Text("/api/projects"));
+            JsonElement row = list.RootElement.GetProperty("projects").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "elsewhere");
+            string path = row.GetProperty("path").GetString()!;
+            Assert.StartsWith(home, path, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(name is null ? path : name + path[home.Length..], row.GetProperty("shown").GetString());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AMPLE_STUDIO_SETTINGS", before);
+        }
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"UserFolder":{"Show":"own","Text":"a/b"}}""")]
+    [InlineData("""{"UserFolder":7}""")]
+    public void Settings_that_cannot_be_read_show_the_short_way(string settings) => Assert.Equal("~", UserFolderView.Name(settings));
+
     // X03: /api/sound-check always reports the master's numeric peak/RMS/loudness (not only as a text finding when
     // it is unusually loud or quiet), so a UI meter has something to show after every ordinary build.
     [Fact]
@@ -1391,6 +1445,46 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         // control: a normal build pins the new one
         using (JsonDocument normal = await BuildSong(new { path = "song.amplet", intent = "bake" })) { }
         Assert.Contains("com.demo.more@1.0.0", await File.ReadAllTextAsync(lockPath), StringComparison.Ordinal);
+    }
+
+    // External feedback of 2026-12-30 (B6, B7): an error for a missing query parameter names the parameter, so a caller without our help knows what to add.
+    [Fact]
+    public async Task A_take_download_without_a_format_says_which_parameter_to_add()
+    {
+        await File.WriteAllTextAsync(Path.Combine(folder, "song.amplet"), BarsSong);
+        using JsonDocument report = await BuildSong(new { path = "song.amplet", intent = "bake" });
+        string take = report.RootElement.GetProperty("masterTakeId").GetString()!;
+
+        using HttpResponseMessage none = await http.GetAsync($"/api/takes/{take}/download", CancellationToken.None);
+        string noneText = await none.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.False(none.IsSuccessStatusCode);
+        Assert.Contains("AMP5285", noneText, StringComparison.Ordinal);
+        Assert.Contains("?format=wav", noneText, StringComparison.Ordinal);
+        Assert.Contains("?format=mp3", noneText, StringComparison.Ordinal);
+
+        using HttpResponseMessage other = await http.GetAsync($"/api/takes/{take}/download?format=ogg", CancellationToken.None);
+        string otherText = await other.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.False(other.IsSuccessStatusCode);
+        Assert.Contains("ogg", otherText, StringComparison.Ordinal);   // the quotes are escaped in the JSON
+        Assert.Contains("?format=wav", otherText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_analysis_without_its_analyser_or_its_block_says_which_parameter_to_add()
+    {
+        using HttpResponseMessage noWith = await http.GetAsync("/api/ai/context/analyze?path=song.amplet&block=out", CancellationToken.None);
+        string noWithText = await noWith.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.False(noWith.IsSuccessStatusCode);
+        Assert.Contains("AMP5341", noWithText, StringComparison.Ordinal);
+        Assert.Contains("with=", noWithText, StringComparison.Ordinal);
+        Assert.Contains("loudness", noWithText, StringComparison.Ordinal);
+        Assert.DoesNotContain("analyser ''", noWithText, StringComparison.Ordinal);
+
+        using HttpResponseMessage noBlock = await http.GetAsync("/api/ai/context/analyze?path=song.amplet&with=loudness", CancellationToken.None);
+        string noBlockText = await noBlock.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.False(noBlock.IsSuccessStatusCode);
+        Assert.Contains("AMP5458", noBlockText, StringComparison.Ordinal);
+        Assert.Contains("parameter block", noBlockText, StringComparison.Ordinal);
     }
 
     // Live Preview, bars (plan/live-preview 6.4, decision 13): a build from bar 1 to one bar past the chosen bars gives every block the request frame of the

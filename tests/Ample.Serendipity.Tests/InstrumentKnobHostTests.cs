@@ -69,17 +69,117 @@ public sealed class InstrumentKnobHostTests
     [Fact]
     public void A_dragged_value_is_put_into_the_block_as_the_text_would_have_it()
     {
-        BlockNode node = Parse(Song).Blocks.Single(b => b.Name == "one");
+        AmpleDocument doc = Parse(Song);
+        BlockNode node = doc.Blocks.Single(b => b.Name == "one");
         TemplateSpec synth = Spec.Templates["synth"];
-        BlockNode drafted = FuseChainHost.Drafted(node, synth, [("gain", "-12 dB"), ("wave", "square"), ("gain", "-18 dB")])!;
+        BlockNode drafted = FuseChainHost.Drafted(doc, node, synth, [("gain", "-12 dB"), ("wave", "square"), ("gain", "-18 dB")])!;
         Assert.Equal("gain=-18 dB;cutoff=900 Hz;wave=square", string.Join(';', drafted.Parameters.Select(p => p.Name + "=" + p.Value)));
         Assert.Equal(node.Froms, drafted.Froms);
         Assert.Equal("gain -6 dB", string.Join(';', node.Parameters.Where(p => p.Name == "gain").Select(p => p.Name + " " + p.Value)));   // the song's block is not changed
 
         // default takes the line away: the template's value plays, as when the line is not written
-        BlockNode back = FuseChainHost.Drafted(node, synth, [("cutoff", "default")])!;
+        BlockNode back = FuseChainHost.Drafted(doc, node, synth, [("cutoff", "default")])!;
         Assert.DoesNotContain(back.Parameters, p => p.Name == "cutoff");
-        Assert.Null(FuseChainHost.Drafted(node, synth, [("osc1.wave", "saw")]));   // a section the block does not write: heard once written
+        Assert.Null(FuseChainHost.Drafted(doc, node, synth, [("osc1.wave", "saw")]));   // a section the block does not write: heard once written
+    }
+
+    private const string OldBlocks = """
+        midi-clip a at 1 for 2 {
+          notes 1:0:1:60:100 2:0:1:64:100
+        }
+
+        drums beat at 1 for 2 {
+          kit 808
+          pattern "kick:x...x...x...x..."
+        }
+
+        synth lead {
+          osc 1 { wave pulse  pulse-width 50% }
+          from a.notes -> notes
+        }
+
+        synth held {
+          osc 1 { wave pulse  pulse-width 50%  pan 10 }
+          voice { voices 5  new-note cut }
+          from a.notes -> notes
+        }
+
+        synth plain {
+          osc 1 { wave pulse  pulse-width 40% }
+          voice { voices 6 }
+          from a.notes -> notes
+        }
+
+        synth back {
+          osc 1 { wave pulse  pulse-width 45% }
+          voice { voices 7  new-note cut }
+          from a.notes -> notes
+        }
+
+        physical pipe {
+          model flute
+          preset crystal
+          from a.notes -> notes
+        }
+
+        delay echo {
+          time 400 ms
+          loop { input 50% }
+          from lead.audio -> audio
+        }
+        """;
+
+    /// <summary>A value that has another sound from ample 4 on: the block, the value, and its line in the song before and after.</summary>
+    public static TheoryData<string, string, string, string, string> Tried() => new()
+    {
+        { "beat", "kit", "909", "kit 808", "kit 909" },
+        { "beat", "kit", "808", "kit 808", "kit 808" },
+        { "lead", "osc1.pulse-width", "30%", "pulse-width 50%", "pulse-width 30%" },
+        // an option of ample 4 in the voice section: the whole block is read as ample 4 in every song (VoiceOptions), also when the value that is tried puts it
+        // there; and as its song again when that value takes it away
+        { "held", "osc1.pulse-width", "20%", "pulse-width 50%  pan 10", "pulse-width 20%  pan 10" },
+        { "plain", "voice.fade-out", "50 ms", "voices 6", "voices 6  fade-out 50 ms" },
+        { "back", "voice.new-note", "default", "voices 7  new-note cut", "voices 7" },
+        { "pipe", "preset", "velvet", "preset crystal", "preset velvet" },
+        { "echo", "time", "600 ms", "time 400 ms", "time 600 ms" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Tried))]
+    public void A_value_that_is_tried_live_reads_as_the_song_would_have_it_once_it_is_written(string block, string name, string value, string was, string now)
+    {
+        // a song of each version, and blocks of a module of ample 2 and 3 in a song of ample 4
+        foreach ((int song, int? file) in new (int, int?)[] { (2, null), (3, null), (4, null), (4, 2), (4, 3), (3, 4) })
+        {
+            AmpleDocument start = Carried(OldBlocks), written = Carried(OldBlocks.Replace(was, now, StringComparison.Ordinal));
+            BlockNode node = start.Blocks.Single(b => b.Name == block);
+            BlockNode tried = FuseChainHost.Drafted(start, node, Spec.Templates[node.Type], [(name, value)])!;
+            Assert.Equal(TextOf(written.Blocks.Single(b => b.Name == block)), TextOf(tried));
+
+            AmpleDocument Carried(string blocks)
+            {
+                ParseOptions options = new();
+                if (file is { } own) options.BlockVersions = new Dictionary<string, int> { [block] = own };
+                AmpleDocument doc = Parser.Parse($"composition \"x\" {{ ample {song}  tempo 120  master-seed 7 }}\n\n{blocks}", Spec, options);
+                Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
+                return AmpleVersions.ForBuild(doc);
+            }
+        }
+
+        static string TextOf(BlockNode b) => string.Join('\n', b.Parameters.Select(p => p.Name + " " + p.Value).Order(StringComparer.Ordinal)
+            .Concat(b.Sections.SelectMany(s => s.Parameters).Select(p => p.Name + " " + p.Value)));
+    }
+
+    [Theory]
+    [InlineData(3, "ample-legacy-v0.3.2")]
+    [InlineData(4, "exact")]
+    public void A_delay_that_is_turned_to_a_long_time_keeps_the_reading_of_its_song(int ample, string reading)
+    {
+        AmpleDocument doc = AmpleVersions.ForBuild(Parse($"composition \"x\" {{ ample {ample}  tempo 120  master-seed 7 }}\n\n{OldBlocks}"));
+        BlockNode echo = doc.Blocks.Single(b => b.Name == "echo");
+        Func<string, string> heard = FuseChainHost.TriedValues(doc, echo, Spec, [("time", "600 ms")]);
+        Assert.Equal("600", UnitValues.Bare(heard("time"), "ms"));
+        Assert.Equal(reading, heard("long-time"));
     }
 
     private static IStreamingInstrument Constant(short value, int frames) => StreamingInstruments.FromTake("x", [[.. Enumerable.Repeat(value, frames)]]);

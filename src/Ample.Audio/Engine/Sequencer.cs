@@ -294,7 +294,10 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         // an imported MIDI writes its rows in the exact ticks of the file (ppq=480): the notes keep their tick and length, a note cut at a bar line is joined again by its tie id,
         // and the controllers and bends of the channel are in a row of their own (<channel>.events: bar:tick:c|p:data1:data2) that the soundfont renderer plays with the notes
         int rowPpq = PpqOf(channel);
-        Dictionary<int, int> tieBar = [];
+        SequencerTies.ByNumber byNumber = new();
+        bool joinsTies = TiedNotes.Word.IsNew(r.Block, r.AmpleVersion);   // the pieces are marked at the end, when all of them are known
+        List<(Dictionary<string, object> Item, TiedNotes.Piece Piece)> tied = [];
+        Dictionary<StructuredMidiNote, StructuredMidiNote> unswung = new(ReferenceEqualityComparer.Instance);
         // a formula row (= note pipeline) needs the tempo of the song, for lengths in seconds
         // the bar the notes, bends and controllers count in (SequencerMeter): the song's meter from ample 4 on, four quarters before
         (long barQuarters, long over) = SequencerMeter.BarOf(r.Block, r.AmpleVersion, r.BaseBeats);
@@ -311,6 +314,9 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         List<DelayLlama.Note> llamaNotes = [];
         HashSet<int> windowBars = [];
         IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(r.Block);
+        // a bar in which the block has no clip begins nothing (GapNotes): the playlist goes on behind it
+        bool stops = GapNotes.Silences(r.Block), gaps = stops && places is null;   // with placements restart nothing begins there in any version, but a last strum still stops
+        IReadOnlySet<int> active = r.Span?.Active ?? r.ActiveBars;
         // the swing of a drums block for this channel (SequencerSwing): the odd steps of a row, and the notes on them, come later
         int swing = SwingOf(channel, r.Block.Parameters.LastOrDefault(p => p.Name == SequencerSwing.Word)?.Value);
         int Swung(int bar, int step, int steps) => swing == 0 ? 0 : (int)Swing.Offset(time.Step(bar, step + 1, steps) - time.Step(bar, step, steps), step, swing);
@@ -320,7 +326,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
             int absolute = r.FirstBar + ob;
             windowBars.Add(r.Span is null ? absolute : 1);
             int begun = ClipPlaces.SourceBar(places, absolute);   // placements restart: the playlist begins again at every placement
-            if (begun == 0) continue;
+            if (begun == 0 || (gaps && !active.Contains(absolute))) continue;
             int song = seq.SourceBar(begun);
             foreach (SeqClip clip in seq.Clips)
             {
@@ -345,7 +351,17 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                 }
                 else if (loop is not null)
                 {
-                    if (rows.ContainsKey(channel.Name) && k % loopBars == 0) MixSample(buf, loop, time.BarStart(ob), 24576,
+                    int into = k % loopBars;
+                    if (gaps && rows.ContainsKey(channel.Name))
+                    {
+                        // the loop stops where the clip ends, and after the gap it goes on where the playlist is by then
+                        if (into > 0 && ob > 0 && active.Contains(absolute - 1)) continue;
+                        int left = 1;
+                        while (into + left < loopBars && k + left < clip.Bars && active.Contains(absolute + left)) left++;
+                        int skip = into > ob ? 0 : time.BarStart(ob) - time.BarStart(ob - into);
+                        if (skip < loop.Length) MixSample(buf, skip == 0 ? loop : loop[skip..], time.BarStart(ob), 24576, time.BarStart(ob + left) - time.BarStart(ob));
+                    }
+                    else if (rows.ContainsKey(channel.Name) && into == 0) MixSample(buf, loop, time.BarStart(ob), 24576,
                         time.BarStart(ob + Math.Min(Math.Min(loopBars, clip.Bars - k), ClipPlaces.Left(places, absolute))) - time.BarStart(ob));
                 }
                 else if (channel.Type == "guitar")
@@ -375,7 +391,17 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                             throw UnreadableNotes(channel, pattern, readError);
                         }
 
-                        if (swing > 0) notes = [.. notes.Select(n => SequencerSwing.Note(n, swing, barQuarters * NotePipeline.Beat / over))];
+                        if (swing > 0)
+                        {
+                            // the swing moves the end of a piece and the start of the next apart: whether they are one note is read from what is written
+                            notes = [.. notes.Select(n =>
+                            {
+                                StructuredMidiNote swung = SequencerSwing.Note(n, swing, barQuarters * NotePipeline.Beat / over);
+                                unswung[swung] = unswung.GetValueOrDefault(n, n);
+                                return swung;
+                            })];
+                        }
+
                         parsed[key] = notes;
                         // the bars of a row count in the bar of SequencerMeter; its length is a whole number of millionths, or the last one is off by less than one
                         if (joinsBends)
@@ -419,8 +445,8 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                             if (n.TieId >= 0)
                             {
                                 // the piece after the first one of a note cut at a bar line goes on with it (it is not struck again)
-                                if (tieBar.TryGetValue(n.TieId, out int lastBar) && lastBar == absolute - 1) item["tie"] = true;
-                                tieBar[n.TieId] = absolute;
+                                if (joinsTies) tied.Add((item, time.Piece(ob, unswung.GetValueOrDefault(n, n))));
+                                else if (byNumber.GoesOn(n.TieId, absolute)) item["tie"] = true;
                             }
 
                             if (n.Pan != 0) item["pan"] = n.Pan;
@@ -441,7 +467,14 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
             }
         }
 
-        if (channel.Type == "guitar" && instrument is not null) PlayStrums(buf, instrument, shifted, strums, stagger, r);
+        bool[] goesOn = TiedNotes.GoOn([.. tied.Select(t => t.Piece)], legacy: false);
+        for (int t = 0; t < goesOn.Length; t++)
+        {
+            if (goesOn[t]) tied[t].Item["tie"] = true;
+        }
+
+        if (channel.Type == "guitar" && instrument is not null) PlayStrums(buf, instrument, shifted, strums, stagger, r,
+            stops ? [.. Enumerable.Range(0, time.Bars).Where(ob => !active.Contains(r.FirstBar + ob)).Select(time.BarStart)] : []);
         if (plan is not null)
         {
             plan.Hits.AddRange(buf.Collected!.Hits);
@@ -536,7 +569,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
     }
 
     private static void PlayStrums(ChannelBuf buf, Instrument instrument, Dictionary<(string, int), short[]> shifted, List<(int At, int[] Chord, bool Down, int Velocity, bool Mute)> events,
-        int stagger, RenderRequest r)
+        int stagger, RenderRequest r, int[] silent)
     {
         SampledInstruments.RoundRobins robins = new(r.Seed);
         for (int e = 0; e < events.Count; e++)
@@ -544,6 +577,9 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
             (int at, int[] chord, bool down, int velocity, bool mute) = events[e];
             if (mute) continue;
             int until = e + 1 < events.Count ? events[e + 1].At : buf.Length;
+            // in a gap between the clips of the block the strum before it stops at the bar line, as that of a guitar block does (silent: where those bars begin)
+            int gap = Array.FindIndex(silent, s => s > at);
+            if (gap >= 0) until = Math.Min(until, silent[gap]);
             int[] order = down ? chord : [.. Enumerable.Reverse(chord)];
             for (int i = 0; i < order.Length; i++)
             {

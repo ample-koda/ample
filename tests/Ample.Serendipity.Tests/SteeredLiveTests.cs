@@ -29,7 +29,7 @@ public sealed class SteeredLiveTests : IAsyncLifetime
     public Task DisposeAsync()
     {
         session?.Dispose();
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        TestFolders.DeleteWhenFree(folder);
         return Task.CompletedTask;
     }
 
@@ -109,20 +109,43 @@ public sealed class SteeredLiveTests : IAsyncLifetime
     /// <summary>A block that needs what a host does not give plays its take there: a plan that learns to play more live switches nothing on by itself.</summary>
     /// <param name="need">What the block needs.</param>
     /// <param name="block">The block.</param>
+    /// <param name="output">Its output, when that is not audio.</param>
     [Theory]
     [InlineData(HostGives.Controls, "mixer x {\n  from sweep.level -> gain2\n" + Inputs + "}\n")]
     [InlineData(HostGives.Controls, "filter x {\n  type lowpass\n  cutoff 300 + 2 * sweep.level\n" + Low + "}\n")]
     [InlineData(HostGives.Controls, "delay-llama x {\n  from sweep.level -> vowel\n  from a.notes -> notes\n}\n")]
     [InlineData(HostGives.HeldNotes, "ringmod x {\n  follow notes\n  from a.notes -> notes\n" + Low + "}\n")]
     [InlineData(HostGives.Joins, "join x {\n  from low.audio -> audio1\n  from high.audio -> audio2\n}\n")]
-    public void A_host_that_does_not_give_it_plays_the_take(HostGives need, string block)
+    [InlineData(HostGives.PlacedSends, "synth late at 2 for 1 {\n  from a.notes -> notes\n}\nsend x {\n  from low.audio -> audio1\n  from late.audio -> audio2\n}\n", "through")]
+    public void A_host_that_does_not_give_it_plays_the_take(HostGives need, string block, string? output = null)
     {
-        AmpleDocument parsed = session!.Parse(Song("4", block, null));
+        AmpleDocument parsed = session!.Parse(Song("4", block, output));
         Assert.True(parsed.Diagnostics.All(d => d.Severity != Severity.Error), string.Join(" ", parsed.Diagnostics));
         bool Live(HostGives gives) => FusePlan.For(parsed, session.Spec, "x", policy: new FusePolicy(Pulse: true) { Gives = gives })! is var plan
             && (plan.Live.Contains("x") || plan.Inputs is { Count: > 0 } || plan.NotesFrom is not null || plan.PlaysOwn);
         Assert.True(Live(HostGives.All));
         Assert.False(Live(HostGives.All & ~need));
+    }
+
+    /// <summary>
+    /// The older way lays a late sound on bar 1 of the send. In a song with later tempos or meters its own bars are not as long there, so the send plays from its take, and the plan says so.
+    /// </summary>
+    /// <param name="later">The later tempo or meter of the song.</param>
+    [Theory]
+    [InlineData("  tempo 90 at 2")]
+    [InlineData("  meter 3/4 at 2")]
+    [InlineData("")]
+    public void The_older_way_of_a_send_plays_live_only_in_a_song_with_one_tempo(string later)
+    {
+        string song = Song("4", "synth late at 2 for 1 {\n  from a.notes -> notes\n}\nsend x {\n  input-place ample-legacy-v0.3.2\n  from low.audio -> audio1\n"
+            + "  from late.audio -> audio2\n}\n", "through").Replace("tempo 120", "tempo 120" + later, StringComparison.Ordinal);
+        AmpleDocument parsed = session!.Parse(song);
+        Assert.True(parsed.Diagnostics.All(d => d.Severity != Severity.Error), string.Join(" ", parsed.Diagnostics));
+
+        FusePlan plan = FusePlan.For(parsed, session.Spec, "x", policy: new FusePolicy(Pulse: true))!;
+
+        Assert.Equal(later.Length == 0, plan.Inputs is { Count: 2 });
+        if (later.Length > 0) Assert.Contains("later tempos or meters: it plays from its take", plan.Why, StringComparison.Ordinal);
     }
 
     private static string Song(string version, string block, string? output) =>

@@ -65,6 +65,7 @@ internal static class BuildStats
             w.WriteEndObject();
         }
 
+        // security-ok: a statistics file of the build
         File.WriteAllText(jsonFile, Encoding.UTF8.GetString(outMs.ToArray()));
     }
 

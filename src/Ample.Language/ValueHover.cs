@@ -186,6 +186,7 @@ public static partial class ValueHover
         bool inString = false;
         for (int k = 0; k < raw.Length; k++)
         {
+            if (Quotes.EscapeFrom4(raw, ref k, inString)) continue;
             if (raw[k] == '"') inString = !inString;
             else if (!inString && raw[k] == '#' && !(k > 0 && char.IsLetterOrDigit(raw[k - 1]))) return k;
         }

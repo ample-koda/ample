@@ -26,6 +26,7 @@ public static class DemoSong
         string? text = Text(ampleRoot);
         string target = Path.Combine(projectRoot, DemoSongRules.FileName);
         if (text is null || File.Exists(target)) return false;
+        // security-ok: a new file only (returns above when it exists)
         File.WriteAllText(target, text, new UTF8Encoding(false));
         return true;
     }

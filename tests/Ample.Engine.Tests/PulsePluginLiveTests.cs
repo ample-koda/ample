@@ -240,6 +240,25 @@ public sealed class PulsePluginLiveTests : IDisposable
         Assert.Equal(1, host.Runs.Count(r => !r.Closed));   // one waits for the next session
     }
 
+    // Pins: the call that tells which blocks the song has stood after a return and never ran, while the test of the programs themselves was green
+    [Fact]
+    public async Task A_block_that_is_renamed_again_and_again_does_not_keep_a_plugin_for_every_name()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        using TrackerLiveRacks racks = new();
+        ConcurrentQueue<string> log = new();
+        const int Names = ContinuousRuns.MostGone + 3;
+        for (int n = 0; n < Names; n++)
+        {
+            string name = "echo" + n;
+            using PulseSession session = await OpenAsync(rig, Song("ample 4", Piano + Echo.Replace("plugin-effect echo", "plugin-effect " + name, StringComparison.Ordinal), name), racks, log);
+        }
+
+        Assert.Equal(Names, host.Runs.Count);
+        const int Left = ContinuousRuns.MostGone + 1;   // those that wait, and the one of the song
+        Assert.True(SpinWait.SpinUntil(() => host.Runs.Count(r => !r.Closed) == Left, 5000), $"{host.Runs.Count(r => !r.Closed)} plugins run");
+    }
+
     [Theory]
     [InlineData(Tone, "tone")]
     [InlineData(Piano + Echo, "echo")]

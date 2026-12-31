@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.IO;
+using Ample.Audio.Streaming;
 
 namespace Ample.Serendipity.Playback;
 
@@ -192,9 +192,25 @@ public sealed class FuseWorkers : IDisposable
         Wake(branch.Interactive);
     }
 
-    internal void Unregister(FuseBranch branch)
+    internal void Unregister(FuseBranch branch, bool first)
     {
         lock (gate) Volatile.Write(ref branches, [.. branches.Where(b => !ReferenceEquals(b, branch))]);
+        if (first && branch.Underruns > 0 && gone.Count < MostGone) gone.Enqueue(RingGaps.RowOf(branch));   // out of the list first: who takes the gone ones and then the list sees none twice
+    }
+
+    private const int MostGone = 256;   // nobody takes them without the main window
+    private readonly System.Collections.Concurrent.ConcurrentQueue<RingGapRow> gone = new();
+
+    /// <summary>Gets whether a ring with gaps went since <see cref="TakeGone"/>.</summary>
+    internal bool AnyGone => !gone.IsEmpty;
+
+    /// <summary>Takes the rings with gaps that went, as they were then: for the log of the gaps. No ring is held for it.</summary>
+    /// <returns>Their rows.</returns>
+    internal IReadOnlyList<RingGapRow> TakeGone()
+    {
+        List<RingGapRow> rows = [];
+        while (gone.TryDequeue(out RingGapRow row)) rows.Add(row);
+        return rows;
     }
 
     private void Start(bool interactive, ThreadPriority priority, string name)
@@ -280,7 +296,6 @@ public sealed class FuseBranch
     private readonly int[] segCounts;
     private readonly long[] segGens;
     private readonly TakeStream[] takes;   // the takes the chain pulls itself: this branch's worker reads ahead for them (Z104)
-    private readonly int shortFrames;   // the depth of the ring while it is interactive (Z106)
     private readonly bool live;   // a live instrument under it: always interactive
     private int hot;   // a block of the hot set (the one being edited) is in it: interactive while it is (Z106)
     private long written;   // frames written (the writer)
@@ -292,6 +307,9 @@ public sealed class FuseBranch
     private long expect = -1;   // the take frame after the last one read (the reader)
     private long wantedGen;   // seeks asked (the reader)
     private long doneGen;   // seeks done (the writer)
+    private long faultedGen = -1;   // the seek after which the chain threw (the writer): silent until the next one
+    private readonly FaultsTold faults = new();   // once for this ring: a loop that jumps at every lap would tell it at every lap
+    private long faultCount;
     private long seekFrame;
     private int busy;
     private int retired;
@@ -323,8 +341,8 @@ public sealed class FuseBranch
         segCounts = new int[capacity];
         segGens = new long[capacity];
         live = interactive;
-        shortFrames = Math.Clamp((int)Math.Min(int.MaxValue, (long)voice.Input.SampleRate * InteractiveMs / 1000), Math.Min(ChunkFrames, capacity), capacity);
-        Blocks = [.. voice.AllMeters().Select(m => m.Block).Concat(voice.AllSources()).Distinct(StringComparer.Ordinal)];   // Z111: its sources too
+        blocks = voice.AllBlocks();   // Z111: its sources too
+        changes = voice.HoldsLater();
         takes = FeedsTakes ? [.. voice.OwnTakes()] : [];
         foreach (TakeStream take in takes) take.FedByBranch = true;
         workers.Register(this);
@@ -336,8 +354,30 @@ public sealed class FuseBranch
     /// <summary>Gets or sets whether a branch's worker reads ahead for the takes under it (Z104; off: the one feeder thread does, as before).</summary>
     public static bool FeedsTakes { get; set; } = true;
 
-    /// <summary>Gets the length of an interactive ring in milliseconds.</summary>
+    /// <summary>Gets the length of an interactive ring in milliseconds, when the output asks for less at once (<see cref="ShortMs"/>).</summary>
     public static int InteractiveMs { get; set; } = 30;
+
+    /// <summary>Gets or sets what gives the latency of the output in milliseconds, or null (<see cref="InteractiveMs"/> holds).</summary>
+    public static Func<double>? OutputMs { get; set; }
+
+    /// <summary>What a short ring holds above the most the output can ask at once.</summary>
+    internal const int AboveOutputMs = 10;
+
+    /// <summary>
+    /// Gets the length of a short ring with the output of now, in milliseconds: never less than the output can ask at once and a margin. The output asks for all the room in its buffer
+    /// (WasapiOut), so when its thread wakes late it asks for up to its whole latency, and a ring of 30 ms cannot give the 40 ms of the safe output.
+    /// </summary>
+    public static int ShortMs => ShortFor(OutputMs);
+
+    /// <summary>Gets or sets what gives the latency of the output for plain playback in milliseconds, or null: what a small one goes back to.</summary>
+    public static Func<double>? NormalOutputMs { get; set; }
+
+    // what a ring that is always short has room for: the output of now, and the one it may go back to
+    private static int ShortRoomMs => Math.Max(ShortMs, ShortFor(NormalOutputMs));
+
+    // asked by the thread that plays too: no allocation, no lock
+    private static int ShortFor(Func<double>? output) =>
+        output?.Invoke() is { } ms && double.IsFinite(ms) ? Math.Max(InteractiveMs, (int)Math.Ceiling(Math.Clamp(ms, 0, 500)) + AboveOutputMs) : InteractiveMs;
 
     /// <summary>Gets the length of a ring in a mixer with many inputs (<see cref="CrowdInputs"/>), in milliseconds: deep enough for a late worker, and half the memory.</summary>
     public static int CrowdMs { get; set; } = 100;
@@ -351,11 +391,30 @@ public sealed class FuseBranch
     /// <summary>Gets whether a block of the hot set is in the branch (Z106: what is being edited is heard after a short ring, not a deep one).</summary>
     public bool Hot => Volatile.Read(ref hot) == 1;
 
-    /// <summary>Gets the live blocks under the branch, all the way down (the board says RENDER for them while the ring fills).</summary>
-    public IReadOnlyList<string> Blocks { get; }
+    /// <summary>
+    /// Gets the live blocks and the sources under the branch, all the way down (the board says RENDER for them while the ring fills). A branch that was not made in time
+    /// has a stand-in without a name; what came in for it is in here (Pulse).
+    /// </summary>
+    public IReadOnlyList<string> Blocks => changes ? voice.AllBlocks() : blocks;
+
+    private readonly IReadOnlyList<string> blocks;
+    private readonly bool changes;
 
     /// <summary>Gets the depth of the ring in use, in frames: the short one while it is interactive (Z106), else all of it.</summary>
-    public int CapacityFrames => Interactive ? shortFrames : capacity;
+    public int CapacityFrames => Interactive ? ShortFrames : capacity;
+
+    // the depth of the ring while it is interactive (Z106), for the output of now: one with small buffers that misses goes back to the normal one while the song plays
+    private int ShortFrames =>
+        Math.Clamp((int)Math.Min(int.MaxValue, (long)voice.Input.SampleRate * ShortMs / 1000), Math.Min(ChunkFrames, capacity), capacity);
+
+    /// <summary>
+    /// Gets the free frames from which on a worker fills the ring up. A short ring does not wait for a whole chunk: it stood at 812 of its 1323 frames for good, and had 8 ms left
+    /// after a buffer of 10 ms.
+    /// </summary>
+    private int FillFrom => Math.Min(Interactive ? ShortPiece : ChunkFrames, CapacityFrames);
+
+    /// <summary>The free frames from which on a short ring is filled up.</summary>
+    internal const int ShortPiece = 128;
 
     /// <summary>Gets the frames that are rendered ahead now.</summary>
     public long HeldFrames
@@ -373,6 +432,9 @@ public sealed class FuseBranch
     /// <summary>Gets or sets a test seam that runs between the two reads of <see cref="HeldFrames"/> (another thread moving the ring in between).</summary>
     internal Action? BetweenHeldReads { get; set; }
 
+    /// <summary>Gets or sets a test seam that runs when a chunk of before a seek was found and is not dropped yet (another thread at the ring in between).</summary>
+    internal Action? BeforeDrop { get; set; }
+
     /// <summary>
     /// Gets whether the ring is filling (Z106): a seek it has not done yet, or less than half of its depth rendered ahead (after Play, a seek, an underrun),
     /// so what is under it is not heard as it should be yet; the board says RENDER for its blocks.
@@ -383,6 +445,15 @@ public sealed class FuseBranch
 
     /// <summary>Gets whether a seek that was asked is not done yet (the worker still moves the chain to the place).</summary>
     public bool Seeking => Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen);
+
+    /// <summary>Gets how many times the chain threw. No miss of the machine, but what is kept of the ring since then is silence (<see cref="PagedChain"/>).</summary>
+    public long Faults => Interlocked.Read(ref faultCount);
+
+    /// <summary>
+    /// Gets whether the chain threw since the last seek. What it holds is then not at one place any more, so it is silent and not pulled again; a seek puts it
+    /// at a place and it plays again.
+    /// </summary>
+    public bool Faulted => Volatile.Read(ref faultedGen) == Volatile.Read(ref wantedGen);
 
     /// <summary>
     /// Gets how often the reader got silence because a seek was still on its way. That is no underrun (what is heard live goes on in time), but whoever keeps the sound must know it.
@@ -461,6 +532,7 @@ public sealed class FuseBranch
         long end = Stopwatch.GetTimestamp() + FuseWorkers.Patience;
         while (Seeking && Volatile.Read(ref retired) == 0)
         {
+            if (Faulted) return false;
             if (!FuseWorkers.MayWait || Stopwatch.GetTimestamp() >= end) return false;
             if (!TryFill()) Thread.Yield();
         }
@@ -469,7 +541,7 @@ public sealed class FuseBranch
     }
 
     /// <summary>Gets whether the ring is being filled: a seek is on its way or it holds less than half.</summary>
-    public bool Filling => Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || FreshFrames() * 2 < CapacityFrames;
+    public bool Filling => !Faulted && (Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || FreshFrames() * 2 < CapacityFrames);
 
     // Z111: the frames rendered ahead for the place asked for last; the chunks of before a seek that the reader has not dropped yet do not count
     private long FreshFrames()
@@ -514,6 +586,17 @@ public sealed class FuseBranch
 
     /// <summary>Gets how many times the reader found the ring empty (each is a deadline miss of the branch).</summary>
     public long Underruns => Interlocked.Read(ref underruns);
+
+    /// <summary>Gets what the last read that found too little had and asked, in frames, and when that was (<see cref="Stopwatch"/>): for the log, read beside the thread that plays.</summary>
+    internal (int Had, int Asked, long At) LastGap => (gapHad, gapAsked, Volatile.Read(ref gapAt));
+
+    /// <summary>Gets the number of the ring: no two have the same.</summary>
+    internal long Id { get; } = Interlocked.Increment(ref lastId);
+
+    private static long lastId;
+    private int gapHad;
+    private int gapAsked;
+    private long gapAt;
 
     /// <summary>Gets or sets a block whose ring is made slow on purpose, and how slow (seconds of work per second of audio): a slow PC, to hear and test what
     /// Pulse does then (debug; null: none).</summary>
@@ -600,13 +683,14 @@ public sealed class FuseBranch
         // no room for a late one; there the block that is edited gets the short ring (MarkHot), as every other branch does,
         // and a plugin keeps it: the keys can play the plugin of the song
         bool interactive = voice.Instruments().Any() && (!crowd || voice.WorkerOnly);
-        int ms = interactive ? InteractiveMs : crowd ? CrowdMs : BackgroundMs;
+        int ms = interactive ? ShortRoomMs : crowd ? CrowdMs : BackgroundMs;
         return new FuseBranch(voice, workers, (int)Math.Min(int.MaxValue, (long)voice.Input.SampleRate * ms / 1000), interactive);
     }
 
     /// <summary>Gets whether a pull would find frames (the reader; a thread that may wait always does).</summary>
     /// <returns>True when frames are there.</returns>
-    public bool Ready() => FuseWorkers.MayWait || Volatile.Read(ref segWritten) > Volatile.Read(ref segRead);
+    /// <remarks>A chain that threw is ready: its silence is what it gives, and what reads it goes on.</remarks>
+    public bool Ready() => FuseWorkers.MayWait || Volatile.Read(ref segWritten) > Volatile.Read(ref segRead) || Faulted;
 
     /// <summary>Gets the frames that can be read before the next possible jump (the reader); the whole ring when it is empty.</summary>
     /// <returns>The frames.</returns>
@@ -654,7 +738,7 @@ public sealed class FuseBranch
     /// <returns>True when it did: one worker that looks finds every ring that wants frames, so a sum with many rings asks once.</returns>
     internal bool AskForMore()
     {
-        if (FillShare >= 1 - ((double)ChunkFrames / CapacityFrames) + 1e-9) return false;
+        if (CapacityFrames - HeldFrames < FillFrom) return false;
         workers.Wake(Interactive);
         return true;
     }
@@ -714,7 +798,7 @@ public sealed class FuseBranch
                 continue;
             }
 
-            if (FuseWorkers.MayWait && Volatile.Read(ref retired) == 0)
+            if (FuseWorkers.MayWait && Volatile.Read(ref retired) == 0 && !Faulted)
             {
                 // off the audio thread: fill it here when no worker does, else let the worker finish its chunk
                 if (wait.GoesOn(this))
@@ -725,11 +809,15 @@ public sealed class FuseBranch
             }
 
             // no silence for frames that are kept: the reader comes back for them
-            if (fewer && Volatile.Read(ref kept) is not null && Volatile.Read(ref retired) == 0 && OnItsWay()) return done;
+            bool broken = Faulted;   // nothing comes any more: its silence is no miss of the machine, and there is nothing to catch up with
+            if (fewer && !broken && Volatile.Read(ref kept) is not null && Volatile.Read(ref retired) == 0 && OnItsWay()) return done;
             into[(done * channels)..(frames * channels)].Clear();
-            if (Volatile.Read(ref doneGen) == wantedGen && !align)
+            if (broken) debt = 0;
+            else if (Volatile.Read(ref doneGen) == wantedGen && !align)
             {
                 debt += frames - done;   // a seek still on its way is silence by design; an empty ring is a miss
+                (gapHad, gapAsked) = (done, frames);
+                Volatile.Write(ref gapAt, Stopwatch.GetTimestamp());
                 Interlocked.Increment(ref underruns);
             }
             else Interlocked.Increment(ref seekGaps);
@@ -774,8 +862,7 @@ public sealed class FuseBranch
     /// <summary>Lets go of the branch: the workers stop filling it and its takes are retired (not the audio thread).</summary>
     public void RetireAll()
     {
-        Volatile.Write(ref retired, 1);
-        workers.Unregister(this);
+        workers.Unregister(this, first: Interlocked.Exchange(ref retired, 1) == 0);   // a tree and the hand-over may both let a branch go
         voice.LetGo();   // a tracker that walks to a far place stops there
         SpinWait spin = default;
         while (Volatile.Read(ref busy) == 1) spin.SpinOnce();
@@ -784,8 +871,12 @@ public sealed class FuseBranch
 
     /// <summary>Fills the ring until it is full or the time is up (off the audio thread: before Play, the short delay).</summary>
     /// <param name="timeoutMs">The longest wait.</param>
+    /// <param name="reads">
+    /// Whether the calling thread is what reads this ring. A ring under another one is read by whoever fills the ring above, also now: two threads that drop chunks at the same time
+    /// drop a fresh one too, and all that follows is heard too early.
+    /// </param>
     /// <returns>True when it is full.</returns>
-    public bool FillUp(int timeoutMs)
+    public bool FillUp(int timeoutMs, bool reads)
     {
         bool was = FuseWorkers.BeginWait(timeoutMs);
         try
@@ -794,12 +885,12 @@ public sealed class FuseBranch
             while (clock.ElapsedMilliseconds < timeoutMs)
             {
                 if (Volatile.Read(ref retired) == 1) return false;
-                DropStale();   // Z111: before Play this thread is the reader: the chunks of before a seek make room
-                if (IsFull) return true;
+                if (reads) DropStale();   // Z111: before Play this thread is the reader: the chunks of before a seek make room
+                if (IsFull(reads)) return true;
                 if (!TryFill()) Thread.Yield();
             }
 
-            return IsFull;
+            return IsFull(reads);
         }
         finally
         {
@@ -807,25 +898,28 @@ public sealed class FuseBranch
         }
     }
 
-    /// <summary>Gets whether the ring has no room for another chunk and stands at the place asked for last.</summary>
-    internal bool IsFull => CapacityFrames - FreshFrames() < Math.Min(ChunkFrames, CapacityFrames) && Volatile.Read(ref doneGen) == Volatile.Read(ref wantedGen);
+    /// <summary>Gets whether the ring has no room for another chunk and stands at the place asked for last, or gets nothing more (its chain threw).</summary>
+    /// <param name="reads">Whether the calling thread reads it. If not, chunks of before a seek may stay until its reader drops them: they take room, so it gets no fuller.</param>
+    /// <returns>True when it is full.</returns>
+    internal bool IsFull(bool reads) =>
+        Faulted || (CapacityFrames - (reads ? FreshFrames() : HeldFrames) < FillFrom && Volatile.Read(ref doneGen) == Volatile.Read(ref wantedGen));
 
     /// <summary>Gets whether the ring wants frames now and no worker fills it.</summary>
     /// <returns>True when a worker should take it.</returns>
     internal bool Wants() =>
-        Volatile.Read(ref retired) == 0 && Volatile.Read(ref busy) == 0
+        Volatile.Read(ref retired) == 0 && Volatile.Read(ref busy) == 0 && !Faulted
         && (Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || !Held())
-        && (Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || CapacityFrames - HeldFrames >= Math.Min(ChunkFrames, CapacityFrames));
+        && (Volatile.Read(ref doneGen) != Volatile.Read(ref wantedGen) || CapacityFrames - HeldFrames >= FillFrom);
 
     /// <summary>Pulls one chunk of the chain into the ring (the writer: whoever holds it; a worker, or a reader that may wait).</summary>
     /// <returns>True when frames were written or a seek was done.</returns>
     internal bool TryFill()
     {
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return false;
+        long gen = Interlocked.Read(ref wantedGen);
         try
         {
-            if (Volatile.Read(ref retired) == 1) return false;
-            long gen = Interlocked.Read(ref wantedGen);
+            if (Volatile.Read(ref retired) == 1 || faultedGen == gen) return false;
             bool sought = false;
             if (gen != doneGen)
             {
@@ -875,6 +969,17 @@ public sealed class FuseBranch
             Volatile.Write(ref segWritten, segWritten + 1);   // last: the frames and the chunk are there before the reader sees it
             return true;
         }
+#pragma warning disable CA1031 // on the thread of a worker nothing is above this: an exception that leaves it ends the program
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Interlocked.Increment(ref faultCount);
+            Volatile.Write(ref faultedGen, gen);
+            Volatile.Write(ref doneGen, gen);   // also when the jump itself threw: what waits until this ring is at its place goes on without it
+            // a chain that is taken away while a worker is in it may find its takes closed: nobody hears it any more
+            if (Volatile.Read(ref retired) == 0) faults.Tell($"{BranchName()} is silent until the next jump or Play", ex);
+            return false;
+        }
         finally
         {
             Volatile.Write(ref busy, 0);
@@ -895,9 +1000,11 @@ public sealed class FuseBranch
                 if (FuseWorkers.IsPatient) takes[i].Pump();   // it waits for a feeder that reads now
                 else takes[i].TryPump();
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or ObjectDisposedException or FormatException)
+#pragma warning disable CA1031 // as the feeder does: a take that cannot be read is silent, and the chain it plays in goes on
+            catch (Exception ex)
+#pragma warning restore CA1031
             {
-                takes[i].Retire();   // as the feeder does: a sound that cannot be read any more goes silent
+                takes[i].Fail(ex);
             }
         }
     }
@@ -927,7 +1034,7 @@ public sealed class FuseBranch
         DropStale();
         if (!FuseWorkers.MayWait || debt > 0) return;
         Waiting wait = default;
-        while (segRead >= Volatile.Read(ref segWritten) && Volatile.Read(ref retired) == 0 && wait.GoesOn(this))
+        while (segRead >= Volatile.Read(ref segWritten) && Volatile.Read(ref retired) == 0 && !Faulted && wait.GoesOn(this))
         {
             if (!TryFill()) Thread.Yield();
             DropStale();
@@ -942,6 +1049,7 @@ public sealed class FuseBranch
         {
             int slot = (int)(segRead % capacity);
             if (segGens[slot] >= wantedGen) return;
+            BeforeDrop?.Invoke();
             int left = segCounts[slot] - segOffset;
             segOffset = 0;
             Volatile.Write(ref segRead, segRead + 1);

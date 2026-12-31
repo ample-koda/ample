@@ -1,0 +1,286 @@
+{
+ "about": "The lists of a tracker block on one line after a command: the text is before + block + after, the block stands on the line after before, and the result is before + want + after, so nothing else changes. channel and plugin give the new number of an old one, null for one that is gone; a number that is not named stays. Read by tests/Ample.Engine.Tests/TrackerBlockFollowOneLineTests.cs and web/lib/test/tracker-block-follow-one-line.test.mjs.",
+ "cases": [
+  {
+   "name": "the first setting goes, no indent",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "tracker t { mute 2; gain 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "tracker t { gain 1 }"
+  },
+  {
+   "name": "the first setting goes, four spaces of indent",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { mute 2; gain 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "    tracker t { gain 1 }"
+  },
+  {
+   "name": "the first setting goes, a tab of indent",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "\ttracker t { mute 2; gain 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "\ttracker t { gain 1 }"
+  },
+  {
+   "name": "the first setting goes, a tab and spaces of indent",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "\t  tracker t { mute 2; gain 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "\t  tracker t { gain 1 }"
+  },
+  {
+   "name": "a setting in the middle goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { gain 1; mute 2; pan 3 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "  tracker t { gain 1; pan 3 }"
+  },
+  {
+   "name": "the last setting goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { gain 1; mute 2 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "  tracker t { gain 1; }"
+  },
+  {
+   "name": "the only setting goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { mute 2 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "    tracker t { }"
+  },
+  {
+   "name": "two spaces between the settings: the first goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { mute 2  gain 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "    tracker t { gain 1 }"
+  },
+  {
+   "name": "two spaces between the settings: the middle one goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { gain 1  mute 2  pan 3 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "    tracker t { gain 1  pan 3 }"
+  },
+  {
+   "name": "two spaces between the settings: the last goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { gain 1  mute 2 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "    tracker t { gain 1  }"
+  },
+  {
+   "name": "the section of a channel goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { gain 1; channel 2 { gain 3 }; pan 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "    tracker t { gain 1; pan 1 }"
+  },
+  {
+   "name": "the section of a channel goes, two spaces",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "\ttracker t { channel 2 { gain 3 }  pan 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "\ttracker t { pan 1 }"
+  },
+  {
+   "name": "the section of a plugin goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { gain 1; plugin 1 { mix 50 }; pan 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {},
+   "plugin": {
+    "1": null
+   },
+   "want": "  tracker t { gain 1; pan 1 }"
+  },
+  {
+   "name": "the section of a plugin goes at the end",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { gain 1  plugin 1 { mix 50 } }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {},
+   "plugin": {
+    "1": null
+   },
+   "want": "  tracker t { gain 1  }"
+  },
+  {
+   "name": "several changes in one block",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { mute 2; solo 3; channel 2 { gain 3 }; channel 3 { gain 4 }; controls c=volume:3 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "    tracker t { solo 2; channel 2 { gain 4 }; controls c=volume:2 }"
+  },
+  {
+   "name": "two settings next to each other go at the end",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { gain 1; mute 2; solo 2 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "  tracker t { gain 1; }"
+  },
+  {
+   "name": "two settings next to each other go at the start",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { mute 2; solo 2; gain 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "  tracker t { gain 1 }"
+  },
+  {
+   "name": "a number changes, nothing goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker t { mute 3; gain 1 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "    tracker t { mute 2; gain 1 }"
+  },
+  {
+   "name": "a comment behind the block stays",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { mute 2; gain 1 }   # mine",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null
+   },
+   "want": "  tracker t { gain 1 }   # mine"
+  },
+  {
+   "name": "CRLF: the first setting goes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\r\n",
+   "block": "    tracker t { mute 2; gain 1 }",
+   "after": "\r\nsynth z { release 200 ms }\r\n",
+   "channel": {
+    "2": null
+   },
+   "want": "    tracker t { gain 1 }"
+  },
+  {
+   "name": "CRLF: the last setting goes and a number changes",
+   "before": "composition \"p\" { ample 4  tempo 120 }\r\n",
+   "block": "\ttracker t { solo 3  mute 2 }",
+   "after": "\r\nsynth z { release 200 ms }\r\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "\ttracker t { solo 2  }"
+  },
+  {
+   "name": "CRLF: a name outside the BMP",
+   "before": "composition \"p\" { ample 4  tempo 120 }\r\n",
+   "block": "  tracker \"\ud834\udd1e\" { mute 3 }",
+   "after": "\r\nsynth z { release 200 ms }\r\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "  tracker \"\ud834\udd1e\" { mute 2 }"
+  },
+  {
+   "name": "a name with a sign outside the BMP before the change",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "tracker \"\ud834\udd1e\" { file \"a.mod\"; mute 3; solo 4 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "3": 2,
+    "4": 3
+   },
+   "want": "tracker \"\ud834\udd1e\" { file \"a.mod\"; mute 2; solo 3 }"
+  },
+  {
+   "name": "a name that is a letter outside the BMP",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "    tracker \ud835\udc9c\ud835\udc9c { mute 2; solo 3 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "    tracker \ud835\udc9c\ud835\udc9c { solo 2 }"
+  },
+  {
+   "name": "an emoji in a value before the change",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { file \"\ud83d\ude00\ud83d\ude00.mod\"; mute 2  solo 3 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "  tracker t { file \"\ud83d\ude00\ud83d\ude00.mod\"; solo 2 }"
+  },
+  {
+   "name": "escaped quotes and signs outside the BMP",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "\ttracker \"a \\\"\ud834\udd1e\\\" b\" { file \"x \\\"\ud83d\ude00\\\".mod\"; mute 2; lanes l=\"\ud834\udd1e\"+3; solo 3 }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "\ttracker \"a \\\"\ud834\udd1e\\\" b\" { file \"x \\\"\ud83d\ude00\\\".mod\"; lanes l=\"\ud834\udd1e\"+2; solo 2 }"
+  },
+  {
+   "name": "an emoji behind the change is left alone",
+   "before": "composition \"p\" { ample 4  tempo 120 }\n",
+   "block": "  tracker t { mute 2; solo 3; file \"\ud83d\ude00.mod\" }",
+   "after": "\nsynth z { release 200 ms }\n",
+   "channel": {
+    "2": null,
+    "3": 2
+   },
+   "want": "  tracker t { solo 2; file \"\ud83d\ude00.mod\" }"
+  }
+ ]
+}

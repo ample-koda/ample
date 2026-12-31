@@ -81,8 +81,7 @@ public sealed partial class PlaylistView
                 if (RackGestures.RightClick(true, touch, alt, onName, hit.Clip.Implicit) == ClipRightClick.Menu) return false;
             }
 
-            sweep = new Sweep(null, string.Empty, 0);
-            SweepTo(at);
+            StartSweep(new Sweep(null, string.Empty, 0), at);
             CaptureMouse();
             return true;
         }
@@ -104,10 +103,16 @@ public sealed partial class PlaylistView
         if (e.ClickCount > 1) return true;   // the second click of a double click does not place a second clip
         if (ClipBlock(line) is not { } block || line.Clips.Any(c => c.Implicit)) return false;
         Choose(line, null, null);
-        sweep = new Sweep(line, block, UsualLength(line));
-        SweepTo(at);
+        StartSweep(new Sweep(line, block, UsualLength(line)), at);
         CaptureMouse();
         return true;
+    }
+
+    private void StartSweep(Sweep made, Point at)
+    {
+        heldRevision = TextRevision();
+        sweep = made;
+        SweepTo(at);
     }
 
     private int UsualLength(PlaylistLine line) => lastLength.TryGetValue(LineKey(line), out int length) ? length : line.Clips.FirstOrDefault(c => !c.Implicit)?.Length ?? 4;
@@ -118,7 +123,7 @@ public sealed partial class PlaylistView
         if (sweep is not { } s) return;
         if (s.Line is not { } line)
         {
-            if (ClipAt(at) is { Clip.Implicit: false } hit) s.Wiped.Add((hit.Clip.Block, hit.Clip.Index));
+            if (ClipAt(at) is { Clip.Implicit: false } hit) s.Wiped[(hit.Clip.Block, hit.Clip.Index)] = (hit.Clip.Start, hit.Clip.Span);
             InvalidateVisual();
             return;
         }
@@ -170,12 +175,19 @@ public sealed partial class PlaylistView
         return false;
     }
 
-    private bool NectarUp()
+    internal bool NectarUp()
     {
         if (sweep is not { } s) return false;
         sweep = null;
         ReleaseMouseCapture();
         InvalidateVisual();
+        ReadChange();
+        if (!StillThere(s))
+        {
+            Said?.Invoke(SongChanged);
+            return true;
+        }
+
         if (s.Line is { } line && s.Places.Count > 0)
         {
             lastLength[LineKey(line)] = s.Length;
@@ -183,10 +195,25 @@ public sealed partial class PlaylistView
         }
         else if (s.Line is null && s.Wiped.Count > 0)
         {
-            ClipsRemoveRequested?.Invoke([.. s.Wiped]);
+            PlaylistClip? chosen = SelectedClip();
+            long before = TextRevision();
+            ClipsRemoveRequested?.Invoke([.. s.Wiped.Keys]);
+            // a block that would lose all its clips keeps them
+            if (TextRevision() != before && chosen is not null && s.Wiped.Keys.Count(k => k.Block == chosen.Block) is var taken && taken < (ClipsOf(chosen.Block)?.Count ?? 0))
+            {
+                Gone(chosen, chosen.Block, [.. s.Wiped.Keys.Where(k => k.Block == chosen.Block).Select(k => k.Part)]);
+            }
         }
 
         return true;
+    }
+
+    // every clip of a wipe is the one that was touched; clips that are drawn have their line
+    private bool StillThere(Sweep s)
+    {
+        bool Touched(PlaylistClip c) => s.Wiped.TryGetValue((c.Block, c.Index), out (double Start, double Span) was) && Stands(c, was.Start, was.Span);
+        if (s.Line is not null) return layout.Lines.Any(l => ClipBlock(l) == s.Block);
+        return layout.Lines.SelectMany(l => l.Clips).Where(Touched).Select(c => (c.Block, c.Index)).Distinct().Count() == s.Wiped.Count;
     }
 
     /// <inheritdoc/>
@@ -216,7 +243,10 @@ public sealed partial class PlaylistView
         {
             foreach (Row row in rows.Where(r => r.Kind is RowKind.Line or RowKind.Part && r.Line is not null))
             {
-                foreach (PlaylistClip clip in row.Line!.Clips.Where(c => wipe.Wiped.Contains((c.Block, c.Index)) && ShowsClip(row, c))) dc.DrawRoundedRectangle(WipeFill, null, ClipRect(row, clip.Start, clip.Span), 4, 4);
+                foreach (PlaylistClip clip in row.Line!.Clips.Where(c => wipe.Wiped.ContainsKey((c.Block, c.Index)) && ShowsClip(row, c)))
+                {
+                    dc.DrawRoundedRectangle(WipeFill, null, ClipRect(row, clip.Start, clip.Span), 4, 4);
+                }
             }
         }
 
@@ -248,6 +278,6 @@ public sealed partial class PlaylistView
     {
         public List<int> Places { get; } = [];
 
-        public HashSet<(string Block, int Part)> Wiped { get; } = [];
+        public Dictionary<(string Block, int Part), (double Start, double Span)> Wiped { get; } = [];
     }
 }

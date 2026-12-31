@@ -7,6 +7,8 @@ import { loadFolderData, parseName } from '../drum-sample-set.mjs';
 import { sfzDrumKit, MissingFile } from '../sfz-twin.mjs';
 import { songBlocks, neededFiles, synthRequests, sectionFolders, songOf } from '../drum-sources.mjs';
 import { missingKit } from '../drum-kits.mjs';
+import { playParams } from '../drum-grid.mjs';
+import { CURRENT_AMPLE } from '../drum-kit-names.mjs';
 import { synthAtNote } from '../drum-synth-sound.mjs';
 import { deviationDb } from '../dsp-conformance.mjs';
 
@@ -67,7 +69,7 @@ async function contextOf(vector) {
     const sound = synthAtNote({ block: { name: request.block, params: blockParams(text, request.block), sections }, pitch: request.pitch, frames: request.frames, rate: vector.sampleRate });
     synth.set(`${request.block}|${request.pitch}|${request.frames}`, sound);
   }
-  return { text, voices: block.voices, files, synth, block: 'fx', version: 2 };   // the vector songs are ample 2 (gen-dsp-vectors drumsSong)
+  return { text, voices: block.voices, files, synth, block: 'fx', version: vector.ample ?? CURRENT_AMPLE };   // as gen-dsp-vectors drumsSong writes it
 }
 
 // the synth twin is not sample for sample: a case that plays a synth block at a note may be this far from the server (dB of the difference against the server sound)
@@ -75,7 +77,7 @@ const SYNTH_LIMIT_DB = { 'drumkit:ample-circuit:voice-sections-synth-at-note': -
 
 async function compare(name, vector) {
   const bars = Array.from({ length: vector.bars }, (_, k) => 1 + k);
-  const params = { ...vector.params, kit: vector.kit }, kit = kitOf(params);
+  const params = playParams({ ...vector.params, kit: vector.kit }, vector.ample ?? CURRENT_AMPLE), kit = kitOf(params);
   const context = await contextOf(vector);
   if (missingKit(kit, context)) {   // a kit made of voices that is not found: the engine plays silence (AMP1129)
     for (const channel of vector.channels) assert.ok(Buffer.from(channel, 'base64').every((b) => b === 0), `${name}: silence`);

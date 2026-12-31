@@ -136,10 +136,14 @@ public static class TrackerBlockFollow
             {
                 string before = block[..p.Start];
                 int line = before.Count(c => c == '\n'), from = before.LastIndexOf('\n') + 1;
-                int start = lines[headerLine].At + spread.Here(line, p.Start - from).Column;
-                // a setting that goes away takes its line there, and only its own text here
-                patches.Add(p.Start == from ? new TextPatch(start, block.IndexOf('\n', p.Start) - p.Start - 2, "") : p with { Start = start });
+                int start = At(line, p.Start - from);
+                // a setting that goes away takes its line there; here it takes its own text and what stands between it and the next setting, or the closing brace
+                patches.Add(p.Start == from ? new TextPatch(start, At(line + 1, 0) - start, "") : p with { Start = start });
             }
+
+            // A place of the block over several lines in the song: in the characters of the string, as a change counts them, and in the line as it is written,
+            // so the indent of the block does not count
+            int At(int line, int column) => lines[headerLine].At + spread.HereInText(line, column).Column;
 
             return patches;
         }
@@ -320,6 +324,7 @@ public static class TrackerBlockFollow
         bool quoted = false;
         foreach (char c in text)
         {
+            // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
             if (c == '"') quoted = !quoted;
             if (quoted || (c != at && !(at == ' ' && c == '\t')))
             {

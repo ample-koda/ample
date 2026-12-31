@@ -128,8 +128,8 @@ export const KIT_NAMES_TABLE = {
   },
   "909": {
     voices: ["kick", "snare", "clap", "rim", "hat", "open", "tom", "lowtom", "hightom", "crash", "ride"],
-    byAmple: [[1, "classic"], [2, "modern"]],
-    names: [["classic", [["1", 1]]], ["modern", [["2", 2]]]],
+    byAmple: [[1, "classic"], [2, "modern"], [4, "balanced"]],
+    names: [["classic", [["1", 1]]], ["modern", [["2", 2]]], ["balanced", [["3", 4]]]],
   },
   "chip": {
     voices: ["kick", "snare", "hat", "open", "clap", "rim", "tom", "lowtom", "hightom", "crash", "ride"],
@@ -162,6 +162,19 @@ export const KIT_NAME_VOICES = {
     "modern 2": {
       crash: "preset crash  level 10.3dB",
       ride: "preset ride-bow  level -2.9dB",
+    },
+    "balanced 3": {
+      kick: "preset 909-kick  gain -3dB",
+      snare: "preset 909-snare  gain -0.5dB",
+      clap: "preset 909-clap  gain 1.5dB",
+      rim: "preset 808-rim  gain 3dB",
+      hat: "preset 909-hat  gain 4dB",
+      open: "preset 909-open-hat  gain -3.5dB",
+      tom: "preset 808-tom  click 20 %  gain -3dB",
+      lowtom: "preset 808-tom  click 20 %  pitch 160Hz..110Hz  gain -3dB",
+      hightom: "preset 808-tom  click 20 %  pitch 300Hz..220Hz  gain -3dB",
+      crash: "preset crash  level 10.3dB  gain -9.5dB",
+      ride: "preset ride-bow  level -2.9dB  gain -2.5dB",
     },
   },
   "chip": {

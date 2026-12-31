@@ -1,7 +1,6 @@
 import test from 'node:test';
-import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { bringBackWorkingCopy, makeEmptyFile, putWorkingCopy } from '../working-copy.mjs';
+import { bringBackWorkingCopy, makeNewFile, putWorkingCopy, removeNewFile } from '../working-copy.mjs';
 
 // a fake server with the rule of WorkingTexts.Set (#2729): a write is taken for the version it read, and refused for any other
 function server(start = 3) {
@@ -87,27 +86,46 @@ test('text that comes back is not the working copy of a newer file, whenever tha
   for (const { state } of [before, between, own]) assert.notEqual(state.text, 'back');
 });
 
-// the rule of PUT /api/file with a baseVersion: the hash of the text that is there now, of an empty text when there is no file
+// the rules of POST /api/file/new and POST /api/file/remove-new: a file is made only when it is not there, and taken away only for who made it, while it is empty
 function disk(files = {}) {
+  const made = {};
+  let words = 0;
   return {
     files,
-    put: async (url, body) => {
-      const now = files[body.path] ?? '';
-      if (body.baseVersion !== undefined && body.baseVersion !== createHash('sha256').update(now).digest('hex')) throw Object.assign(new Error('changed'), { code: 'AMP5280' });
-      files[body.path] = body.text;
-      return {};
+    post: async (url, body) => {
+      if (url === '/api/file/new') {
+        if (body.path in files) throw Object.assign(new Error('there already'), { code: 'AMP5280' });
+        files[body.path] = '';
+        return { created: made[body.path] = `word${++words}` };
+      }
+      const removed = made[body.path] === body.created && files[body.path] === '';
+      if (removed) delete files[body.path];
+      return { removed };
     },
   };
 }
 
 test('a new file is made empty when there is none', async () => {
   const api = disk();
-  await makeEmptyFile(api, 'notes.txt');
+  assert.ok((await makeNewFile(api, 'notes.txt')).created);
   assert.deepEqual(api.files, { 'notes.txt': '' });
 });
 
-test('a file that was made in between is not emptied', async () => {
-  const api = disk({ 'notes.txt': 'of another window' });
-  await assert.rejects(makeEmptyFile(api, 'notes.txt'), { code: 'AMP5280' });
-  assert.deepEqual(api.files, { 'notes.txt': 'of another window' });
+test('a file that was made in between is not touched, with a text or empty', async () => {
+  for (const text of ['of another window', '']) {
+    const api = disk({ 'notes.txt': text });
+    await assert.rejects(makeNewFile(api, 'notes.txt'), { code: 'AMP5280' });
+    assert.deepEqual(api.files, { 'notes.txt': text });
+  }
+});
+
+test('a new file is taken away only with the word of its making, and only while it is empty', async () => {
+  const api = disk();
+  const { created } = await makeNewFile(api, 'notes.txt');
+  assert.deepEqual(await removeNewFile(api, 'notes.txt', 'another word'), { removed: false });
+  api.files['notes.txt'] = 'typed since';
+  assert.deepEqual(await removeNewFile(api, 'notes.txt', created), { removed: false });
+  api.files['notes.txt'] = '';
+  assert.deepEqual(await removeNewFile(api, 'notes.txt', created), { removed: true });
+  assert.deepEqual(api.files, {});
 });

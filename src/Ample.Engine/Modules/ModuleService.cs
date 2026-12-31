@@ -36,7 +36,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
 
     // a text of the project folder itself (not of a library): from the saved state when there is one, else from the disk; null when it is not there
     private string? ProjectText(string relative, string full) =>
-        SavedState is { } state ? state.GetValueOrDefault(relative.Replace('\\', '/')) : File.Exists(full) ? File.ReadAllText(full) : null;
+        SavedState is { } state ? state.GetValueOrDefault(relative.Replace('\\', '/')) : File.Exists(full) && Ample.Audio.IO.PlainFile.Is(full) ? File.ReadAllText(full) : null;
 
     /// <summary>The readers of unsaved text, by full project folder: a host that keeps working copies of files (the studio server) puts one here, and a module or a component file that has unsaved changes is read from it instead of from the disk (plan/editor-tabs.md, part 1).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<string, string?>> WorkingTextReaders = new(StringComparer.OrdinalIgnoreCase);
@@ -225,8 +225,14 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
 
     /// <summary>The text of a file of components that an <c>import</c> names (the project, then its <c>components/</c>, <c>modules/</c> and <c>templates/</c> folders, then the library), or null.</summary>
     /// <param name="target">The name as written in the import (with or without the extension).</param>
+    /// <exception cref="IOException">It is there and cannot be read; the message says why, for the import line (<see cref="ComponentRegistry"/>).</exception>
     public string? ReadComponentFile(string target)
     {
+        // the folder can be the project of somebody else (a paste from another project reads the song of the copy with its components): only a plain file is
+        // opened, and none larger than a project text file may be (security finding 288). A file that is there and cannot be read is not called absent
+        static string? ComponentText(string full) =>
+            Ample.Audio.IO.ProjectPath.ReadImportText(full, Ample.Audio.IO.ProjectPath.MaxTextBytes, out string? why) ?? (why is null ? null : throw new IOException(why));
+
         if (SavedState is not null && ReadComponentFileFrom(target, SavedState) is { } saved) return saved;
         if (target.StartsWith(BuiltInComponents.Prefix, StringComparison.Ordinal)) return BuiltInComponents.Read(target);   // a component that ships with AMPLE
         foreach (string candidate in ComponentPlaces(target))
@@ -246,7 +252,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
 
                 string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, candidate);
                 if (Working(candidate) is { } working) return working;   // the unsaved text of an open file
-                if (File.Exists(full)) return File.ReadAllText(full);
+                if (File.Exists(full)) return ComponentText(full);
             }
             catch (AmpleException)
             {
@@ -263,7 +269,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
                 continue;   // the proposal deletes it: the library must not find the project file again
             }
 
-            if (LibraryComponent(lib, candidate) is { } found) return File.ReadAllText(found);
+            if (LibraryComponent(lib, candidate) is { } found) return ComponentText(found);   // the same bound: a library folder can hold files of somebody else
         }
 
         return null;
@@ -626,7 +632,8 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
             try
             {
                 string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, candidate);
-                if (File.Exists(full))
+                // a pipe or a device is no module: its open can wait for ever (security finding 288)
+                if (File.Exists(full) && Ample.Audio.IO.PlainFile.Is(full))
                 {
                     return full;
                 }

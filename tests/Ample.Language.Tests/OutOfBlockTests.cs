@@ -32,6 +32,15 @@ public sealed class OutOfBlockTests
     }
 
     [Theory]
+    [InlineData(4, false)]   // bars 3 and 4 of the notes are the two bars of the clip
+    [InlineData(5, true)]
+    public void The_bars_that_a_clip_hides_count_in_the_bars_of_its_notes(int bar, bool outside)
+    {
+        string song = "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nmidi-clip c at 5 for 2 {\n  offset -2bars\n  notes 1:0:1:60:100 " + bar + ":0:1:62:100\n}\n";
+        Assert.Equal(outside, Parser.Parse(song, Corpus.Spec).Diagnostics.Any(x => x.Code == "AMP2264"));
+    }
+
+    [Theory]
     [InlineData("auto(1:0, 6:50, 7:0)", "", false)]                       // bar 6 of the clip is bar 10 of the song, in its second placement
     [InlineData("auto(1:0, 9:50)", "", true)]                             // later than the last placement ends
     [InlineData("auto(1:0, 6:50, 7:0)", "  placements restart\n", true)]   // begins again at each placement, so bar 6 never comes

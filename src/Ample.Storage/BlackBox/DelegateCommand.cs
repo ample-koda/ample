@@ -21,6 +21,9 @@ public sealed class DelegateCommand(string kind, string payloadJson, Func<ValueT
 /// <summary>Deletes a file inside the project; the old content is the pre-image (so the journal can restore it).</summary>
 public sealed class DeleteFileCommand(string relativePath) : ICommand
 {
+    /// <summary>Gets a value indicating whether this puts back a state from before (a file that was not there): the demo song is not asked about then.</summary>
+    internal bool Restores { get; init; }
+
     /// <inheritdoc />
     public string Kind => "file.delete";
 
@@ -31,11 +34,13 @@ public sealed class DeleteFileCommand(string relativePath) : ICommand
     public ValueTask<string?> PreImageAsync(CommandContext context, CancellationToken cancellationToken) => new WriteFileCommand(relativePath, string.Empty).PreImageAsync(context, cancellationToken);
 
     /// <inheritdoc />
-    public ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
+    public async ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        if (Ample.Storage.Projects.DemoSongRules.IsDemo(relativePath) && Ample.Storage.Projects.DemoSongRules.IsProtected(context.ProjectRoot)) throw new Ample.Core.Abstractions.AmpleException("AMP5285", Ample.Storage.Projects.DemoSongRules.Refusal);
-        context.Fs.DeleteFile(CommandPath.Resolve(context, relativePath));
-        return ValueTask.CompletedTask;
+        bool demo = Ample.Storage.Projects.DemoSongRules.IsDemo(relativePath) && Ample.Storage.Projects.DemoSongRules.IsProtected(context.ProjectRoot);
+        if (!Restores && demo) throw new Ample.Core.Abstractions.AmpleException("AMP5285", Ample.Storage.Projects.DemoSongRules.Refusal);
+        string full = CommandPath.Resolve(context, relativePath);
+        using IDisposable held = await NewFiles.WriterAsync(full, cancellationToken).ConfigureAwait(false);
+        context.Fs.DeleteFile(full);
     }
 }
 
@@ -91,6 +96,8 @@ public sealed class MoveProjectPathCommand(string source, string destination, bo
         string from = CommandPath.Resolve(context, source), to = CommandPath.Resolve(context, destination);
         string parent = Path.GetDirectoryName(to)!;
         if (!context.Fs.DirectoryExists(parent)) throw new DirectoryNotFoundException(parent);
+        NewFiles.End(from);   // what moves is not the new file of one caller any more, and neither is what is under a folder that moves
+        NewFiles.End(to);
         if (directory) context.Fs.MoveDirectory(from, to); else context.Fs.Move(from, to, overwrite: false);
         context.Fs.FlushDirectory(Path.GetDirectoryName(from)!);
         if (!string.Equals(Path.GetDirectoryName(from), parent, StringComparison.Ordinal)) context.Fs.FlushDirectory(parent);

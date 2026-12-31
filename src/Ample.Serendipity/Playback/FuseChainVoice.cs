@@ -17,6 +17,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
     private readonly int[] keyInts;
     private readonly float[] keyFloats;   // the key of a keyed float block: its 16-bit steps over 32768
     private readonly int[] fadeInts;   // P1c: the old twin's sound while a twin that was made again fades in
+    private readonly int[] dryInts;   // what went into a block whose running counts are behind after a jump (LiveNotReady)
+    private long jumps;   // counts the jumps (a seek on any thread, a lap on the playing thread): Stage.CleanAt is held against it
     private readonly int fadeFrames;   // 10 ms
     private readonly bool inputFloat;   // ample 2: the input gives float bit patterns (a float take, a float sum, a chain that ends in a float block)
     private readonly int[] meterInts;   // the 16-bit steps of a float run for the meters; empty when the chain never carries floats
@@ -72,6 +74,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         keyInts = keys is { Count: > 0 } ? new int[maxFrames * channels] : [];
         keyFloats = keys is { Count: > 0 } ? new float[maxFrames * channels] : [];
         fadeInts = new int[maxFrames * channels];
+        dryInts = new int[maxFrames * channels];
         fadeFrames = Math.Max(64, input.SampleRate / 100);
         inputFloat = input.GiveFloat();
         meterInts = inputFloat || stages.Any(s => s.Effect is IFloatStreamingEffect f && f.TakesFloat(true)) ? new int[maxFrames * channels] : [];
@@ -91,7 +94,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
     {
         PlacedInput placed => placed.End,
         TailedInput tailed => tailed.TotalFrames - tailed.TailFrames,
-        _ => long.MaxValue,
+        _ => LoopFrames is var lap and > 0 ? lap : long.MaxValue,   // as long as the lap: an echo that the build cuts there is over where the song goes round
     };
 
     // where the take of the last block ends when it is longer than what it reads: the silence after the sound is there for that, whatever type the block is. 0: as long as the sound
@@ -105,15 +108,29 @@ public sealed partial class FuseChainVoice : IAudioVoice
     // a run ends where the own time of a block begins. A block behind a look-ahead gets frames of before its start first: in one run with those that follow, its curves began too early
     private int ToOwnStart(Stage[] now, long takeFrame, int frames)
     {
-        long ahead = PlacedAt;
+        long ahead = 0;   // the latency of the stages before, as in Pull
         foreach (Stage stage in now)
         {
-            if (takeFrame >= 0 && takeFrame < ahead) frames = (int)Math.Min(frames, ahead - takeFrame);
+            long own = PlacedAt + ahead;
+            if (takeFrame >= 0 && takeFrame < own) frames = (int)Math.Min(frames, own - takeFrame);
             ahead += stage.Effect.LatencyFrames;
+            // and where a block behind a look-ahead comes to the lap that the sound under it is in already: in the time of the take, as wrapTo is, so the
+            // place of the chain is not in it. The same line as `takeFrame - ahead < wrapTo` in Pull
+            long lap = wrapTo + ahead;
+            if (wrapSpan > 0 && takeFrame >= 0 && takeFrame < lap) frames = (int)Math.Min(frames, lap - takeFrame);
         }
 
         return frames;
     }
+
+    // the last time the sound under the chain went round: to which frame, and how many frames it went back (0: not since the last jump by hand). The audio thread
+    private long wrapTo;
+    private long wrapSpan;
+    private bool byHand;   // the next run comes after a jump by hand, not after a lap
+
+    // whether an effect that looks ahead has frames of a next lap in it, when it has given up to this frame
+    private bool HoldsNextLap(Stage stage, long given) =>
+        wrapSpan > 0 && stage.Effect.LatencyFrames > 0 && given <= wrapTo && given + stage.Effect.LatencyFrames > wrapTo;
 
     // silences the part of a run after the last frame a block has; from: the frame of its own time the run starts at
     private void EndCut(Span<int> s, int got, long last, long from)
@@ -125,7 +142,9 @@ public sealed partial class FuseChainVoice : IAudioVoice
     private static Stage MakeKeyed((string Block, IStreamingEffect Effect, BlockMeter Meter) s, FuseChainVoice k, FuseWorkers? workers)
     {
         bool keyFloat = KeyGivesFloat(s.Effect, k);   // before the ring fills
-        return new Stage(s.Block, s.Effect, s.Meter, k, null, FuseBranch.For(k, workers)) { KeyFloat = keyFloat };
+        FuseBranch? ahead = FuseBranch.For(k, workers);
+        if (ahead is null) k.PlaysBeside();   // the sound goes on beside its key, so a key that is read late stays in time only when it counts what it missed
+        return new Stage(s.Block, s.Effect, s.Meter, k, null, ahead) { KeyFloat = keyFloat };
     }
 
     // ample 3: a keyed float block hears its key as floats: the key chain is asked for floats before its ring fills (a ring carries what its chain gives)
@@ -169,14 +188,23 @@ public sealed partial class FuseChainVoice : IAudioVoice
     /// <summary>Gets the block whose take or twin feeds this chain (its source), or null when it is not known; a ring marks itself hot for it too (Z111).</summary>
     public string? SourceBlock { get; init; }
 
-    /// <summary>Gets the sources of this chain and of every chain under it (off the audio thread; it allocates).</summary>
-    /// <returns>The blocks.</returns>
-    public IReadOnlyList<string> AllSources()
+    /// <summary>Gets the sources and the live blocks of this chain and of every chain under it, as they are now (off the audio thread; it allocates).</summary>
+    /// <returns>The blocks, each once.</returns>
+    internal IReadOnlyList<string> AllBlocks()
     {
-        List<string> all = [];
-        foreach (FuseChainVoice v in Everything()) if (v.SourceBlock is { } source) all.Add(source);
-        return all;
+        HashSet<string> all = new(StringComparer.Ordinal);
+        foreach (FuseChainVoice v in Everything())
+        {
+            if (v.SourceBlock is { } source) all.Add(source);
+            foreach (Stage s in Volatile.Read(ref v.stages)) all.Add(s.Block);
+        }
+
+        return [.. all];
     }
+
+    /// <summary>Whether a branch under this chain can still be replaced by another one (Pulse), with other blocks in it.</summary>
+    /// <returns>True when one can.</returns>
+    internal bool HoldsLater() => Everything().Any(v => ((v.input as PlacedInput)?.Inner ?? v.input) is SwapInput);
 
     // this chain and every chain under it, each once
     private List<FuseChainVoice> Everything()
@@ -187,7 +215,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         {
             if (!seen.Add(v)) return;
             all.Add(v);
-            IReadOnlyList<FuseChainVoice> under = v.Branched?.Voices ?? (v.input is SwapInput w ? [w.Current] : []);
+            IReadOnlyList<FuseChainVoice> under = v.Branched?.Voices ?? (((v.input as PlacedInput)?.Inner ?? v.input) is SwapInput w ? [w.Current] : []);
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
@@ -294,6 +322,24 @@ public sealed partial class FuseChainVoice : IAudioVoice
         List<FuseBranch> rings = [];
         Nearest(rings, [], whole: true);
         foreach (FuseBranch ring in rings) ring.KeepWhole();
+    }
+
+    // the rings that nobody but the thread that pulls this chain reads: not those under another ring, nor those of a branch that several places read
+    private void ReadHere(HashSet<FuseBranch> rings)
+    {
+        IReadOnlyList<FuseBranch?> ahead = Branched?.Rings ?? [];
+        IReadOnlyList<FuseChainVoice> under = Branched?.Voices ?? [];
+        for (int i = 0; i < under.Count; i++)
+        {
+            if (i < ahead.Count && ahead[i] is { } ring) rings.Add(ring);
+            else under[i].ReadHere(rings);
+        }
+
+        foreach (Stage s in Volatile.Read(ref stages))
+        {
+            if (s.KeyAhead is { } key) rings.Add(key);
+            else s.Key?.ReadHere(rings);
+        }
     }
 
     /// <summary>Finds what the thread that pulls this chain reads by itself: the rings nearest to it, not those under them, and the swaps before such a ring.</summary>
@@ -407,14 +453,17 @@ public sealed partial class FuseChainVoice : IAudioVoice
     {
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         IReadOnlyList<FuseBranch> all = Branches();
+        // only the rings this thread reads by itself: one under another ring is read by whoever fills that one, and a ring has one reader
+        HashSet<FuseBranch> own = [];
+        ReadHere(own);
         while (true)
         {
             // the deepest first; a ring above pulls from the rings under it, so another pass fills those again until a pass finds every ring full
             // (#2570: it was content with half, so with a late worker a ring was heard half empty after "full")
             bool full = true;
-            for (int i = all.Count - 1; i >= 0; i--) full &= all[i].FillUp((int)Math.Max(1, timeoutMs - clock.ElapsedMilliseconds));
+            for (int i = all.Count - 1; i >= 0; i--) full &= all[i].FillUp((int)Math.Max(1, timeoutMs - clock.ElapsedMilliseconds), own.Contains(all[i]));
             bool still = false;
-            for (int i = 0; i < all.Count; i++) still |= !all[i].IsFull;
+            for (int i = 0; i < all.Count; i++) still |= !all[i].IsFull(own.Contains(all[i]));
             if (!full || !still) return full;
             if (clock.ElapsedMilliseconds >= timeoutMs) return false;
         }
@@ -623,6 +672,21 @@ public sealed partial class FuseChainVoice : IAudioVoice
     /// <returns>The frames written; the rest is left as it was.</returns>
     internal int Pull(Span<int> into, int frames)
     {
+        // a chain that is moved while this thread pulls it (a jump of its take, a branch at its place) wishes for its counts and asks nothing: no lock here
+        bool outer = PlacesAhead.Quiet;
+        PlacesAhead.Quiet = true;
+        try
+        {
+            return PullQuiet(into, frames);
+        }
+        finally
+        {
+            PlacesAhead.Quiet = outer;
+        }
+    }
+
+    private int PullQuiet(Span<int> into, int frames)
+    {
         Interlocked.Exchange(ref seekedTo, -1);
         input.ReadyNow();
         int done = 0;
@@ -653,7 +717,10 @@ public sealed partial class FuseChainVoice : IAudioVoice
             int n = Math.Min(Math.Min(frames - done, ints.Length / channels), Math.Max(1, input.Contiguous()));
             long takeFrame = input.NextFrame();
             if (OwnClock && takeFrame >= 0 && expected >= 0 && takeFrame != expected && Jumped(takeFrame, now)) break;   // a warm-up starts: silence for now
+            if (!OwnClock && takeFrame >= 0 && takeFrame != expected) Interlocked.Increment(ref jumps);   // what is above a mixer is watched again too
             if (warmUntil >= 0 && takeFrame >= 0) n = (int)Math.Max(1, Math.Min(n, warmUntil - takeFrame));
+            if (takeFrame >= 0 && takeFrame < expected && !byHand) (wrapTo, wrapSpan) = (takeFrame, expected - takeFrame);
+            byHand = false;
             n = ToOwnStart(now, takeFrame, n);
             if (priming && warmUntil < 0) n = (int)Math.Max(1, Math.Min(n, discard));   // the rest of the look-ahead, nothing that is heard
             int got = input.Pull(ints.AsSpan(0, n * channels), n);
@@ -678,6 +745,16 @@ public sealed partial class FuseChainVoice : IAudioVoice
                 Stage stage = Turned(held, isFloat);
                 float inPeak = peak;
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                // after a jump the running counts of a block can be behind (LiveNotReady): what went in is kept, to give it back when
+                // the block ran on counts that are not the build's and its project says dry (the count itself knows what its project says)
+                // (jumps is read before the block runs: a seek that lands while it runs is another number, so the block stays watched)
+                long jump = Interlocked.Read(ref jumps);
+                bool watched = held.CleanAt != jump || held.GlideLeft > 0, wasFloat = isFloat;
+                // a chain that is pulled inside another one's block on this thread (a key) must not wipe what that one saw: kept, and given back
+                (bool outerSeen, bool outerDry) = (PlacesAhead.NotReadySeen, PlacesAhead.NotReadyDry);
+                (PlacesAhead.NotReadySeen, PlacesAhead.NotReadyDry) = (false, false);
+                if (watched) s.CopyTo(dryInts.AsSpan(0, s.Length));
+
                 if (stage.Effect is IFloatStreamingEffect floating && floating.TakesFloat(isFloat))
                 {
                     // a block that reads floats in the build (a volume of ample 2, a master of a float mix): a 16-bit run becomes the floats the build decodes
@@ -714,12 +791,45 @@ public sealed partial class FuseChainVoice : IAudioVoice
                     Run(stage, s, got, takeFrame, ahead);
                 }
 
+                held.Ran = true;
+
+                (bool seen, bool sawDry) = (PlacesAhead.NotReadySeen, PlacesAhead.NotReadyDry);
+                (PlacesAhead.NotReadySeen, PlacesAhead.NotReadyDry) = (outerSeen || seen, outerDry || sawDry);
+                held.CleanAt = seen ? -1 : jump;   // its counts are there: from here it is the build again, until the next jump
+                // the block ran (its other state stays warm) and is not heard; one that looks ahead would come out of line, so it is heard inexact, and so is
+                // one whose counts fall behind where nobody watched: what went in was not kept
+                bool dry = watched && sawDry && stage.Effect.LatencyFrames == 0;
+                if (seen)
+                {
+                    Interlocked.Increment(ref notTheBuild);
+                    if (dry)
+                    {
+                        dryInts.AsSpan(0, s.Length).CopyTo(s);
+                        isFloat = wasFloat;
+                    }
+                }
+
+                if (seen || held.GlideLeft > 0) GoOver(held, s, seen, dry, wasFloat, isFloat);
                 ahead += stage.Effect.LatencyFrames;
                 if (cutFrames > 0 && ReferenceEquals(held, now[0]) && takeFrame >= 0) EndCut(s, got, cutFrames, takeFrame - PlacedAt - ahead);
                 if (stage.Key is not null) end = long.MaxValue;
                 else if (end < long.MaxValue && EchoRing.Types.Contains(stage.Effect.BlockType)) end = Echoes!.TryGetValue(stage.Block, out long rings) ? end + rings : long.MaxValue;
                 if (end < long.MaxValue && ReferenceEquals(held, now[^1])) end = Math.Max(end, LastEnd);
-                if (end < long.MaxValue) EndCut(s, got, end, takeFrame - ahead);
+                if (end < long.MaxValue)
+                {
+                    long from = takeFrame - ahead;
+                    if (wrapSpan > 0 && from < wrapTo) from += wrapSpan;   // behind a look-ahead: still the end of the lap before
+                    EndCut(s, got, end, from);
+                    if (from < end) stage.Over = false;
+                    // What an echo still holds after its take is not heard in the next lap of the song either. In the run that gets to its end: when that is where the song goes round,
+                    // no run comes after it. One that looks ahead itself has the start of the next lap in it by then, and keeps it.
+                    if (from + got >= end && !stage.Over && Echoes!.ContainsKey(stage.Block) && !HoldsNextLap(stage, takeFrame + got - ahead))
+                    {
+                        stage.Effect.Reset();
+                        stage.Over = true;
+                    }
+                }
+
                 stage.Meter.Spent(System.Diagnostics.Stopwatch.GetTimestamp() - began, got);
                 Span<int> heard = Steps(s, isFloat);
                 peak = Peak(heard);
@@ -764,6 +874,50 @@ public sealed partial class FuseChainVoice : IAudioVoice
         return done;
     }
 
+    // P1c: what a block gave while its counts were behind goes over into the build in 10 ms, without a step; after them it is the build, bit for bit. What went
+    // in is there beside it (dry); an inexact count is gone the moment the right one is there, so only the step it leaves is taken out there
+    private void GoOver(Stage held, Span<int> s, bool seen, bool dry, bool wasFloat, bool isFloat)
+    {
+        if (seen)
+        {
+            (held.GlideLeft, held.GlideDry) = (fadeFrames, dry);
+            for (int c = 0; c < channels; c++) held.Glide[c] = Value(s[s.Length - channels + c], isFloat);
+            held.GlideStarts = true;
+            return;
+        }
+
+        if (held.GlideStarts)
+        {
+            for (int c = 0; c < channels; c++) held.Glide[c] -= Value(s[c], isFloat);   // the step
+            held.GlideStarts = false;
+        }
+
+        int run = Math.Min(held.GlideLeft, s.Length / channels);
+        for (int f = 0; f < run; f++)
+        {
+            double old = (held.GlideLeft - f) / (fadeFrames + 1.0);
+            for (int c = 0; c < channels; c++)
+            {
+                int i = (f * channels) + c;
+                double now = Value(s[i], isFloat), more = held.GlideDry ? Value(dryInts[i], wasFloat) - now : held.Glide[c];
+                s[i] = isFloat ? BitConverter.SingleToInt32Bits((float)((now + (more * old)) / 32768.0)) : (int)Math.Round(now + (more * old));
+            }
+        }
+
+        held.GlideLeft -= run;
+    }
+
+    // a sample on the 16-bit scale
+    private static double Value(int sample, bool isFloat) => isFloat ? BitConverter.Int32BitsToSingle(sample) * 32768.0 : sample;
+
+    private long notTheBuild;
+
+    /// <summary>
+    /// Gets how many pieces a block of this chain gave that are not the build's, because its running counts were behind (<see cref="LiveNotReady"/>):
+    /// who keeps what the chain gave (<see cref="PagedChain"/>) sees here that it is to be made again.
+    /// </summary>
+    public long NotTheBuild => Interlocked.Read(ref notTheBuild);
+
     private long warmBudget;
 
     // whether a jump of the input's frame is a seek: only a take counts its own frames that way. A live sum reads the frame of its first input, which runs
@@ -773,6 +927,58 @@ public sealed partial class FuseChainVoice : IAudioVoice
 
     // the take the chain reads itself: a take input, also one with a tail of silence after it (Z99)
     private TakeInput? PlainTake => input as TakeInput ?? (input as TailedInput)?.Inner;
+
+    /// <summary>
+    /// A sum or a keyed block pulls this chain itself, with others beside it, and never waits for it: a take without effects counts the frames it misses, or it stays behind the others until the next
+    /// jump. Not for one with effects: a look-ahead has to be filled with what the take really holds. Before it plays.
+    /// </summary>
+    internal void PlaysBeside()
+    {
+        IFuseInput bottom = (input as PlacedInput)?.Inner ?? input;
+        if (StageCount == 0 && (bottom as TakeInput ?? (bottom as TailedInput)?.Inner) is { } bare) bare.Beside = true;
+    }
+
+    // how long a warm-up waits at most for the takes this chain pulls itself, after a jump; a disk that is later makes them come in while it plays
+    private const int TakePatienceMs = 250, TakePieces = 4;
+
+    // After a jump the ring of a take is full of the old place, and it is read again only once a reader drops that. Without a warm-up nothing did before the first buffer, which
+    // was then silent. Before the chain is on the output only, on the calling thread
+    private bool TakesRead(int patienceMs)
+    {
+        List<TakeStream> takes = [];
+        PulledTakes(takes);
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            bool all = true;
+            foreach (TakeStream take in takes) all &= take.IsReadAhead(TakePieces);   // each one is asked: asking drops its old pieces
+            if (all) return true;
+            if (clock.ElapsedMilliseconds >= patienceMs) return false;
+            TakeFeeder.Shared.Wake();
+            Thread.Sleep(1);
+        }
+    }
+
+    // the takes this chain pulls itself, also under its sums and keys: not those under a ring, whose worker is their one reader
+    private void PulledTakes(List<TakeStream> into)
+    {
+        IFuseInput bottom = (input as PlacedInput)?.Inner ?? input;
+        if ((bottom as TakeInput ?? (bottom as TailedInput)?.Inner)?.FirstTake is { } take) into.Add(take);
+        if (bottom is SwapInput swap) swap.Current.PulledTakes(into);
+        if (Branched is { } sum)
+        {
+            for (int k = 0; k < sum.Voices.Count; k++)
+            {
+                if (sum.Rings[k] is null) sum.Voices[k].PulledTakes(into);
+            }
+        }
+
+        foreach (Stage s in Volatile.Read(ref stages))
+        {
+            if (s.KeyAhead is null) s.Key?.PulledTakes(into);
+        }
+    }
+
     private bool priming;
 
     /// <summary>
@@ -781,11 +987,12 @@ public sealed partial class FuseChainVoice : IAudioVoice
     /// </summary>
     /// <param name="frame">The take frame.</param>
     /// <param name="timeoutMs">How long to wait for the takes to read ahead.</param>
+    /// <param name="takesMs">How long to wait at the end for the takes this chain pulls itself: a caller that has a line to make gives less than it leaves before it.</param>
     /// <returns>
     /// False when the takes did not give the frames in time. When the warm-up was not done the chain starts at the frame, cold; when only the look-ahead was not full it is
     /// warm. In both cases the rest of the look-ahead is made while it plays, a bounded part in each buffer: silence until then, and the place stands still.
     /// </returns>
-    public bool Prime(long frame, int timeoutMs = 3000)
+    public bool Prime(long frame, int timeoutMs = 3000, int takesMs = TakePatienceMs)
     {
         ForgetSeek();
         // Z67: the song frame goes down to every input (each takes it modulo its own loop); this voice counts in the loop of its first input, and the warm-up
@@ -797,6 +1004,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
             FuseChainHost.Trace?.Invoke("prime: warm " + (warm ? "done" : "timed out"));
             bool filled = FillAhead(Math.Max(timeoutMs, FuseBranch.BackgroundMs * 3));   // a deeper ring (the start buffer) gets the time to fill
             FuseChainHost.Trace?.Invoke("prime: filled " + filled);
+            bool read = TakesRead(Math.Min(timeoutMs, takesMs));
+            FuseChainHost.Trace?.Invoke("prime: takes " + (read ? "read" : "late"));
             return warm & filled;
         }
         finally
@@ -964,6 +1173,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
     private bool Jumped(long to, Stage[] now)
     {
         warmUntil = -1;
+        Interlocked.Increment(ref jumps);   // every block is watched again, also at the start of a loop that starts late in the song
         if (to == 0 || to == input.LapStart)
         {
             // Z60: a lap of a loop that starts in the song rings on, as a lap from the start does; a plugin that syncs to the song is told the lap's first frame
@@ -981,6 +1191,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
             stage.Effect.Reset();
             stage.KeyDelay?.Clear();
             stage.FadeLeft = 0;   // what rang before the jump is gone, the old twin with it
+            stage.Ran = false;
+            stage.GlideLeft = 0;
             stage.Old = null;
         }
 
@@ -1006,19 +1218,34 @@ public sealed partial class FuseChainVoice : IAudioVoice
         }
     }
 
+    /// <summary>
+    /// Asks for the places of the running counts at the start of the loop, when the loop starts later than the song: the first lap jumps there on
+    /// the playing thread, which asks nothing itself. For this chain and every one under it. Called when the chain is made to play; not for the audio thread.
+    /// </summary>
+    public void AskLap()
+    {
+        foreach (long lap in Tree().Where(v => v.input.LapStart > 0).Select(v => v.Own(v.input.LapStart)).Distinct()) PlacesAhead.AskAll(lap);
+    }
+
     /// <summary>Moves the chain to a take frame before it plays (the UI thread, W13): the input seeks, the effects and the keys start again from there.</summary>
     /// <param name="frame">The take frame.</param>
     public void SeekTo(long frame)
     {
         // already there: put there ahead of time, nothing pulled or changed since
         if (frame >= 0 && Interlocked.Read(ref seekedTo) == frame && ReferenceEquals(Volatile.Read(ref seekedSource), SourceNow())) return;
+        ForgetSeek();   // a seek that throws half way is at no place: the next one to the place of before has work to do
         input.SeekTo(frame);
+        if (frame >= 0) PlacesAhead.AskAll(Own(frame));   // P1c of the audio review: the places of the running counts are asked when the jump is set
+        if (input.LapStart > 0) PlacesAhead.AskAll(Own(input.LapStart));
+        Interlocked.Increment(ref jumps);
         foreach (Stage s in Volatile.Read(ref stages))
         {
             if (s.Effect is IPlaceAwareEffect placed) placed.SetPlace(frame);
             s.Effect.Reset();
             s.KeyDelay?.Clear();
             s.FadeLeft = 0;
+            s.Ran = false;
+            s.GlideLeft = 0;
             s.Old = null;
             if (s.KeyAhead is { } ring) ring.SeekTo(frame);   // W10: the worker moves the key; the audio thread does not wait for it
             else s.Key?.SeekTo(frame);
@@ -1028,6 +1255,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         pad = 0;
         behind = 0;
         Interlocked.Exchange(ref lapSpan, 0);
+        wrapSpan = 0;
+        byHand = true;
         coming = false;
         underLeft = false;
         stalled = 0;
@@ -1210,12 +1439,17 @@ public sealed partial class FuseChainVoice : IAudioVoice
         Knob knob = stage.Turn;
         if (Volatile.Read(ref knob.Next) is not null && Interlocked.Exchange(ref knob.Next, null) is { } fresh)
         {
-            if (stage.Effect is not IRetunableEffect twin || !twin.TryRetune(fresh))
+            if (stage.Effect is IRetunableEffect twin && twin.TryRetune(fresh))
+            {
+                // Before its first frame there is no sound the value could go over from: a branch that comes in began at its old level. A plugin takes its parameters itself
+                if (!stage.Ran && twin is not ILiveParameters) twin.Reset();
+            }
+            else
             {
                 Interlocked.Add(ref latencyChange, fresh.LatencyFrames - stage.Effect.LatencyFrames);
                 // P1c: the old twin fades out beside the new one when both are heard at the same place (same latency, no key, 16-bit samples). A twin that
                 // has a float path but runs on 16-bit samples here (a delay in a 16-bit song) fades too
-                bool fade = fresh.LatencyFrames == stage.Effect.LatencyFrames && stage.Key is null && !RunsFloat(stage.Effect, runFloat) && !RunsFloat(fresh, runFloat);
+                bool fade = stage.Ran && fresh.LatencyFrames == stage.Effect.LatencyFrames && stage.Key is null && !RunsFloat(stage.Effect, runFloat) && !RunsFloat(fresh, runFloat);
                 stage.Old = fade ? stage.Effect : null;
                 stage.FadeLeft = fade ? fadeFrames : 0;
                 stage.Effect = fresh;
@@ -1247,5 +1481,24 @@ public sealed partial class FuseChainVoice : IAudioVoice
         public IStreamingEffect? Old { get; set; }
 
         public int FadeLeft { get; set; }
+
+        // whether it gave a frame since it was made or moved
+        public bool Ran { get; set; }
+
+        // the jump (FuseChainVoice.jumps) at which its running counts were seen to be there; another number: they are looked at again
+        // (LiveNotReady). Written by the playing thread only: a seek on another thread raises the number of the voice, never this
+        public long CleanAt { get; set; } = -1;
+
+        // P1c: the frames left of the way from what it gave while its counts were behind to the build (GoOver), and what it goes over from
+        public int GlideLeft { get; set; }
+
+        public bool GlideDry { get; set; }
+
+        public bool GlideStarts { get; set; }
+
+        public double[] Glide { get; } = new double[2];
+
+        // whether the take of this echo is over in this lap, and what it held is gone
+        public bool Over { get; set; }
     }
 }

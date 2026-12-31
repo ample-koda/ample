@@ -1115,7 +1115,8 @@ public sealed partial class PropertiesPanel : UserControl
         WrapPanel buttons = new() { Margin = new Thickness(6, 4, 6, 6) };
         System.Windows.Automation.AutomationProperties.SetName(buttons, "Over time");
         BlockNode? shownNode = target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name);
-        IReadOnlyList<CurveTarget> targets = [.. AutomationModel.Targets(template).Where(t => !MixChannels.Has(blockType) || MixChannels.Shown(shownNode, t.Name))];
+        IReadOnlyList<CurveTarget> targets = [.. AutomationModel.Targets(template).Where(t =>
+            (!MixChannels.Has(blockType) || MixChannels.Shown(shownNode, t.Name)) && !SectionRows.IsDead(shownNode, t.Name))];
         foreach (CurveTarget curve in targets.Take(targets.Count > 4 ? 3 : 4))
         {
             string p = curve.Name;

@@ -244,6 +244,23 @@ public sealed partial class PianoRollView : FrameworkElement
         }
     }
 
+    /// <summary>Gets or sets how many bars at the start of the notes the clip hides (<see cref="ClipWindow"/>): they are shown in the shade, as those behind the end, and can be edited.</summary>
+    public int HiddenBars
+    {
+        get => hiddenBars;
+        set
+        {
+            if (hiddenBars == value) return;
+            hiddenBars = value;
+            InvalidateVisual();
+        }
+    }
+
+    private int hiddenBars;
+
+    /// <summary>Gets where the shade over the hidden bars ends, the left side of the grid when none is hidden.</summary>
+    internal double ShadeEnd => hiddenBars > 0 ? XOf(grid.Start(hiddenBars + 1)) : GridLeft;
+
     /// <summary>Shows a notes text in bars of a length (a number of beats) or in the bars of a clip (<paramref name="meter"/>), over at least <paramref name="bars"/> bars.
     /// The scroll position stays; the selection stays when the text is the one this view raised last.</summary>
     public void Show(string notesText, RollBars meter, int bars)
@@ -451,7 +468,7 @@ public sealed partial class PianoRollView : FrameworkElement
     {
         double middle = notes.Count == 0 ? 66 : notes.Average(n => n.Pitch);
         scrollY = ((127 - middle) * RowHeight) - (GridHeight / 2);
-        scrollX = 0;
+        scrollX = hiddenBars > 0 ? grid.Start(hiddenBars + 1) * pixelsPerBeat : 0;   // the clip begins there; the bars it hides are to the left
     }
 
     /// <inheritdoc/>
@@ -504,6 +521,8 @@ public sealed partial class PianoRollView : FrameworkElement
         double firstBeat = Math.Max(0, BeatAt(GridLeft)), lastBeat = BeatAt(w);
         double barsEnd = grid.Start(bars + 1);
         if (XOf(barsEnd) < w) dc.DrawRectangle(OutsideBars, null, new Rect(Math.Max(GridLeft, XOf(barsEnd)), GridTop, w, GridHeight));
+        double shade = ShadeEnd;
+        if (shade > GridLeft) dc.DrawRectangle(OutsideBars, null, new Rect(GridLeft, GridTop, shade - GridLeft, GridHeight));
         DrawTimeLines(dc, firstBeat, lastBeat, GridTop, gb);
         DrawGhosts(dc, w, gb);
 
@@ -578,7 +597,8 @@ public sealed partial class PianoRollView : FrameworkElement
             dc.DrawLine(BarPen, new Point(x + 0.5, RulerHeight * 0.45), new Point(x + 0.5, RulerHeight));
             if (b % every == 0)
             {
-                FormattedText number = Text((b + 1).ToString(CultureInfo.InvariantCulture), 10, b < bars ? RulerText : StudioMaterials.On ? StudioMaterials.DimInkBrush : LabelBrush, dpi);
+                Brush ink = b >= hiddenBars && b < bars ? RulerText : StudioMaterials.On ? StudioMaterials.DimInkBrush : LabelBrush;
+                FormattedText number = Text((b + 1).ToString(CultureInfo.InvariantCulture), 10, ink, dpi);
                 dc.DrawText(number, new Point(x + 4, 3));
             }
         }

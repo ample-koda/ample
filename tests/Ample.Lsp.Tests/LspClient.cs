@@ -73,6 +73,7 @@ internal sealed class LspClient : IAsyncDisposable
     {
         LspClient c = new(new LspServer(
             Root.Spec,
+            () => new ParseOptions(),
             parseOptions: text =>
             {
                 ParseOptions options = ParseOptions.Editor;

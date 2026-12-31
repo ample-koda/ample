@@ -146,8 +146,11 @@ public static partial class TrackerLanguage
         string raw = doc.Lines[line - 1];
         int start = 0, end = raw.Length, caret = Math.Clamp(col - 1, 0, raw.Length);
         bool quoted = false;
+        // The statement is found by the rule of the song language, as the parser splits the line. The lists inside it (Pieces below, TrackerRouting.Split)
+        // have no escape, so a name that ends in a backslash ends in two places for the two; such a name is never written by the tracker.
         for (int i = 0; i < raw.Length; i++)
         {
+            if (Quotes.EscapeFrom4(raw, ref i, quoted)) continue;
             char c = raw[i];
             if (c == '"') quoted = !quoted;
             if (quoted) continue;
@@ -205,6 +208,7 @@ public static partial class TrackerLanguage
         for (int i = from; i < s.End; i++)
         {
             bool over = i >= s.End - 1;
+            // quotes-ok: a list of a tracker block has no escape: a name with a quote in it is never written
             if (!over && s.Raw[i] == '"') quoted = !quoted;
             if (!over && (quoted || s.Raw[i] is not (' ' or '\t' or '+' or '='))) continue;
             if (i > from) yield return (from, i);

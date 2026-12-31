@@ -68,6 +68,11 @@ public sealed class ProjectSettingsLayoutTests : IAsyncLifetime
         Assert.Equal(ProjectSettingsField.Pulse("tail"), field);
         Assert.StartsWith("Run-up for echo and reverb is a number of bars", error, StringComparison.Ordinal);
         Assert.DoesNotContain("pulse.", error, StringComparison.Ordinal);
+        (ProjectSettings? notKnown, string? lateError, _) = ProjectSettingsRules.Check(ProjectSettings.Default, form with { LiveNotReady = "later" });
+        Assert.Null(notKnown);   // a value that is not one of the choices is never written
+        Assert.StartsWith(ProjectLiveNotReady.Label, lateError, StringComparison.Ordinal);
+        Assert.Equal(ProjectLiveNotReady.Wait, ProjectSettingsRules.Check(ProjectSettings.Default, form with { LiveNotReady = "wait" }).Item1!.LiveNotReady);
+        Assert.Equal(ProjectLiveNotReady.Dry, ProjectSettingsRules.Check(ProjectSettings.Default, form).Item1!.LiveNotReady);   // a project without it
         (_, string? budget, string? budgetField) = ProjectSettingsRules.Check(ProjectSettings.Default, form with { BudgetGb = "x" });
         Assert.Equal((ProjectSettingsField.Budget, ProjectSettingsText.Budget + ": enter a number of GB."), (budgetField, budget));
         (_, string? thin, string? thinField) = ProjectSettingsRules.Check(ProjectSettings.Default, form with { ThinnedDays = "30" });

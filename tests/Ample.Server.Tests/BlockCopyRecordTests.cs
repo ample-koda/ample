@@ -17,6 +17,7 @@ public sealed class BlockCopyRecordTests : IAsyncLifetime, IDisposable
 
     private readonly string temp = Directory.CreateTempSubdirectory("ample-copies-").FullName;
     private RunningServer one = null!, two = null!;
+    private bool twoStopped;
     private readonly HttpClient toOne = new(), toTwo = new();
 
     private string Home => Path.Combine(temp, "home");
@@ -51,7 +52,7 @@ public sealed class BlockCopyRecordTests : IAsyncLifetime, IDisposable
     public async Task DisposeAsync()
     {
         await one.DisposeAsync();
-        await two.DisposeAsync();
+        if (!twoStopped) await two.DisposeAsync();
         try { TestLinks.DeleteTree(temp); } catch (IOException) { }
     }
 
@@ -88,9 +89,9 @@ public sealed class BlockCopyRecordTests : IAsyncLifetime, IDisposable
     private async Task<(string Text, string Message)> PasteInOne(string clipboard)
     {
         (HttpStatusCode status, JsonElement answer) = await Send(toOne, new { action = "paste", song = Empty, text = clipboard });
-        if (status != HttpStatusCode.OK) return (string.Empty, answer.GetProperty("message").GetString()!);
+        if (status != HttpStatusCode.OK) return (string.Empty, answer.GetProperty("detail").GetString()!);
         string text = answer.GetProperty("text").GetString()!;
-        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, text)).Status);   // as the page does: it writes the answer into the song
+        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, text, paste: Paste(answer))).Status);   // as the page does: it writes the answer into the song
         return (text, answer.GetProperty("message").GetString()!);
     }
 
@@ -101,12 +102,16 @@ public sealed class BlockCopyRecordTests : IAsyncLifetime, IDisposable
     }
 
     // the edit that takes a text into the song (PUT /api/doc), made from the version the song has now unless another is given
-    private static async Task<(HttpStatusCode Status, string Body)> Accept(HttpClient http, string text, int? version = null)
+    // with the id of the paste when the text is one that brings files along, as the page sends it
+    private static async Task<(HttpStatusCode Status, string Body)> Accept(HttpClient http, string text, int? version = null, string? paste = null)
     {
-        using StringContent content = new(JsonSerializer.Serialize(new { path = "song.amplet", text, baseVersion = version ?? await Version(http) }), Encoding.UTF8, "application/json");
+        using StringContent content = new(
+            JsonSerializer.Serialize(new { path = "song.amplet", text, baseVersion = version ?? await Version(http), paste }), Encoding.UTF8, "application/json");
         using HttpResponseMessage answer = await http.PutAsync("/api/doc", content);
         return (answer.StatusCode, await answer.Content.ReadAsStringAsync());
     }
+
+    private static string? Paste(JsonElement answer) => answer.TryGetProperty("paste", out JsonElement id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
 
     private string Copied(string name = "hit.wav") => Path.Combine(One, "sounds", name);
 
@@ -195,7 +200,7 @@ public sealed class BlockCopyRecordTests : IAsyncLifetime, IDisposable
         browser.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.9");
         (HttpStatusCode status, JsonElement pasted) = await Send(browser, new { action = "paste", song = Empty, text = clipboard });
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal(HttpStatusCode.OK, (await Accept(browser, pasted.GetProperty("text").GetString()!)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Accept(browser, pasted.GetProperty("text").GetString()!, paste: Paste(pasted))).Status);
         Assert.Equal("one", await File.ReadAllTextAsync(Copied()));
     }
 
@@ -205,10 +210,110 @@ public sealed class BlockCopyRecordTests : IAsyncLifetime, IDisposable
         (_, JsonElement pasted) = await Send(toOne, new { action = "paste", song = Empty, text = await CopyInTwo() });
         Assert.False(Directory.Exists(Path.Combine(One, "sounds")));
         string text = pasted.GetProperty("text").GetString()!;
-        Assert.NotEqual(HttpStatusCode.OK, (await Accept(toOne, text, await Version(toOne) + 7)).Status);   // the song changed meanwhile
+        Assert.NotEqual(HttpStatusCode.OK, (await Accept(toOne, text, await Version(toOne) + 7, Paste(pasted))).Status);   // the song changed meanwhile
         Assert.False(Directory.Exists(Path.Combine(One, "sounds")));
-        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, text)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, text, paste: Paste(pasted))).Status);
         Assert.Equal("one", await File.ReadAllTextAsync(Copied()));
+    }
+
+    // before, the files were found by the text alone: a text whose paste no longer waited came into the song without them, and nobody was told
+    [Theory]
+    [InlineData("no id")]
+    [InlineData("an id that is not known")]
+    public async Task The_text_of_a_paste_with_files_is_refused_without_the_id_of_that_paste(string what)
+    {
+        (_, JsonElement pasted) = await Send(toOne, new { action = "paste", song = Empty, text = await CopyInTwo() });
+        string text = pasted.GetProperty("text").GetString()!;
+        Assert.Matches("^[0-9a-f]{32}$", Paste(pasted));
+        (HttpStatusCode status, string body) = await Accept(toOne, text, paste: what == "no id" ? null : new string('0', 32));
+        Assert.NotEqual(HttpStatusCode.OK, status);
+        Assert.Contains("Nothing was pasted: ", body, StringComparison.Ordinal);
+        Assert.Contains("Paste again", body, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(One, "sounds")));
+        using JsonDocument song = JsonDocument.Parse(await toOne.GetStringAsync("/api/doc?path=song.amplet"));
+        Assert.DoesNotContain("import-audio", song.RootElement.GetProperty("text").GetString(), StringComparison.Ordinal);
+
+        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, text, paste: Paste(pasted))).Status);   // the paste itself still waits
+        Assert.Equal("one", await File.ReadAllTextAsync(Copied()));
+    }
+
+    // the page says which document and which version it pastes into: the files are written there or nowhere
+    [Fact]
+    public async Task A_paste_made_for_a_version_or_a_document_goes_nowhere_else()
+    {
+        int version = await Version(toOne);
+        (_, JsonElement pasted) = await Send(toOne, new { action = "paste", song = Empty, text = await CopyInTwo(), path = "other.amplet", baseVersion = version });
+        (HttpStatusCode status, string body) = await Accept(toOne, pasted.GetProperty("text").GetString()!, paste: Paste(pasted));
+        Assert.NotEqual(HttpStatusCode.OK, status);
+        Assert.Contains("made for another document", body, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(One, "sounds")));
+
+        (_, pasted) = await Send(toOne, new { action = "paste", song = Empty, text = await CopyInTwo(), path = "song.amplet", baseVersion = version });
+        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, Empty + "\n")).Status);   // an edit of another tab comes first
+        (status, body) = await Accept(toOne, pasted.GetProperty("text").GetString()!, paste: Paste(pasted));
+        Assert.NotEqual(HttpStatusCode.OK, status);
+        Assert.Contains("changed after the paste was worked out", body, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(One, "sounds")));
+    }
+
+    // Paste special from another project: the window showed the file as it was; a file that changed since is not pasted in its place without a word
+    [Fact]
+    public async Task A_file_of_the_copy_that_changed_after_the_window_showed_it_refuses_the_paste()
+    {
+        string clipboard = await CopyInTwo();
+        (HttpStatusCode status, JsonElement shown) = await Send(toOne, new { action = "special", song = Empty, text = clipboard });
+        Assert.Equal(HttpStatusCode.OK, status);
+        string confirm = shown.GetProperty("confirm").GetString()!;
+
+        Put(Two, "sounds/hit.wav", "another sound");
+        (status, JsonElement why) = await Send(toOne, new { action = "paste", song = Empty, text = clipboard, choices = new { confirm } });
+        Assert.NotEqual(HttpStatusCode.OK, status);
+        Assert.Contains("not what the window showed", why.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(One, "sounds")));
+
+        Put(Two, "sounds/hit.wav", "one");   // as it was shown
+        (status, JsonElement pasted) = await Send(toOne, new { action = "paste", song = Empty, text = clipboard, choices = new { confirm } });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, pasted.GetProperty("text").GetString()!, paste: Paste(pasted))).Status);
+        Assert.Equal("one", await File.ReadAllTextAsync(Copied()));
+    }
+
+    // the list of projects says what was at a place; a folder that was replaced since is not the project of the copy, and none of its files come along
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_folder_that_is_no_longer_the_project_of_the_copy_gives_no_files(bool anotherProject)
+    {
+        string clipboard = await CopyInTwo();
+        await two.DisposeAsync();
+        twoStopped = true;   // on Windows the folder of a project that is open cannot be moved
+        Directory.Move(Two, Two + "-before");
+        if (anotherProject)
+        {
+            using (await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), Two, "two", null, CancellationToken.None)) { }
+        }
+        else
+        {
+            Directory.CreateDirectory(Path.Combine(Two, ".ample"));
+        }
+
+        Put(Two, "sounds/hit.wav", "what somebody else put there");
+        (HttpStatusCode status, JsonElement answer) = await Send(toOne, new { action = "paste", song = Empty, text = clipboard });
+        if (status == HttpStatusCode.OK)
+        {
+            Assert.DoesNotContain("From the project", answer.GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.False(answer.TryGetProperty("paste", out JsonElement held) && held.ValueKind == JsonValueKind.String);
+        }
+
+        Assert.False(Directory.Exists(Path.Combine(One, "sounds")));
+    }
+
+    [Fact]
+    public async Task A_paste_without_files_has_no_id_and_is_an_edit_as_any_other()
+    {
+        (_, JsonElement pasted) = await Send(toOne, new { action = "paste", song = Empty, text = "lfo wobble {\n  rate 2 Hz\n}\n" });
+        Assert.Null(Paste(pasted));
+        Assert.Equal(HttpStatusCode.OK, (await Accept(toOne, pasted.GetProperty("text").GetString()!)).Status);
     }
 
     [Theory]
@@ -220,7 +325,7 @@ public sealed class BlockCopyRecordTests : IAsyncLifetime, IDisposable
         (_, JsonElement pasted) = await Send(toOne, new { action = "paste", song = Empty, text = await CopyInTwo() });
         if (what == "changed") Put(One, "sounds/hit.wav", "two");
         else File.Delete(Copied());
-        (HttpStatusCode status, string body) = await Accept(toOne, pasted.GetProperty("text").GetString()!);
+        (HttpStatusCode status, string body) = await Accept(toOne, pasted.GetProperty("text").GetString()!, paste: Paste(pasted));
         Assert.NotEqual(HttpStatusCode.OK, status);
         Assert.Contains("changed in this project", body, StringComparison.Ordinal);
         using JsonDocument song = JsonDocument.Parse(await toOne.GetStringAsync("/api/doc?path=song.amplet"));

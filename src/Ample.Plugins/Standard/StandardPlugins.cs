@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Ample.Audio.IO;
+using Ample.Core.Abstractions;
 
 namespace Ample.Plugins.Standard;
 
@@ -118,6 +119,9 @@ public static partial class StandardPlugins
     /// <summary>The most parameters and presets one plugin may have: above it the plugin is refused with a message, never cut.</summary>
     public const int MaxParams = 4096;
 
+    /// <summary>The most files one plugin may have: a folder with more is refused, never read in part (an approval stands for every file).</summary>
+    public const int MaxFiles = 5000;
+
     private const long MaxManifestBytes = 256 * 1024;
     private const long MaxHashedBytes = 512L * 1024 * 1024;
 
@@ -154,7 +158,7 @@ public static partial class StandardPlugins
                     found.Add(Read(folder));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or KeyNotFoundException
-                    or InvalidOperationException or FormatException or Ample.Core.Abstractions.AmpleException)
+                    or InvalidOperationException or FormatException or AmpleException)
                 {
                     problems.Add(folder + ": " + ex.Message);
                 }
@@ -173,6 +177,7 @@ public static partial class StandardPlugins
         folder = Path.GetFullPath(folder);
         string manifest = Path.Combine(folder, "plugin.json");
         if (new FileInfo(manifest).Length > MaxManifestBytes) throw new InvalidDataException("plugin.json is too big.");
+        _ = AllFiles(folder);   // a plugin that no approval can stand for is not offered
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(manifest));
         JsonElement m = doc.RootElement;
         string Text(string name) => m.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? string.Empty : string.Empty;
@@ -365,7 +370,7 @@ public static partial class StandardPlugins
     /// <returns>The SHA-256 as hex.</returns>
     public static string HashOnce(string folder)
     {
-        string files = FilesOf(folder);
+        string files = FilesOf(AllFiles(folder));
         lock (Known)
         {
             if (Known.TryGetValue(folder, out (string Files, string Hash) known) && known.Files == files) return known.Hash;
@@ -383,10 +388,22 @@ public static partial class StandardPlugins
         lock (Known) Known.Clear();
     }
 
-    private static string FilesOf(string folder)
+    // every file of a plugin folder, in the order of the hash; a folder that is too big is refused as a whole
+    private static List<FileInfo> AllFiles(string folder)
+    {
+        List<FileInfo> files = [.. new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Take(MaxFiles + 1)];
+        if (files.Count > MaxFiles) throw TooBig(string.Create(CultureInfo.InvariantCulture, $"more than {MaxFiles} files"));
+        if (files.Sum(f => f.Length) > MaxHashedBytes) throw TooBig("more than 512 MB");
+        files.Sort((a, b) => string.CompareOrdinal(a.FullName, b.FullName));
+        return files;
+    }
+
+    private static AmpleException TooBig(string what) => new("AMP5270", $"The plugin folder has {what}: the plugin is not used.");
+
+    private static string FilesOf(IEnumerable<FileInfo> files)
     {
         StringBuilder all = new();
-        foreach (FileInfo file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal).Take(2000))
+        foreach (FileInfo file in files)
         {
             all.Append(CultureInfo.InvariantCulture, $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}\n");
         }
@@ -397,21 +414,23 @@ public static partial class StandardPlugins
     /// <summary>A hash over every file of the plugin folder, for the take cache: a changed file is another instrument. <see cref="HashOnce"/> gives this one from here on.</summary>
     /// <param name="folder">The plugin folder.</param>
     /// <returns>The SHA-256 as hex.</returns>
+    /// <exception cref="AmpleException">AMP5270: the folder has more files or bytes than are read; no part of it is hashed.</exception>
     public static string Hash(string folder)
     {
-        string files = FilesOf(folder);   // made before the reading: a file that changes meanwhile has another time the next time
+        List<FileInfo> every = AllFiles(folder);
+        string files = FilesOf(every);   // made before the reading: a file that changes meanwhile has another time the next time
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long total = 0;
         byte[] buffer = new byte[1 << 16];
-        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Take(2000))
+        foreach (FileInfo file in every)
         {
-            hash.AppendData(Encoding.UTF8.GetBytes(Path.GetRelativePath(folder, file).Replace('\\', '/') + "\n"));
-            using FileStream stream = File.OpenRead(file);
+            hash.AppendData(Encoding.UTF8.GetBytes(Path.GetRelativePath(folder, file.FullName).Replace('\\', '/') + "\n"));
+            using FileStream stream = File.OpenRead(file.FullName);
             int read;
             while ((read = stream.Read(buffer)) > 0)
             {
                 total += read;
-                if (total > MaxHashedBytes) throw new InvalidDataException("The plugin folder is too big.");
+                if (total > MaxHashedBytes) throw TooBig("more than 512 MB");
                 hash.AppendData(buffer, 0, read);
             }
         }

@@ -96,6 +96,9 @@ public sealed partial class StudioSettings
     /// <summary>Gets or sets the workflow of the person (AMPLE or Nectar) and what they changed in it.</summary>
     public WorkflowSettings WorkflowChoice { get; set; } = new();
 
+    /// <summary>Gets or sets how the user folder is shown in paths.</summary>
+    public UserFolderSettings UserFolder { get; set; } = new();
+
     /// <summary>Gets or sets the splash and the dates of the recent projects.</summary>
     public Startup.StartSettings Start { get; set; } = new();
 
@@ -170,6 +173,8 @@ public sealed partial class StudioSettings
         }
 
         RecentProjects = clean;
+        UserFolder ??= new UserFolderSettings();
+        UserFolder.Normalize();
         Start ??= new Startup.StartSettings();
         Start.Normalize(clean);
         Editor ??= new EditorSettings();

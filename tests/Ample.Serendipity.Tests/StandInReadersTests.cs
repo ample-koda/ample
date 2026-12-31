@@ -17,11 +17,14 @@ public sealed class StandInReadersTests
         ["MeasureWhenLanded"] = "IsStandIn",   // asks again on every landing, measures only a real take
         ["VocoderOfAsync"] = "IsStandIn",   // the vocoder's two takes: a stand-in plays the dry part until both land (VocoderWhenLanded), #2564
         ["VocoderWhenLanded"] = "IsStandIn",   // asks again on every landing of either take, measures only real takes
-        ["TargetFramesAsync"] = "cache only",   // reads CachedBlockAsync, which never gives a stand-in
+        ["TimeBottomAsync"] = "IsStandIn",   // a trim or a chop measures the whole take of its sound first: a stand-in is refused, with the reason
+        ["TargetFramesAsync"] = "cache only",   // reads the cache (LookAsync), which never gives a stand-in
+        ["UnderCutAsync"] = "cache only",   // only asks whether the take is in the cache: not there keeps the live chain
+        ["LookAsync"] = "cache only",   // the one place that reads the cache; a stand-in is never in it
         ["BuildLogged"] = "passes on",   // the one place that asks; its callers decide
     };
 
-    private static readonly Regex Asks = new(@"\b(BuildLogged|BuildBlockAsync|CachedBlockAsync)\(", RegexOptions.CultureInvariant);
+    private static readonly Regex Asks = new(@"\b(BuildLogged|BuildBlockAsync|CachedBlockAsync|LookAsync)\(", RegexOptions.CultureInvariant);
     private static readonly Regex Method = new(@"^    (?:private|internal|public|protected)\b.*?\s(\w+)(?:<[\w, ]+>)?\(", RegexOptions.CultureInvariant);
 
     [Fact]
@@ -29,14 +32,18 @@ public sealed class StandInReadersTests
     {
         string dir = AppContext.BaseDirectory;
         while (!Directory.Exists(Path.Combine(dir, "src", "Ample.Serendipity"))) dir = Path.GetDirectoryName(dir)!;
-        string[] lines = File.ReadAllLines(Path.Combine(dir, "src", "Ample.Serendipity", "FuseChainHost.cs"));
+        // the host is one class over several files: a helper in another file is asked too
+        string[] files = Directory.GetFiles(Path.Combine(dir, "src", "Ample.Serendipity"), "FuseChainHost*.cs");
 
         Dictionary<string, string> bodies = new(StringComparer.Ordinal);
-        string? current = null;
-        foreach (string line in lines)
+        foreach (string file in files)
         {
-            if (Method.Match(line) is { Success: true } m) current = m.Groups[1].Value;
-            if (current is not null) bodies[current] = bodies.GetValueOrDefault(current, string.Empty) + line + "\n";
+            string? current = null;
+            foreach (string line in File.ReadAllLines(file))
+            {
+                if (Method.Match(line) is { Success: true } m) current = m.Groups[1].Value;
+                if (current is not null) bodies[current] = bodies.GetValueOrDefault(current, string.Empty) + line + "\n";
+            }
         }
 
         string[] askers = bodies.Where(b => b.Value.Split('\n').Any(l => Asks.IsMatch(l) && !l.TrimStart().StartsWith("//", StringComparison.Ordinal)))

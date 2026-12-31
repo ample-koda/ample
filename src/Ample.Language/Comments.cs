@@ -70,6 +70,7 @@ public static class Comments
         bool inString = false;
         for (int k = 0; k < text.Length; k++)
         {
+            if (Quotes.EscapeFrom4(text, ref k, inString)) continue;
             if (text[k] == '"') inString = !inString;
             else if (!inString && text[k] == '#' && !(k > 0 && Word(text[k - 1]))) return text[..k].TrimEnd();
         }
@@ -115,17 +116,44 @@ public static class Comments
     public static string BlankBlocks(string text, out int unterminated, List<(int Line, int Start, int Length)>? ranges)
     {
         unterminated = -1;
-        if (!text.Contains("/*", StringComparison.Ordinal)) return text;
+        return text.Contains("/*", StringComparison.Ordinal) ? Walk(text, out unterminated, ranges, null) : text;
+    }
+
+    /// <summary>
+    /// Which lines of a song are in the note language: a declaration at the first column outside a block (<c>helper</c>, <c>type</c>, <c>error</c>,
+    /// <c>let</c>) with the lines it runs over, and the <c>notes</c> expression of a midi-clip. The note language has no escape, so a text there
+    /// ends at the next quote; every other line is read by <see cref="Quotes.Escape"/>. Each line is read by one of the two, never by both.
+    /// </summary>
+    /// <param name="text">The text, with LF line ends.</param>
+    /// <returns>For every line whether it is in the note language.</returns>
+    public static IReadOnlyList<bool> InNoteLanguage(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        List<bool> note = [];
+        Walk(text, out _, null, note);
+        return note;
+    }
+
+    private static string Walk(string text, out int unterminated, List<(int Line, int Start, int Length)>? ranges, List<bool>? note)
+    {
+        using Quotes.Scope reading = Quotes.ForText(text);   // a whole song: its own version when the caller did not say one
+        unterminated = -1;
         StringBuilder sb = new(text.Length);
         bool inString = false, inLine = false, inBlock = false;
         int line = 0, openedAt = -1, lineStart = 0, pieceStart = -1;
+        // the language of the line: 0 the song language, 1 a declaration, 2 the notes expression of a midi-clip; decided at the first sign of code on the line
+        int mode = 0, braces = 0, noteDepth = 0;
+        bool decided = false;
+        string kind = string.Empty;
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
             if (c == '\n')
             {
                 if (inBlock && pieceStart >= 0) ranges?.Add((line, pieceStart, i - lineStart - pieceStart));
-                line++; lineStart = i + 1; pieceStart = inBlock ? 0 : -1; inString = false; inLine = false; sb.Append(c);
+                note?.Add(decided && mode != 0);
+                if (mode == 1 && !decided && noteDepth == 0) mode = 0;   // a declaration ends at a line without code
+                line++; lineStart = i + 1; pieceStart = inBlock ? 0 : -1; inString = false; inLine = false; decided = false; sb.Append(c);
                 continue;
             }
 
@@ -137,9 +165,20 @@ public static class Comments
             }
 
             if (inLine) { sb.Append(c); continue; }
+            bool opens = c == '/' && i + 1 < text.Length && text[i + 1] == '*';
+            if (!decided && c is not (' ' or '\t' or '\r' or '#') && !opens)
+            {
+                decided = true;
+                mode = Language(text, i, i == lineStart, mode, braces, noteDepth, kind);
+                if (mode == 0) noteDepth = 0;
+            }
+
+            bool word = sb.Length > 0 && Word(sb[^1]);
+            if (mode == 0 && Quotes.EscapeFrom4(text, ref i, inString)) { sb.Append(c).Append(text[i]); continue; }
+            // quotes-ok: a line of the note language (mode 1 and 2) has no escape; the line above asks the rule for every other line
             if (c == '"') inString = !inString;
-            else if (!inString && c == '#' && !(sb.Length > 0 && Word(sb[^1]))) inLine = true;
-            else if (!inString && c == '/' && i + 1 < text.Length && text[i + 1] == '*' && !(sb.Length > 0 && Word(sb[^1])))
+            else if (!inString && c == '#' && !word) inLine = true;
+            else if (!inString && opens && !word)
             {
                 inBlock = true;
                 openedAt = line;
@@ -148,10 +187,19 @@ public static class Comments
                 i++;
                 continue;
             }
+            else if (!inString && mode != 0 && c is '{' or '(') noteDepth++;
+            else if (!inString && mode != 0 && c is '}' or ')') noteDepth = Math.Max(0, noteDepth - 1);
+            else if (!inString && c == '{')
+            {
+                // the type as written: the parser asks spec.TypeOf, which has no other name for a midi-clip today; a new alias must be known here too
+                if (braces++ == 0) kind = FirstWord(text.AsSpan(lineStart, i - lineStart));
+            }
+            else if (!inString && c == '}') braces = Math.Max(0, braces - 1);
 
             sb.Append(c);
         }
 
+        note?.Add(decided && mode != 0);
         if (inBlock)
         {
             unterminated = openedAt;
@@ -159,6 +207,25 @@ public static class Comments
         }
 
         return sb.ToString();
+    }
+
+    // The language of a line, asked at its first sign of code: as Parser.Run takes a declaration and the notes of a midi-clip.
+    private static int Language(string text, int at, bool firstColumn, int mode, int braces, int noteDepth, string kind)
+    {
+        int end = text.IndexOf('\n', at);
+        ReadOnlySpan<char> rest = text.AsSpan(at, (end < 0 ? text.Length : end) - at).TrimEnd('\r');
+        bool goesOn = rest.StartsWith("|>", StringComparison.Ordinal);
+        if (mode == 1 && (noteDepth > 0 || goesOn)) return 1;
+        if (mode == 2 && (noteDepth > 0 ? !(firstColumn && rest is "}") : goesOn)) return 2;
+        if (braces == 0 && firstColumn && Parser.HelperStart().IsMatch(rest)) return 1;
+        return braces == 1 && kind == "midi-clip" && Parser.NotesExpressionStart(rest.ToString(), out _) ? 2 : 0;
+    }
+
+    private static string FirstWord(ReadOnlySpan<char> head)
+    {
+        head = head.TrimStart();
+        int end = head.IndexOfAny(' ', '\t');
+        return (end < 0 ? head : head[..end]).ToString();
     }
 
     /// <summary>Finds the doc comments of a text: a <c>/** ... */</c> block, or lines that start with <c>##</c>, directly above a line of code (no blank line between). The result maps the 0-based line of that code to the comment.</summary>

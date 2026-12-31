@@ -95,6 +95,59 @@ test('Revert in the row of tabs also takes text that was typed and not applied o
   await comesBackClean(page);
 });
 
+// The song is read again when the server says it changed, and that can be before the answer to the Revert is in. The editor had followed the
+// song by then, and the answer put its own copy of the applied text back: the editor showed text that the song and the file no longer had.
+for (const [name, open] of [
+  ['the save menu', async (page: Page) => { await page.locator('#se .savectl .savemore').click(); await page.locator('#menu div', { hasText: /^Revert changes$/ }).last().click(); }],
+  ['the row of tabs', async (page: Page) => {
+    await page.locator('.tab').first().click({ button: 'right' });
+    await page.locator('#menu .menu-item-with-icon').filter({ hasText: /^Revert…$/ }).evaluate((el) => (el as HTMLElement).click());
+  }],
+] as const) {
+  test(`Revert in ${name} of text that was applied: the editor shows the saved text when the song is read before the answer is in`, async ({ page }) => {
+    await openApp(page, { reset: false });
+    await type(page);
+    await page.locator('#se-apply').click();
+    await applied(page);
+    const held = await hold(page, 'POST', '/api/doc/revert', { sent: true });
+    await open(page);
+    const confirm = page.locator('#dlg-btns button', { hasText: /^Revert$/ });
+    if (await confirm.isVisible().catch(() => false)) await confirm.click();
+    await held.arrived;
+    // the server has reverted; the page hears of it and reads the song again, before the answer
+    await page.evaluate(async () => (await import('/app/store.js' as string)).reloadDoc());
+    held.go();
+    await expect.poll(() => page.evaluate(async () => (await import('/app/store.js' as string)).S.doc.text)).not.toContain(TYPED);
+    await page.waitForTimeout(1500);   // what is put back is there by now
+    expect(await srcText(page)).not.toContain(TYPED);
+    await expect(page.locator('#se .savectl .savedot')).toHaveText('');
+    await comesBackClean(page);
+  });
+}
+
+test('Revert when the song cannot be read again at once: the editor takes the saved text as soon as it can be read', async ({ page }) => {
+  await openApp(page, { reset: false });
+  await type(page);
+  await page.locator('#se-apply').click();
+  await applied(page);
+  let refused = 0, on = false;
+  await page.route((url) => url.pathname === '/api/doc', async (route) => {
+    if (!on || route.request().method() !== 'GET' || refused >= 2) { await route.fallback(); return; }
+    refused++;
+    await route.fulfill({ status: 500, json: { detail: 'not now' } });
+  });
+  on = true;
+  await page.locator('#se .savectl .savemore').click();
+  await page.locator('#menu div', { hasText: /^Revert changes$/ }).last().click();
+  const confirm = page.locator('#dlg-btns button', { hasText: /^Revert$/ });
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+  await expect.poll(() => refused).toBeGreaterThan(0);
+  await expect.poll(() => srcText(page), { timeout: 15000 }).not.toContain(TYPED);
+  await page.waitForTimeout(1500);   // what is put back is there by now
+  expect(await srcText(page)).not.toContain(TYPED);
+  await comesBackClean(page);
+});
+
 for (const how of ['by itself', 'with Ctrl+Enter']) {
   test(`text that went into the song ${how} and was undone is not back after a reload`, async ({ page }) => {
     await openApp(page, { reset: false });

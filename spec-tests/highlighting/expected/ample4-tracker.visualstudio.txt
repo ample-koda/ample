@@ -17,7 +17,7 @@
 18  ample.keyword:instrument ample.number:1 ample.string:"Bass" ample.punctuation:{
 19  ample.property:map ample.blocktype:C-0..B-4 ample.punctuation:= ample.number:1
 20  ample.property:map ample.blocktype:C-5..B-9 ample.punctuation:= ample.number:2
-21  ample.property:nna ample.property:continue ample.property:dct ample.property:off ample.property:dca ample.property:cut ample.property:fadeout ample.number:32
+21  ample.property:nna ample.property:continue ample.property:dct ample.property:none ample.property:dca ample.property:cut ample.property:fadeout ample.number:32
 22  ample.property:volume-envelope ample.property:on ample.property:sustain ample.number:1..1 ample.punctuation:{ ample.number:0:64 ample.number:20:40 ample.number:60:0 ample.punctuation:}
 23 x8  ample.punctuation:}
 24  ample.keyword:macros ample.punctuation:{

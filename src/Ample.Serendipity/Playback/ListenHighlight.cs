@@ -50,13 +50,14 @@ public static partial class ListenHighlight
                     continue;
                 }
 
+                if (Ample.Language.Quotes.Escape(text, ref i, inString)) continue;
                 if (inString)
                 {
-                    if (c == '\\') i++;
-                    else if (c == '"') inString = false;
+                    if (c == '"') inString = false;
                     continue;
                 }
 
+                // quotes-ok: the rule is asked a few lines above, where the text is walked
                 if (c == '"') inString = true;
                 else if (c == '#') inComment = true;
                 else if (c == '{') depth++;

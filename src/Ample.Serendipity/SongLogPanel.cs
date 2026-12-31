@@ -168,7 +168,7 @@ public sealed class SongLogPanel : DockPanel
         TextBlock text = new() { FontFamily = UiFont, FontSize = 12, Foreground = TextBrush, TextWrapping = TextWrapping.Wrap };
         text.Inlines.Add(new System.Windows.Documents.Run((row.Budget ? "left out" : row.Level) + "  ") { Foreground = level });
         if (row.Where.Length > 0) text.Inlines.Add(new System.Windows.Documents.Run(row.Where + "  ") { Foreground = Muted });
-        text.Inlines.Add(new System.Windows.Documents.Run(row.Text));
+        text.Inlines.Add(new System.Windows.Documents.Run(UserFolderText.InText(row.Text)));
         if (row.Count > 1) text.Inlines.Add(new System.Windows.Documents.Run($"  ×{row.Count}") { Foreground = Muted });
         if (row.More is { } more) text.Inlines.Add(new System.Windows.Documents.Run("\n" + more) { Foreground = Muted, FontSize = 11 });
         Border border = new()
@@ -181,7 +181,7 @@ public sealed class SongLogPanel : DockPanel
             Cursor = row.Line > 0 ? Cursors.Hand : null,
             ToolTip = row.Line > 0 ? "Double-click: go to this line" : null,
         };
-        System.Windows.Automation.AutomationProperties.SetName(border, $"{row.Level} {row.Where} {row.Text}");
+        System.Windows.Automation.AutomationProperties.SetName(border, UserFolderText.InText($"{row.Level} {row.Where} {row.Text}"));
         ListMenu.Attach(border, _ =>
         [
             new("Go to line", () => LineRequested?.Invoke(row.Line), row.Line > 0),

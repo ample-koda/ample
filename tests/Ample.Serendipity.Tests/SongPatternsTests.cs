@@ -13,7 +13,7 @@ public sealed class SongPatternsTests
         + "  song pattern*3 fill pattern*3 fill\n}\nsynth lead at 5 for 12 {\n  wave saw\n}\nmixer mix {\n  inputs 2\n  from beat.audio -> audio1\n  from lead.audio -> audio2\n}\n"
         + "master out {\n  from mix.audio -> audio\n}\n";
 
-    private static SongEditContext Context => new(Spec, t => Parser.Parse(t, Spec));
+    private static SongEditContext Context => new(Spec, t => Parser.Parse(t, Spec), () => new ParseOptions());
 
     [Theory]
     [InlineData(3, 2, 1, 0)]

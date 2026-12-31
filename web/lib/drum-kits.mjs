@@ -1,7 +1,7 @@
 // The built-in drum kits in the browser: the kit voices of DrumKits.cs rendered by the drum-voice twin and played as the server plays a sampled kit (SampledInstruments.KitHitsOf)
 // for beat-A, beat-B and their song. Sample for sample the server's take (vectors `drumkit:<kit>:song`). @ample:drum-kits
 import { KIT_VOICES } from './drum-kits-table.mjs';
-import { isTableKit, kitVoiceTexts, kitGainDb } from './drum-kit-names.mjs';
+import { isTableKit, kitVoiceTexts, kitVoiceOf, kitGainDb } from './drum-kit-names.mjs';
 import { readVoiceFile } from './drum-voice-file.mjs';
 import { drumVoiceOf, renderDrumVoice } from './drum-voice.mjs';
 import { playKit, mixHitSamples, mixHits, mixHitsFloat, classify } from './drum-kit-play.mjs';
@@ -9,6 +9,7 @@ import { voiceSet, setFromData, RUSTY, RUSTY_FOLDER } from './drum-sample-set.mj
 import { gainQ15Wide } from './volume-auto.mjs';
 import { songVersionOf } from './statements.mjs';
 import { mathOf } from './sample-math.mjs';
+import { keepsVoicePeaks } from './sound-words.mjs';
 import { forkKey, hash64, hex } from './note-random.mjs';
 import { sourcesOf, sectionsOf, isSynth, isFile, isSynthAtNote, bare } from './drum-sources.mjs';
 
@@ -36,22 +37,33 @@ export function kitVoice(kit, name) {
   return voice;
 }
 
-/** The sound of a voice of a kit as the server makes it: 16-bit samples of the voice rendered at velocity 127 with the key of the block seed and the voice. */
-export const kitSound = (kit, name, blockSeed, sampleRate, M) => voiceSound(kitVoice(kit, name), name, blockSeed, sampleRate, M);
+/** The sound of a voice of a kit as the server makes it: the voice rendered at velocity 127 with the key of the block seed and the voice, as voiceSound gives it. */
+export const kitSound = (kit, name, blockSeed, sampleRate, M, keep) => voiceSound(kitVoice(kit, name), name, blockSeed, sampleRate, M, keep);
 
-/** The sound of one voice (any source of voices) as the server makes it, in the maths M of the block that plays it (#2515). */
-export function voiceSound(voice, name, blockSeed, sampleRate, M) {
-  const seed = forkKey(hash64('drums', hex(BigInt(blockSeed))), `drum-voice:${name}`);
+/**
+ * The sound of one voice (any source of voices) as the server makes it, in the maths M of the block that plays it (#2515): { samples, headroom }, 16-bit samples that were halved
+ * `headroom` times so that a voice louder than full scale fits (twin of VoiceSound.Of). Without `keep` (VoicePeaks) such a voice is cut at full scale and the headroom is 0.
+ */
+export function voiceSound(voice, name, blockSeed, sampleRate, M, keep) {
+  return voiceSoundOf(voice, forkKey(hash64('drums', hex(BigInt(blockSeed))), `drum-voice:${name}`), sampleRate, M, keep);
+}
+
+/** The same with the seed of the noise itself. */
+export function voiceSoundOf(voice, seed, sampleRate, M, keep) {
   const rendered = renderDrumVoice(voice, 127, sampleRate, seed, M), out = new Int16Array(rendered.length);
-  for (let i = 0; i < rendered.length; i++) out[i] = Math.max(-32768, Math.min(32767, roundEven(Math.max(-1, Math.min(1, rendered[i])) * 32767)));
-  return out;
+  let headroom = 0, peak = 0;
+  if (keep) for (const x of rendered) peak = Math.max(peak, Math.abs(x));
+  while (headroom < 8 && peak > (1 << headroom)) headroom++;
+  const scale = 1 << headroom;
+  for (let i = 0; i < rendered.length; i++) out[i] = Math.max(-32768, Math.min(32767, roundEven(Math.max(-1, Math.min(1, rendered[i] / scale)) * 32767)));
+  return { samples: out, headroom };
 }
 
 const LANE = /(?<![\w-])([A-Za-z][\w-]*):/g;
 /** The sounds a block has of a kit: the voices of the kit and a voice for every other lane its pattern writes (the words the old built-in sound understood). */
-function soundsOf(kit, params, seed, sampleRate, M) {
+function soundsOf(kit, params, seed, sampleRate, M, keep) {
   const sounds = new Map();
-  for (const name of Object.keys(kitVoiceTexts(kit))) sounds.set(name, kitSound(kit, name, seed, sampleRate, M));
+  for (const name of Object.keys(kitVoiceTexts(kit))) sounds.set(name, kitSound(kit, name, seed, sampleRate, M, keep));
   for (const name of ['pattern', 'patterns']) {
     for (const m of String(params[name] ?? '').matchAll(LANE)) {
       const lane = m[1].toLowerCase();
@@ -108,19 +120,20 @@ export function kitPlay({ kit, params, seed, sampleRate, firstBar, bars, activeB
   for (const [name, data] of folderSets) if (data?.voicesText !== undefined && !files.has(name)) files.set(name, data.voicesText);
   // the choke groups of the voices (voice open { choke { group hats } }) reach across blocks: the server builds them
   if ((context.voices ?? []).some((v) => (v.sections ?? []).some((s) => s.kind === 'choke'))) throw new Error('The choke sections of the voices are built by the server.');
-  const sources = sourcesOf(context.text ?? '', files), overrides = sectionsOf(context.voices ?? []), owner = context.block ?? 'drums';
   const version = context.version ?? songVersionOf((context.text ?? '').split(/\r?\n/));   // the ample version of the block (an SFZ kit is stereo from 2 on)
+  const sources = sourcesOf(context.text ?? '', files), overrides = sectionsOf(context.voices ?? [], version), owner = context.block ?? 'drums';
+  const keep = keepsVoicePeaks(params, version);
   const M = mathOf(params, version);   // the block's maths (#2515): the voices it synthesizes play in it
   const warnings = [], warn = (text) => { if (!warnings.includes(text)) warnings.push(text); };
   const fileSets = new Map(), blockSets = new Map();
-  const voiceSounds = (voices) => new Map([...voices].map(([n, v]) => [n, voiceSound(v, n, seed, sampleRate, M)]));
+  const voiceSounds = (voices) => new Map([...voices].map(([n, v]) => [n, voiceSound(v, n, seed, sampleRate, M, keep)]));
   const pass = (channel, probe) => {
     const sets = new Map();
     const setOf = (raw) => {
       const name = setName(raw);
       if (!sets.has(name)) {
         const data = folderSets.get(name);
-        if (isTableKit(name)) sets.set(name, voiceSet(name, soundsOf(name, params, seed, sampleRate, M), gainQ15Wide(kitGainDb(name))));
+        if (isTableKit(name)) sets.set(name, voiceSet(name, soundsOf(name, params, seed, sampleRate, M, keep), gainQ15Wide(kitGainDb(name))));
         else if (isVoiceSource(raw) && sources.exists(raw)) {
           const key = bare(raw);
           if (!isFile(raw)) {
@@ -146,8 +159,9 @@ export function kitPlay({ kit, params, seed, sampleRate, firstBar, bars, activeB
         return null;
       }
       let kitValue = value, sample = voice;
-      const dot = value.lastIndexOf('.');
-      if (!known(value) && dot > 0 && known(value.slice(0, dot))) { kitValue = value.slice(0, dot); sample = value.slice(dot + 1).toLowerCase(); }
+      const dot = value.lastIndexOf('.'), one = kitVoiceOf(value);
+      if (one) { kitValue = one.kit; sample = one.voice; }
+      else if (!known(value) && dot > 0 && known(value.slice(0, dot))) { kitValue = value.slice(0, dot); sample = value.slice(dot + 1).toLowerCase(); }
       if (!known(kitValue)) { warn(`AMP1129: the kit '${value}' is not found; the lane '${voice}' plays silence.`); return null; }
       const other = setOf(kitValue);
       if (probe && other?.stereo) probe.seen = true;

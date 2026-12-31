@@ -1,0 +1,29 @@
+{
+ "$comment": "The version a song states, for both languages. `stated`: as the parser reads it (AmpleVersions.OfText, songVersionOf): the build and the browser play by it. `lines`: what a component of the song is read and hashed by (AmpleVersions.OfLines); a song of ample 1 to 3 keeps the answer it had there, or its components would get other hashes.",
+ "rows": [
+  {"id": "ample 1", "song": ["composition \"x\" { ample 1  tempo 120  master-seed 1 }"], "stated": 1, "lines": 1},
+  {"id": "ample 1, a comment behind the line", "song": ["composition \"x\" { ample 1  tempo 120  master-seed 1 }   # the song"], "stated": 1, "lines": 1},
+  {"id": "ample 2", "song": ["composition \"x\" { ample 2  tempo 120  master-seed 1 }"], "stated": 2, "lines": 2},
+  {"id": "ample 2, a comment behind the line", "song": ["composition \"x\" { ample 2  tempo 120  master-seed 1 }   # the song"], "stated": 2, "lines": 1},
+  {"id": "ample 3", "song": ["composition \"x\" { ample 3  tempo 120  master-seed 1 }"], "stated": 3, "lines": 3},
+  {"id": "ample 3, a comment behind the line", "song": ["composition \"x\" { ample 3  tempo 120  master-seed 1 }   # the song"], "stated": 3, "lines": 1},
+  {"id": "ample 4", "song": ["composition \"x\" { ample 4  tempo 120  master-seed 1 }"], "stated": 4, "lines": 4},
+  {"id": "ample 4, a comment behind the line", "song": ["composition \"x\" { ample 4  tempo 120  master-seed 1 }   # the song"], "stated": 4, "lines": 4},
+  {"id": "ample 3, a block comment above the line", "song": ["/* a", "song */", "composition \"x\" { ample 3  tempo 120  master-seed 1 }"], "stated": 3, "lines": 1},
+  {"id": "a comment right behind the brace", "song": ["composition \"x\" { ample 4  tempo 120  master-seed 1 }# x"], "stated": 4, "lines": 4},
+  {"id": "a comment with a brace and a quote", "song": ["composition \"x\" { ample 4  tempo 120  master-seed 1 }  # } \"a {"], "stated": 4, "lines": 4},
+  {"id": "a block comment behind the line", "song": ["composition \"x\" { ample 4  tempo 120  master-seed 1 } /* x */"], "stated": 4, "lines": 4},
+  {"id": "a block comment before it on the line", "song": ["/* a */ composition \"x\" { ample 4  tempo 120  master-seed 1 }"], "stated": 4, "lines": 4},
+  {"id": "a block comment above the line", "song": ["/* a", "composition \"x\" { ample 2  tempo 120  master-seed 1 }", "*/", "composition \"x\" { ample 4  tempo 120  master-seed 1 }"], "stated": 4, "lines": 4},
+  {"id": "another line in a comment above it", "song": ["# composition \"x\" { ample 2  tempo 120  master-seed 1 }", "composition \"x\" { ample 4  tempo 120  master-seed 1 }  # x"], "stated": 4, "lines": 4},
+  {"id": "an import above the line", "song": ["import \"a.amplecomp\"", "composition \"x\" { ample 4  tempo 120  master-seed 1 }"], "stated": 4, "lines": 4},
+  {"id": "a block above the line", "song": ["volume v { gain 1 dB }", "composition \"x\" { ample 4  tempo 120  master-seed 1 }"], "stated": 4, "lines": 4},
+  {"id": "a name that ends in an escaped backslash", "song": ["composition \"x\\\\\" { ample 4  tempo 120  master-seed 1 }  # a \"b\""], "stated": 4, "lines": 4},
+  {"id": "a name with a comment sign and a brace", "song": ["composition \"x # } /* y\" { ample 4  tempo 120  master-seed 1 }  # a"], "stated": 4, "lines": 4},
+  {"id": "a carriage return", "song": ["composition \"x\" { ample 4  tempo 120  master-seed 1 }  # x\r"], "stated": 4, "lines": 4},
+  {"id": "no composition line", "song": ["volume v { gain 1 dB }"], "stated": 1, "lines": 1},
+  {"id": "no version stated", "song": ["composition \"x\" { tempo 120  master-seed 1 }  # ample 4"], "stated": 1, "lines": 1},
+  {"id": "no tempo", "song": ["composition \"x\" { ample 4  master-seed 1 }"], "stated": 4, "lines": 4},
+  {"id": "no master-seed, a comment behind", "song": ["composition \"x\" { ample 4  tempo 120 }  # master-seed 1"], "stated": 4, "lines": 4}
+ ]
+}

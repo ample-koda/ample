@@ -19,6 +19,7 @@ public sealed class SamplerWaveView : FrameworkElement
     private IReadOnlyList<SamplerMarker> markers = [];
     private SamplerMarker? dragging;
     private double dragMs;
+    private double beside, grabbedAt;
     private Geometry? wave;
     private double waveWidth;
     private (int Pitch, double From, double To)? held;   // the part that is heard while the button is down
@@ -112,7 +113,8 @@ public sealed class SamplerWaveView : FrameworkElement
         double x = e.GetPosition(this).X, fileMs = peaks.Seconds * 1000;
         if (dragging is not null)
         {
-            dragMs = SamplerMarkers.Ms(x, fileMs, ActualWidth);
+            // the marker keeps the distance it was grabbed at
+            dragMs = x == grabbedAt ? dragging.Ms : Math.Clamp(SamplerMarkers.Ms(x, fileMs, ActualWidth) - beside, 0, fileMs);
             InvalidateVisual();
             return;
         }
@@ -134,6 +136,8 @@ public sealed class SamplerWaveView : FrameworkElement
 
         dragging = hit;
         dragMs = hit.Ms;
+        beside = SamplerMarkers.Ms(x, peaks.Seconds * 1000, ActualWidth) - hit.Ms;
+        grabbedAt = x;
         CaptureMouse();
     }
 
@@ -147,6 +151,7 @@ public sealed class SamplerWaveView : FrameworkElement
         SamplerMarker moved = dragging;
         dragging = null;
         ReleaseMouseCapture();
+        if (dragMs == moved.Ms) return;   // nothing moved
         (string path, string text) = SamplerMarkers.Write(moved.Path, dragMs, markers);
         InvalidateVisual();
         Commit?.Invoke(path, text);

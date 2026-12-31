@@ -1,6 +1,7 @@
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Language;
+using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 using Ample.Testing;
 using Microsoft.Data.Sqlite;
@@ -139,6 +140,64 @@ public sealed class HistoryMergeFailureTests
 
         await RunAsync(await r.ReopenAsync(), promote, CancellationToken.None);
         await IsDoneAsync(r);
+    }
+
+    // Pins: a merge or a promote that the program died in left the files half moved, and nothing said so at the next open: only the health page listed a record number
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_change_that_the_program_died_in_is_named_at_the_next_open(bool promote)
+    {
+        FaultyFileSystem files = new(new PhysicalFileSystem(), 0);
+        using HistoryRig r = await PartedAsync(files, promote);
+        string copy = Path.Combine(Path.GetDirectoryName(r.Root)!, "after-the-cut");
+        int at = files.Operations + 2;
+        // AMPLE Redux as a power cut at this moment leaves it on the disk (the lock of the running program is not a part of that)
+        files.Before = n => { if (n == at) Copy(Path.Combine(r.Root, ".ample", "blackbox"), Path.Combine(copy, ".ample", "blackbox")); };
+        await RunAsync(r, promote, CancellationToken.None);
+        files.Before = null;
+        Assert.Empty(HistoryCutOff.Of(await r.Journal.FindInterruptedAsync(), _ => false));   // here it ended
+
+        PhysicalFileSystem fs = new();
+        using Journal after = await Journal.OpenAsync(fs, r.Clock, copy, "p");
+        IReadOnlyList<InterruptedCommand> interrupted = await after.FindInterruptedAsync();
+        CutOffChange cut = Assert.Single(HistoryCutOff.Of(interrupted, _ => false));
+        Assert.Equal(promote ? ("promote", "garage", "studio") : ("merge", "idea", "garage"), (cut.Kind, cut.From, cut.To));
+        string which = promote ? "The promote of garage into studio" : "The merge of idea into garage";
+        Assert.Equal(which + " on 2 October was cut off. No checkpoint was made. The folder may hold a part of it.", cut.Said("2 October"));
+
+        // the person has seen it: it is said once
+        await new CommandBus(after, new CommandContext(fs, copy, r.Clock), "test").ResolveAsync(interrupted.Single(i => i.Start.Seq == cut.Seq), "seen");
+        Assert.Empty(HistoryCutOff.Of(await after.FindInterruptedAsync(), _ => false));
+    }
+
+    [Fact]
+    public async Task A_change_that_failed_with_an_error_is_not_one_that_was_cut_off()
+    {
+        FaultyFileSystem files = new(new PhysicalFileSystem(), 0);
+        using HistoryRig r = await PartedAsync(files, promote: false);
+        files.FailAt = files.Operations + 2;
+        Assert.NotNull(await Record.ExceptionAsync(() => RunAsync(r, promote: false, CancellationToken.None)));
+        files.FailAt = 0;
+        Assert.Empty(HistoryCutOff.Of(await r.Journal.FindInterruptedAsync(), _ => false));   // it said so and put the files back
+    }
+
+    [Fact]
+    public void A_record_that_does_not_name_its_branches_is_still_named()
+    {
+        JournalRecord start = new(7, string.Empty, DateTimeOffset.UnixEpoch, "test", "history.merge", "start", "c", "not json", null, null);
+        CutOffChange cut = Assert.Single(HistoryCutOff.Of([new InterruptedCommand(start), new InterruptedCommand(start with { Seq = 8, Kind = "file.write" })], _ => false));
+        Assert.Equal("A merge was cut off. No checkpoint was made. The folder may hold a part of it.", cut.Said(string.Empty));
+    }
+
+    private static void Copy(string from, string to)
+    {
+        foreach (string file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
     }
 
     private static Task RunAsync(HistoryRig r, bool promote, CancellationToken cancellationToken) => RunAsync(r.History, promote, cancellationToken);

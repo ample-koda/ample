@@ -36,7 +36,7 @@ public sealed class LibrariesWindow : Window
     private readonly ListBox plugins = new() { Width = 300 };
     private readonly StackPanel settings = new() { Margin = new Thickness(12, 0, 0, 0) };
     private readonly Dictionary<string, Func<string>> fields = new(StringComparer.Ordinal);
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly Controls.PathTextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     private readonly TakePlayer player = new();
     private bool playing;
 
@@ -177,7 +177,7 @@ public sealed class LibrariesWindow : Window
             foreach (Mount m in await session.MountsAsync())
             {
                 string kind = (m.ReadOnly ? "read-only" : "read-write") + (m.Scope == "project" ? ", this project" : string.Empty);
-                mounts.Items.Add(Item($"{m.Name}  ({m.State}, {kind})  {m.Path}", m.Id));
+                mounts.Items.Add(Item($"{m.Name}  ({m.State}, {kind})  {UserFolderText.Shown(m.Path)}", m.Id));
             }
 
             mounts.SelectedItem = mounts.Items.OfType<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == mount) ?? mounts.Items[0];
@@ -381,7 +381,7 @@ public sealed class LibrariesWindow : Window
         PluginManifest m = plugin.Manifest;
         string blocksText = m.Blocks.Count > 0 ? "Blocks: " + string.Join(", ", m.Blocks) : "No blocks";
         settings.Children.Add(Wrapped($"{m.Title} ({m.Id}) {m.Version}, {m.Kind}, results: {m.Determinism}. {blocksText}."));
-        settings.Children.Add(Wrapped("Folder: " + plugin.Folder));
+        settings.Children.Add(Wrapped("Folder: " + UserFolderText.Shown(plugin.Folder)));
         try
         {
             (IReadOnlyList<string> errors, string filled) = session.PluginSettings(plugin);

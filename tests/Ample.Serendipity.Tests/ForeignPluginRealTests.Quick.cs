@@ -36,17 +36,8 @@ public sealed partial class ForeignPluginRealTests
 
         public override string? Skip
         {
-            get => base.Skip ?? Missing();
+            get => base.Skip ?? Missing(new[] { Instrument ? Tried + "." + Format : null, Effect ? "Surge XT Effects." + Format : null }.OfType<string>());
             set => base.Skip = value;
-        }
-
-        private string? Missing()
-        {
-            if (Dir is null) return "AMPLE_PLUGIN_TEST_DIR is not set (plugins/ and glue/ inside)";
-            string plugins = Path.Combine(Dir, "plugins");
-            string[] want = [.. new[] { Instrument ? Tried + "." + Format : null, Effect ? "Surge XT Effects." + Format : null }.OfType<string>()];
-            string[] none = [.. want.Where(f => !Directory.Exists(plugins) || !Directory.EnumerateFileSystemEntries(plugins, f, SearchOption.AllDirectories).Any())];
-            return none.Length == 0 ? null : $"{string.Join(" and ", none)} not found in {plugins}";
         }
     }
 

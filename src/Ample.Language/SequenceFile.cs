@@ -421,6 +421,7 @@ public sealed record SequenceFile
         bool quoted = false;
         foreach (char c in line)
         {
+            // quotes-ok: a sequence has no escape
             if (c == '"') { quoted = !quoted; current.Append(c); }
             else if (char.IsWhiteSpace(c) && !quoted) { if (current.Length > 0) { words.Add(current.ToString()); current.Clear(); } }
             else current.Append(c);

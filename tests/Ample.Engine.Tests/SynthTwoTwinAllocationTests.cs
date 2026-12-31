@@ -1,4 +1,5 @@
 using Ample.Audio.Engine;
+using Ample.Audio.Streaming;
 using Ample.Language;
 using Ample.Testing;
 
@@ -31,6 +32,42 @@ public sealed class SynthTwoTwinAllocationTests
         BlockNode block = SynthTwoTwinTests.Block(SynthTwoTwinTests.Patch);
         (float[] left, _) = await SynthTwoTwinTests.FloatTakeOf(block);
         Assert.Null(AudioThreadBytes.Measure(() => SynthTwoTwinTests.FloatPass(block, left, trim: false, (4 * Ample.Audio.Voice.SynthEngine.MaxPiece) + 3)));
+    }
+
+    // a knob that turns under held keys: the take-over and the buffers of the glide
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public void A_value_that_a_held_note_takes_allocates_nothing_on_the_audio_thread()
+    {
+        string[] bodies = [SynthTwoTwinTests.Patch, SynthTwoLiveTurnTests.Turned(SynthTwoTwinTests.Patch)];
+        Assert.Null(AudioThreadBytes.Measure(() =>
+        {
+            int[] buffer = new int[2 * 256];
+            IStreamingInstrument[] twins = [.. Enumerable.Range(0, 8).Select(i => SynthTwoLiveTurnTests.Silent(bodies[i % 2]))];
+            for (int k = 0; k < 4; k++) Assert.True(twins[0].NoteOn(48 + (5 * k), 100));
+
+            // a first round warms up the JIT; the second one is counted
+            void Over(int from, int to, List<(long Frame, long Bytes)>? counted)
+            {
+                for (int i = from; i < to; i++)
+                {
+                    long was = GC.GetAllocatedBytesForCurrentThread();
+                    bool taken = i == 0 || ((IRetunableInstrument)twins[i]).TakeOver(twins[i - 1]);
+                    for (int b = 0; b < 8; b++) twins[i].Render(buffer, 256, 2);
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - was;
+                    Assert.True(taken);
+                    if (bytes != 0) counted?.Add((i, bytes));
+                }
+            }
+
+            Over(0, 4, null);
+            return () =>
+            {
+                List<(long Frame, long Bytes)> counted = [];
+                Over(4, 8, counted);
+                return new AudioThreadBytes.Pass(counted, string.Empty);
+            };
+        }));
     }
 
     // the voices of the chains are made ahead (ChainPreparer), so the audio thread makes no garbage when a chain starts, and the samples stay the take's

@@ -352,6 +352,28 @@ public sealed class BundleTests
         AmpleException header = Assert.Throws<AmpleException>(() => Bundles.Places("bus mix at 1 for 4 { from pad.audio -> audio1 }", 2, mix, 4, null, "for", "8", cable: false));
         Assert.Contains("the value of for of 'mix'", header.Message, StringComparison.Ordinal);
         Assert.Equal([17], Bundles.Places("bus mix at 1 for 4 { from pad.audio -> audio1 }", 2, mix, 4, null, "for", "4", cable: false));
+        // the word is looked for as a word: `at` is not found in the name
+        Assert.Equal([13], Bundles.Places("bus beat1 at 1 for 4 { from pad.audio -> audio1 }", 2, mix, 4, null, "at", "1", cable: false));
+    }
+
+    // a value that reads another block of the bundle follows its new name, as a cable does: else the placed clip reads a block of the song that has the old name
+    [Theory]
+    [InlineData("midi-clip echo at 1 for 4 { notes theme.notes |> transpose(+7) }\n", "midi-clip z-echo at 1 for 4 { notes z-theme.notes |> transpose(+7) }")]
+    [InlineData("midi-clip echo at 1 for 4 {\n  notes theme.notes |> transpose(+7)\n}\n", "midi-clip z-echo at 1 for 4 {\n  notes z-theme.notes |> transpose(+7)\n}")]
+    public async Task A_value_that_reads_a_block_of_the_bundle_follows_its_new_name(string echo, string placedEcho)
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        string song = "composition \"x\" { ample 4  tempo 120  master-seed 1 }\nmidi-clip theme at 1 for 4 { notes 1:0:1:60:100 }\n" + echo
+            + "synth pad at 1 for 4 { from echo.notes -> notes }\nmaster out { from pad.audio -> audio }\n";
+        Assert.DoesNotContain(EngineRig.Parse(song).Diagnostics, d => d.Severity == Severity.Error);
+        string home = Home();
+        string[] blocks = ["theme", "echo", "pad"];
+        BundleInfo info = Bundles.Save(home, rig.ProjectRoot, null, EngineRig.Parse(song), EngineRig.Spec, blocks, "Clips", string.Empty, _ => 1UL, _ => null, "2026-10-08T10:00:00Z");
+        BundlePlacement placed = Bundles.Place(home, info.Id, rig.ProjectRoot, EngineRig.Spec, [], "z-", null, null, useExisting: false);
+        Assert.Contains(placedEcho, placed.Text, StringComparison.Ordinal);
+        Assert.Contains("midi-clip z-theme at 1 for 4 { notes 1:0:1:60:100 }", placed.Text, StringComparison.Ordinal);
+        Assert.Contains("synth z-pad at 1 for 4 { from z-echo.notes -> notes }", placed.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(" theme.notes", placed.Text, StringComparison.Ordinal);
     }
 
     // a bundle folder can be copied in by hand: the paths its bundle.json names are refused when they lead out of the bundle (CLAUDE.md security rule 1)
