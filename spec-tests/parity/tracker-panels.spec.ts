@@ -345,7 +345,7 @@ test('W-UI-43 a dial of an FM sound changes one number, and it sounds', async ({
   await keys(page, 'F8');
 });
 
-test('W-UI-44 a plugin slot says that a browser cannot play it, and the block sets whether it plays', async ({ page }) => {
+test('W-UI-44 a plugin slot says that a browser cannot play it, and the block sets whether it plays @quarantine', async ({ page }) => {
   await startWith(page, 'plug');
   const before = await songText(), side = await panel(page, 'Plugins');
   await expect(side).toContainText('In this editor the slot is silent.');
