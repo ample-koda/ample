@@ -237,6 +237,9 @@ function holdKeys(box) {
   }, true);
 }
 
+let tabChosen = true;   // the panel is shared by all tabs, so its place belongs to the one that was open
+document.addEventListener('ample:bottom-open', () => { tabChosen = true; });
+
 export function renderPlaylist() {
   const box = $('#b-playlist');
   if (!box || !playlistEnabled()) return;
@@ -247,6 +250,10 @@ export function renderPlaylist() {
   const scroller = box.querySelector('.pl-scroll');
   const scroll = scroller ? { x: scroller.scrollLeft, y: scroller.scrollTop } : { x: 0, y: 0 };
   wireOnce(box, ['playlist-clip', 'playlist-chain', 'playlist-line', 'sections'], { get readOnly() { return readOnly(); } });   // right click, Shift+F10, the menu key and a long press
+  // emptying the view makes the panel around it short, so the browser puts that one at its top: it goes back to where it was, but not for another tab or song
+  const panel = box.parentElement, stays = !tabChosen && view.pickedIn && sameTarget(view.pickedIn, documentTarget(S));
+  const panelTop = stays ? panel.scrollTop : 0;
+  tabChosen = false;
   // chosen clips are known by block and number, which mean other clips in another document
   if (view.pickedIn && !sameTarget(view.pickedIn, documentTarget(S))) view.picked = new Set();
   view.pickedIn = documentTarget(S);
@@ -287,6 +294,7 @@ export function renderPlaylist() {
   scrollEl.addEventListener('scroll', () => { const svg = scrollEl.querySelector('.pl-cables'); if (svg) svg.style.left = scrollEl.scrollLeft + 'px'; }, { passive: true });   // the cables stay beside the sticky gutter
   scrollEl.scrollLeft = scroll.x;
   scrollEl.scrollTop = scroll.y;
+  panel.scrollTop = panelTop;
   giveBack();
   if (!unlisten) {
     const ends = [onStartBar(() => renderPlaylist()), onPlayer(updatePlayhead), onMany(() => { if (!telling) renderPlaylist(); })];

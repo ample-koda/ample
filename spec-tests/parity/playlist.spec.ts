@@ -486,6 +486,48 @@ test('playlist: the dock lists what the last edit changed, a rubber band picks s
   await expect(page.locator('#b-playlist .pl-clip[data-key="piano:0"]')).toHaveClass(/\bpicked\b/);
 });
 
+test('playlist: a drawing in the middle of a drag keeps the panel at its place, so the rubber band picks the clips that it covers', async ({ page }) => {
+  await openPlaylist(page);
+  const drums = page.locator('#b-playlist .pl-clip[data-key="drums:0"]'), piano = page.locator('#b-playlist .pl-clip[data-key="piano:0"]');
+  const top = () => page.locator('#bbody').evaluate((panel) => panel.scrollTop);
+  // a low panel, so that it has to scroll to show the lines
+  await page.addStyleTag({ content: '#bottom { height: 260px !important; }' });
+  await piano.scrollIntoViewIfNeeded();
+  await page.locator('#bbody').evaluate((panel) => { panel.scrollTop = panel.scrollHeight; });
+  const before = await top();
+  expect(before, 'the panel is scrolled').toBeGreaterThan(40);
+  // a browser that lays the page out while the view is empty (seen now and then on a build machine) puts the panel at its top: here it does so every time
+  await page.evaluate(() => {
+    const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')!;
+    Object.defineProperty(document.querySelector('#b-playlist')!, 'textContent', { ...text, set(value) {
+      text.set!.call(this, value);
+      void document.querySelector('#bbody')!.scrollHeight;
+    } });
+  });
+  const redraw = () => page.evaluate(async () => {
+    const main = document.querySelector<HTMLScriptElement>('script[src*="app/main.js"]')!.src;
+    (await import(new URL('playlist.js', main).href)).renderPlaylist();
+  });
+  const box = (await piano.boundingBox())!, track = (await page.locator('#b-playlist .pl-line .pl-track').nth(2).boundingBox())!;
+  const first = await piano.elementHandle();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(track.x + track.width - 20, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width, box.y + box.height / 2, { steps: 2 });
+  await redraw();
+  expect(await first!.evaluate((clip) => clip.isConnected), 'the Playlist was drawn again').toBe(false);
+  expect(await top()).toBe(before);
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(piano).toHaveClass(/\bpicked\b/);
+  await expect(drums).not.toHaveClass(/\bpicked\b/);
+  // another tab and back: it opens at its top, as before
+  await bottomTab(page, 'arr');
+  await page.locator('#btabs button[data-t="playlist"]').click();
+  await expect.poll(top).toBe(0);
+});
+
 test('playlist: a clip is copied, cut and pasted as another part of its block', async ({ page }) => {
   await openPlaylist(page);
   const drums = page.locator('#b-playlist .pl-clip[data-key="drums:0"]');
