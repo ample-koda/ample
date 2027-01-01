@@ -1,6 +1,7 @@
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -125,10 +126,12 @@ public class PulseApproximationCurveTests
         IRetunableEffect first = (IRetunableEffect)Twin(type, false, a, b);
         first.TryRetune(other);
         for (int i = 0; i < 40; i++) first.Process(chunk, 480, Bar + (i * 480L));
-        long allocated = GC.GetAllocatedBytesForCurrentThread();
-        bool taken = twin.TryRetune(other);
-        for (int i = 0; i < 40; i++) twin.Process(chunk, 480, Bar + (i * 480L));
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
+        bool taken = false;
+        Assert.Null(AudioThreadBytes.Steady(40, i =>
+        {
+            if (i == 0) taken = twin.TryRetune(other);
+            twin.Process(chunk, 480, Bar + (i * 480L));
+        }));
         Assert.True(taken);
 
         // no click: the step into the new values is no larger than the steps the sound makes by itself

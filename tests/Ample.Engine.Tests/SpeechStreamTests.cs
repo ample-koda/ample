@@ -1,6 +1,7 @@
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -313,9 +314,7 @@ public sealed class SpeechStreamTests
         int[] chunk = new int[512];
         for (int i = 0; i < 10; i++) first.Render(chunk, 512, 1);
         Assert.True(second.TakeOver(first));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 80; i++) second.Render(chunk, 512, 1);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(80, _ => second.Render(chunk, 512, 1)));
     }
 
     // Pulse and an export work ahead of the sound and would hear the silence before the voice is made

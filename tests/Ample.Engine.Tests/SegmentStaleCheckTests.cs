@@ -1,3 +1,5 @@
+using Ample.Testing;
+
 namespace Ample.Core.Tests;
 
 /// <summary>
@@ -251,17 +253,15 @@ public sealed class SegmentStaleCheckTests
     [Fact]
     public void A_check_of_wanted_work_makes_no_garbage()
     {
-        long made = -1;
+        string? made = "not measured";
         using Rig rig = new(stale =>
         {
             stale();   // the first call may set things up
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 10_000; i++) stale();
-            made = GC.GetAllocatedBytesForCurrentThread() - before;
+            made = AudioThreadBytes.Steady(10_000, _ => stale());
         });
         SegmentTicket ticket = rig.Ask(rig.Input());
         Assert.True(ticket.Wait(Patience));
-        Assert.Equal(0, made);
+        Assert.Null(made);
     }
 
     /// <summary>Where an input joins a job that nobody wants any more, after the check that said so.</summary>
