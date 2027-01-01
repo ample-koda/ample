@@ -72,7 +72,7 @@ AMPLE is MIT licensed. It uses the following third-party software and sound sets
 | crelt | 1.0.7, bundled | 2020 Marijn Haverbeke | [MIT](LICENSES/crelt.txt) |
 | vscode-languageclient | 9.0.1 (VS Code extension) | Microsoft Corporation | [MIT](LICENSES/vscode-languageclient.txt) |
 | vscode-languageserver-protocol, vscode-languageserver-types, vscode-jsonrpc | 3.17.5, 3.17.5, 8.2.0 | Microsoft Corporation | [MIT](LICENSES/vscode-languageclient.txt) (VS Code extension) |
-| semver, minimatch | 7.8.5, 5.1.9 | Isaac Z. Schlueter and Contributors | [ISC](LICENSES/isc-npm.txt) (VS Code extension) |
+| semver, minimatch | 7.8.6, 5.1.9 | Isaac Z. Schlueter and Contributors | [ISC](LICENSES/isc-npm.txt) (VS Code extension) |
 | brace-expansion, balanced-match | 2.1.7, 1.0.2 | 2013 Julian Gruber | [MIT](LICENSES/juliangruber.txt) (VS Code extension) |
 | WixToolset.Dtf.CustomAction | 6.0.2 (Windows installer) | .NET Foundation and contributors | [WiX Open Source Maintenance Fee EULA](LICENSES/wix-osmfeula.txt) |
 
