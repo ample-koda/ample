@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Ample.Audio.Live;
 using Ample.Plugins.Standard;
+using Ample.Testing;
 
 namespace Ample.Plugins.Tests;
 
@@ -266,9 +267,7 @@ public sealed class PluginSharedKeysTests : IDisposable
     {
         (PluginNotes notes, _) = Notes();
         notes.Play(On(60, 1000));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 5000; i++) notes.Play(On(60, 1000));   // also when the queue is full
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(5000, _ => notes.Play(On(60, 1000))));   // also when the queue is full
         JsonArray after = notes.Merge([], PluginDriver.Song, 128);   // notes were lost: every key is let go, none hangs
         Assert.DoesNotContain(after, e => (string?)e!["type"] == "on");
         Assert.Equal(0, notes.Held);

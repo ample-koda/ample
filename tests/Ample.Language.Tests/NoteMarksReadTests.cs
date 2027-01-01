@@ -1,3 +1,5 @@
+using Ample.Testing;
+
 namespace Ample.Language.Tests;
 
 /// <summary>A mark of a note is read without making the list of its marks (2026-12-18: the chord asks of a rebuild made half of all its memory), with the same answer as the list gives.</summary>
@@ -37,11 +39,8 @@ public sealed class NoteMarksReadTests
     {
         PipeNote note = new(0, 480, 60, 100, string.Empty, ";pan=5;x=0.5;chord=3");
         NoteMarks.ChordOf(note);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int sum = 0;
-        for (int i = 0; i < 1000; i++) sum += NoteMarks.ChordOf(note);
-        long made = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(3000, sum);
-        Assert.Equal(0, made);
+        int chord = 0;
+        Assert.Null(AudioThreadBytes.Steady(1000, _ => chord = NoteMarks.ChordOf(note)));
+        Assert.Equal(3, chord);
     }
 }
