@@ -25,8 +25,9 @@ for (const k of [0.1, 0.2, 0.3, 0.4]) {
     }));
     await expect.poll(cut).toEqual([]);
     if (k >= 0.2 && k < 0.4) {
-      const size = await page.locator('#cv .node .nh .t').first().evaluate((t) => parseFloat(getComputedStyle(t).fontSize));
-      expect(size * k, 'the name is as large on the screen as the other words').toBeGreaterThan(10.5);
+      // read again when the board was just drawn anew: a card that was taken away has no size (NaN)
+      const size = () => page.locator('#cv .node .nh .t').first().evaluate((t) => parseFloat(getComputedStyle(t).fontSize));
+      await expect.poll(async () => (await size()) * k, 'the name is as large on the screen as the other words').toBeGreaterThan(10.5);
     }
   });
 }
