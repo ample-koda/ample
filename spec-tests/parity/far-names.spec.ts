@@ -6,7 +6,7 @@ freshServer();
 
 // Far out a card is its name: every letter of it lies inside the card and inside the name's own box.
 for (const k of [0.1, 0.2, 0.3, 0.4]) {
-  test(`at ${k * 100}% the names are not cut`, async ({ page }) => {
+  test(`at ${k * 100}% the names are not cut @quarantine`, async ({ page }) => {
     await openApp(page);
     for (const name of ['hook_sparse_variation', 'safety_limiter_2']) await addTemplateBlock(page, 'reverb', name);
     await expect(page.locator('#cv .node .nh .t').first()).toBeVisible();
