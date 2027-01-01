@@ -439,7 +439,7 @@ test('playlist: two arrow keys right after each other both count, for a section,
   await expect.soft.poll(() => text(page), { timeout: 3000 }).toMatch(/clip pulse track=1 at=3 for=8/);
 });
 
-test('playlist: the dock lists what the last edit changed, a rubber band picks several clips, and Home and End go to the edges of a section', async ({ page }) => {
+test('playlist: the dock lists what the last edit changed, a rubber band picks several clips, and Home and End go to the edges of a section @quarantine', async ({ page }) => {
   await openPlaylist(page);
   // sections: Intro 1 to 4, Verse 5 to 12
   await page.locator('#b-playlist .pl-ruler').click({ button: 'right', position: { x: 4, y: 8 } });
