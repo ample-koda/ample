@@ -949,9 +949,9 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/semver@7.8.5",
+      "bom-ref": "pkg:npm/semver@7.8.6",
       "name": "semver",
-      "version": "7.8.5",
+      "version": "7.8.6",
       "licenses": [
         {
           "license": {
@@ -960,7 +960,7 @@
         }
       ],
       "copyright": "Isaac Z. Schlueter and Contributors",
-      "purl": "pkg:npm/semver@7.8.5"
+      "purl": "pkg:npm/semver@7.8.6"
     },
     {
       "type": "library",
