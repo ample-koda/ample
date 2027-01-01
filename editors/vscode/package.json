@@ -49,5 +49,5 @@
   },
   "dependencies": { "vscode-languageclient": "^9.0.1" },
   "scripts": { "package": "vsce package", "test": "node test/runTest.cjs" },
-  "devDependencies": { "@vscode/test-electron": "^3.1.0", "@vscode/vsce": "^3.0.0" }
+  "devDependencies": { "@vscode/test-electron": "^3.1.0", "@vscode/vsce": "^4.1.1" }
 }
