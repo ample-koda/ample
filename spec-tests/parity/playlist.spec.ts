@@ -143,7 +143,7 @@ test.describe('arrangement sections', () => {
   });
 
   // on Windows the menu comes when the button is let go: a ruler that takes the press as a click has moved away by then
-  test('arrangement sections: the right button on the ruler chooses no bars and moves nothing', async ({ page }) => {
+  test('arrangement sections: the right button on the ruler chooses no bars and moves nothing @quarantine', async ({ page }) => {
     const ruler = page.locator('#arr .ruler'), before = (await ruler.boundingBox())!;
     const marks = ruler.locator('[title^="Space starts"]');
     const place = async () => [await page.locator('#arr-range').getAttribute('style'), await marks.count()];

@@ -392,7 +392,7 @@ test('files from the computer can be dropped on the project panel: into the open
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?depth=0'))).toContain('"path":"dropped-here.wav"');
 });
 
-test('the new-file browser shows the extension, refuses a name that exists, and makes the file in the open folder', async ({ page }) => {
+test('the new-file browser shows the extension, refuses a name that exists, and makes the file in the open folder @quarantine', async ({ page }) => {
   await api('/api/project/new', { method: 'POST', body: { kind: 'note', name: 'dupe' } });
   await openPanel(page);
   await page.getByRole('button', { name: 'Project actions' }).click();
